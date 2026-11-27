@@ -1,0 +1,23 @@
+[package]
+name = "mgx-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "MongoDB Wire Protocol (OP_MSG) parser/serializer for mgx"
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+bson.workspace = true
+bytes.workspace = true
+mgx-core = { version = "0.1.0-beta.1", path = "../mgx-core" }
+tokio-util.workspace = true
+thiserror.workspace = true
+snap.workspace = true
+flate2.workspace = true
+zstd.workspace = true

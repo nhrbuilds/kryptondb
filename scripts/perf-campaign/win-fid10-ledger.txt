@@ -1,0 +1,67 @@
+scale   workload                                         won   median mgx/mongod
+small   bulk insert                                   11/11    WON                0.25
+small   create index {i:1}                            11/11    WON                0.05
+small   find_one by {i:1} (p50)                       11/11    WON                0.66
+small   find_one by {i:1} (p95)                       10/11    WON                0.39
+small   range {i:>=half} sort i:1 limit 100 (p50)      9/11    WON                0.75
+small   sort i:-1 limit 100 (p50)                     11/11    WON                0.67
+small   count {i:>=half} (p50)                        11/11    WON                0.21
+small   distinct g (p50)                               9/11    WON                0.82
+small   $group 100 buckets (p50)                      11/11    WON                0.50
+small   $match+$count over a scan (p50)               11/11    WON                0.24
+small   insert_one (p50)                              10/11    WON                0.76
+small   update_one by _id (p50)                       10/11    WON                0.58
+small   delete_one by _id (p50)                       10/11    WON                0.57
+small   update_many 10% of docs (p50)                  9/11    WON                0.61
+small   create index {g:1}                            11/11    WON                0.05
+small   delete_many 10% of docs                       11/11    WON                0.32
+small   $lookup+$count orders→users (p50)             11/11    WON                0.37
+small   project {g,s} i:>=half limit 10000 (p50)       7/11    WON                0.91
+small   sort s:-1 limit 100 (p50)                      7/11    WON                0.80
+small   sort s:1 no limit (p50)                        7/11    WON                0.87
+small   dropDatabase                                  11/11    WON                0.32
+medium  bulk insert                                    9/11    WON                0.83
+medium  create index {i:1}                            10/11    WON                0.59
+medium  find_one by {i:1} (p50)                       10/11    WON                0.53
+medium  find_one by {i:1} (p95)                       10/11    WON                0.41
+medium  range {i:>=half} sort i:1 limit 100 (p50)      7/11    WON                0.94
+medium  sort i:-1 limit 100 (p50)                      9/11    WON                0.65
+medium  count {i:>=half} (p50)                        11/11    WON                0.15
+medium  distinct g (p50)                              11/11    WON                0.73
+medium  $group 100 buckets (p50)                       9/11    WON                0.61
+medium  $match+$count over a scan (p50)               11/11    WON                0.14
+medium  insert_one (p50)                               9/11    WON                0.46
+medium  update_one by _id (p50)                        9/11    WON                0.57
+medium  delete_one by _id (p50)                       10/11    WON                0.54
+medium  update_many 10% of docs (p50)                 11/11    WON                0.49
+medium  create index {g:1}                            11/11    WON                0.46
+medium  delete_many 10% of docs                       11/11    WON                0.57
+medium  $lookup+$count orders→users (p50)             11/11    WON                0.52
+medium  project {g,s} i:>=half limit 10000 (p50)       8/11    WON                0.88
+medium  sort s:-1 limit 100 (p50)                      6/11    WON                0.99
+medium  sort s:1 no limit (p50)                       11/11    WON                0.87
+medium  dropDatabase                                  11/11    WON                0.20
+huge    bulk insert                                   10/11    WON                0.88
+huge    create index {i:1}                            10/11    WON                0.77
+huge    find_one by {i:1} (p50)                       11/11    WON                0.35
+huge    find_one by {i:1} (p95)                       11/11    WON                0.30
+huge    range {i:>=half} sort i:1 limit 100 (p50)     10/11    WON                0.71
+huge    sort i:-1 limit 100 (p50)                     11/11    WON                0.58
+huge    count {i:>=half} (p50)                        11/11    WON                0.14
+huge    distinct g (p50)                              11/11    WON                0.50
+huge    $group 100 buckets (p50)                      11/11    WON                0.57
+huge    $match+$count over a scan (p50)               11/11    WON                0.15
+huge    insert_one (p50)                              10/11    WON                0.61
+huge    update_one by _id (p50)                       11/11    WON                0.51
+huge    delete_one by _id (p50)                       11/11    WON                0.54
+huge    update_many 10% of docs (p50)                 11/11    WON                0.51
+huge    create index {g:1}                            11/11    WON                0.64
+huge    delete_many 10% of docs                       11/11    WON                0.62
+huge    $lookup+$count orders→users (p50)             11/11    WON                0.42
+huge    project {g,s} i:>=half limit 10000 (p50)       8/11    WON                0.89
+huge    sort s:-1 limit 100 (p50)                     10/11    WON                0.81
+huge    sort s:1 no limit (p50)                       11/11    WON                0.80
+huge    forkDatabase 500k (O(1) COW)                  11/11    WON                0.00
+huge    dropDatabase                                  10/11    WON                0.32
+
+mgx wins 64/64 by the campaign's rule (strictly faster in at least half the runs); 0 lost, 0 tied

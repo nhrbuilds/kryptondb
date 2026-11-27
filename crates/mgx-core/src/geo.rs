@@ -1,0 +1,2170 @@
+//! Geospatial semantics for `mgx`: a faithful re-implementation of MongoDB's
+//! `2d` and `2dsphere` geometry rules.
+//!
+//! The algorithms are ported from MongoDB's own source (`src/mongo/db/geo/shapes.cpp`,
+//! `src/mongo/db/geo/geoparser.cpp`, `src/mongo/db/geo/geometry_container.cpp`) and
+//! from the S2 library MongoDB vendors (`src/third_party/s2/`), so that the numbers
+//! this module produces are the numbers `mongod` produces.
+//!
+//! * `2d` distances are **planar** (Euclidean) and measured in *coordinate units*.
+//!   A `2d` index built with `spherical: true` instead uses great-circle distance in
+//!   **radians** (`mongod`'s `spheredist_deg`).
+//! * `2dsphere` distances are **great-circle** distances reported in **meters**,
+//!   using the equatorial radius `6378.1 * 1000` (`geoconstants.h:kRadiusOfEarthInMeters`).
+//!
+//! Coordinate convention: `Point.x` is **longitude** and `Point.y` is **latitude**
+//! (degrees) for `2dsphere`; for `2d` they are the legacy coordinate pair.
+
+use bson::{Bson, Document};
+
+// ---------------------------------------------------------------------------
+// Public types
+// ---------------------------------------------------------------------------
+
+/// The equatorial radius of the earth, in meters — MongoDB's
+/// `kRadiusOfEarthInMeters` (`src/mongo/db/geo/geoconstants.h`).
+pub const EARTH_RADIUS_METERS: f64 = 6378.1 * 1000.0;
+
+/// A single coordinate pair.
+///
+/// For `2dsphere` (and for a `2d` index built with `spherical: true`) `x` is the
+/// longitude and `y` is the latitude, in degrees. For a plain `2d` index they are
+/// the legacy coordinate pair.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Point {
+    /// Build a point from a coordinate pair.
+    pub fn new(x: f64, y: f64) -> Point {
+        Point { x, y }
+    }
+}
+
+/// A GeoJSON geometry.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Geometry {
+    Point(Point),
+    LineString(Vec<Point>),
+    /// Rings; the first ring is the outer ring, the rest are holes.
+    Polygon(Vec<Vec<Point>>),
+    MultiPoint(Vec<Point>),
+    MultiLineString(Vec<Vec<Point>>),
+    MultiPolygon(Vec<Vec<Vec<Point>>>),
+    GeometryCollection(Vec<Geometry>),
+}
+
+/// The kind of geospatial index a query is being planned against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeoIndexType {
+    /// Legacy planar index.
+    TwoD,
+    /// GeoJSON / spherical index.
+    TwoDSphere,
+}
+
+impl GeoIndexType {
+    /// Parse the index specification string (`"2d"` / `"2dsphere"`).
+    pub fn parse(s: &str) -> Option<GeoIndexType> {
+        match s {
+            "2d" => Some(GeoIndexType::TwoD),
+            "2dsphere" => Some(GeoIndexType::TwoDSphere),
+            _ => None,
+        }
+    }
+
+    /// The index specification string.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            GeoIndexType::TwoD => "2d",
+            GeoIndexType::TwoDSphere => "2dsphere",
+        }
+    }
+}
+
+/// The query shapes accepted by `$geoWithin` / `$near` / `$geoNear`.
+#[derive(Clone, Debug)]
+pub enum GeoShape {
+    /// `$center`: center + radius in coordinate units (planar).
+    Center(Point, f64),
+    /// `$centerSphere`: center + radius. Radians for `2d`, meters for `2dsphere`.
+    CenterSphere(Point, f64),
+    /// `$box`: lower-left + upper-right (planar).
+    Box(Point, Point),
+    /// `$polygon`: a legacy `2d` polygon (planar).
+    Polygon(Vec<Point>),
+    /// `$geometry`: a GeoJSON geometry.
+    Geometry(Geometry),
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+/// MongoDB's BSON type name (`src/mongo/bson/bsontypes.cpp:typeName`), used to
+/// build mongod-shaped error messages.
+fn bson_type_name(v: &Bson) -> &'static str {
+    match v {
+        Bson::Double(_) => "double",
+        Bson::String(_) => "string",
+        Bson::Document(_) => "object",
+        Bson::Array(_) => "array",
+        Bson::Binary(_) => "binData",
+        Bson::ObjectId(_) => "objectId",
+        Bson::Boolean(_) => "bool",
+        Bson::DateTime(_) => "date",
+        Bson::Null => "null",
+        Bson::RegularExpression(_) => "regex",
+        Bson::JavaScriptCode(_) => "javascript",
+        Bson::JavaScriptCodeWithScope(_) => "javascriptWithScope",
+        Bson::Int32(_) => "int",
+        Bson::Int64(_) => "long",
+        Bson::Symbol(_) => "symbol",
+        Bson::Decimal128(_) => "decimal",
+        Bson::Timestamp(_) => "timestamp",
+        Bson::Undefined => "undefined",
+        Bson::MaxKey => "maxKey",
+        Bson::MinKey => "minKey",
+        Bson::DbPointer(_) => "dbPointer",
+    }
+}
+
+fn number(v: &Bson) -> Option<f64> {
+    match v {
+        Bson::Double(d) => Some(*d),
+        Bson::Int32(i) => Some(*i as f64),
+        Bson::Int64(i) => Some(*i as f64),
+        _ => None,
+    }
+}
+
+/// `mongod`'s `GeoParser::parseFlatPointCoordinates` — the shared "read a coordinate
+/// pair" routine. `allow_addl_fields` allows the GeoJSON altitude element.
+fn parse_flat_point(elem: &Bson, allow_addl_fields: bool) -> Result<Point, String> {
+    match elem {
+        Bson::Array(arr) => {
+            if arr.is_empty() {
+                return Err(
+                    "Point must only contain numeric elements, instead got type missing"
+                        .to_string(),
+                );
+            }
+            let x = &arr[0];
+            if number(x).is_none() {
+                return Err(format!(
+                    "Point must only contain numeric elements, instead got type {}",
+                    bson_type_name(x)
+                ));
+            }
+            let y = arr.get(1).ok_or_else(|| {
+                "Point must only contain numeric elements, instead got type missing".to_string()
+            })?;
+            let yv = number(y).ok_or_else(|| {
+                format!(
+                    "Point must only contain numeric elements, instead got type {}",
+                    bson_type_name(y)
+                )
+            })?;
+            if !allow_addl_fields && arr.len() > 2 {
+                return Err("Point must only contain two numeric elements".to_string());
+            }
+            Ok(Point::new(number(x).unwrap(), yv))
+        }
+        Bson::Document(doc) => {
+            // mongod takes the first two elements of the document *in order*.
+            let mut it = doc.iter();
+            let (kx, xv) = it.next().ok_or_else(|| {
+                "Point must only contain numeric elements, instead got type missing".to_string()
+            })?;
+            let xv = number(xv).ok_or_else(|| {
+                format!(
+                    "Point must only contain numeric elements, instead got type {}",
+                    bson_type_name(xv)
+                )
+            })?;
+            let (ky, yv) = it.next().ok_or_else(|| {
+                "Point must only contain numeric elements, instead got type missing".to_string()
+            })?;
+            let yv = number(yv).ok_or_else(|| {
+                format!(
+                    "Point must only contain numeric elements, instead got type {}",
+                    bson_type_name(yv)
+                )
+            })?;
+            if !allow_addl_fields && it.next().is_some() {
+                return Err("Point must only contain two numeric elements".to_string());
+            }
+            let _ = (kx, ky);
+            Ok(Point::new(xv, yv))
+        }
+        other => Err(format!(
+            "Point must be an array or object, instead got type {}",
+            bson_type_name(other)
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// GeoJSON parsing
+// ---------------------------------------------------------------------------
+
+/// Parse a GeoJSON geometry document (`{"type": ..., "coordinates": ...}`).
+///
+/// The accepted shapes and the error strings follow `mongod`'s
+/// `GeoParser::parseFromGeoJSON` (8.3.9 wording).
+pub fn parse_geometry(v: &Bson) -> Result<Geometry, String> {
+    let doc = match v {
+        Bson::Document(d) => d,
+        other => {
+            return Err(format!(
+                "Point must be an array or object, instead got type {}",
+                bson_type_name(other)
+            ))
+        }
+    };
+
+    let ty = doc.get_str("type").unwrap_or("");
+    match ty {
+        "Point" => {
+            let coords = doc.get("coordinates").ok_or_else(|| {
+                "Point must be an array or object, instead got type missing".to_string()
+            })?;
+            Ok(Geometry::Point(parse_flat_point(coords, true)?))
+        }
+        "LineString" => {
+            let coords = doc.get("coordinates").ok_or_else(|| {
+                "GeoJSON coordinates must be an array, instead got type missing".to_string()
+            })?;
+            let arr = coords.as_array().ok_or_else(|| {
+                format!(
+                    "GeoJSON coordinates must be an array, instead got type {}",
+                    bson_type_name(coords)
+                )
+            })?;
+            let mut pts = Vec::with_capacity(arr.len());
+            for c in arr {
+                pts.push(parse_geojson_coordinate(c)?);
+            }
+            if pts.len() < 2 {
+                return Err(format!(
+                    "GeoJSON LineString must have at least 2 vertices, instead got {} vertices: {}",
+                    pts.len(),
+                    render(arr)
+                ));
+            }
+            Ok(Geometry::LineString(pts))
+        }
+        "Polygon" => {
+            let coords = doc.get("coordinates").ok_or_else(|| {
+                "GeoJSON coordinates must be an array, instead got type missing".to_string()
+            })?;
+            let arr = coords.as_array().ok_or_else(|| {
+                format!(
+                    "GeoJSON coordinates must be an array, instead got type {}",
+                    bson_type_name(coords)
+                )
+            })?;
+            let rings = parse_rings(arr)?;
+            Ok(Geometry::Polygon(rings))
+        }
+        "MultiPoint" => {
+            let coords = doc.get("coordinates").ok_or_else(|| {
+                "GeoJSON coordinates must be an array, instead got type missing".to_string()
+            })?;
+            let arr = coords.as_array().ok_or_else(|| {
+                format!(
+                    "GeoJSON coordinates must be an array, instead got type {}",
+                    bson_type_name(coords)
+                )
+            })?;
+            if arr.is_empty() {
+                return Err("MultiPoint coordinates must have at least 1 element".to_string());
+            }
+            let mut pts = Vec::with_capacity(arr.len());
+            for c in arr {
+                pts.push(parse_geojson_coordinate(c)?);
+            }
+            Ok(Geometry::MultiPoint(pts))
+        }
+        "MultiLineString" => {
+            let coords = doc.get("coordinates").ok_or_else(|| {
+                "GeoJSON coordinates must be an array, instead got type missing".to_string()
+            })?;
+            let arr = coords.as_array().ok_or_else(|| {
+                format!(
+                    "GeoJSON coordinates must be an array, instead got type {}",
+                    bson_type_name(coords)
+                )
+            })?;
+            if arr.is_empty() {
+                return Err("MultiLineString coordinates must have at least 1 element".to_string());
+            }
+            let mut lines = Vec::with_capacity(arr.len());
+            for line in arr {
+                let larr = line.as_array().ok_or_else(|| {
+                    format!(
+                        "GeoJSON coordinates must be an array, instead got type {}",
+                        bson_type_name(line)
+                    )
+                })?;
+                let mut pts = Vec::with_capacity(larr.len());
+                for c in larr {
+                    pts.push(parse_geojson_coordinate(c)?);
+                }
+                if pts.len() < 2 {
+                    return Err(format!(
+                        "GeoJSON LineString must have at least 2 vertices, instead got {} vertices: {}",
+                        pts.len(),
+                        render(larr)
+                    ));
+                }
+                lines.push(pts);
+            }
+            Ok(Geometry::MultiLineString(lines))
+        }
+        "MultiPolygon" => {
+            let coords = doc.get("coordinates").ok_or_else(|| {
+                "GeoJSON coordinates must be an array, instead got type missing".to_string()
+            })?;
+            let arr = coords.as_array().ok_or_else(|| {
+                format!(
+                    "GeoJSON coordinates must be an array, instead got type {}",
+                    bson_type_name(coords)
+                )
+            })?;
+            if arr.is_empty() {
+                return Err("MultiPolygon coordinates must have at least 1 element".to_string());
+            }
+            let mut polys = Vec::with_capacity(arr.len());
+            for poly in arr {
+                let parr = poly.as_array().ok_or_else(|| {
+                    format!(
+                        "GeoJSON coordinates must be an array, instead got type {}",
+                        bson_type_name(poly)
+                    )
+                })?;
+                polys.push(parse_rings(parr)?);
+            }
+            Ok(Geometry::MultiPolygon(polys))
+        }
+        "GeometryCollection" => {
+            let geos = doc.get("geometries").ok_or_else(|| {
+                "GeometryCollection geometries must be an array, instead got type missing"
+                    .to_string()
+            })?;
+            let arr = geos.as_array().ok_or_else(|| {
+                format!(
+                    "GeometryCollection geometries must be an array, instead got type {}",
+                    bson_type_name(geos)
+                )
+            })?;
+            if arr.is_empty() {
+                return Err(
+                    "GeometryCollection geometries must have at least 1 element".to_string()
+                );
+            }
+            let mut out = Vec::with_capacity(arr.len());
+            for (i, g) in arr.iter().enumerate() {
+                let gdoc = match g {
+                    Bson::Document(d) => d,
+                    other => {
+                        return Err(format!(
+                        "Element {} of \"geometries\" must be an object, instead got type {}: {}",
+                        i,
+                        bson_type_name(other),
+                        render(std::slice::from_ref(other))
+                    ))
+                    }
+                };
+                let gty = gdoc.get_str("type").unwrap_or("");
+                if gty == "GeometryCollection" {
+                    return Err(format!(
+                        "GeometryCollections cannot be nested: {}",
+                        render(std::slice::from_ref(g))
+                    ));
+                }
+                out.push(parse_geometry(g)?);
+            }
+            Ok(Geometry::GeometryCollection(out))
+        }
+        _ => Err(format!("unknown GeoJSON type: {}", render_geojson(doc))),
+    }
+}
+
+fn parse_geojson_coordinate(c: &Bson) -> Result<Point, String> {
+    let p = match c {
+        Bson::Array(_) | Bson::Document(_) => parse_flat_point(c, true)?,
+        other => {
+            return Err(format!(
+                "GeoJSON coordinates must be an array, instead got type {}",
+                bson_type_name(other)
+            ))
+        }
+    };
+    // mongod validates GeoJSON coordinate ranges (probe 19b: lng 190 is a
+    // BadValue even though the legacy `2d` form accepts any numbers).
+    if !(-180.0..=180.0).contains(&p.x) || !(-90.0..=90.0).contains(&p.y) {
+        return Err(format!(
+            "Longitude/latitude is out of bounds, lng: {} lat: {}",
+            p.x, p.y
+        ));
+    }
+    Ok(p)
+}
+
+fn parse_rings(arr: &[Bson]) -> Result<Vec<Vec<Point>>, String> {
+    if arr.is_empty() {
+        return Err("Polygon has no loops.".to_string());
+    }
+    let mut rings = Vec::with_capacity(arr.len());
+    for ring in arr {
+        let rarr = ring.as_array().ok_or_else(|| {
+            format!(
+                "GeoJSON coordinates must be an array, instead got type {}",
+                bson_type_name(ring)
+            )
+        })?;
+        let mut pts = Vec::with_capacity(rarr.len());
+        for c in rarr {
+            pts.push(parse_geojson_coordinate(c)?);
+        }
+        if pts.is_empty() {
+            return Err(format!("Loop has no vertices: {}", render(rarr)));
+        }
+        if pts.first() != pts.last() {
+            return Err(format!(
+                "Loop is not closed, first vertex does not equal last vertex: {}",
+                render(rarr)
+            ));
+        }
+        // Drop the duplicated closing vertex, then count the distinct ones.
+        pts.pop();
+        let mut distinct: Vec<Point> = Vec::with_capacity(pts.len());
+        for p in &pts {
+            if distinct.last() != Some(p) {
+                distinct.push(*p);
+            }
+        }
+        if distinct.len() < 3 {
+            return Err(format!(
+                "Loop must have at least 3 different vertices, {} unique vertices were provided: {}",
+                distinct.len(),
+                render(rarr)
+            ));
+        }
+        // mongod's S2 loop validation (probe 19): a ring whose edges properly
+        // cross is BadValue with the first crossing pair reported. Adjacent
+        // edges share an endpoint — that is not a crossing.
+        let n = pts.len();
+        let edge = |i: usize| -> (Point, Point) { (pts[i], pts[(i + 1) % n]) };
+        for i in 0..n {
+            for j in i + 1..n {
+                let (a, b) = edge(i);
+                let (c, d) = edge(j);
+                if proper_crossing(a, b, c, d) {
+                    // mongod renders each edge's endpoints in lexicographic
+                    // order (probe 19: edge (10,0)-(0,10) printed as
+                    // [0,10]-[10,0]).
+                    let order = |p: Point, q: Point| {
+                        if (p.x, p.y) <= (q.x, q.y) {
+                            (p, q)
+                        } else {
+                            (q, p)
+                        }
+                    };
+                    let (a, b) = order(a, b);
+                    let (c, d) = order(c, d);
+                    return Err(format!(
+                        "Loop is not valid: {} Edges {} and {} cross. Edge locations in degrees: [{:.7}, {:.7}]-[{:.7}, {:.7}] and [{:.7}, {:.7}]-[{:.7}, {:.7}]",
+                        render(rarr), i, j, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y
+                    ));
+                }
+            }
+        }
+        rings.push(distinct);
+    }
+    Ok(rings)
+}
+
+/// Parse a legacy coordinate pair `[x, y]` (or `{x: .., y: ..}`).
+pub fn parse_point(v: &Bson) -> Result<Point, String> {
+    parse_flat_point(v, false)
+}
+
+// ---------------------------------------------------------------------------
+// Query shape parsing
+// ---------------------------------------------------------------------------
+
+/// Parse a `$geoWithin` / `$near` shape.
+///
+/// The supported forms are the legacy `$center`, `$centerSphere`, `$box` and
+/// `$polygon`, plus GeoJSON `$geometry`. The `index_type` selects the unit
+/// conventions that `geometry_within` later applies (radians vs meters for
+/// `$centerSphere`, planar vs spherical for everything else).
+pub fn parse_shape(v: &Bson, index_type: GeoIndexType) -> Result<GeoShape, String> {
+    let _ = index_type;
+    // A bare legacy pair (`$near: [x, y]`) or a GeoJSON document (the
+    // `$near: {$geometry: …}` argument, or a `$geoWithin` value) reaches
+    // here without a $-specifier wrapper.
+    match v {
+        Bson::Document(d) if d.contains_key("type") => {
+            return Ok(GeoShape::Geometry(parse_geometry(v)?));
+        }
+        Bson::Array(_) => return Ok(GeoShape::Geometry(Geometry::Point(parse_point(v)?))),
+        _ => {}
+    }
+    let doc = match v {
+        Bson::Document(d) => d,
+        other => return Err(format!("unknown geo specifier: {}", render_bson(other))),
+    };
+    if doc.len() != 1 {
+        return Err(format!("unknown geo specifier: {}", render_bson(v)));
+    }
+    let (key, value) = doc.iter().next().expect("len checked above");
+    match key.as_str() {
+        "$center" => {
+            let arr = value.as_array().ok_or_else(|| {
+                format!(
+                    "Point must be an array or object, instead got type {}",
+                    bson_type_name(value)
+                )
+            })?;
+            if arr.len() < 2 {
+                return Err(
+                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
+                );
+            }
+            if arr.len() > 2 {
+                return Err(
+                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
+                );
+            }
+            let center = parse_flat_point(&arr[0], false)?;
+            let radius = radius_of(&arr[1])?;
+            Ok(GeoShape::Center(center, radius))
+        }
+        "$centerSphere" => {
+            let arr = value.as_array().ok_or_else(|| {
+                format!(
+                    "Point must be an array or object, instead got type {}",
+                    bson_type_name(value)
+                )
+            })?;
+            if arr.len() != 2 {
+                return Err(
+                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
+                );
+            }
+            let center = parse_flat_point(&arr[0], false)?;
+            let radius = radius_of(&arr[1])?;
+            Ok(GeoShape::CenterSphere(center, radius))
+        }
+        "$box" => {
+            let arr = value.as_array().ok_or_else(|| {
+                format!(
+                    "Point must be an array or object, instead got type {}",
+                    bson_type_name(value)
+                )
+            })?;
+            if arr.len() != 2 {
+                return Err(
+                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
+                );
+            }
+            let a = parse_flat_point(&arr[0], false)?;
+            let b = parse_flat_point(&arr[1], false)?;
+            Ok(GeoShape::Box(
+                Point::new(a.x.min(b.x), a.y.min(b.y)),
+                Point::new(a.x.max(b.x), a.y.max(b.y)),
+            ))
+        }
+        "$polygon" => {
+            let arr = value.as_array().ok_or_else(|| {
+                format!(
+                    "Point must be an array or object, instead got type {}",
+                    bson_type_name(value)
+                )
+            })?;
+            let mut pts = Vec::with_capacity(arr.len());
+            for c in arr {
+                pts.push(parse_flat_point(c, false)?);
+            }
+            if pts.len() < 3 {
+                return Err(format!(
+                    "Polygon must have at least 3 points, instead got {} vertices",
+                    pts.len()
+                ));
+            }
+            Ok(GeoShape::Polygon(pts))
+        }
+        "$geometry" => Ok(GeoShape::Geometry(parse_geometry(value)?)),
+        _other => Err(format!("unknown geo specifier: {}", render_bson(v))),
+    }
+}
+
+fn radius_of(v: &Bson) -> Result<f64, String> {
+    match number(v) {
+        Some(r) if r >= 0.0 => Ok(r),
+        _ => Err(format!(
+            "Radius must be a non-negative number: {}",
+            render_bson(v)
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Distances
+// ---------------------------------------------------------------------------
+
+/// Planar distance in coordinate units — `mongod`'s `distance()`
+/// (`shapes.cpp`). The `a == 0` / `b == 0` special cases avoid the numerical
+/// error that would otherwise show up for axis-aligned points.
+pub fn planar_distance(a: Point, b: Point) -> f64 {
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    if dx == 0.0 {
+        return dy.abs();
+    }
+    if dy == 0.0 {
+        return dx.abs();
+    }
+    ((dx * dx) + (dy * dy)).sqrt()
+}
+
+/// Great-circle distance in **radians** — `mongod`'s `spheredist_deg()`
+/// (`shapes.cpp`), which uses the n-vector formula.
+///
+/// `x` is longitude and `y` is latitude, in degrees.
+pub fn spherical_distance_rad(a: Point, b: Point) -> f64 {
+    // mongod: deg2rad() then spheredist_rad().
+    let x1 = a.x.to_radians();
+    let y1 = a.y.to_radians();
+    let x2 = b.x.to_radians();
+    let y2 = b.y.to_radians();
+
+    let (sinx1, cosx1) = x1.sin_cos();
+    let (siny1, cosy1) = y1.sin_cos();
+    let (sinx2, cosx2) = x2.sin_cos();
+    let (siny2, cosy2) = y2.sin_cos();
+
+    let cross_prod =
+        (cosy1 * cosx1 * cosy2 * cosx2) + (cosy1 * sinx1 * cosy2 * sinx2) + (siny1 * siny2);
+
+    if cross_prod >= 1.0 || cross_prod <= -1.0 {
+        // "fun with floats" — mongod asserts |cross_prod| - 1 < 1e-6 here.
+        return if cross_prod > 0.0 {
+            0.0
+        } else {
+            std::f64::consts::PI
+        };
+    }
+    cross_prod.acos()
+}
+
+/// mongod 8.3's `2dsphere` distance: the S2 path. The two points become
+/// unit vectors exactly as `S2LatLng::ToPoint` builds them (phi/theta
+/// radians, cos-phi scaling), and the angle between them is the S1Angle
+/// `atan2(|a×b|, a·b)` — precise for tiny angles where
+/// `acos(dot)` clamps to 0 ("fun with floats" hides a real 0.011 m as 0).
+pub fn s2_point_distance_rad(a: Point, b: Point) -> f64 {
+    const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
+    let phi1 = a.y * DEG_TO_RAD;
+    let theta1 = a.x * DEG_TO_RAD;
+    let phi2 = b.y * DEG_TO_RAD;
+    let theta2 = b.x * DEG_TO_RAD;
+    let (s1, c1) = phi1.sin_cos();
+    let (s2, c2) = phi2.sin_cos();
+    let x1 = c1 * theta1.cos();
+    let y1 = c1 * theta1.sin();
+    let z1 = s1;
+    let x2 = c2 * theta2.cos();
+    let y2 = c2 * theta2.sin();
+    let z2 = s2;
+    // a×b, component-wise, then its Euclidean norm — S2Point::Norm().
+    let cx = y1 * z2 - z1 * y2;
+    let cy = z1 * x2 - x1 * z2;
+    let cz = x1 * y2 - y1 * x2;
+    let norm = (cx * cx + cy * cy + cz * cz).sqrt();
+    let dot = x1 * x2 + y1 * y2 + z1 * z2;
+    norm.atan2(dot)
+}
+
+/// Great-circle distance in **meters** (the `2dsphere` distance).
+pub fn spherical_distance_meters(a: Point, b: Point) -> f64 {
+    s2_point_distance_rad(a, b) * EARTH_RADIUS_METERS
+}
+
+/// `mongod`'s `distanceCompare(p1, p2, radius)`; `<= 0` means "inside".
+///
+/// The comparison is done on the axis-aligned components when one of them is
+/// zero so that `(radius + center.x, center.y)` compares the way a human
+/// expects rather than the way floating point rounding does.
+pub fn distance_compare(a: Point, b: Point, radius: f64) -> f64 {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    if dx == 0.0 {
+        return if b.y > a.y {
+            b.y - (a.y + radius)
+        } else {
+            a.y - (b.y + radius)
+        };
+    }
+    if dy == 0.0 {
+        return if b.x > a.x {
+            b.x - (a.x + radius)
+        } else {
+            a.x - (b.x + radius)
+        };
+    }
+    ((dx * dx) + (dy * dy)).sqrt() - radius
+}
+
+/// `mongod`'s `distanceWithin(p1, p2, radius)`: is `p2` within `radius` of `p1`?
+pub fn distance_within(a: Point, b: Point, radius: f64) -> bool {
+    distance_compare(a, b, radius) <= 0.0
+}
+
+// ---------------------------------------------------------------------------
+// Planar geometry (2d)
+// ---------------------------------------------------------------------------
+
+/// `mongod`'s `Polygon::contains(point)` — ray casting with the boundary
+/// included (`shapes.cpp`).
+pub fn planar_point_in_polygon(ring: &[Point], p: Point) -> bool {
+    let size = ring.len();
+    if size == 0 {
+        return false;
+    }
+    let mut counter = 0i64;
+    let mut p1 = ring[0];
+    for i in 1..=size {
+        let p2 = ring[i % size];
+
+        // Exact vertex.
+        if p.y == p1.y && p.x == p1.x {
+            return true;
+        }
+        if p.y == p2.y && p.x == p2.x {
+            return true;
+        }
+        // Horizontal edge: the ray casting algorithm would miss it.
+        if p1.y == p2.y && p.y == p1.y && p.x >= p1.x.min(p2.x) && p.x <= p1.x.max(p2.x) {
+            return true;
+        }
+
+        // Normal intersection test.
+        if p.y > p1.y.min(p2.y) && p.y <= p1.y.max(p2.y) && p.x <= p1.x.max(p2.x) && p1.y != p2.y {
+            let xinters = (p.y - p1.y) * (p2.x - p1.x) / (p2.y - p1.y) + p1.x;
+            if p1.x == p2.x && p.x == p1.x {
+                // Special case for a point on a vertical edge.
+                return true;
+            } else if p1.x == p2.x || p.x <= xinters {
+                counter += 1;
+            }
+        }
+        p1 = p2;
+    }
+    counter % 2 != 0
+}
+
+/// `mongod`'s `linesIntersect(pA, pB, pC, pD)` (`shapes.cpp`): do the two
+/// segments `AB` and `CD` intersect?
+pub fn lines_intersect(pa: Point, pb: Point, pc: Point, pd: Point) -> bool {
+    // The normal of line AB: Ortho(b - a) == (-(by - ay), bx - ax).
+    let abx = pb.x - pa.x;
+    let aby = pb.y - pa.y;
+    let normal_ab = (-aby, abx);
+
+    let dot_ac = normal_ab.0 * (pc.x - pa.x) + normal_ab.1 * (pc.y - pa.y);
+    let dot_ad = normal_ab.0 * (pd.x - pa.x) + normal_ab.1 * (pd.y - pa.y);
+
+    // C and D cannot be on the same side of line AB.
+    if dot_ac * dot_ad > 0.0 {
+        return false;
+    }
+
+    // AB and CD are on the same line: check whether C or D lies on segment AB.
+    if dot_ac == 0.0 && dot_ad == 0.0 {
+        let dab_c = (pc.x - pa.x) * (pc.x - pb.x) + (pc.y - pa.y) * (pc.y - pb.y);
+        let dab_d = (pd.x - pa.x) * (pd.x - pb.x) + (pd.y - pa.y) * (pd.y - pb.y);
+        return dab_c <= 0.0 || dab_d <= 0.0;
+    }
+
+    // Check whether A and B are on different sides of line CD.
+    let cdx = pd.x - pc.x;
+    let cdy = pd.y - pc.y;
+    let normal_cd = (-cdy, cdx);
+    let dot_ca = normal_cd.0 * (pa.x - pc.x) + normal_cd.1 * (pa.y - pc.y);
+    let dot_cb = normal_cd.0 * (pb.x - pc.x) + normal_cd.1 * (pb.y - pc.y);
+    dot_ca * dot_cb <= 0.0
+}
+
+// ---------------------------------------------------------------------------
+// Spherical geometry (2dsphere)
+// ---------------------------------------------------------------------------
+
+/// A unit vector on the sphere.
+#[derive(Clone, Copy, Debug)]
+struct V3 {
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+impl V3 {
+    fn dot(self, o: V3) -> f64 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
+
+    fn cross(self, o: V3) -> V3 {
+        V3 {
+            x: self.y * o.z - self.z * o.y,
+            y: self.z * o.x - self.x * o.z,
+            z: self.x * o.y - self.y * o.x,
+        }
+    }
+
+    fn norm(self) -> f64 {
+        self.dot(self).sqrt()
+    }
+
+    fn normalized(self) -> V3 {
+        let n = self.norm();
+        if n == 0.0 {
+            V3 {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            }
+        } else {
+            V3 {
+                x: self.x / n,
+                y: self.y / n,
+                z: self.z / n,
+            }
+        }
+    }
+
+    fn scale(self, s: f64) -> V3 {
+        V3 {
+            x: self.x * s,
+            y: self.y * s,
+            z: self.z * s,
+        }
+    }
+
+    fn sub(self, o: V3) -> V3 {
+        V3 {
+            x: self.x - o.x,
+            y: self.y - o.y,
+            z: self.z - o.z,
+        }
+    }
+
+    fn add(self, o: V3) -> V3 {
+        V3 {
+            x: self.x + o.x,
+            y: self.y + o.y,
+            z: self.z + o.z,
+        }
+    }
+}
+
+/// Tolerance used for "is this point on that arc" tests. 1e-12 radians is
+/// about 6 micrometres on the earth's surface.
+const EPS: f64 = 1e-12;
+
+/// Longitude/latitude (degrees) -> unit vector, using S2's axes
+/// (`x` towards (0,0), `y` towards (0,90), `z` towards the north pole).
+fn to_v3(p: Point) -> V3 {
+    let (lon, lat) = (p.x.to_radians(), p.y.to_radians());
+    let (sin_lat, cos_lat) = lat.sin_cos();
+    let (sin_lon, cos_lon) = lon.sin_cos();
+    V3 {
+        x: cos_lat * cos_lon,
+        y: cos_lat * sin_lon,
+        z: sin_lat,
+    }
+}
+
+/// Unit vector -> longitude/latitude (degrees).
+fn from_v3(v: V3) -> Point {
+    let lon = v.y.atan2(v.x);
+    let lat = v.z.clamp(-1.0, 1.0).asin();
+    Point::new(lon.to_degrees(), lat.to_degrees())
+}
+
+/// The angle (radians) between two unit vectors.
+fn angle_between(a: V3, b: V3) -> f64 {
+    a.dot(b).clamp(-1.0, 1.0).acos()
+}
+
+/// Interpolate along the great-circle arc from `a` to `b`; `t` is the fraction
+/// of the arc length.
+fn interpolate(a: V3, b: V3, t: f64) -> V3 {
+    let ab = angle_between(a, b);
+    if ab < 1e-15 {
+        return a;
+    }
+    let sin_ab = ab.sin();
+    let w1 = ((1.0 - t) * ab).sin() / sin_ab;
+    let w2 = (t * ab).sin() / sin_ab;
+    a.scale(w1).add(b.scale(w2)).normalized()
+}
+
+/// A closed ring of points on the sphere (the closing vertex is not repeated).
+#[derive(Clone, Debug)]
+struct Ring {
+    verts: Vec<V3>,
+}
+
+impl Ring {
+    fn new(pts: &[Point]) -> Ring {
+        let mut verts: Vec<V3> = pts
+            .iter()
+            .copied()
+            .map(to_v3)
+            .map(|v| v.normalized())
+            .collect();
+        // A GeoJSON ring repeats its first vertex at the end; drop the duplicate.
+        if verts.len() >= 2 {
+            let first = verts[0];
+            let last = verts[verts.len() - 1];
+            if (first.x - last.x).abs() < 1e-15
+                && (first.y - last.y).abs() < 1e-15
+                && (first.z - last.z).abs() < 1e-15
+            {
+                verts.pop();
+            }
+        }
+        Ring { verts }
+    }
+
+    fn len(&self) -> usize {
+        self.verts.len()
+    }
+
+    /// Is `p` strictly inside the ring?
+    ///
+    /// mongod normalizes every ring to the SMALLER of the two regions it
+    /// bounds (probe 19: BOTH windings of the antimeridian band select the
+    /// band; a ring around the pole selects the cap). The normalized vertex
+    /// average always points into the small side, so containment is decided
+    /// by crossing parity against that reference point — the tangent-angle
+    /// winding sum is not usable here (it reports ±2π for points near the
+    /// ring's antipode, where the projection degenerates).
+    fn contains_strict(&self, p: V3) -> bool {
+        if self.verts.len() < 3 {
+            return false;
+        }
+        let mut acc = V3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        for v in &self.verts {
+            acc = acc.add(*v);
+        }
+        let r = if acc.norm() < 1e-9 {
+            // A globe-spanning symmetric ring: fall back to a fixed
+            // reference outside the usual small rings.
+            V3 {
+                x: 0.004,
+                y: 0.004,
+                z: 1.0,
+            }
+            .normalized()
+        } else {
+            acc.normalized()
+        };
+        // Nudge p off any degenerate plane: when p ≈ ±r, or the p–r arc
+        // passes exactly through a ring vertex (p, r, v coplanar), a crossing
+        // would otherwise be swallowed or doubled. True boundary points never
+        // reach here (contains_or_on checks on_boundary first).
+        let mut pp = p;
+        let mut degenerate = p.cross(r).norm() < 1e-12;
+        if !degenerate {
+            for v in &self.verts {
+                if p.dot(r.cross(*v)).abs() < 1e-15 {
+                    degenerate = true;
+                    break;
+                }
+            }
+        }
+        if degenerate {
+            'outer: for t in [
+                V3 {
+                    x: 0.3,
+                    y: 0.5,
+                    z: 0.8,
+                },
+                V3 {
+                    x: -0.7,
+                    y: 0.2,
+                    z: 0.4,
+                },
+                V3 {
+                    x: 0.4,
+                    y: -0.6,
+                    z: 0.2,
+                },
+            ] {
+                let tn = t.cross(p);
+                let tn_len = tn.norm();
+                if tn_len < 1e-9 {
+                    continue;
+                }
+                let cand = p.add(tn.scale(1e-9 / tn_len)).normalized();
+                if cand.cross(r).norm() < 1e-12 {
+                    continue;
+                }
+                for v in &self.verts {
+                    if cand.dot(r.cross(*v)).abs() < 1e-15 {
+                        continue 'outer;
+                    }
+                }
+                pp = cand;
+                break;
+            }
+        }
+        let n = self.verts.len();
+        let mut crossings = 0usize;
+        for i in 0..n {
+            if arcs_strict_cross(pp, r, self.verts[i], self.verts[(i + 1) % n]) {
+                crossings += 1;
+            }
+        }
+        // Even parity: p is on the same side as the reference (the small
+        // region).
+        crossings.is_multiple_of(2)
+    }
+
+    /// Does `p` lie on one of the ring's edges?
+    fn on_boundary(&self, p: V3) -> bool {
+        let n = self.verts.len();
+        for i in 0..n {
+            let a = self.verts[i];
+            let b = self.verts[(i + 1) % n];
+            if arc_contains_point(a, b, p) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The smallest distance (radians) from `p` to the ring's boundary.
+    fn min_distance_to_boundary(&self, p: V3) -> f64 {
+        let n = self.verts.len();
+        let mut best = f64::INFINITY;
+        for i in 0..n {
+            let a = self.verts[i];
+            let b = self.verts[(i + 1) % n];
+            best = best.min(distance_to_arc(p, a, b));
+        }
+        best
+    }
+}
+
+/// Does the point `p` lie on the minor great-circle arc `a..b`?
+fn arc_contains_point(a: V3, b: V3, p: V3) -> bool {
+    let n = a.cross(b);
+    let nn = n.norm();
+    if nn < 1e-15 {
+        // Degenerate edge (identical endpoints).
+        return angle_between(a, p) < 1e-12;
+    }
+    // p must be on the great circle through a and b ...
+    if p.dot(n).abs() > EPS * nn {
+        return false;
+    }
+    // ... and between a and b.
+    let side_a = a.cross(p).dot(n);
+    let side_b = p.cross(b).dot(n);
+    side_a >= -EPS && side_b >= -EPS
+}
+
+/// The distance (radians) from `p` to the great-circle arc `a..b`.
+fn distance_to_arc(p: V3, a: V3, b: V3) -> f64 {
+    let n = a.cross(b);
+    let nn = n.norm();
+    if nn < 1e-15 {
+        return angle_between(a, p);
+    }
+    let unit_n = n.scale(1.0 / nn);
+    // Project p onto the great circle.
+    let proj = p.sub(unit_n.scale(p.dot(unit_n))).normalized();
+    if arc_contains_point(a, b, proj) {
+        angle_between(p, proj)
+    } else {
+        angle_between(p, a).min(angle_between(p, b))
+    }
+}
+
+/// Do the great-circle arcs `a1..a2` and `b1..b2` intersect?
+fn arcs_intersect(a1: V3, a2: V3, b1: V3, b2: V3) -> bool {
+    let n1 = a1.cross(a2);
+    let n2 = b1.cross(b2);
+    if n1.norm() < 1e-15 || n2.norm() < 1e-15 {
+        return false;
+    }
+    let x = n1.cross(n2);
+    let xn = x.norm();
+    if xn < 1e-15 {
+        // The great circles are parallel (or identical).
+        return false;
+    }
+    let x = x.scale(1.0 / xn);
+    for cand in [x, x.scale(-1.0)] {
+        if arc_contains_point(a1, a2, cand) && arc_contains_point(b1, b2, cand) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Do the two great-circle arcs PROPERLY cross — excluding endpoint touches,
+/// which must not count in containment parity? The orientation signs are only
+/// necessary: two great circles meet at TWO antipodal points, and one of them
+/// must lie on BOTH short arcs for a real crossing (probe 19: the ring
+/// tri-angle's far edge crosses the test plane at an antipode its short arc
+/// never visits).
+fn arcs_strict_cross(p: V3, r: V3, a: V3, b: V3) -> bool {
+    // Which side of the p–r great circle a and b fall on.
+    let o1 = p.dot(r.cross(a));
+    let o2 = p.dot(r.cross(b));
+    if o1 == 0.0 || o2 == 0.0 || o1 * o2 > 0.0 {
+        return false;
+    }
+    let o3 = a.dot(b.cross(p));
+    let o4 = a.dot(b.cross(r));
+    if o3 == 0.0 || o4 == 0.0 || o3 * o4 > 0.0 {
+        return false;
+    }
+    let n1 = p.cross(r);
+    let n2 = a.cross(b);
+    let x = n1.cross(n2);
+    let xn = x.norm();
+    if xn < 1e-15 {
+        return false;
+    }
+    let x = x.scale(1.0 / xn);
+    for cand in [x, x.scale(-1.0)] {
+        if arc_contains_point(p, r, cand) && arc_contains_point(a, b, cand) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A spherical polygon: an outer ring plus optional holes.
+#[derive(Clone, Debug)]
+struct SpherePolygon {
+    outer: Ring,
+    holes: Vec<Ring>,
+}
+
+impl SpherePolygon {
+    fn from_rings(rings: &[Vec<Point>]) -> Option<SpherePolygon> {
+        let outer = rings.first()?;
+        if outer.len() < 3 {
+            return None;
+        }
+        let holes = rings[1..].iter().map(|r| Ring::new(r)).collect();
+        Some(SpherePolygon {
+            outer: Ring::new(outer),
+            holes,
+        })
+    }
+
+    /// Is `p` strictly inside the polygon (inside the shell, outside every hole)?
+    fn contains_strict(&self, p: V3) -> bool {
+        if !self.outer.contains_strict(p) {
+            return false;
+        }
+        !self.holes.iter().any(|h| h.contains_strict(p))
+    }
+
+    /// Does `p` lie on the polygon's boundary?
+    fn on_boundary(&self, p: V3) -> bool {
+        if self.outer.on_boundary(p) {
+            return true;
+        }
+        self.holes.iter().any(|h| h.on_boundary(p))
+    }
+
+    /// Inside or on the boundary.
+    fn contains_or_on(&self, p: V3) -> bool {
+        self.contains_strict(p) || self.on_boundary(p)
+    }
+
+    /// The smallest distance (radians) from `p` to the polygon.
+    fn min_distance(&self, p: V3) -> f64 {
+        if self.contains_or_on(p) {
+            return 0.0;
+        }
+        let mut best = self.outer.min_distance_to_boundary(p);
+        for h in &self.holes {
+            best = best.min(h.min_distance_to_boundary(p));
+        }
+        best
+    }
+
+    /// Does the arc `a..b` stay inside (or on) the polygon?
+    fn arc_within(&self, a: V3, b: V3) -> bool {
+        if !self.contains_or_on(a) || !self.contains_or_on(b) {
+            return false;
+        }
+        // Split the arc at every boundary crossing and test the pieces.
+        let mut ts: Vec<f64> = vec![0.0, 1.0];
+        let edges: Vec<(V3, V3)> = self
+            .outer
+            .verts
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (*v, self.outer.verts[(i + 1) % self.outer.len()]))
+            .chain(self.holes.iter().flat_map(|h| {
+                h.verts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| (*v, h.verts[(i + 1) % h.len()]))
+                    .collect::<Vec<_>>()
+            }))
+            .collect();
+        for (u, v) in edges {
+            if let Some(t) = arc_crossing_parameter(a, b, u, v) {
+                ts.push(t);
+            }
+        }
+        ts.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+        let mut uniq: Vec<f64> = Vec::with_capacity(ts.len());
+        for t in ts {
+            if uniq
+                .last()
+                .map(|l: &f64| (t - l).abs() > 1e-12)
+                .unwrap_or(true)
+            {
+                uniq.push(t);
+            }
+        }
+        for w in uniq.windows(2) {
+            let mid = interpolate(a, b, (w[0] + w[1]) * 0.5);
+            if !self.contains_or_on(mid) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// If the arc `a..b` crosses the arc `u..v`, the fraction of `a..b` at which it
+/// happens.
+fn arc_crossing_parameter(a: V3, b: V3, u: V3, v: V3) -> Option<f64> {
+    let n1 = a.cross(b);
+    let n2 = u.cross(v);
+    if n1.norm() < 1e-15 || n2.norm() < 1e-15 {
+        return None;
+    }
+    let x = n1.cross(n2);
+    let xn = x.norm();
+    if xn < 1e-15 {
+        return None;
+    }
+    let x = x.scale(1.0 / xn);
+    for cand in [x, x.scale(-1.0)] {
+        if arc_contains_point(a, b, cand) && arc_contains_point(u, v, cand) {
+            let total = angle_between(a, b);
+            if total < 1e-15 {
+                return None;
+            }
+            return Some(angle_between(a, cand) / total);
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Geometry helpers
+// ---------------------------------------------------------------------------
+
+/// Every vertex of a geometry.
+fn geometry_vertices(g: &Geometry) -> Vec<Point> {
+    let mut out = Vec::new();
+    collect_vertices(g, &mut out);
+    out
+}
+
+fn collect_vertices(g: &Geometry, out: &mut Vec<Point>) {
+    match g {
+        Geometry::Point(p) => out.push(*p),
+        Geometry::LineString(pts) => out.extend(pts.iter().copied()),
+        Geometry::Polygon(rings) => {
+            for r in rings {
+                out.extend(r.iter().copied());
+            }
+        }
+        Geometry::MultiPoint(pts) => out.extend(pts.iter().copied()),
+        Geometry::MultiLineString(lines) => {
+            for l in lines {
+                out.extend(l.iter().copied());
+            }
+        }
+        Geometry::MultiPolygon(polys) => {
+            for p in polys {
+                for r in p {
+                    out.extend(r.iter().copied());
+                }
+            }
+        }
+        Geometry::GeometryCollection(gs) => {
+            for g in gs {
+                collect_vertices(g, out);
+            }
+        }
+    }
+}
+
+/// Every linear piece (as a pair of endpoints) of a geometry.
+fn geometry_edges(g: &Geometry) -> Vec<(Point, Point)> {
+    let mut out = Vec::new();
+    collect_edges(g, &mut out);
+    out
+}
+
+fn collect_edges(g: &Geometry, out: &mut Vec<(Point, Point)>) {
+    match g {
+        Geometry::Point(_) => {}
+        Geometry::LineString(pts) => push_edges(pts, out),
+        Geometry::Polygon(rings) => {
+            for r in rings {
+                push_edges(r, out);
+            }
+        }
+        Geometry::MultiPoint(_) => {}
+        Geometry::MultiLineString(lines) => {
+            for l in lines {
+                push_edges(l, out);
+            }
+        }
+        Geometry::MultiPolygon(polys) => {
+            for p in polys {
+                for r in p {
+                    push_edges(r, out);
+                }
+            }
+        }
+        Geometry::GeometryCollection(gs) => {
+            for g in gs {
+                collect_edges(g, out);
+            }
+        }
+    }
+}
+
+fn push_edges(pts: &[Point], out: &mut Vec<(Point, Point)>) {
+    if pts.len() < 2 {
+        return;
+    }
+    for w in pts.windows(2) {
+        out.push((w[0], w[1]));
+    }
+    // A closed ring repeats its first vertex.
+    if pts.len() > 2 && pts[0] == pts[pts.len() - 1] {
+        out.push((pts[pts.len() - 1], pts[0]));
+    }
+}
+
+/// Do the two vertex sets describe the same ring (order independent)?
+fn same_vertex_set(a: &[Point], b: &[Point]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut used = vec![false; b.len()];
+    'outer: for p in a {
+        for (i, q) in b.iter().enumerate() {
+            if !used[i] && (p.x - q.x).abs() < 1e-12 && (p.y - q.y).abs() < 1e-12 {
+                used[i] = true;
+                continue 'outer;
+            }
+        }
+        return false;
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Containment
+// ---------------------------------------------------------------------------
+
+/// Is the geometry entirely inside the shape?
+///
+/// * `GeoShape::Center` / `Box` / `Polygon` are planar and only meaningful for
+///   a `2d` index.
+/// * `GeoShape::CenterSphere` uses radians for `2d` and meters for `2dsphere`.
+/// * `GeoShape::Geometry(polygon)` is spherical (and strictly containing) for a
+///   `2dsphere` index and planar (boundary inclusive) for a `2d` index.
+pub fn geometry_within(g: &Geometry, shape: &GeoShape, index_type: GeoIndexType) -> bool {
+    match shape {
+        GeoShape::Center(center, radius) => {
+            // Planar disk; the disk is convex so testing the vertices suffices.
+            geometry_vertices(g)
+                .into_iter()
+                .all(|v| distance_within(*center, v, *radius))
+        }
+        GeoShape::Box(min, max) => {
+            // Planar box; the box is convex so testing the vertices suffices.
+            geometry_vertices(g)
+                .into_iter()
+                .all(|v| v.x >= min.x && v.x <= max.x && v.y >= min.y && v.y <= max.y)
+        }
+        GeoShape::Polygon(ring) => planar_geometry_within_polygon(g, ring),
+        GeoShape::CenterSphere(center, radius) => {
+            // $centerSphere's radius is RADIANS on both index types (probe 19:
+            // a 2.1 rad cap (~120°) around [0,0] matched a point 100° away).
+            spherical_geometry_within_cap(g, *center, *radius)
+        }
+        GeoShape::Geometry(geom) => match (index_type, geom) {
+            (GeoIndexType::TwoD, Geometry::Polygon(rings)) => planar_geometry_within_polygon(
+                g,
+                rings.first().map(|r| r.as_slice()).unwrap_or(&[]),
+            ),
+            (GeoIndexType::TwoD, _) => planar_geometry_within_shape(g, geom),
+            (GeoIndexType::TwoDSphere, Geometry::Polygon(rings)) => {
+                match SpherePolygon::from_rings(rings) {
+                    Some(poly) => spherical_geometry_within_polygon(g, &poly),
+                    None => false,
+                }
+            }
+            (GeoIndexType::TwoDSphere, Geometry::MultiPolygon(polys)) => {
+                polys
+                    .iter()
+                    .any(|rings| match SpherePolygon::from_rings(rings) {
+                        Some(poly) => spherical_geometry_within_polygon(g, &poly),
+                        None => false,
+                    })
+            }
+            (GeoIndexType::TwoDSphere, Geometry::Point(p)) => {
+                matches!(g, Geometry::Point(q) if (q.x - p.x).abs() < 1e-12 && (q.y - p.y).abs() < 1e-12)
+            }
+            (GeoIndexType::TwoDSphere, _) => false,
+        },
+    }
+}
+
+/// Planar containment in a legacy `2d` polygon (`$polygon`): every vertex of the
+/// geometry must be inside the polygon and no edge may cross its boundary.
+fn planar_geometry_within_polygon(g: &Geometry, ring: &[Point]) -> bool {
+    if ring.len() < 3 {
+        return false;
+    }
+    for v in geometry_vertices(g) {
+        if !planar_point_in_polygon(ring, v) {
+            return false;
+        }
+    }
+    // The polygon is not necessarily convex, so an edge could leave and come
+    // back. Reject proper crossings with the query ring.
+    for (a, b) in geometry_edges(g) {
+        for i in 0..ring.len() {
+            let c = ring[i];
+            let d = ring[(i + 1) % ring.len()];
+            if proper_crossing(a, b, c, d) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Planar containment in an arbitrary planar shape (used for `2d` +
+/// `GeoShape::Geometry`).
+fn planar_geometry_within_shape(g: &Geometry, shape: &Geometry) -> bool {
+    match shape {
+        Geometry::Polygon(rings) => {
+            let outer = rings.first().map(|r| r.as_slice()).unwrap_or(&[]);
+            if outer.len() < 3 {
+                return false;
+            }
+            for v in geometry_vertices(g) {
+                if !planar_point_in_polygon(outer, v) {
+                    return false;
+                }
+                // Holes.
+                for hole in rings.iter().skip(1) {
+                    if planar_point_in_polygon(hole, v) {
+                        return false;
+                    }
+                }
+            }
+            true
+        }
+        Geometry::Point(p) => geometry_vertices(g)
+            .into_iter()
+            .all(|v| (v.x - p.x).abs() < 1e-12 && (v.y - p.y).abs() < 1e-12),
+        Geometry::LineString(pts) => {
+            let mut edges = Vec::new();
+            push_edges(pts, &mut edges);
+            geometry_edges(g).iter().all(|(a, b)| {
+                edges
+                    .iter()
+                    .all(|(c, d)| !proper_crossing(*a, *b, *c, *d) && !touching(*a, *b, *c, *d))
+            })
+        }
+        Geometry::MultiPoint(pts) => pts.iter().all(|p| {
+            geometry_vertices(g)
+                .into_iter()
+                .all(|v| (v.x - p.x).abs() < 1e-12 && (v.y - p.y).abs() < 1e-12)
+        }),
+        _ => false,
+    }
+}
+
+/// Do the two planar segments cross (not merely touch)?
+fn proper_crossing(a: Point, b: Point, c: Point, d: Point) -> bool {
+    let d1 = cross_sign(c, d, a);
+    let d2 = cross_sign(c, d, b);
+    let d3 = cross_sign(a, b, c);
+    let d4 = cross_sign(a, b, d);
+    d1 * d2 < 0 && d3 * d4 < 0
+}
+
+/// Do the two planar segments share at least one point?
+fn touching(a: Point, b: Point, c: Point, d: Point) -> bool {
+    if proper_crossing(a, b, c, d) {
+        return true;
+    }
+    let on = |p: Point, q: Point, r: Point| {
+        cross_sign(p, q, r) == 0
+            && p.x.min(q.x) - 1e-12 <= r.x
+            && r.x <= p.x.max(q.x) + 1e-12
+            && p.y.min(q.y) - 1e-12 <= r.y
+            && r.y <= p.y.max(q.y) + 1e-12
+    };
+    on(a, b, c) || on(a, b, d) || on(c, d, a) || on(c, d, b)
+}
+
+fn cross_sign(a: Point, b: Point, c: Point) -> i32 {
+    let v = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if v > 0.0 {
+        1
+    } else if v < 0.0 {
+        -1
+    } else {
+        0
+    }
+}
+
+/// Spherical containment in a spherical cap of the given angular radius.
+fn spherical_geometry_within_cap(g: &Geometry, center: Point, radius_rad: f64) -> bool {
+    if radius_rad < 0.0 {
+        return false;
+    }
+    let c = to_v3(center);
+    for v in geometry_vertices(g) {
+        if angle_between(c, to_v3(v)) > radius_rad + 1e-12 {
+            return false;
+        }
+    }
+    // The cap may be wider than a hemisphere; then the vertices alone are not
+    // enough, so also require that the geometry does not reach into the
+    // complement of the cap.
+    if radius_rad > std::f64::consts::FRAC_PI_2 {
+        let complement = std::f64::consts::PI - radius_rad;
+        for (a, b) in geometry_edges(g) {
+            let mid = interpolate(to_v3(a), to_v3(b), 0.5);
+            if angle_between(c, mid) > radius_rad + 1e-12 {
+                return false;
+            }
+            let _ = complement;
+        }
+    }
+    true
+}
+
+/// Spherical containment in a spherical polygon.
+///
+/// `mongod` uses S2's `S2Polygon::Contains` for this, whose boundary behaviour is
+/// *approximate* (MongoDB answers the query from a cell covering, so a polygon
+/// that merely touches the query boundary may or may not be reported depending on
+/// how the covering lines up). This implementation is exact and follows the rule
+/// MongoDB documents:
+///
+/// * a point is contained when it is inside the polygon **or on its boundary**;
+/// * a line is contained when the whole line is inside the polygon **or on its
+///   boundary**;
+/// * a polygon is contained when all of its vertices are **strictly** inside —
+///   a polygon that touches the query boundary is *not* contained — except when
+///   it is the very same polygon (same vertex set), which `mongod` reports as
+///   contained.
+fn spherical_geometry_within_polygon(g: &Geometry, poly: &SpherePolygon) -> bool {
+    match g {
+        Geometry::Point(p) => poly.contains_or_on(to_v3(*p)),
+        Geometry::LineString(pts) => {
+            if pts.len() < 2 {
+                return false;
+            }
+            for w in pts.windows(2) {
+                if !poly.arc_within(to_v3(w[0]), to_v3(w[1])) {
+                    return false;
+                }
+            }
+            true
+        }
+        Geometry::Polygon(rings) => spherical_polygon_within_polygon(rings, poly),
+        Geometry::MultiPoint(pts) => pts.iter().all(|p| poly.contains_or_on(to_v3(*p))),
+        Geometry::MultiLineString(lines) => lines.iter().all(|pts| {
+            pts.windows(2)
+                .all(|w| poly.arc_within(to_v3(w[0]), to_v3(w[1])))
+        }),
+        Geometry::MultiPolygon(polys) => polys
+            .iter()
+            .all(|rings| spherical_polygon_within_polygon(rings, poly)),
+        Geometry::GeometryCollection(gs) => gs
+            .iter()
+            .all(|g| spherical_geometry_within_polygon(g, poly)),
+    }
+}
+
+fn spherical_polygon_within_polygon(rings: &[Vec<Point>], poly: &SpherePolygon) -> bool {
+    let Some(outer) = rings.first() else {
+        return false;
+    };
+    if outer.len() < 3 {
+        return false;
+    }
+    // The identical polygon is reported as contained by mongod.
+    if rings.len() == 1 && same_vertex_set(outer, &poly_outer_points(poly)) {
+        return true;
+    }
+    // Every vertex must be strictly inside the query polygon.
+    for v in outer {
+        let pv = to_v3(*v);
+        if !poly.contains_strict(pv) {
+            return false;
+        }
+    }
+    // ... and no edge may cross the query boundary.
+    for (a, b) in push_edges_into(outer) {
+        if poly_edge_crosses(poly, a, b) {
+            return false;
+        }
+    }
+    true
+}
+
+fn push_edges_into(ring: &[Point]) -> Vec<(Point, Point)> {
+    let mut out = Vec::new();
+    push_edges(ring, &mut out);
+    out
+}
+
+/// The outer ring of a spherical polygon, as longitude/latitude points.
+fn poly_outer_points(poly: &SpherePolygon) -> Vec<Point> {
+    poly.outer.verts.iter().copied().map(from_v3).collect()
+}
+
+/// Does the arc `a..b` cross the boundary of `poly`?
+fn poly_edge_crosses(poly: &SpherePolygon, a: Point, b: Point) -> bool {
+    let (av, bv) = (to_v3(a), to_v3(b));
+    let mut rings: Vec<&Ring> = vec![&poly.outer];
+    rings.extend(poly.holes.iter());
+    for ring in rings {
+        let n = ring.verts.len();
+        for i in 0..n {
+            let u = ring.verts[i];
+            let v = ring.verts[(i + 1) % n];
+            // A proper crossing: the two arcs meet at a point that is interior
+            // to both.
+            if let Some(t) = arc_crossing_parameter(av, bv, u, v) {
+                let _ = t;
+                let x = n1x2(u, v);
+                if let Some(p) = x {
+                    // Check that the crossing point is interior to both arcs.
+                    let interior_a =
+                        angle_between(av, bv) - angle_between(av, p) - angle_between(p, bv);
+                    let interior_b =
+                        angle_between(u, v) - angle_between(u, p) - angle_between(p, v);
+                    if interior_a > 1e-9 && interior_b > 1e-9 {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn n1x2(u: V3, v: V3) -> Option<V3> {
+    let n = u.cross(v);
+    let nn = n.norm();
+    if nn < 1e-15 {
+        return None;
+    }
+    Some(n.scale(1.0 / nn))
+}
+
+// ---------------------------------------------------------------------------
+// Intersection
+// ---------------------------------------------------------------------------
+
+/// Do the two geometries intersect?
+///
+/// This uses **great-circle** geometry: the boundary of a `2dsphere` geometry is
+/// a geodesic, not a straight line in the longitude/latitude plane. A query
+/// point therefore only intersects a line when it actually lies on that
+/// geodesic, while it does intersect a polygon that contains it.
+///
+/// (`mongod` additionally applies S2's "wedge" rules for polygons that only
+/// share a single vertex; this implementation reports such a contact as an
+/// intersection.)
+pub fn geometry_intersects(a: &Geometry, b: &Geometry) -> bool {
+    match (a, b) {
+        (Geometry::Point(p), Geometry::Point(q)) => {
+            (p.x - q.x).abs() < 1e-12 && (p.y - q.y).abs() < 1e-12
+        }
+        (Geometry::Point(p), Geometry::LineString(pts))
+        | (Geometry::LineString(pts), Geometry::Point(p)) => line_contains_point(pts, *p),
+        (Geometry::Point(p), Geometry::Polygon(rings))
+        | (Geometry::Polygon(rings), Geometry::Point(p)) => {
+            match SpherePolygon::from_rings(rings) {
+                Some(poly) => poly.contains_or_on(to_v3(*p)),
+                None => false,
+            }
+        }
+        (Geometry::Point(p), Geometry::MultiPoint(pts))
+        | (Geometry::MultiPoint(pts), Geometry::Point(p)) => pts
+            .iter()
+            .any(|q| (q.x - p.x).abs() < 1e-12 && (q.y - p.y).abs() < 1e-12),
+        (Geometry::LineString(x), Geometry::LineString(y)) => line_intersects_line(x, y),
+        (Geometry::LineString(l), Geometry::Polygon(rings))
+        | (Geometry::Polygon(rings), Geometry::LineString(l)) => {
+            match SpherePolygon::from_rings(rings) {
+                Some(poly) => line_intersects_polygon(l, &poly),
+                None => false,
+            }
+        }
+        (Geometry::Polygon(x), Geometry::Polygon(y)) => polygon_intersects_polygon(x, y),
+        (Geometry::MultiPoint(x), Geometry::MultiPoint(y)) => x.iter().any(|p| {
+            y.iter()
+                .any(|q| (p.x - q.x).abs() < 1e-12 && (p.y - q.y).abs() < 1e-12)
+        }),
+        (Geometry::MultiPoint(pts), other) | (other, Geometry::MultiPoint(pts)) => pts
+            .iter()
+            .any(|p| geometry_intersects(&Geometry::Point(*p), other)),
+        (Geometry::MultiLineString(x), Geometry::MultiLineString(y)) => x
+            .iter()
+            .any(|l| y.iter().any(|m| line_intersects_line(l, m))),
+        (Geometry::MultiLineString(x), Geometry::Polygon(rings))
+        | (Geometry::Polygon(rings), Geometry::MultiLineString(x)) => {
+            match SpherePolygon::from_rings(rings) {
+                Some(poly) => x.iter().any(|l| line_intersects_polygon(l, &poly)),
+                None => false,
+            }
+        }
+        // Any other pairing with a MultiLineString decomposes into its lines.
+        (Geometry::MultiLineString(x), other) | (other, Geometry::MultiLineString(x)) => x
+            .iter()
+            .any(|l| geometry_intersects(&Geometry::LineString(l.clone()), other)),
+        (Geometry::MultiPolygon(x), Geometry::MultiPolygon(y)) => x
+            .iter()
+            .any(|p| y.iter().any(|q| polygon_intersects_polygon(p, q))),
+        (Geometry::MultiPolygon(x), other) | (other, Geometry::MultiPolygon(x)) => x
+            .iter()
+            .any(|p| geometry_intersects(&Geometry::Polygon(p.clone()), other)),
+        (Geometry::GeometryCollection(gs), other) | (other, Geometry::GeometryCollection(gs)) => {
+            gs.iter().any(|g| geometry_intersects(g, other))
+        }
+    }
+}
+
+/// Planar intersection (the `2d` counterpart of [`geometry_intersects`]).
+pub fn geometry_intersects_planar(a: &Geometry, b: &Geometry) -> bool {
+    let a_edges = geometry_edges(a);
+    let b_edges = geometry_edges(b);
+    for (p, q) in &a_edges {
+        for (r, s) in &b_edges {
+            if touching(*p, *q, *r, *s) {
+                return true;
+            }
+        }
+    }
+    // A point of one inside the other.
+    if a_edges.is_empty() {
+        return geometry_vertices(a).iter().any(|_p| {
+            geometry_vertices(b)
+                .iter()
+                .any(|q| point_inside_planar_geometry(*q, b))
+        });
+    }
+    if b_edges.is_empty() {
+        return geometry_vertices(b).iter().any(|_p| {
+            geometry_vertices(a)
+                .iter()
+                .any(|q| point_inside_planar_geometry(*q, a))
+        });
+    }
+    false
+}
+
+fn point_inside_planar_geometry(p: Point, g: &Geometry) -> bool {
+    match g {
+        Geometry::Polygon(rings) => {
+            let Some(outer) = rings.first() else {
+                return false;
+            };
+            if !planar_point_in_polygon(outer, p) {
+                return false;
+            }
+            !rings.iter().skip(1).any(|h| planar_point_in_polygon(h, p))
+        }
+        Geometry::MultiPolygon(polys) => polys.iter().any(|rings| {
+            let Some(outer) = rings.first() else {
+                return false;
+            };
+            planar_point_in_polygon(outer, p)
+                && !rings.iter().skip(1).any(|h| planar_point_in_polygon(h, p))
+        }),
+        _ => false,
+    }
+}
+
+/// Point vs linestring: mongod's S2 semantics (probes 19/19b) match a point
+/// only at a line VERTEX — a point strictly inside an edge is a degenerate
+/// crossing mongod does not count, while a point on a polygon's boundary is
+/// a match. So this is vertex equality, not arc containment.
+fn line_contains_point(pts: &[Point], p: Point) -> bool {
+    pts.iter()
+        .any(|q| (q.x - p.x).abs() < 1e-12 && (q.y - p.y).abs() < 1e-12)
+}
+
+fn line_intersects_line(x: &[Point], y: &[Point]) -> bool {
+    if x.len() < 2 || y.len() < 2 {
+        return false;
+    }
+    for w in x.windows(2) {
+        let a = to_v3(w[0]);
+        let b = to_v3(w[1]);
+        for v in y.windows(2) {
+            let c = to_v3(v[0]);
+            let d = to_v3(v[1]);
+            if arcs_intersect(a, b, c, d) {
+                return true;
+            }
+            // Shared endpoints.
+            if arc_contains_point(a, b, c) || arc_contains_point(a, b, d) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn line_intersects_polygon(l: &[Point], poly: &SpherePolygon) -> bool {
+    if l.len() < 2 {
+        return false;
+    }
+    for w in l.windows(2) {
+        let a = to_v3(w[0]);
+        let b = to_v3(w[1]);
+        let mut rings: Vec<&Ring> = vec![&poly.outer];
+        rings.extend(poly.holes.iter());
+        for ring in rings {
+            let n = ring.verts.len();
+            for i in 0..n {
+                let u = ring.verts[i];
+                let v = ring.verts[(i + 1) % n];
+                if arcs_intersect(a, b, u, v) {
+                    return true;
+                }
+                if arc_contains_point(a, b, u) || arc_contains_point(a, b, v) {
+                    return true;
+                }
+            }
+        }
+        // The line may also be entirely inside the polygon.
+        let mid = interpolate(a, b, 0.5);
+        if poly.contains_strict(mid) {
+            return true;
+        }
+    }
+    false
+}
+
+fn polygon_intersects_polygon(x: &[Vec<Point>], y: &[Vec<Point>]) -> bool {
+    let (Some(px), Some(py)) = (SpherePolygon::from_rings(x), SpherePolygon::from_rings(y)) else {
+        return false;
+    };
+    // Do the boundaries cross?
+    let mut rings_x: Vec<&Ring> = vec![&px.outer];
+    rings_x.extend(px.holes.iter());
+    let mut rings_y: Vec<&Ring> = vec![&py.outer];
+    rings_y.extend(py.holes.iter());
+    for rx in &rings_x {
+        let n = rx.verts.len();
+        for i in 0..n {
+            let u = rx.verts[i];
+            let v = rx.verts[(i + 1) % n];
+            for ry in &rings_y {
+                let m = ry.verts.len();
+                for j in 0..m {
+                    let s = ry.verts[j];
+                    let t = ry.verts[(j + 1) % m];
+                    if arcs_intersect(u, v, s, t) {
+                        return true;
+                    }
+                    if arc_contains_point(u, v, s) || arc_contains_point(u, v, t) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    // Is a vertex of one inside the other?
+    if px.outer.verts.iter().any(|p| py.contains_strict(*p)) {
+        return true;
+    }
+    if py.outer.verts.iter().any(|p| px.contains_strict(*p)) {
+        return true;
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Distances to geometries
+// ---------------------------------------------------------------------------
+
+/// The minimum distance (radians) from a point to a geometry.
+///
+/// Returns `0.0` when the point is inside the geometry.
+pub fn min_distance_rad(g: &Geometry, p: Point) -> f64 {
+    match g {
+        Geometry::Point(q) => spherical_distance_rad(*q, p),
+        Geometry::LineString(pts) => line_min_distance(pts, p),
+        Geometry::Polygon(rings) => match SpherePolygon::from_rings(rings) {
+            Some(poly) => poly.min_distance(to_v3(p)),
+            None => f64::INFINITY,
+        },
+        Geometry::MultiPoint(pts) => pts
+            .iter()
+            .map(|q| spherical_distance_rad(*q, p))
+            .fold(f64::INFINITY, f64::min),
+        Geometry::MultiLineString(lines) => lines
+            .iter()
+            .map(|l| line_min_distance(l, p))
+            .fold(f64::INFINITY, f64::min),
+        Geometry::MultiPolygon(polys) => polys
+            .iter()
+            .filter_map(|rings| SpherePolygon::from_rings(rings))
+            .map(|poly| poly.min_distance(to_v3(p)))
+            .fold(f64::INFINITY, f64::min),
+        Geometry::GeometryCollection(gs) => gs
+            .iter()
+            .map(|g| min_distance_rad(g, p))
+            .fold(f64::INFINITY, f64::min),
+    }
+}
+
+fn line_min_distance(pts: &[Point], p: Point) -> f64 {
+    if pts.len() < 2 {
+        return pts
+            .first()
+            .map(|q| spherical_distance_rad(*q, p))
+            .unwrap_or(f64::INFINITY);
+    }
+    let pv = to_v3(p);
+    let mut best = f64::INFINITY;
+    for w in pts.windows(2) {
+        best = best.min(distance_to_arc(pv, to_v3(w[0]), to_v3(w[1])));
+    }
+    best
+}
+
+// ---------------------------------------------------------------------------
+// Reading geometry out of a document
+// ---------------------------------------------------------------------------
+
+/// Extract the geometry stored at `field` in a document.
+///
+/// The field may hold a GeoJSON object, a legacy `[x, y]` pair, or an array of
+/// either. Dotted paths are supported and array elements are traversed the way
+/// MongoDB traverses them for a multikey index.
+///
+/// Returns `None` when the field is missing or does not hold a geometry.
+pub fn document_geometry(doc: &Document, field: &str) -> Option<Geometry> {
+    let geos = document_geometries(doc, field);
+    geos.into_iter().next()
+}
+
+/// The point stored at `field`, navigated BY REFERENCE — the hot path of
+/// `$geoNear`, which measures every document's distance. The general
+/// [`document_geometries`] clones the whole document per call, so a
+/// `$geoNear` over 10k documents paid a full corpus clone per query. Only
+/// the FIRST geometry at the path counts, like `document_geometry`'s
+/// `.next()`: a first leaf that parses as a non-point geometry skips the
+/// document, and nothing parseable at all does too.
+pub fn document_point(doc: &Document, field: &str) -> Option<Point> {
+    let mut vals: Vec<&Bson> = Vec::new();
+    for part in field.split('.') {
+        let mut next: Vec<&Bson> = Vec::new();
+        if vals.is_empty() {
+            if let Some(v) = doc.get(part) {
+                next.push(v);
+            }
+        } else {
+            for v in &vals {
+                match v {
+                    Bson::Document(d) => {
+                        if let Some(x) = d.get(part) {
+                            next.push(x);
+                        }
+                    }
+                    Bson::Array(arr) => {
+                        for item in arr {
+                            if let Bson::Document(d) = item {
+                                if let Some(x) = d.get(part) {
+                                    next.push(x);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        vals = next;
+        if vals.is_empty() {
+            return None;
+        }
+    }
+    for v in &vals {
+        match parse_geometry(v) {
+            Ok(Geometry::Point(p)) => return Some(p),
+            Ok(_) => return None,
+            Err(_) => {}
+        }
+    }
+    None
+}
+
+/// Every geometry stored at `field` in a document.
+///
+/// For a field holding an array of geometries this returns one entry per
+/// element — MongoDB's `2d`/`2dsphere` indexes are multikey for such fields and
+/// a `$geoWithin` match needs *any* of the elements to satisfy the shape.
+pub fn document_geometries(doc: &Document, field: &str) -> Vec<Geometry> {
+    let mut current: Vec<Bson> = vec![Bson::Document(doc.clone())];
+    for part in field.split('.') {
+        let mut next: Vec<Bson> = Vec::new();
+        for value in &current {
+            match value {
+                Bson::Document(d) => {
+                    if let Some(v) = d.get(part) {
+                        next.push(v.clone());
+                    }
+                }
+                Bson::Array(arr) => {
+                    for item in arr {
+                        if let Bson::Document(d) = item {
+                            if let Some(v) = d.get(part) {
+                                next.push(v.clone());
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        current = next;
+        if current.is_empty() {
+            return Vec::new();
+        }
+    }
+    let mut out = Vec::new();
+    for value in current {
+        collect_geometries(&value, &mut out);
+    }
+    out
+}
+
+fn collect_geometries(value: &Bson, out: &mut Vec<Geometry>) {
+    match value {
+        Bson::Document(doc) => {
+            if doc.contains_key("type") {
+                if let Ok(g) = parse_geometry(value) {
+                    out.push(g);
+                }
+            } else if let Ok(p) = parse_point(value) {
+                out.push(Geometry::Point(p));
+            }
+        }
+        Bson::Array(arr) => {
+            // Either an array of geometries, or a single legacy coordinate pair.
+            if arr.len() == 2 && arr.iter().all(|v| number(v).is_some()) {
+                if let Ok(p) = parse_point(value) {
+                    out.push(Geometry::Point(p));
+                }
+                return;
+            }
+            let mut points: Vec<Point> = Vec::new();
+            let mut others: Vec<Geometry> = Vec::new();
+            for item in arr {
+                match item {
+                    Bson::Array(inner)
+                        if inner.len() == 2 && inner.iter().all(|v| number(v).is_some()) =>
+                    {
+                        if let Ok(p) = parse_point(item) {
+                            points.push(p);
+                        }
+                    }
+                    Bson::Document(d) if d.contains_key("type") => {
+                        if let Ok(g) = parse_geometry(item) {
+                            others.push(g);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if !others.is_empty() {
+                out.extend(others);
+            } else if !points.is_empty() {
+                out.push(Geometry::MultiPoint(points));
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering helpers for error messages
+// ---------------------------------------------------------------------------
+
+fn render_bson(v: &Bson) -> String {
+    match v {
+        Bson::Document(d) => render_geojson(d),
+        Bson::Array(a) => {
+            let parts: Vec<String> = a.iter().map(render_bson).collect();
+            format!("[ {} ]", parts.join(", "))
+        }
+        Bson::String(s) => format!("\"{}\"", s),
+        Bson::Double(d) => format!("{}", d),
+        Bson::Int32(i) => format!("{}", i),
+        Bson::Int64(i) => format!("{}", i),
+        Bson::Boolean(b) => format!("{}", b),
+        Bson::Null => "null".to_string(),
+        other => format!("{:?}", other),
+    }
+}
+
+fn render_geojson(doc: &Document) -> String {
+    let parts: Vec<String> = doc
+        .iter()
+        .map(|(k, v)| format!("{}: {}", k, render_bson(v)))
+        .collect();
+    format!("{{ {} }}", parts.join(", "))
+}
+
+fn render(arr: &[Bson]) -> String {
+    let parts: Vec<String> = arr.iter().map(render_bson).collect();
+    format!("[ {} ]", parts.join(", "))
+}

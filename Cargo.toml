@@ -1,0 +1,64 @@
+[workspace]
+members = [
+    "crates/mgx-core",
+    "crates/mgx-protocol",
+    "crates/mgx-storage",
+    "crates/mgx-server",
+    "crates/mgx-cli",
+]
+resolver = "2"
+default-members = ["crates/mgx-cli"]
+
+[workspace.package]
+version = "0.1.0-beta.1"
+edition = "2021"
+rust-version = "1.91"
+license = "AGPL-3.0"
+homepage = "https://github.com/nhrbuilds/mgx"
+repository = "https://github.com/nhrbuilds/mgx"
+documentation = "https://docs.rs/mgx-core"
+keywords = ["database", "in-memory", "testing", "ephemeral", "agent"]
+categories = ["database", "command-line-utilities"]
+readme = "README.md"
+
+[workspace.dependencies]
+tokio = { version = "1.40", features = ["full"] }
+bson = { version = "2.11", features = ["chrono-0_4"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+bytes = "1.7"
+tokio-util = { version = "0.7", features = ["codec"] }
+im = "15.1"
+parking_lot = "0.12"
+regex = "1.11"
+fancy-regex = "0.14"
+rust-stemmers = "1"
+chrono-tz = "0.10"
+icu_collator = "2.3"
+icu_provider = { version = "2.3", features = ["sync"] }
+icu_locale = "2.3"
+rust_decimal = "1.36"
+unicode-normalization = "0.1"
+# Wire compression (OP_COMPRESSED): snappy and zlib are pure Rust; zstd
+# shells out to its C library at build time (cc required).
+snap = "1.1"
+flate2 = "1.0"
+zstd = "0.13"
+md-5 = "0.10"
+sha2 = "0.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+clap = { version = "4.5", features = ["derive", "env"] }
+crc32fast = "1.5"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1.0"
+async-trait = "0.1"
+futures = "0.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+# Panics must unwind, not abort: mgx hosts many agents in one process, and
+# isolation relies on a panicking request dying with its connection task
+# while every other agent's in-memory database keeps living. `abort` would
+# kill the whole process on the first malformed request.

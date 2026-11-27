@@ -1,0 +1,158 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            ext: tar.gz
+            asset_os: linux
+            asset_arch: x86_64
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            ext: tar.gz
+            asset_os: linux
+            asset_arch: aarch64
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            ext: tar.gz
+            asset_os: darwin
+            asset_arch: x86_64
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            ext: tar.gz
+            asset_os: darwin
+            asset_arch: aarch64
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: zip
+            asset_os: windows
+            asset_arch: x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install cross for static Linux builds
+        if: contains(matrix.target, 'unknown-linux-musl')
+        run: cargo install cross --locked --version 0.2.5
+      - name: Build static Linux release
+        if: contains(matrix.target, 'unknown-linux-musl')
+        run: cross build --release --locked --target ${{ matrix.target }} -p mgx-cli
+        env:
+          RUSTFLAGS: -C relocation-model=static -C target-feature=+crt-static -C link-arg=-static
+      - name: Build release
+        if: ${{ !contains(matrix.target, 'unknown-linux-musl') }}
+        run: cargo build --release --locked --target ${{ matrix.target }} -p mgx-cli
+      - name: Verify Linux binary has no dynamic dependencies
+        if: contains(matrix.target, 'unknown-linux-musl')
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="target/${{ matrix.target }}/release/mgx"
+          file "$binary"
+          if readelf -l "$binary" | grep -q ' INTERP '; then
+            echo "unexpected ELF interpreter in static Linux binary" >&2
+            exit 1
+          fi
+          if readelf -d "$binary" 2>/dev/null | grep -q ' (NEEDED) '; then
+            echo "unexpected dynamic library dependency in static Linux binary" >&2
+            exit 1
+          fi
+      - name: Package
+        if: matrix.ext == 'tar.gz'
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/mgx dist/
+          VER="${GITHUB_REF_NAME#v}"
+          ASSET="mgx-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
+          tar -czf "$ASSET" -C dist mgx
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$ASSET" > "$ASSET.sha256"
+          else
+            shasum -a 256 "$ASSET" > "$ASSET.sha256"
+          fi
+        shell: bash
+      - name: Package (Windows)
+        if: matrix.ext == 'zip'
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/mgx.exe dist/
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          $asset = "mgx-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
+          Compress-Archive -Path dist/mgx.exe -DestinationPath $asset
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $asset).Hash.ToLower()
+          "$hash  $asset" | Out-File -Encoding ascii "$asset.sha256"
+        shell: pwsh
+      - name: Verify tarball
+        if: matrix.ext == 'tar.gz'
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          ASSET="mgx-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c "$ASSET.sha256"
+          else
+            shasum -a 256 -c "$ASSET.sha256"
+          fi
+          mkdir -p smoke
+          tar -xzf "$ASSET" -C smoke
+          test -x smoke/mgx
+          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-musl" ]; then
+            ./smoke/mgx --version
+            ./smoke/mgx run --port 0 --no-socket > smoke/server.log 2>&1 &
+            server_pid=$!
+            cleanup() {
+              kill -TERM "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            }
+            trap cleanup EXIT
+            ready=0
+            for _ in $(seq 1 30); do
+              if grep -q '^ready' smoke/server.log; then
+                ready=1
+                break
+              fi
+              if ! kill -0 "$server_pid" 2>/dev/null; then
+                cat smoke/server.log
+                exit 1
+              fi
+              sleep 1
+            done
+            if [ "$ready" -ne 1 ]; then
+              cat smoke/server.log
+              exit 1
+            fi
+            grep -q 'TCP  mongodb://127.0.0.1:' smoke/server.log
+            kill -TERM "$server_pid"
+            wait "$server_pid"
+            trap - EXIT
+            grep -q 'mgx: shut down' smoke/server.log
+          fi
+        shell: bash
+      - name: Verify Windows archive
+        if: matrix.ext == 'zip'
+        run: |
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          $asset = "mgx-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
+          $expected = ((Get-Content "$asset.sha256") -split '\s+')[0]
+          $actual = (Get-FileHash -Algorithm SHA256 -Path $asset).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Checksum mismatch for $asset" }
+          Expand-Archive -Path $asset -DestinationPath smoke
+          & .\smoke\mgx.exe --version
+        shell: pwsh
+      - uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            mgx-*.${{ matrix.ext }}
+            mgx-*.${{ matrix.ext }}.sha256

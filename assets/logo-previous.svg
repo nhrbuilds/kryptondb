@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 504" role="img" aria-label="mgx">
+  <rect width="1200" height="504" rx="28" fill="#0B0F14"/>
+  <text x="600" y="62" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" fill="#8B98A5" letter-spacing="7">LOCAL · SEEDED · COPY-ON-WRITE</text>
+  <g fill="none" stroke-linecap="round">
+    <path d="M 530 176 H 586" stroke="#3DDC97" stroke-width="6"/>
+    <path d="M 586 176 C 628 176 628 124 670 124" stroke="#3DDC97" stroke-width="6"/>
+    <path d="M 586 176 H 670" stroke="#3DDC97" stroke-width="6"/>
+    <path d="M 586 176 C 628 176 628 228 670 228" stroke="#3DDC97" stroke-width="6"/>
+  </g>
+  <circle cx="518" cy="176" r="16" fill="#FF7A45"/>
+  <circle cx="682" cy="124" r="11" fill="#3DDC97"/>
+  <circle cx="682" cy="176" r="11" fill="#3DDC97"/>
+  <circle cx="682" cy="228" r="11" fill="#3DDC97"/>
+  <text x="600" y="382" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="200" font-weight="700" letter-spacing="-10" fill="#3DDC97">mgx</text>
+  <path d="M 388 416 H 812" stroke="#22303C" stroke-width="2"/>
+  <text x="600" y="458" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="16" fill="#FF7A45" letter-spacing="2">◉ SEED ONCE · BRANCH LOCALLY</text>
+</svg>
