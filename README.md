@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="assets/logo.png" alt="mgx" width="720" /></h1>
+<h1><img src="assets/banner.png" alt="mgx — local copy-on-write databases for tests, CI, and coding agents" width="100%" /></h1>
 
 ![CI](https://github.com/nhrbuilds/mgx/actions/workflows/ci.yml/badge.svg)
 ![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)

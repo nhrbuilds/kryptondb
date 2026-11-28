@@ -1,0 +1,9 @@
+{
+  "command": "mgx branch app agent-01 --ttl 30m",
+  "endpoint": "mongodb://127.0.0.1:27027",
+  "url": "mongodb://127.0.0.1:27027/agent-01",
+  "branch": "agent-01",
+  "seed": "app",
+  "branch_value": "\"draft\"",
+  "seed_value": "\"seed\""
+}
