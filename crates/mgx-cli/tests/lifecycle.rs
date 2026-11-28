@@ -6,7 +6,9 @@
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc;
+#[cfg(unix)]
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use bson::doc;
@@ -16,6 +18,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_mgx");
 struct Server {
     child: Child,
     port: u16,
+    #[cfg(unix)]
     rx: Receiver<String>,
 }
 
@@ -66,7 +69,12 @@ impl Server {
         }
         assert!(ready, "mgx never printed a readiness line");
         assert!(port > 0, "readiness line did not contain the bound port");
-        Self { child, port, rx }
+        Self {
+            child,
+            port,
+            #[cfg(unix)]
+            rx,
+        }
     }
 
     fn uri(&self) -> String {
@@ -103,6 +111,7 @@ impl Server {
         None
     }
 
+    #[cfg(unix)]
     fn drain_output(&self) -> Vec<String> {
         let mut out = Vec::new();
         while let Ok(line) = self.rx.try_recv() {

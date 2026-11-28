@@ -216,16 +216,97 @@ pub fn as_f64(v: &Bson) -> Option<f64> {
 /// a document or array contributes one level, scalar fields sit at their
 /// container's depth, so `{"leaf": 1}` is depth 1 and a scalar alone is 1.
 pub fn bson_depth(v: &Bson) -> usize {
-    fn inner_depth(v: &Bson) -> usize {
-        match v {
-            Bson::Document(_) | Bson::Array(_) => bson_depth(v),
-            _ => 0,
-        }
+    enum Frame<'a> {
+        Doc {
+            doc: &'a Document,
+            i: usize,
+            max_inner: usize,
+        },
+        Arr {
+            arr: &'a Vec<Bson>,
+            i: usize,
+            max_inner: usize,
+        },
     }
-    match v {
-        Bson::Document(d) => 1 + d.iter().map(|(_, x)| inner_depth(x)).max().unwrap_or(0),
-        Bson::Array(a) => 1 + a.iter().map(inner_depth).max().unwrap_or(0),
-        _ => 1,
+
+    let mut stack = match v {
+        Bson::Document(d) => vec![Frame::Doc {
+            doc: d,
+            i: 0,
+            max_inner: 0,
+        }],
+        Bson::Array(a) => vec![Frame::Arr {
+            arr: a,
+            i: 0,
+            max_inner: 0,
+        }],
+        _ => return 1,
+    };
+
+    loop {
+        let finished = match stack.last_mut() {
+            Some(Frame::Doc { doc, i, max_inner }) => {
+                if *i < doc.len() {
+                    let (_, child) = doc.iter().nth(*i).unwrap();
+                    *i += 1;
+                    match child {
+                        Bson::Document(d) => {
+                            stack.push(Frame::Doc {
+                                doc: d,
+                                i: 0,
+                                max_inner: 0,
+                            });
+                        }
+                        Bson::Array(a) => {
+                            stack.push(Frame::Arr {
+                                arr: a,
+                                i: 0,
+                                max_inner: 0,
+                            });
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+                let d = 1 + *max_inner;
+                stack.pop();
+                d
+            }
+            Some(Frame::Arr { arr, i, max_inner }) => {
+                if *i < arr.len() {
+                    let child = &arr[*i];
+                    *i += 1;
+                    match child {
+                        Bson::Document(d) => {
+                            stack.push(Frame::Doc {
+                                doc: d,
+                                i: 0,
+                                max_inner: 0,
+                            });
+                        }
+                        Bson::Array(a) => {
+                            stack.push(Frame::Arr {
+                                arr: a,
+                                i: 0,
+                                max_inner: 0,
+                            });
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+                let d = 1 + *max_inner;
+                stack.pop();
+                d
+            }
+            None => return 1,
+        };
+        match stack.last_mut() {
+            Some(Frame::Doc { max_inner, .. } | Frame::Arr { max_inner, .. }) => {
+                *max_inner = (*max_inner).max(finished);
+            }
+            None => return finished,
+        }
     }
 }
 
@@ -253,34 +334,168 @@ pub const MAX_INSERT_DOC_DEPTH: usize = 199;
 /// chain, when that chain nests deeper than `limit` — mongod's depth error
 /// names this path element by element ("v.n.n.n…"). None when within limit.
 pub fn bson_depth_violation(doc: &Document, limit: usize) -> Option<String> {
-    /// Returns the (depth, path) of the deepest container chain at or below
-    /// `v`, counting the way [`bson_depth`] does (containers only).
-    fn deepest(v: &Bson, depth: usize, path: String) -> (usize, String) {
-        match v {
-            Bson::Document(d) => d
-                .iter()
-                .map(|(k, x)| {
-                    let p = if path.is_empty() {
-                        k.clone()
-                    } else {
-                        format!("{path}.{k}")
-                    };
-                    deepest(x, depth + 1, p)
-                })
-                .max_by_key(|(d, _)| *d)
-                .unwrap_or((depth, path)),
-            Bson::Array(a) => a
-                .iter()
-                .enumerate()
-                .map(|(i, x)| deepest(x, depth + 1, format!("{path}.{i}")))
-                .max_by_key(|(d, _)| *d)
-                .unwrap_or((depth, path)),
-            _ => (depth - 1, path),
+    enum Frame<'a> {
+        Doc {
+            doc: &'a Document,
+            i: usize,
+            depth: usize,
+            path: String,
+            best: (usize, String),
+        },
+        Arr {
+            arr: &'a Vec<Bson>,
+            i: usize,
+            depth: usize,
+            path: String,
+            best: (usize, String),
+        },
+    }
+
+    enum Next<'a> {
+        DescendDoc {
+            doc: &'a Document,
+            depth: usize,
+            path: String,
+        },
+        DescendArr {
+            arr: &'a Vec<Bson>,
+            depth: usize,
+            path: String,
+        },
+        Scalar {
+            depth: usize,
+            path: String,
+        },
+    }
+
+    fn better(a: (usize, String), b: (usize, String)) -> (usize, String) {
+        // Tie-break toward the last deepest child (`max_by_key` order).
+        if b.0 >= a.0 {
+            b
+        } else {
+            a
         }
     }
-    match deepest(&Bson::Document(doc.clone()), 1, String::new()) {
-        (d, path) if d > limit => Some(path),
-        _ => None,
+
+    let mut stack = vec![Frame::Doc {
+        doc,
+        i: 0,
+        depth: 1,
+        path: String::new(),
+        best: (1, String::new()),
+    }];
+
+    loop {
+        if stack.is_empty() {
+            return None;
+        }
+        let top = stack.len() - 1;
+
+        let next = match &stack[top] {
+            Frame::Doc {
+                doc,
+                i,
+                depth,
+                path,
+                ..
+            } if *i < doc.len() => {
+                let (k, child) = doc.iter().nth(*i).unwrap();
+                let child_path = if path.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{path}.{k}")
+                };
+                let child_depth = *depth + 1;
+                Some(match child {
+                    Bson::Document(d) => Next::DescendDoc {
+                        doc: d,
+                        depth: child_depth,
+                        path: child_path,
+                    },
+                    Bson::Array(a) => Next::DescendArr {
+                        arr: a,
+                        depth: child_depth,
+                        path: child_path,
+                    },
+                    _ => Next::Scalar {
+                        depth: *depth,
+                        path: child_path,
+                    },
+                })
+            }
+            Frame::Arr {
+                arr,
+                i,
+                depth,
+                path,
+                ..
+            } if *i < arr.len() => {
+                let idx = *i;
+                let child = &arr[idx];
+                let child_path = format!("{path}.{idx}");
+                let child_depth = *depth + 1;
+                Some(match child {
+                    Bson::Document(d) => Next::DescendDoc {
+                        doc: d,
+                        depth: child_depth,
+                        path: child_path,
+                    },
+                    Bson::Array(a) => Next::DescendArr {
+                        arr: a,
+                        depth: child_depth,
+                        path: child_path,
+                    },
+                    _ => Next::Scalar {
+                        depth: *depth,
+                        path: child_path,
+                    },
+                })
+            }
+            _ => None,
+        };
+
+        if let Some(step) = next {
+            match &mut stack[top] {
+                Frame::Doc { i, .. } | Frame::Arr { i, .. } => *i += 1,
+            }
+            match step {
+                Next::DescendDoc { doc, depth, path } => {
+                    stack.push(Frame::Doc {
+                        doc,
+                        i: 0,
+                        depth,
+                        path: path.clone(),
+                        best: (depth, path),
+                    });
+                }
+                Next::DescendArr { arr, depth, path } => {
+                    stack.push(Frame::Arr {
+                        arr,
+                        i: 0,
+                        depth,
+                        path: path.clone(),
+                        best: (depth, path),
+                    });
+                }
+                Next::Scalar { depth, path } => {
+                    if let Frame::Doc { best, .. } | Frame::Arr { best, .. } = &mut stack[top] {
+                        let candidate = (depth, path);
+                        *best = better(best.clone(), candidate);
+                    }
+                }
+            }
+            continue;
+        }
+
+        let done = match stack.pop().unwrap() {
+            Frame::Doc { best, .. } | Frame::Arr { best, .. } => best,
+        };
+        match stack.last_mut() {
+            Some(Frame::Doc { best, .. } | Frame::Arr { best, .. }) => {
+                *best = better(best.clone(), done);
+            }
+            None => return (done.0 > limit).then_some(done.1),
+        }
     }
 }
 

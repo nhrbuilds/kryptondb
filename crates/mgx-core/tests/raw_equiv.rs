@@ -329,6 +329,51 @@ fn find_element_is_the_parsed_get() {
     assert!(find_element(&bytes, "nope").is_none());
 }
 
+/// serde's BSON encoder walks nested documents on the stack; the depth parity
+/// fixtures exceed the default thread stack on some hosts (notably macOS CI).
+const DEPTH_PARITY_STACK: usize = 8 * 1024 * 1024;
+
+/// Wrap a complete document encoding as field `name` in a new single-field doc.
+fn bson_wrap_field(name: &str, inner_doc: &[u8]) -> Vec<u8> {
+    assert!(inner_doc.len() >= 5);
+    let mut body = Vec::with_capacity(1 + name.len() + 1 + inner_doc.len() + 1);
+    body.push(0x03);
+    body.extend_from_slice(name.as_bytes());
+    body.push(0);
+    body.extend_from_slice(inner_doc);
+    body.push(0);
+    let mut out = Vec::with_capacity(4 + body.len());
+    out.extend_from_slice(&((4 + body.len()) as i32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
+/// `{ "n": … }` nested `levels` times around `{ "leaf": 1 }`, without a deep
+/// `bson::to_vec` recursion.
+fn nested_v_bytes(levels: usize) -> Vec<u8> {
+    let mut bytes = bson::to_vec(&doc! { "leaf": 1_i32 }).unwrap();
+    for _ in 1..levels {
+        bytes = bson_wrap_field("n", &bytes);
+    }
+    bytes
+}
+
+/// Top-level `{ "_id": 1, "v": nested }` as wire bytes.
+fn id_v_fixture_bytes(v: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(9 + 3 + v.len() + 1);
+    body.push(0x10);
+    body.extend_from_slice(b"_id\0");
+    body.extend_from_slice(&1i32.to_le_bytes());
+    body.push(0x03);
+    body.extend_from_slice(b"v\0");
+    body.extend_from_slice(v);
+    body.push(0);
+    let mut out = Vec::with_capacity(4 + body.len());
+    out.extend_from_slice(&((4 + body.len()) as i32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
 /// The depth walk off the bytes agrees with the parsed walk, and carries
 /// mongod's probed rules: plain documents tier at 180/199, and a
 /// code-with-scope element costs two levels (probed 8.3.9 — a scope chain is
@@ -336,6 +381,15 @@ fn find_element_is_the_parsed_get() {
 /// path segment, `v..in`).
 #[test]
 fn depth_walks_agree_and_carry_mongods_rules() {
+    std::thread::Builder::new()
+        .stack_size(DEPTH_PARITY_STACK)
+        .spawn(depth_walks_agree_and_carry_mongods_rules_body)
+        .expect("spawn depth parity thread")
+        .join()
+        .expect("join depth parity thread");
+}
+
+fn depth_walks_agree_and_carry_mongods_rules_body() {
     let nest = |levels: usize| -> Document {
         let mut cur = doc! { "leaf": 1_i32 };
         for _ in 1..levels {
@@ -344,15 +398,19 @@ fn depth_walks_agree_and_carry_mongods_rules() {
         cur
     };
     for levels in [1usize, 2, 10, 100, 179, 180, 190, 199, 200] {
-        let d = doc! { "_id": 1_i32, "v": nest(levels) };
-        let bytes = bson::to_vec(&d).unwrap();
-        // The depth numbers agree…
+        let nested = nest(levels);
+        let d = doc! { "_id": 1_i32, "v": nested };
+        let bytes = id_v_fixture_bytes(&nested_v_bytes(levels));
+        assert_eq!(
+            bson::to_vec(&d).unwrap(),
+            bytes,
+            "composed bytes diverge from serde at levels {levels}"
+        );
         assert_eq!(
             mgx_core::raw::max_depth(&bytes),
             mgx_core::document::bson_depth_doc(&d),
             "levels {levels}"
         );
-        // …and the violation path is the parsed twin's, byte for byte.
         assert_eq!(
             mgx_core::raw::depth_violation_raw(&bytes, 199),
             mgx_core::document::bson_depth_violation(&d, 199),
@@ -373,7 +431,6 @@ fn depth_walks_agree_and_carry_mongods_rules() {
     for links in [1usize, 5, 98, 99] {
         let d = doc! { "_id": 1_i32, "v": cws_nest(links) };
         let bytes = bson::to_vec(&d).unwrap();
-        // Two levels per link, plus the root and the innermost document.
         assert_eq!(
             mgx_core::raw::max_depth(&bytes),
             links * 2 + 2,
@@ -385,7 +442,6 @@ fn depth_walks_agree_and_carry_mongods_rules() {
             "links {links}"
         );
     }
-    // The path names the unnamed element with an empty segment.
     let bytes = bson::to_vec(&doc! { "v": cws_nest(2) }).unwrap();
     assert_eq!(
         mgx_core::raw::depth_violation_raw(&bytes, 5),

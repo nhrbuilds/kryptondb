@@ -12,16 +12,25 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all --check
       - run: cargo check --all-targets --locked
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --all --locked
+      # The workspace has 92 integration-test targets; keeping full test
+      # debuginfo plus incremental caches can exhaust GitHub's 14 GB runners.
+      - name: Run tests
+        run: cargo test --all --locked
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_INCREMENTAL: "false"
       - run: cargo doc --no-deps --all --locked
       - run: cargo build --release --locked -p mgx-cli
+      - name: Free runner disk before static build
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo clean
       - name: Install cross for static Linux build
         if: matrix.os == 'ubuntu-latest'
         run: cargo install cross --locked --version 0.2.5
@@ -48,13 +57,24 @@ jobs:
             echo "unexpected dynamic library dependency in static Linux binary" >&2
             exit 1
           fi
-      - uses: actions/setup-node@v4
-        if: matrix.os == 'ubuntu-latest'
-        with:
-          node-version: 24.22.1
       - name: Install MongoDB Shell for the branch example
         if: matrix.os == 'ubuntu-latest'
-        run: npm install --global mongosh@2.14.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=2.14.2
+          archive="mongosh-${version}-linux-x64.tgz"
+          install_dir="$(mktemp -d "$RUNNER_TEMP/mongosh.XXXXXX")"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$install_dir/$archive" \
+            "https://github.com/mongodb-js/mongosh/releases/download/v${version}/${archive}"
+          printf '%s  %s\n' \
+            '1523e16da7c6902333b681bf65d83bbef59bff558c46ac5636371d13beb4de53' \
+            "$install_dir/$archive" | sha256sum --check
+          tar -xzf "$install_dir/$archive" -C "$install_dir" --strip-components=1
+          rm "$install_dir/$archive"
+          "$install_dir/bin/mongosh" --version
+          printf '%s\n' "$install_dir/bin" >> "$GITHUB_PATH"
       - name: Run the seeded branch fan-out example
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -102,6 +122,6 @@ jobs:
   msrv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.91.0
       - run: cargo check --all-targets --locked

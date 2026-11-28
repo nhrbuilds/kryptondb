@@ -193,7 +193,13 @@ impl Wal {
             let mut pending = self.pending.lock();
             pending.clear();
         }
-        sink.file.set_len(0)?;
+        // The WAL's long-lived handle is append-only. On Windows that
+        // handle does not have FILE_WRITE_DATA, which truncation requires,
+        // so reopen it with write access for this operation.
+        OpenOptions::new()
+            .write(true)
+            .open(&self.path)?
+            .set_len(0)?;
         sink.len = 0;
         Ok(())
     }

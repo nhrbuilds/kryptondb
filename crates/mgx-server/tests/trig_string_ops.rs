@@ -2,8 +2,8 @@
 //! `$replaceOne` — every expectation is a probed mongod 8.3.9 result
 //! (probe20.js / probe20b.js), including the error messages and codes.
 //!
-//! The expectations are exact doubles returned by mongod, so they are written
-//! as literals: substituting an `f64::consts` value can be a different ulp.
+//! Floating-point references are the literals returned by the probe. Results
+//! that depend on platform math can differ by one representable double.
 #![allow(clippy::approx_constant)]
 
 use bson::{doc, Bson, Decimal128, Document};
@@ -71,6 +71,15 @@ fn eval_f64(expr: Document) -> f64 {
     }
 }
 
+#[track_caller]
+fn assert_within_one_ulp(expr: Document, expected: f64) {
+    let actual = eval_f64(expr);
+    assert!(
+        (expected.next_down()..=expected.next_up()).contains(&actual),
+        "expected {expected:?} within one ULP, got {actual:?}"
+    );
+}
+
 /// A real BSON regex value (bson's `Regex::new` is crate-private).
 fn bson_regex(pattern: &str, options: &str) -> Bson {
     let extended = Bson::Document(doc! {
@@ -89,23 +98,20 @@ fn trig_matches_probed_mongod_values() {
     assert_eq!(eval_f64(doc! { "$sin": 0.0 }), 0.0);
     assert_eq!(eval_f64(doc! { "$cos": 0.0 }), 1.0);
     assert_eq!(eval_f64(doc! { "$tan": 0.0 }), 0.0);
-    assert_eq!(eval_f64(doc! { "$asin": 1.0 }), 1.5707963267948966);
-    assert_eq!(eval_f64(doc! { "$asin": 0.5 }), 0.5235987755982989);
+    assert_within_one_ulp(doc! { "$asin": 1.0 }, 1.5707963267948966);
+    assert_within_one_ulp(doc! { "$asin": 0.5 }, 0.5235987755982989);
     assert_eq!(eval_f64(doc! { "$acos": 1.0 }), 0.0);
-    assert_eq!(eval_f64(doc! { "$acos": 0.0 }), 1.5707963267948966);
-    assert_eq!(eval_f64(doc! { "$atan": 1.0 }), 0.7853981633974483);
-    assert_eq!(eval_f64(doc! { "$atan2": [1.0, 1.0] }), 0.7853981633974483);
-    assert_eq!(eval_f64(doc! { "$atan2": [0.0, -1.0] }), 3.141592653589793);
-    assert_eq!(
-        eval_f64(doc! { "$atan2": [-0.0, -1.0] }),
-        -3.141592653589793
-    );
+    assert_within_one_ulp(doc! { "$acos": 0.0 }, 1.5707963267948966);
+    assert_within_one_ulp(doc! { "$atan": 1.0 }, 0.7853981633974483);
+    assert_within_one_ulp(doc! { "$atan2": [1.0, 1.0] }, 0.7853981633974483);
+    assert_within_one_ulp(doc! { "$atan2": [0.0, -1.0] }, 3.141592653589793);
+    assert_within_one_ulp(doc! { "$atan2": [-0.0, -1.0] }, -3.141592653589793);
     assert_eq!(eval_f64(doc! { "$sinh": 0.0 }), 0.0);
     assert_eq!(eval_f64(doc! { "$cosh": 0.0 }), 1.0);
     assert_eq!(eval_f64(doc! { "$tanh": 0.0 }), 0.0);
-    assert_eq!(eval_f64(doc! { "$asinh": 1.0 }), 0.881373587019543);
+    assert_within_one_ulp(doc! { "$asinh": 1.0 }, 0.881373587019543);
     assert_eq!(eval_f64(doc! { "$acosh": 1.0 }), 0.0);
-    assert_eq!(eval_f64(doc! { "$atanh": 0.5 }), 0.5493061443340549);
+    assert_within_one_ulp(doc! { "$atanh": 0.5 }, 0.5493061443340549);
     assert_eq!(
         eval_f64(doc! { "$degreesToRadians": 180.0 }),
         3.141592653589793
@@ -114,15 +120,15 @@ fn trig_matches_probed_mongod_values() {
         eval_f64(doc! { "$radiansToDegrees": std::f64::consts::PI }),
         180.0
     );
-    assert_eq!(eval_f64(doc! { "$sin": 1 }), 0.8414709848078965);
-    assert_eq!(eval_f64(doc! { "$sin": 1i64 }), 0.8414709848078965);
+    assert_within_one_ulp(doc! { "$sin": 1 }, 0.8414709848078965);
+    assert_within_one_ulp(doc! { "$sin": 1i64 }, 0.8414709848078965);
 }
 
 #[test]
 fn sigmoid_matches_probed_values() {
     assert_eq!(eval_f64(doc! { "$sigmoid": 0.0 }), 0.5);
-    assert_eq!(eval_f64(doc! { "$sigmoid": 1.0 }), 0.7310585786300049);
-    assert_eq!(eval_f64(doc! { "$sigmoid": -1.0 }), 0.2689414213699951);
+    assert_within_one_ulp(doc! { "$sigmoid": 1.0 }, 0.7310585786300049);
+    assert_within_one_ulp(doc! { "$sigmoid": -1.0 }, 0.2689414213699951);
     assert_eq!(eval_f64(doc! { "$sigmoid": 1000.0 }), 1.0);
     assert_eq!(eval_f64(doc! { "$sigmoid": -1000.0 }), 0.0);
 }

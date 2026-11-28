@@ -573,60 +573,185 @@ fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result
 /// insert path reads this off the bytes rather than parsing the record to
 /// walk it.
 pub fn max_depth(bytes: &[u8]) -> usize {
-    fn value_depth(bytes: &[u8], pos: &mut usize, ty: u8) -> Option<usize> {
-        match ty {
-            0x03 => container_depth(bytes, pos),
-            0x04 => container_depth(bytes, pos),
-            0x0F => {
-                // code with scope: the scope document follows the code
-                // string (i32 total, i32 code length, code, scope). The
-                // element itself is one nesting level and its scope another
-                // (probed 8.3.9: a scope chain of L links is refused from
-                // L=99 — 2 levels per link plus the root and the innermost
-                // document).
-                let start = *pos;
-                let total = read_i32(bytes, pos).ok()? as usize;
-                if total < 4 || start + total > bytes.len() {
-                    return None;
-                }
-                let clen = read_i32(bytes, pos).ok()? as usize;
-                if clen < 1 || clen + 8 > total {
-                    return None;
-                }
-                let mut p = start + 8 + clen;
-                let d = 1 + container_depth(bytes, &mut p)?;
-                *pos = start + total;
-                Some(d)
-            }
-            _ => {
-                element_value(bytes, pos, ty)?;
-                Some(0)
-            }
-        }
+    enum Frame {
+        Container {
+            cursor: usize,
+            end: usize,
+            deepest: usize,
+        },
+        /// A code-with-scope scope document is finishing; apply `1 + depth`
+        /// to the parent container once the scope frame pops.
+        Cws { resume: usize },
     }
-    fn container_depth(bytes: &[u8], pos: &mut usize) -> Option<usize> {
-        let start = *pos;
-        let len = read_i32(bytes, pos).ok()? as usize;
-        if len < 5 || start + len > bytes.len() {
-            return None;
+
+    enum Descend {
+        Container {
+            cursor: usize,
+            end: usize,
+            parent_cursor: usize,
+        },
+        CodeWithScope {
+            resume: usize,
+            scope_cursor: usize,
+            scope_end: usize,
+            parent_cursor: usize,
+        },
+    }
+
+    let len = bytes
+        .first_chunk::<4>()
+        .map(|b| i32::from_le_bytes(*b) as usize)
+        .unwrap_or(0);
+    if len < 5 || len > bytes.len() {
+        return 0;
+    }
+    let mut stack = vec![Frame::Container {
+        cursor: 4,
+        end: len - 1,
+        deepest: 0,
+    }];
+
+    loop {
+        let top = match stack.len() {
+            0 => return 0,
+            n => n - 1,
+        };
+        let finished_container = match &stack[top] {
+            Frame::Container {
+                cursor,
+                end,
+                deepest,
+            } if *cursor >= *end => Some(*deepest + 1),
+            Frame::Container { .. } => None,
+            Frame::Cws { .. } => return 0,
+        };
+        if let Some(finished) = finished_container {
+            stack.pop();
+            match stack.last_mut() {
+                None => return finished,
+                Some(Frame::Cws { resume }) => {
+                    let resume = *resume;
+                    stack.pop();
+                    if let Some(Frame::Container {
+                        deepest, cursor, ..
+                    }) = stack.last_mut()
+                    {
+                        *deepest = (*deepest).max(1 + finished);
+                        *cursor = resume;
+                    }
+                }
+                Some(Frame::Container { deepest, .. }) => {
+                    *deepest = (*deepest).max(finished);
+                }
+            }
+            continue;
         }
-        let end = start + len - 1;
-        let mut deepest = 0usize;
-        while *pos < end {
-            let ty = read_u8(bytes, pos).ok()?;
+
+        let descend = {
+            let Frame::Container { cursor, end, .. } = &mut stack[top] else {
+                return 0;
+            };
+            let ty = match read_u8(bytes, cursor) {
+                Ok(b) => b,
+                Err(_) => return 0,
+            };
             if ty == 0 {
-                break;
+                *cursor = *end;
+                None
+            } else if read_cstring(bytes, cursor).is_err() {
+                return 0;
+            } else {
+                let vstart = *cursor;
+                match ty {
+                    0x03 | 0x04 => {
+                        let clen = match read_i32(bytes, cursor) {
+                            Ok(n) => n as usize,
+                            Err(_) => return 0,
+                        };
+                        if clen < 5 || vstart + clen > bytes.len() {
+                            return 0;
+                        }
+                        Some(Descend::Container {
+                            cursor: vstart + 4,
+                            end: vstart + clen - 1,
+                            parent_cursor: vstart + clen,
+                        })
+                    }
+                    0x0F => {
+                        let total = match read_i32(bytes, cursor) {
+                            Ok(n) => n as usize,
+                            Err(_) => return 0,
+                        };
+                        if total < 4 || vstart + total > bytes.len() {
+                            return 0;
+                        }
+                        let clen = match read_i32(bytes, cursor) {
+                            Ok(n) => n as usize,
+                            Err(_) => return 0,
+                        };
+                        if clen < 1 || clen + 8 > total {
+                            return 0;
+                        }
+                        let scope = vstart + 8 + clen;
+                        let slen = match bytes.get(scope..scope + 4) {
+                            Some(b) => {
+                                let Ok(chunk) = b.try_into() else {
+                                    return 0;
+                                };
+                                i32::from_le_bytes(chunk) as usize
+                            }
+                            None => return 0,
+                        };
+                        if slen < 5 || scope + slen > bytes.len() {
+                            return 0;
+                        }
+                        Some(Descend::CodeWithScope {
+                            resume: vstart + total,
+                            scope_cursor: scope + 4,
+                            scope_end: scope + slen - 1,
+                            parent_cursor: vstart + total,
+                        })
+                    }
+                    _ => {
+                        if element_value(bytes, cursor, ty).is_none() {
+                            return 0;
+                        }
+                        None
+                    }
+                }
             }
-            // Skip the name.
-            let nul = bytes[*pos..end].iter().position(|&b| b == 0)? + *pos;
-            *pos = nul + 1;
-            let d = value_depth(bytes, pos, ty)?;
-            deepest = deepest.max(d);
+        };
+        if let Some(step) = descend {
+            if let Frame::Container { cursor, .. } = &mut stack[top] {
+                *cursor = match &step {
+                    Descend::Container { parent_cursor, .. }
+                    | Descend::CodeWithScope { parent_cursor, .. } => *parent_cursor,
+                };
+            }
+            match step {
+                Descend::Container { cursor, end, .. } => {
+                    stack.push(Frame::Container {
+                        cursor,
+                        end,
+                        deepest: 0,
+                    });
+                }
+                Descend::CodeWithScope {
+                    resume,
+                    scope_cursor,
+                    scope_end,
+                    ..
+                } => {
+                    stack.push(Frame::Cws { resume });
+                    stack.push(Frame::Container {
+                        cursor: scope_cursor,
+                        end: scope_end,
+                        deepest: 0,
+                    });
+                }
+            }
         }
-        Some(deepest + 1)
     }
-    let mut pos = 0usize;
-    container_depth(bytes, &mut pos).unwrap_or(0)
 }
 
 /// The dotted path of the deepest container chain that nests deeper than
@@ -636,79 +761,223 @@ pub fn max_depth(bytes: &[u8]) -> usize {
 /// mongod names the violating element from its own byte walk, never by
 /// parsing the object.
 pub fn depth_violation_raw(bytes: &[u8], limit: usize) -> Option<String> {
-    fn value_chain(
-        bytes: &[u8],
-        pos: &mut usize,
-        ty: u8,
-        depth: usize,
-        path: &str,
-    ) -> Option<(usize, String)> {
-        match ty {
-            0x03 | 0x04 => container_chain(bytes, pos, depth, path),
-            0x0F => {
-                let start = *pos;
-                let total = read_i32(bytes, pos).ok()? as usize;
-                if total < 4 || start + total > bytes.len() {
-                    return None;
-                }
-                let clen = read_i32(bytes, pos).ok()? as usize;
-                if clen < 1 || clen + 8 > total {
-                    return None;
-                }
-                let mut p = start + 8 + clen;
-                // The element itself occupies this level under an empty name
-                // segment (mongod's error path reads `v..in`); its scope
-                // document is the next level.
-                let scope_path = format!("{path}.");
-                let d = container_chain(bytes, &mut p, depth + 1, &scope_path);
-                *pos = start + total;
-                d
-            }
-            _ => {
-                element_value(bytes, pos, ty)?;
-                Some((depth - 1, path.to_string()))
-            }
+    enum Frame {
+        Container {
+            cursor: usize,
+            end: usize,
+            depth: usize,
+            path: String,
+            best: (usize, String),
+        },
+        Cws {
+            resume: usize,
+        },
+    }
+
+    enum Step {
+        IntoContainer {
+            cursor: usize,
+            end: usize,
+            depth: usize,
+            path: String,
+            parent_cursor: usize,
+        },
+        IntoScope {
+            resume: usize,
+            scope_cursor: usize,
+            scope_end: usize,
+            depth: usize,
+            path: String,
+            parent_cursor: usize,
+        },
+        Scalar {
+            depth: usize,
+            path: String,
+        },
+    }
+
+    fn better(a: (usize, String), b: (usize, String)) -> (usize, String) {
+        if b.0 >= a.0 {
+            b
+        } else {
+            a
         }
     }
-    fn container_chain(
-        bytes: &[u8],
-        pos: &mut usize,
-        depth: usize,
-        path: &str,
-    ) -> Option<(usize, String)> {
-        let start = *pos;
-        let len = read_i32(bytes, pos).ok()? as usize;
-        if len < 5 || start + len > bytes.len() {
+
+    let len = bytes
+        .first_chunk::<4>()
+        .map(|b| i32::from_le_bytes(*b) as usize)
+        .unwrap_or(0);
+    if len < 5 || len > bytes.len() {
+        return None;
+    }
+
+    let mut stack = vec![Frame::Container {
+        cursor: 4,
+        end: len - 1,
+        depth: 1,
+        path: String::new(),
+        best: (1, String::new()),
+    }];
+
+    loop {
+        if stack.is_empty() {
             return None;
         }
-        let end = start + len - 1;
-        let mut best = (depth, path.to_string());
-        while *pos < end {
-            let ty = read_u8(bytes, pos).ok()?;
-            if ty == 0 {
-                break;
-            }
-            let nul = bytes[*pos..end].iter().position(|&b| b == 0)? + *pos;
-            let name = &bytes[*pos..nul];
-            *pos = nul + 1;
-            let child_path = if path.is_empty() {
-                String::from_utf8_lossy(name).into_owned()
-            } else {
-                format!("{path}.{}", String::from_utf8_lossy(name))
+        let top = stack.len() - 1;
+
+        let exhausted = matches!(
+            &stack[top],
+            Frame::Container { cursor, end, .. } if *cursor >= *end
+        );
+        if exhausted {
+            let done = match stack.pop().unwrap() {
+                Frame::Container { best, .. } => best,
+                Frame::Cws { .. } => return None,
             };
-            let d = value_chain(bytes, pos, ty, depth + 1, &child_path)?;
-            // The parsed twin breaks ties toward the LAST deepest child
-            // (`max_by_key`), so the byte walk must too.
-            if d.0 >= best.0 {
-                best = d;
+            match stack.last_mut() {
+                None => return (done.0 > limit).then_some(done.1),
+                Some(Frame::Cws { resume }) => {
+                    let resume = *resume;
+                    stack.pop();
+                    if let Some(Frame::Container { best, cursor, .. }) = stack.last_mut() {
+                        *best = better(best.clone(), done);
+                        *cursor = resume;
+                    }
+                }
+                Some(Frame::Container { best, .. }) => {
+                    *best = better(best.clone(), done);
+                }
+            }
+            continue;
+        }
+
+        let step = {
+            let Frame::Container {
+                cursor,
+                end,
+                depth,
+                path,
+                ..
+            } = &mut stack[top]
+            else {
+                return None;
+            };
+            let ty = read_u8(bytes, cursor).ok()?;
+            if ty == 0 {
+                *cursor = *end;
+                None
+            } else {
+                let nul = bytes[*cursor..*end]
+                    .iter()
+                    .position(|&b| b == 0)
+                    .map(|p| p + *cursor)?;
+                let name = String::from_utf8_lossy(&bytes[*cursor..nul]).into_owned();
+                *cursor = nul + 1;
+                let child_path = if path.is_empty() {
+                    name
+                } else {
+                    format!("{path}.{name}")
+                };
+                let vstart = *cursor;
+                match ty {
+                    0x03 | 0x04 => {
+                        let clen = read_i32(bytes, cursor).ok()? as usize;
+                        if clen < 5 || vstart + clen > bytes.len() {
+                            return None;
+                        }
+                        Some(Step::IntoContainer {
+                            cursor: vstart + 4,
+                            end: vstart + clen - 1,
+                            depth: *depth + 1,
+                            path: child_path,
+                            parent_cursor: vstart + clen,
+                        })
+                    }
+                    0x0F => {
+                        let total = read_i32(bytes, cursor).ok()? as usize;
+                        if total < 4 || vstart + total > bytes.len() {
+                            return None;
+                        }
+                        let clen = read_i32(bytes, cursor).ok()? as usize;
+                        if clen < 1 || clen + 8 > total {
+                            return None;
+                        }
+                        let scope = vstart + 8 + clen;
+                        let slen = i32::from_le_bytes(bytes.get(scope..scope + 4)?.try_into().ok()?)
+                            as usize;
+                        if slen < 5 || scope + slen > bytes.len() {
+                            return None;
+                        }
+                        Some(Step::IntoScope {
+                            resume: vstart + total,
+                            scope_cursor: scope + 4,
+                            scope_end: scope + slen - 1,
+                            // `value_chain` reaches scope at `depth + 1`; the
+                            // scope document walks at one further level.
+                            depth: *depth + 2,
+                            path: format!("{child_path}."),
+                            parent_cursor: vstart + total,
+                        })
+                    }
+                    _ => {
+                        element_value(bytes, cursor, ty)?;
+                        Some(Step::Scalar {
+                            depth: *depth,
+                            path: child_path,
+                        })
+                    }
+                }
+            }
+        };
+
+        let Some(step) = step else { continue };
+
+        match step {
+            Step::Scalar { depth, path } => {
+                if let Frame::Container { best, .. } = &mut stack[top] {
+                    *best = better(best.clone(), (depth, path));
+                }
+            }
+            Step::IntoContainer {
+                cursor,
+                end,
+                depth,
+                path,
+                parent_cursor,
+            } => {
+                if let Frame::Container { cursor: parent, .. } = &mut stack[top] {
+                    *parent = parent_cursor;
+                }
+                stack.push(Frame::Container {
+                    cursor,
+                    end,
+                    depth,
+                    path: path.clone(),
+                    best: (depth, path),
+                });
+            }
+            Step::IntoScope {
+                resume,
+                scope_cursor,
+                scope_end,
+                depth,
+                path,
+                parent_cursor,
+            } => {
+                if let Frame::Container { cursor: parent, .. } = &mut stack[top] {
+                    *parent = parent_cursor;
+                }
+                stack.push(Frame::Cws { resume });
+                stack.push(Frame::Container {
+                    cursor: scope_cursor,
+                    end: scope_end,
+                    depth,
+                    path: path.clone(),
+                    best: (depth, path),
+                });
             }
         }
-        Some(best)
-    }
-    let mut pos = 0usize;
-    match container_chain(bytes, &mut pos, 1, "") {
-        Some((d, path)) if d > limit => Some(path),
-        _ => None,
     }
 }
 
