@@ -1,6 +1,6 @@
 //! The journal seam: what the store records, and when.
 //!
-//! The durable mode is opt-in, so the default path must stay untouched —
+//! The durable mode is opt-in, so the default path must stay untouched,
 //! these tests pin both halves of that promise:
 //!
 //! * with a log attached, every document write is recorded, in the store's
@@ -179,7 +179,7 @@ fn a_delete_is_recorded_with_the_key_it_removes() {
     match &entries[0].2 {
         JournalOp::Delete { rid, id_key } => {
             assert_eq!(*rid, 1);
-            // The key is the one the `_id` index holds — the same bytes the
+            // The key is the one the `_id` index holds, the same bytes the
             // insert recorded, so a replay drops exactly that entry.
             let JournalOp::Insert {
                 id_key: inserted_key,
@@ -321,7 +321,7 @@ fn a_write_after_a_committed_transaction_is_still_recorded() {
     engine.commit_transaction("s1", 1).unwrap();
     recorder.clear();
 
-    // The commit installs the merged collection into the live database —
+    // The commit installs the merged collection into the live database,
     // and that collection must carry the log handle, or every write after
     // it would go unrecorded.
     engine

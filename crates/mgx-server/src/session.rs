@@ -82,7 +82,7 @@ pub(crate) fn snapshot_for(
 
 /// Retryable-write cache: `(lsid, txnNumber, stmtId) -> response body`.
 /// mongod guarantees a write with a given statement id in a given
-/// transaction executes at most once — a driver retry after a network
+/// transaction executes at most once, a driver retry after a network
 /// error replays the stored reply instead of re-executing the write.
 pub(crate) struct RetryCache {
     entries: std::sync::Mutex<HashMap<(String, i64, i64), Document>>,
@@ -107,7 +107,7 @@ impl RetryCache {
 
     /// Store a statement's reply. mongod retains only the most recent
     /// statement per (lsid, txnNumber); matching that bound keeps the cache
-    /// O(1) per session — evict any other stmtId under the same txn.
+    /// O(1) per session, evict any other stmtId under the same txn.
     pub(crate) fn put(&self, lsid: &str, txn: i64, stmt: i64, reply: Document) {
         let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         // Evict every other stmtId under the same (lsid, txn).
@@ -115,7 +115,7 @@ impl RetryCache {
         guard.insert(Self::key(lsid, txn, stmt), reply);
     }
 
-    /// Drop every cached reply of one session — session expiry reaps the
+    /// Drop every cached reply of one session, session expiry reaps the
     /// cache with the session (mongod's RetryableWriteCache is per session
     /// and expires with `logicalSessionTimeoutMinutes`).
     pub(crate) fn drop_session(&self, lsid: &str) -> usize {

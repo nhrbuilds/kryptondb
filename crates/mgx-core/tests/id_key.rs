@@ -3,7 +3,7 @@
 //! The `_id` index is the one structure whose key IS a value: mongod keys
 //! it by the `_id` itself, and mgx encodes that value into an order-
 //! preserving byte string. The key now lives in an inline buffer instead
-//! of a `Vec<u8>` — the CONTAINER changed, so the contract is that the
+//! of a `Vec<u8>`, the CONTAINER changed, so the contract is that the
 //! BYTES and the ORDER are exactly what they were.
 //!
 //! These tests are that contract:
@@ -12,8 +12,8 @@
 //!   for every BSON type and for random values;
 //! * the ORDER `IdKey` imposes is the byte-lexicographic order of those
 //!   bytes, so the index's walk and its byte ranges answer as before;
-//! * the cross-type numeric equality mongod has — `_id: 1` and `_id: 1.0`
-//!   are ONE key — survives, because the bytes survive;
+//! * the cross-type numeric equality mongod has, `_id: 1` and `_id: 1.0`
+//!   are ONE key, survives, because the bytes survive;
 //! * a long key (one over the inline capacity) still holds the same bytes
 //!   and still orders against the short ones.
 
@@ -84,7 +84,7 @@ fn corpus() -> Vec<Bson> {
     ]
 }
 
-/// The key's bytes are the encoded key's bytes — for every type.
+/// The key's bytes are the encoded key's bytes, for every type.
 #[test]
 fn the_key_bytes_are_the_encoded_bytes() {
     for v in corpus() {
@@ -107,7 +107,7 @@ fn a_replayed_key_holds_the_bytes_it_was_given() {
     }
 }
 
-/// The ORDER is the byte-lexicographic order of the encoded bytes — so the
+/// The ORDER is the byte-lexicographic order of the encoded bytes, so the
 /// index's walk and its byte ranges answer exactly as they did.
 #[test]
 fn the_order_is_the_byte_order() {
@@ -148,7 +148,7 @@ fn the_numbers_are_one_key() {
     }
 }
 
-/// A key longer than the inline capacity spills to the heap — and holds the
+/// A key longer than the inline capacity spills to the heap, and holds the
 /// same bytes, and orders against the short keys the same way the bytes do.
 #[test]
 fn a_long_key_spills_and_still_holds_its_bytes() {
@@ -164,7 +164,7 @@ fn a_long_key_spills_and_still_holds_its_bytes() {
 }
 
 /// The numeric key is the longest fixed-size key mgx encodes, and it fits
-/// the inline buffer exactly — so the common case never allocates.
+/// the inline buffer exactly, so the common case never allocates.
 #[test]
 fn the_numeric_key_fits_inline() {
     let key = IdKey::of(&Bson::Int64(1));
@@ -176,7 +176,7 @@ fn the_numeric_key_fits_inline() {
 /// the byte order, so a walk over the map is a walk over the bytes.
 ///
 /// The corpus holds values that are ONE key by mongod's rules (`1`, `1.0`
-/// and `1.00`; `0.0` and `-0.0`), so the map keeps the last of each — the
+/// and `1.00`; `0.0` and `-0.0`), so the map keeps the last of each, the
 /// lookup must answer with a value whose key IS the key asked for.
 #[test]
 fn the_map_answers_in_the_key_order() {
@@ -185,7 +185,7 @@ fn the_map_answers_in_the_key_order() {
     for (i, v) in values.iter().enumerate() {
         map.insert(IdKey::of(v), i as u64);
     }
-    // A lookup by the raw bytes finds the key the value produced — the
+    // A lookup by the raw bytes finds the key the value produced, the
     // index answers a borrowed lookup exactly as it answered one before.
     for v in &values {
         let bytes = encoded_key(v);
@@ -204,7 +204,7 @@ fn the_map_answers_in_the_key_order() {
     }
 }
 
-/// A borrowed lookup and a key lookup answer the same thing — the two
+/// A borrowed lookup and a key lookup answer the same thing, the two
 /// paths (the map's `Borrow` and the key's own `Ord`) must agree, or a
 /// lookup could miss a key that is really there.
 #[test]
@@ -224,7 +224,7 @@ fn a_borrowed_lookup_and_a_key_lookup_agree() {
 /// bytes and for the order against the encoder.
 #[test]
 fn a_thousand_random_values_agree() {
-    // A deterministic pseudo-random walk — the same seed every run, so a
+    // A deterministic pseudo-random walk, the same seed every run, so a
     // failure is reproducible.
     let mut state = 0x2545_f491_4f6c_dd1du64;
     let mut next = move || {
@@ -251,7 +251,7 @@ fn a_thousand_random_values_agree() {
     }
 }
 
-/// The key's length in bytes is the encoded key's length — the index's size
+/// The key's length in bytes is the encoded key's length, the index's size
 /// accounting reads it, and it must not move.
 #[test]
 fn the_key_length_is_the_encoded_length() {

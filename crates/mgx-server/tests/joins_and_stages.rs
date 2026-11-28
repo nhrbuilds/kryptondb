@@ -1,4 +1,4 @@
-//! Tier 2: joins and the remaining stages — canonical MongoDB-manual examples
+//! Tier 2: joins and the remaining stages, canonical MongoDB-manual examples
 //! plus 6,000-order scale checks. Every expected value is computed in the
 //! test or transcribed from the manual.
 
@@ -336,7 +336,7 @@ fn lookup_pipeline_form_with_let() {
     let router = Router::new(e);
 
     // For each order, find warehouse rows for the item whose stock >= the
-    // order's ordered quantity — impossible without a let-bound $$var.
+    // order's ordered quantity, impossible without a let-bound $$var.
     let resp = router.handle(op(doc! {
         "aggregate": "orders",
         "pipeline": [{
@@ -471,7 +471,7 @@ fn graph_lookup_org_chart() {
         }
     }
 
-    // maxDepth: 1 hop only — Dan sees Andrew + Eliot, not Dev.
+    // maxDepth: 1 hop only, Dan sees Andrew + Eliot, not Dev.
     let resp = router.handle(op(doc! {
         "aggregate": "employees",
         "pipeline": [
@@ -902,7 +902,7 @@ fn sort_by_count_sugar() {
     assert_eq!(batch[1].get_str("_id").ok(), Some("y"));
 }
 
-/// $sample: exact size, no duplicates, and a DIFFERENT sample per run —
+/// $sample: exact size, no duplicates, and a DIFFERENT sample per run,
 /// mongod's $sample is a sort by a random value (probed 8.3.9: two runs
 /// over the same documents never return the same ids).
 #[test]
@@ -930,7 +930,7 @@ fn sample_exact_and_random() {
     assert!(a != b, "$sample returned the same ids twice: {a:?}");
 }
 
-/// $documents as an input stage — literal and expression forms.
+/// $documents as an input stage, literal and expression forms.
 #[test]
 fn documents_input_stage() {
     let router = {

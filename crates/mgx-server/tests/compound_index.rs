@@ -61,7 +61,7 @@ fn compound_index_is_created_as_one_index() {
         "compound createIndexes must succeed: {:?}",
         resp.body
     );
-    // mongod counts the _id index: before 1, after 2 — the compound key is
+    // mongod counts the _id index: before 1, after 2, the compound key is
     // still ONE index.
     assert_eq!(
         resp.body.get("numIndexesBefore"),
@@ -128,7 +128,7 @@ fn multiple_compound_indexes_coexist() {
 }
 
 // A prefix query on the leading field of a compound index must return the
-// correct documents — and must agree with the unindexed scan.
+// correct documents, and must agree with the unindexed scan.
 #[test]
 fn compound_index_prefix_query_matches_scan() {
     let e = Arc::new(Engine::new());

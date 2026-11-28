@@ -1,4 +1,4 @@
-//! P0 attribution probe: at 500k docs, time each losing workload three ways —
+//! P0 attribution probe: at 500k docs, time each losing workload three ways,
 //! engine API only, router dispatch only (no network), and compare with the
 //! wire numbers from bench_parity. Splits engine cost from server-layer cost.
 //!

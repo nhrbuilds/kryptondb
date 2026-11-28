@@ -10,7 +10,7 @@ fn filter1(field: &str, val: impl Into<Bson>) -> Document {
     doc! { field: val.into() }
 }
 
-// Bug 1 — secondary indexes must keep duplicates.
+// Bug 1, secondary indexes must keep duplicates.
 #[test]
 fn index_duplicates_preserved() {
     let e = Engine::new();
@@ -44,7 +44,7 @@ fn index_duplicates_preserved() {
     );
 }
 
-// Bug 2 — Double(1.0) vs Int64(4607182418800017408) must not collide.
+// Bug 2, Double(1.0) vs Int64(4607182418800017408) must not collide.
 #[test]
 fn numeric_key_no_collision() {
     let e = Engine::new();
@@ -100,7 +100,7 @@ fn numeric_key_no_collision() {
     assert_eq!(ids, vec!["f", "e", "d", "c", "b", "a"]);
 }
 
-// Bug 3 — sort + limit (+ skip) must sort first, then skip and limit.
+// Bug 3, sort + limit (+ skip) must sort first, then skip and limit.
 #[test]
 fn sort_limit_top_n() {
     let e = Engine::new();
@@ -136,7 +136,7 @@ fn sort_limit_top_n() {
     );
 }
 
-// Bug 6 — ObjectId comparisons and sorting.
+// Bug 6, ObjectId comparisons and sorting.
 #[test]
 fn objectid_compare_and_sort() {
     use std::cmp::Ordering;
@@ -582,7 +582,7 @@ fn memory_limit_covers_updates() {
     assert_eq!(d.get_str("v").unwrap(), "small");
 }
 
-// Bug 5 — drop_collection exists and works (Engine level; router wired in server tests).
+// Bug 5, drop_collection exists and works (Engine level; router wired in server tests).
 #[test]
 fn drop_collection_removes_data() {
     let e = Engine::new();
@@ -742,7 +742,7 @@ fn set_on_insert_cannot_write_id_but_upsert_reports_the_new_id() {
 
 /// mongod walks an index backward for a descending sort, which reverses an
 /// equal-key leaf's records: indexed ties come back rid-DESCENDING while the
-/// unindexed sort ties rid-ascending (probed 8.3.9 — the full sort and the
+/// unindexed sort ties rid-ascending (probed 8.3.9, the full sort and the
 /// capped top-N both follow the index order).
 #[test]
 fn indexed_descending_ties_reverse_record_order() {
@@ -825,7 +825,7 @@ fn index_key_set_parity_undefined_null_empty_array() {
     assert_eq!(ids("ci", doc! { "a": -1 }), desc, "indexed sort desc");
     // The same corpus without an index sorts by VALUE order: undefined ties
     // null (the tie keeps the scan order) and the empty array sorts strictly
-    // below both — so descending ends with the empty array.
+    // below both, so descending ends with the empty array.
     let e2 = Engine::new();
     e2.insert_documents("u", "c2", docs.clone()).unwrap();
     let unindexed = |sort: Document| -> Vec<i32> {
@@ -863,7 +863,7 @@ fn index_key_set_parity_undefined_null_empty_array() {
     // key, so the index serves them to the matcher.
     assert_eq!(eq(doc! { "a": Bson::Array(vec![]) }), vec![1]);
     // Indexed distinct (probed 8.3.9): one value per distinct index key, in
-    // value order — MinKey first, then the undefined key (the empty array
+    // value order, MinKey first, then the undefined key (the empty array
     // and the explicit undefined share it), then null, then the numbers
     // (-5, the leaf of the nested array, 2.5), the string, the object, the
     // oid, the bool and the date.

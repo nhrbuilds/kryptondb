@@ -1,7 +1,7 @@
 //! Transaction conflict granularity.
 //!
 //! Two transactions that touch *different* documents in the same collection
-//! must both commit — that is the normal case for many concurrent agents
+//! must both commit, that is the normal case for many concurrent agents
 //! writing to one shared collection. Two transactions that touch the *same*
 //! document must not both win.
 //!

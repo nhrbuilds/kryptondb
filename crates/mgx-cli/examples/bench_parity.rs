@@ -471,7 +471,7 @@ async fn run_suite(
     // The projected range read: two of seven fields over the index. It
     // sits BEFORE the in-memory sorts: row order is part of the
     // measurement protocol, and the sorts materialize 500k documents on
-    // mgx's side — a row measured after them carries that allocator and
+    // mgx's side, a row measured after them carries that allocator and
     // parse pressure, which is exactly how the `create index {g:1}` row
     // once flipped from 11/11 to 3/11.
     let mut lat = Vec::with_capacity(scan_n);
@@ -488,7 +488,7 @@ async fn run_suite(
     ));
 
     // The in-memory sorts: `s` carries no index, so both servers sort
-    // without one — a bounded top-k and the full order. These rows sit
+    // without one, a bounded top-k and the full order. These rows sit
     // last so their 500k-document materialization cannot color an earlier
     // row's measurement.
     let mut lat = Vec::with_capacity(scan_n);

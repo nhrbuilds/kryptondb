@@ -98,7 +98,7 @@ fn unordered_insert_attempts_every_document() {
 
 /// The duplicate `_id` is reported in mongod's shape: the collection, the
 /// `_id_` index and the offending key, with the key pattern and the key
-/// value riding along — and no codeName (probed 8.3.9).
+/// value riding along, and no codeName (probed 8.3.9).
 #[test]
 fn a_duplicate_id_reports_mongods_shape() {
     let engine = Arc::new(Engine::new());
@@ -132,7 +132,7 @@ fn a_duplicate_id_reports_mongods_shape() {
     assert_eq!(e.get_document("keyValue"), Ok(&doc! { "_id": 1_i32 }));
 }
 
-/// An ordered batch stops at the FIRST document that fails — the failure
+/// An ordered batch stops at the FIRST document that fails, the failure
 /// found later in the batch is never reported, even when it is a different
 /// kind of failure (mongod stops the batch).
 #[test]

@@ -2,11 +2,11 @@
 //!
 //! Three features use it, all with mongod's shapes:
 //!
-//! * `$where` — a JavaScript expression evaluated per document, with the
+//! * `$where`, a JavaScript expression evaluated per document, with the
 //!   document bound to `this` (mongod also binds `obj`).
-//! * `$function` — a function body called with arguments, usable inside any
+//! * `$function`, a function body called with arguments, usable inside any
 //!   expression.
-//! * `$accumulator` — a user-defined `$group` accumulator with `init`,
+//! * `$accumulator`, a user-defined `$group` accumulator with `init`,
 //!   `accumulate`, `merge` and `finalize` stages.
 //!
 //! The engine is a pure sandbox: the interpreter has no host bindings, so a
@@ -114,8 +114,8 @@ pub fn eval_where(doc: &Document, expression: &str) -> Result<bool, String> {
 }
 
 /// Compile and run a `$where` script the way mongod does (probed 8.3.9):
-/// the code is compiled as an EXPRESSION first — and an expression that
-/// evaluates to a function is CALLED with the document as `this` — and a
+/// the code is compiled as an EXPRESSION first, and an expression that
+/// evaluates to a function is CALLED with the document as `this`, and a
 /// code that does not parse as an expression is compiled as a function
 /// BODY instead ("return this.x > 5" is the common shape). A code that
 /// fails both ways reports the expression's parse error.
@@ -264,7 +264,7 @@ pub fn call_function(body: &str, args: &[Bson]) -> Result<Bson, String> {
         js_args.push(bson_to_js(arg, &mut context, 0)?);
     }
     // `$function`'s error propagates as the return value; it must NOT go
-    // into the where-error slot — a recorded but untaken error would be
+    // into the where-error slot, a recorded but untaken error would be
     // wrongly attributed to a later `$where` on this thread.
     let result = call_with(&mut context, body, js_args)?;
     js_to_bson(&result, &mut context, 0)
@@ -273,13 +273,13 @@ pub fn call_function(body: &str, args: &[Bson]) -> Result<Bson, String> {
 /// A user-defined accumulator, as `$accumulator` describes it.
 #[derive(Clone, Debug)]
 pub struct Accumulator {
-    /// `function() { return <state>; }` — the initial state.
+    /// `function() { return <state>; }`, the initial state.
     pub init: String,
-    /// `function(state, value) { ... }` — folds one value into the state.
+    /// `function(state, value) { ... }`, folds one value into the state.
     pub accumulate: String,
-    /// `function(state, state) { ... }` — merges two partial states.
+    /// `function(state, state) { ... }`, merges two partial states.
     pub merge: Option<String>,
-    /// `function(state) { ... }` — the final result.
+    /// `function(state) { ... }`, the final result.
     pub finalize: Option<String>,
 }
 
@@ -338,7 +338,7 @@ fn call_with(context: &mut Context, body: &str, args: Vec<JsValue>) -> Result<Js
     match context.eval(Source::from_bytes(script.as_bytes())) {
         Ok(v) => Ok(v),
         Err(e) => {
-            // mongod also accepts a bare function body ("return 5;") — only
+            // mongod also accepts a bare function body ("return 5;"), only
             // a parse error falls back to it, and a code that fails both
             // ways reports the function expression's error.
             if !is_syntax_error(&format!("{e}")) {

@@ -1,0 +1,573 @@
+//! Document reads and query planning.
+
+use super::*;
+
+impl Engine {
+    pub fn find_documents(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+    ) -> Result<Vec<Document>, EngineError> {
+        self.find_with_opts(db_name, coll_name, filter, limit, skip, None, None, None)
+    }
+
+    pub fn find_all_documents(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+    ) -> Result<Vec<Document>, EngineError> {
+        self.find_all_documents_in(db_name, coll_name, filter, None)
+    }
+
+    /// Collection scan without the single-batch cap. `snapshot` overrides the
+    /// live database (session snapshot reads).
+    pub fn find_all_documents_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<Vec<Document>, EngineError> {
+        self.find_all_documents_collated_in(db_name, coll_name, filter, snapshot, None)
+    }
+
+    /// A sorted find served by a sort-matching index's own order, mongod's
+    /// index scan (backward for descending), whose tie order the in-memory
+    /// stable sort cannot reproduce. `Ok(None)` when no index can serve the
+    /// sort: the caller materializes and sorts instead.
+    pub fn find_sorted_via_index_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        skip: Option<i64>,
+        sort: &Document,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<Option<Vec<Document>>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        let sorted = match snapshot {
+            Some(db) => db
+                .get_collection(coll_name)
+                .ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+                .find_via_sort_index(filter, sort, skip, collation),
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name)
+                    .ok_or_else(|| {
+                        EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                    })?
+                    .find_via_sort_index(filter, sort, skip, collation)
+            }
+        };
+        Ok(sorted)
+    }
+
+    /// [`Engine::find_all_documents_in`] with a query collation (which wins
+    /// over the collection's default). Matches are locale-aware when one
+    /// applies.
+    pub fn find_all_documents_collated_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<Vec<Document>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        let unpacked = coll
+            .options
+            .timeseries
+            .as_ref()
+            .map(|spec| self.unpack_timeseries_state(db_name, coll_name, snapshot, spec));
+        let coll_ref = unpacked.as_ref().unwrap_or(coll.as_ref());
+        let effective = collation
+            .cloned()
+            .or_else(|| coll.default_collation.clone());
+        let extras = coll_ref.plan_extras(filter)?;
+        let docs = coll_ref.find_all_extras(filter, effective.as_ref(), &extras);
+        if let Some(err) = crate::js::take_where_error() {
+            return Err(EngineError::QueryPlan {
+                code: 139,
+                message: err,
+            });
+        }
+        self.record_reads(db_name, coll_name, &docs);
+        Ok(docs)
+    }
+
+    /// Every matching record as an UNMATERIALIZED handle, ordered by the
+    /// encoded sort keys, the byte lane a no-limit sorted find rides, so
+    /// the caller pages and parses afterwards instead of sorting whole
+    /// documents. `Ok(None)` takes the parsed lane: a collation (the
+    /// collator orders strings the encoded keys cannot), a `$meta` sort
+    /// term, or a value the byte reader could not encode.
+    pub fn find_sorted_arcs_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        sort: &Document,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<Option<Vec<std::sync::Arc<crate::raw::StoredDoc>>>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        validate_sort(sort).map_err(EngineError::InvalidQuery)?;
+        if collation.is_some() {
+            return Ok(None);
+        }
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        // A collection default collation orders strings too: the parsed
+        // lane answers it.
+        if coll.default_collation.is_some() {
+            return Ok(None);
+        }
+        let unpacked = coll
+            .options
+            .timeseries
+            .as_ref()
+            .map(|spec| self.unpack_timeseries_state(db_name, coll_name, snapshot, spec));
+        let coll_ref = unpacked.as_ref().unwrap_or(coll.as_ref());
+        let extras = coll_ref.plan_extras(filter)?;
+        if extras.text.is_some() || extras.geo.is_some() {
+            return Ok(None);
+        }
+        let arcs = match coll_ref.scan_sorted_bytes(filter, sort, &extras) {
+            Some(arcs) => arcs,
+            None => return Ok(None),
+        };
+        if self.read_log.is_some() {
+            let dks = arcs
+                .iter()
+                .map(|d| {
+                    crate::raw::id_key_of_stored(d.as_bytes())
+                        .unwrap_or_else(|| crate::document::id_key(&Bson::Null))
+                })
+                .collect::<Vec<_>>();
+            self.record_read_ids(db_name, coll_name, dks);
+        }
+        Ok(Some(arcs))
+    }
+
+    /// The collation a read on this namespace uses: the query's collation
+    /// wins; when the query passes none, the collection's default applies.
+    /// `None` = simple byte order.
+    pub fn effective_collation(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        snapshot: Option<&DatabaseState>,
+        query: Option<&Arc<MongodCollator>>,
+    ) -> Option<Arc<MongodCollator>> {
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name),
+            None => {
+                let h = self.get_handle(db_name)?;
+                let db = h.read();
+                db.get_collection(coll_name)
+            }
+        };
+        match (query, coll) {
+            (Some(q), _) => Some(q.clone()),
+            (None, Some(c)) => c.default_collation.clone(),
+            (None, None) => None,
+        }
+    }
+
+    pub fn find_with_opts(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        projection: Option<&Document>,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<Vec<Document>, EngineError> {
+        self.find_with_opts_in(
+            db_name, coll_name, filter, limit, skip, sort, projection, None, collation,
+        )
+    }
+
+    /// `find` against either the live database or a pinned session snapshot.
+    /// The query's collation wins; when the query passes none, the
+    /// collection's default collation applies.
+    pub fn find_with_opts_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        projection: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<Vec<Document>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        if let Some(s) = sort {
+            validate_sort(s).map_err(EngineError::InvalidQuery)?;
+        }
+        if let Some(p) = projection {
+            validate_projection(p).map_err(EngineError::InvalidQuery)?;
+        }
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        let unpacked = coll
+            .options
+            .timeseries
+            .as_ref()
+            .map(|spec| self.unpack_timeseries_state(db_name, coll_name, snapshot, spec));
+        let coll_ref = unpacked.as_ref().unwrap_or(coll.as_ref());
+        let effective = collation
+            .cloned()
+            .or_else(|| coll.default_collation.clone());
+        // The full-text and geospatial predicates of the query need the
+        // collection's indexes: mongod fails the query when the index it
+        // requires is missing.
+        let extras = coll_ref.plan_extras(filter)?;
+        let docs = coll_ref.find_with_opts_extras(
+            filter,
+            limit,
+            skip,
+            sort,
+            projection,
+            effective.as_ref(),
+            &extras,
+        );
+        // A `$where` script that throws for any document fails the whole
+        // query (mongod code 139), never a silent partial result.
+        if let Some(err) = crate::js::take_where_error() {
+            return Err(EngineError::QueryPlan {
+                code: 139,
+                message: err,
+            });
+        }
+        self.record_reads(db_name, coll_name, &docs);
+        Ok(docs)
+    }
+
+    /// The byte lane behind [`Self::find_with_opts_in`]: matched records come
+    /// back as `Arc<StoredDoc>`, no parsed clone per match, or `None` when
+    /// the query needs a parsed lane (a collection default collation, a
+    /// time-series collection, text/geo predicates, `$natural`, an in-memory
+    /// sort). Sorting, skipping and limiting follow the same rules as
+    /// `find_with_opts_in`; an absent limit means every match.
+    pub fn find_arcs_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<Option<Vec<Arc<crate::raw::StoredDoc>>>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        if let Some(s) = sort {
+            validate_sort(s).map_err(EngineError::InvalidQuery)?;
+        }
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        // Time-series buckets unpack into measured documents, a parsed lane.
+        // A collection default collation changes matching, also parsed.
+        if coll.options.timeseries.is_some() || coll.default_collation.is_some() {
+            return Ok(None);
+        }
+        let Some(arcs) = coll.find_arcs(filter, limit, skip, sort, None) else {
+            return Ok(None);
+        };
+        // A `$where` script that throws for any document fails the whole
+        // query (mongod code 139), never a silent partial result.
+        if let Some(err) = crate::js::take_where_error() {
+            return Err(EngineError::QueryPlan {
+                code: 139,
+                message: err,
+            });
+        }
+        // Transaction read tracking keys the matched records, the way
+        // `record_reads` keys parsed matches.
+        if self.read_log.is_some() {
+            let dks = arcs
+                .iter()
+                .filter_map(|a| crate::raw::id_key_of_stored(a.as_bytes()));
+            self.record_read_ids(db_name, coll_name, dks);
+        }
+        Ok(Some(arcs))
+    }
+
+    /// The full-text and geospatial predicates of a query, bound to the
+    /// collection's indexes. A query that needs an index the collection does
+    /// not have fails here, like mongod.
+    pub fn plan_query_extras(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        snapshot: Option<&DatabaseState>,
+        filter: Option<&Document>,
+    ) -> Result<crate::collection::QueryExtras, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        let coll = match snapshot {
+            Some(db) => match db.get_collection(coll_name) {
+                Some(c) => c,
+                None => return Ok(crate::collection::QueryExtras::default()),
+            },
+            None => {
+                let Some(h) = self.get_handle(db_name) else {
+                    return Ok(crate::collection::QueryExtras::default());
+                };
+                let db = h.read();
+                match db.get_collection(coll_name) {
+                    Some(c) => c,
+                    None => return Ok(crate::collection::QueryExtras::default()),
+                }
+            }
+        };
+        Ok(coll.plan_extras(filter)?)
+    }
+
+    /// The geospatial index covering `field`, if the collection has one. The
+    /// type decides the distance unit and the geometry semantics.
+    pub fn geo_index_for(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        snapshot: Option<&DatabaseState>,
+        field: &str,
+    ) -> Result<Option<crate::geo::GeoIndexType>, EngineError> {
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name),
+            None => {
+                let Some(h) = self.get_handle(db_name) else {
+                    return Ok(None);
+                };
+                let db = h.read();
+                db.get_collection(coll_name)
+            }
+        };
+        Ok(coll.and_then(|c| {
+            if !field.is_empty() {
+                return c.geo_index(field).map(|(t, _)| t);
+            }
+            // No `key`: mongod uses the collection's only geospatial index
+            // (probed: $geoNear without a key rides a lone 2dsphere).
+            let mut found: Option<crate::geo::GeoIndexType> = None;
+            for spec in c.index_specs.values() {
+                let Some(geo) = spec.geo else { continue };
+                if found.replace(geo).is_some() {
+                    // More than one geo index, mongod demands an explicit key.
+                    return None;
+                }
+            }
+            found
+        }))
+    }
+
+    /// The field of the collection's ONLY geospatial index, the implicit
+    /// `key` of a `$geoNear` without one (probe 19). `None` when there is no
+    /// geo index, or more than one (mongod demands an explicit key then).
+    pub fn only_geo_index_field(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        snapshot: Option<&DatabaseState>,
+    ) -> Option<String> {
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name),
+            None => {
+                let h = self.get_handle(db_name)?;
+                let db = h.read();
+                db.get_collection(coll_name)
+            }
+        }?;
+        let mut found: Option<String> = None;
+        for spec in coll.index_specs.values() {
+            if spec.geo.is_none() {
+                continue;
+            }
+            let field = spec.fields.first()?.0.clone();
+            if found.replace(field).is_some() {
+                return None;
+            }
+        }
+        found
+    }
+
+    /// The plan a `find` would follow, against the live database or a pinned
+    /// session snapshot. The plan mirrors [`Engine::find_with_opts_in`], so
+    /// explain and execution can never disagree.
+    pub fn explain_find_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<FindPlan, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        Ok(coll.find_plan(filter))
+    }
+
+    /// The index walk a sorted find rides, the way mongod plans it: the
+    /// sort IS the index's own order, so there is no SORT stage, the plan
+    /// is the walk, backwards through the index for a descending sort.
+    /// `None` when no index can serve the sort (mongod then sorts in
+    /// memory, and the plan says so).
+    pub fn explain_sort_plan_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        sort: &Document,
+        skip: Option<i64>,
+        limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<Option<crate::collection::SortPlan>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        validate_sort(sort).map_err(EngineError::InvalidQuery)?;
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        Ok(coll.sort_plan(filter, sort, skip, limit, collation))
+    }
+
+    /// Exact live bytes for one collection. 0 when the namespace is absent.
+    pub fn estimate_coll_bytes(&self, db_name: &str, coll_name: &str) -> usize {
+        self.get_handle(db_name)
+            .map(|h| {
+                let db = h.read();
+                let name = if db
+                    .get_collection(coll_name)
+                    .map(|c| c.options.timeseries.is_some())
+                    .unwrap_or(false)
+                {
+                    crate::timeseries::buckets_coll_name(coll_name)
+                } else {
+                    coll_name.to_string()
+                };
+                db.collections
+                    .get(&name)
+                    .map(|c| c.estimated_bytes())
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0)
+    }
+}

@@ -10,7 +10,7 @@ use bson::{Bson, Document};
 ///
 /// mongod's oplog entry names the document by its `_id` and nothing else.
 /// mgx keeps the VALUE here and renders the `{"_id": …}` document only when
-/// the event is read — a write does not build a document per event (the
+/// the event is read, a write does not build a document per event (the
 /// write path would otherwise allocate a map for every document it writes).
 #[derive(Debug, Clone, PartialEq)]
 pub enum DocumentKey {
@@ -18,7 +18,7 @@ pub enum DocumentKey {
     Id(Bson),
     /// The rename target (`{"to": …}`).
     To(Bson),
-    /// No key — a DDL event.
+    /// No key, a DDL event.
     None,
 }
 
@@ -49,7 +49,7 @@ pub struct ChangeEvent {
     /// is the same for all of them.
     pub op: &'static str,
     /// The namespace the event is about, shared by every event of a
-    /// statement — one allocation for the statement, an Arc clone per
+    /// statement, one allocation for the statement, an Arc clone per
     /// document.
     pub ns: std::sync::Arc<str>,
     /// Arc'd: insert-path events reference the stored record instead of
@@ -59,7 +59,7 @@ pub struct ChangeEvent {
     /// The images the change description is built from: the document
     /// before the change and the document after it. mongod's writer
     /// records the change; its change stream builds the description from
-    /// the images when a reader asks for one — the writer never builds a
+    /// the images when a reader asks for one, the writer never builds a
     /// diff. mgx's writer records the images the same way, so a write
     /// with no change stream watching pays for neither.
     pub update_images: Option<(
@@ -98,7 +98,7 @@ impl ChangeEvent {
     /// The change description of an update: the fields the change touched
     /// and the fields it removed. mongod's change stream builds it from the
     /// images when the event is read, so the writer records the images and
-    /// the reader builds the diff — the description is cached here, so a
+    /// the reader builds the diff, the description is cached here, so a
     /// second reader of the same event costs nothing.
     pub fn update_description(&self) -> Option<&Document> {
         if let Some(cached) = self.description.get() {
@@ -488,7 +488,7 @@ impl WatchRegistry {
         seq
     }
 
-    /// Events after `after_seq`. Returns (events, invalidated_lag) — if the requested
+    /// Events after `after_seq`. Returns (events, invalidated_lag), if the requested
     /// resume point was already evicted, `invalidated_lag` is true and the caller
     /// should emit an `invalidate` document.
     pub fn events_after(&self, after_seq: u64, batch: usize) -> (Vec<ChangeEvent>, bool) {

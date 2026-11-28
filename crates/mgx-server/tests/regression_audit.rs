@@ -20,7 +20,7 @@ fn first_batch(resp: &Document) -> Vec<Bson> {
     }
 }
 
-// Bug 7 — $db / lsid first must still dispatch to find.
+// Bug 7, $db / lsid first must still dispatch to find.
 #[test]
 fn dispatch_skips_metadata_keys() {
     let e = Arc::new(Engine::new());
@@ -89,7 +89,7 @@ fn find_min_max_bounds_are_applied_and_need_hint() {
     assert_eq!(descending_values, vec![7, 6, 5]);
 }
 
-// Bug 8 — unknown command must be code 59, not ok:1.
+// Bug 8, unknown command must be code 59, not ok:1.
 #[test]
 fn unknown_command_is_59() {
     let r = Router::new(Arc::new(Engine::new()));
@@ -136,7 +136,7 @@ fn lowercase_command_spellings_answer_like_the_canonical_form() {
     let dbhash_lower = r.handle(op(doc! {"dbhash": 1, "$db": "aliasdb"}));
     assert_eq!(dbhash_lower.body.get("ok"), Some(&Bson::Double(1.0)));
 
-    // mapReduce with an inline out — same body, both spellings.
+    // mapReduce with an inline out, same body, both spellings.
     let mr_body = |name: &str| {
         doc! {
             name: "t",
@@ -178,7 +178,7 @@ fn lowercase_command_spellings_answer_like_the_canonical_form() {
     assert!(!names.contains(&"buildinfo".to_string()));
 }
 
-// Bug 4 — real $group with accumulators.
+// Bug 4, real $group with accumulators.
 #[test]
 fn group_by_field_with_sum_and_count() {
     let e = Arc::new(Engine::new());
@@ -247,7 +247,7 @@ fn group_by_field_with_sum_and_count() {
     }
 }
 
-// Bug 5 — drop collection via router must actually remove data.
+// Bug 5, drop collection via router must actually remove data.
 #[test]
 fn drop_collection_via_router() {
     let e = Arc::new(Engine::new());
@@ -264,7 +264,7 @@ fn drop_collection_via_router() {
     );
 }
 
-// Bug 10 — sort+limit via handle_find (server path: engine then apply_sort).
+// Bug 10, sort+limit via handle_find (server path: engine then apply_sort).
 #[test]
 fn server_sort_limit() {
     let e = Arc::new(Engine::new());
@@ -467,7 +467,7 @@ fn change_stream_applies_match_and_projection() {
     );
 }
 
-// Bug 9 — CursorStore TTL and cap.
+// Bug 9, CursorStore TTL and cap.
 #[test]
 fn cursor_ttl_and_cap() {
     use mgx_server::commands::crud::CursorStore;
@@ -700,8 +700,8 @@ fn wire_upsert_reply_matches_mongodb_counts() {
     );
 }
 
-// mongod strips a top-level $comment (of ANY value type) before matching —
-// including inside $and/$nor clauses — and names the unknown operators with
+// mongod strips a top-level $comment (of ANY value type) before matching,
+// including inside $and/$nor clauses, and names the unknown operators with
 // its own errmsgs (probed 8.3.9).
 #[test]
 fn top_level_comment_is_stripped_and_unknown_operators_are_named_like_mongod() {
@@ -728,7 +728,7 @@ fn top_level_comment_is_stripped_and_unknown_operators_are_named_like_mongod() {
         ids(doc! {"$and": [doc! {"a": 1}, doc! {"$comment": "x"}]}),
         vec![1]
     );
-    // A $comment-only clause becomes {} — it matches every document, so a
+    // A $comment-only clause becomes {}, it matches every document, so a
     // $nor carrying one answers nothing (probed 8.3.9).
     assert_eq!(
         ids(doc! {"$nor": [doc! {"a": 2}, doc! {"$comment": "x"}]}),
@@ -835,7 +835,7 @@ fn query_regex_flags_and_spellings_match_mongod() {
 
 // mongod's `$type` argument check: the codes are BadValue for an unknown
 // code or alias, TypeMismatch for an argument that is neither a number nor
-// a string, and FailedToParse for an empty type list — which names the
+// a string, and FailedToParse for an empty type list, which names the
 // field it applies to (probed 8.3.9).
 #[test]
 fn type_arguments_are_validated_the_way_mongod_validates_them() {
@@ -877,7 +877,7 @@ fn type_arguments_are_validated_the_way_mongod_validates_them() {
     assert_eq!(msg, "type must be represented as a number or a string");
 
     // An empty type list fails to parse, and names the field it applies
-    // to — the field inside an $elemMatch, and "(None)" for the
+    // to, the field inside an $elemMatch, and "(None)" for the
     // operator form.
     let (code, msg) = err(doc! {"a": doc! {"$type": []}});
     assert_eq!(code, 9);
@@ -902,7 +902,7 @@ fn type_arguments_are_validated_the_way_mongod_validates_them() {
 // mongod's `$all`: the FIRST element decides the mode. An `$elemMatch`
 // clause first means every clause is one ("$all/$elemMatch has to be
 // consistent" otherwise), and a plain value first means every element is
-// a value — a document whose first field is a query operator is refused
+// a value, a document whose first field is a query operator is refused
 // ("no $ expressions in $all"). An empty `$all` is legal and matches
 // nothing (probed 8.3.9).
 #[test]

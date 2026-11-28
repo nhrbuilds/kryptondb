@@ -34,7 +34,7 @@ pub fn start_change_stream(
         .unwrap_or_default();
     // A watch on a VIEW is mongod's 166 (replica-set probe: "Namespace
     // <ns> is a view, not a collection"). A TIME-SERIES collection gets the
-    // same 166 — mongod 8.3 treats it as a view over its buckets, on a
+    // same 166, mongod 8.3 treats it as a view over its buckets, on a
     // standalone AND a replica set (probes 14/14c).
     {
         let (db, coll) = ns.split_once('.').unwrap_or((ns, ""));
@@ -176,7 +176,7 @@ pub fn start_change_stream(
     // The stages mongod permits after $changeStream (probe 18: $match,
     // $project, $addFields, $set, $unset, $replaceRoot, $replaceWith, $redact
     // open; everything else is rejected). A known-but-forbidden stage is
-    // IllegalOperation (20) — $count reports its internal $group — while an
+    // IllegalOperation (20), $count reports its internal $group, while an
     // unknown name is the aggregation's 40324.
     const CHANGE_STREAM_STAGES: &[&str] = &[
         "$addFields",
@@ -292,7 +292,7 @@ pub fn start_change_stream(
         }
         // $match and $project need document specs; the other permitted stages
         // take mongod's own forms ($unset a string/array, $redact a string
-        // expression — both probed) and run_pipeline validates them.
+        // expression, both probed) and run_pipeline validates them.
         if name == "$match" || name == "$project" {
             let Bson::Document(spec) = value else {
                 return Some(
@@ -722,7 +722,7 @@ pub fn change_stream_batch(
         // The user stages run per event, in order. Every one of them is a
         // per-document stage (probed whitelist: $match, $project, $addFields,
         // $set, $unset, $replaceRoot, $replaceWith, $redact), so a one-doc
-        // pipeline call is exact — including mongod's rule that a filtered
+        // pipeline call is exact, including mongod's rule that a filtered
         // event is consumed (the cursor advances past it) while batch-cut
         // events are redelivered.
         let out = if cc.stages.is_empty() {

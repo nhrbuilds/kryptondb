@@ -304,7 +304,7 @@ fn merge_objects_and_percentiles() {
     assert_eq!(row.get_f64("med").ok(), Some(50.0), "median");
 }
 
-/// mongod's `$count` answers an Int32 — in the stage form and as the
+/// mongod's `$count` answers an Int32, in the stage form and as the
 /// group accumulator (probed 8.3.9).
 #[test]
 fn count_answers_an_int32() {
@@ -785,7 +785,7 @@ fn sum_lanes_match_mongod() {
 }
 
 /// $stdDevPop/$stdDevSamp are Welford's online algorithm with the
-/// delta != 0 guard (accumulator_std_dev.cpp) — bit-parity with mongod's
+/// delta != 0 guard (accumulator_std_dev.cpp), bit-parity with mongod's
 /// probed values.
 #[test]
 fn stddev_is_welford_like_mongod() {
@@ -924,8 +924,8 @@ fn covariance_is_window_only_and_matches_mongod() {
 }
 
 /// The driver `count_documents` fast path must reply with mongod's exact
-/// `$group` output — `[{"_id": <constant>, <field>: Int32(n)}]`, with a
-/// trailing pure include/exclude `$project` applied — because a user-issued
+/// `$group` output, `[{"_id": <constant>, <field>: Int32(n)}]`, with a
+/// trailing pure include/exclude `$project` applied, because a user-issued
 /// `$group {_id: null, n: {$sum: 1}}` is indistinguishable from the driver's
 /// pipeline. Shapes and types probed on live mongod 8.3.9.
 #[test]
@@ -994,7 +994,7 @@ fn count_documents_pipelines_reply_with_mongod_group_shape() {
     }));
     assert!(first_batch(&resp.body).is_empty(), "{:?}", resp.body);
 
-    // A computed $project does not ride the fast path — the full executor
+    // A computed $project does not ride the fast path, the full executor
     // answers it (mongod's shape for the same pipeline, probed).
     let resp = router.handle(op(doc! {
         "aggregate": "c",

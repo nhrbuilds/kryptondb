@@ -1,4 +1,4 @@
-//! The scan matches the filter against the stored bytes — the way mongod's
+//! The scan matches the filter against the stored bytes, the way mongod's
 //! matcher reads the stored record. A filtered scan must return EXACTLY
 //! the documents the parsed matcher selects: with an index, without one,
 //! and through the count path.

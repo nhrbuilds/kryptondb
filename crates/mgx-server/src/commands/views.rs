@@ -231,7 +231,7 @@ pub fn find_on_view(
     let mut out: Vec<Document> = docs.into_iter().skip(skip_n).collect();
     if let Some(l) = params.limit {
         // mongod: a negative find limit means "close after |limit| results"
-        // (single-batch) — the truncation is the absolute value either way.
+        // (single-batch), the truncation is the absolute value either way.
         if l != 0 {
             out.truncate(l.unsigned_abs() as usize);
         }

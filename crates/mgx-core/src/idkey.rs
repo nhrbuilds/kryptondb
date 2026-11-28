@@ -3,9 +3,9 @@
 //! mongod's `_id` index is keyed by a `KeyString`: a fixed inline buffer
 //! with a heap spill for the values that do not fit, so an index insert
 //! allocates only for the values that need it. mgx's key BYTES cannot
-//! change — the tagged encoding is what gives mgx mongod's cross-type
+//! change, the tagged encoding is what gives mgx mongod's cross-type
 //! numeric equality (`_id: 1` and `_id: 1.0` are one key), and the log
-//! and the checkpoint store those bytes — so mgx adopts mongod's
+//! and the checkpoint store those bytes, so mgx adopts mongod's
 //! CONTAINER and keeps its own bytes.
 //!
 //! The inline capacity is 45 bytes: the numeric key's exact length, which
@@ -16,7 +16,7 @@
 //!
 //! The win is the copy-on-write path. `im`'s B-tree clones the key at
 //! every level it descends, so a `Vec<u8>` key pays a heap allocation per
-//! level — four at 500k documents — and the recovery pays it once per
+//! level, four at 500k documents, and the recovery pays it once per
 //! record it replays. The inline key is a 48-byte copy instead.
 
 use std::borrow::Borrow;
@@ -27,13 +27,13 @@ use bson::Bson;
 
 use crate::document::KeySink;
 
-/// The inline capacity of an [`IdKey`] — the numeric key's exact length.
+/// The inline capacity of an [`IdKey`], the numeric key's exact length.
 pub const INLINE_CAPACITY: usize = 45;
 
 /// The `_id` index key: the canonical encoded bytes of an `_id`.
 ///
-/// The bytes are exactly what [`crate::document::encoded_key`] produces —
-/// the same tags, the same order-preserving numeric encoding — and the
+/// The bytes are exactly what [`crate::document::encoded_key`] produces,
+/// the same tags, the same order-preserving numeric encoding, and the
 /// ORDER is the same byte-lexicographic order, so an index walk and a
 /// byte range over the index answer exactly as they did before.
 #[derive(Clone)]
@@ -56,7 +56,7 @@ impl IdKey {
         out.finish()
     }
 
-    /// The key for bytes that are already encoded — the log's and the
+    /// The key for bytes that are already encoded, the log's and the
     /// checkpoint's own key bytes, replayed into the index.
     pub fn from_bytes(bytes: &[u8]) -> IdKey {
         let mut out = KeyBuilder::new();
@@ -73,7 +73,7 @@ impl IdKey {
         }
     }
 
-    /// The key's length IN BYTES — the length the encoded key has, which
+    /// The key's length IN BYTES, the length the encoded key has, which
     /// is what the index's size accounting reports.
     pub fn byte_len(&self) -> usize {
         self.as_bytes().len()
@@ -100,7 +100,7 @@ impl PartialOrd for IdKey {
     }
 }
 
-/// The byte-lexicographic order of the encoded bytes — the same order a
+/// The byte-lexicographic order of the encoded bytes, the same order a
 /// `Vec<u8>` key had, so the index's walk and its byte ranges are
 /// unchanged.
 impl Ord for IdKey {
@@ -115,7 +115,7 @@ impl Hash for IdKey {
     }
 }
 
-/// A borrowed lookup finds the key by its bytes — the index is asked
+/// A borrowed lookup finds the key by its bytes, the index is asked
 /// "do you hold this key?" with the key's bytes, and the answer is the
 /// same whether the stored key is inline or on the heap.
 impl Borrow<[u8]> for IdKey {

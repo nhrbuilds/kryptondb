@@ -1,4 +1,4 @@
-//! The update path matches the filter against the stored bytes — the way
+//! The update path matches the filter against the stored bytes, the way
 //! mongod's matcher reads the stored record. The set of UPDATED documents
 //! must be EXACTLY the set the parsed matcher selects: an update that
 //! touches the wrong document is not a performance trade, it is data loss.
@@ -110,7 +110,7 @@ fn random_filter(rng: &mut Lcg) -> Document {
     f
 }
 
-/// The victims the PARSED matcher selects — the answer the byte matcher
+/// The victims the PARSED matcher selects, the answer the byte matcher
 /// must reproduce exactly.
 fn parsed_victims(docs: &[Document], filter: &Document) -> Vec<i32> {
     docs.iter()

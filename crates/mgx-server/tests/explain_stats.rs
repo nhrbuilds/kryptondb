@@ -77,7 +77,7 @@ fn explain_reports_collscan_without_usable_index() {
 }
 
 /// A sorted find an index can serve IS that index's walk: mongod's plan
-/// has no SORT stage — the walk's direction and bounds are named, and the
+/// has no SORT stage, the walk's direction and bounds are named, and the
 /// limit is a stage of its own above the fetch (probed 8.3.9).
 fn sorted_plan(router: &Router, db: &str, cmd: Document) -> Document {
     let resp = router.handle(op(doc! { "explain": cmd, "$db": db }));
@@ -297,8 +297,8 @@ fn an_index_filter_reports_its_bounds() {
     );
 }
 
-/// The FETCH names the part of the filter the bounds leave unanswered —
-/// in the matcher's normalized form, not the query's shorthand — and names
+/// The FETCH names the part of the filter the bounds leave unanswered,
+/// in the matcher's normalized form, not the query's shorthand, and names
 /// nothing when the bounds answer everything (probed 8.3.9).
 #[test]
 fn the_fetch_carries_the_residual_filter() {
@@ -408,7 +408,7 @@ fn the_sorted_walks_fetch_carries_the_residual() {
     assert_eq!(skip.get_str("stage").unwrap(), "SKIP");
 }
 
-/// A scan runs the whole predicate as its filter — normalized, and omitted
+/// A scan runs the whole predicate as its filter, normalized, and omitted
 /// when there is nothing to run (probed 8.3.9).
 #[test]
 fn a_collscan_carries_the_normalized_filter() {

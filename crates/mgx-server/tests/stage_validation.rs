@@ -1,5 +1,5 @@
 //! Stage-spec validation: mongod parses every stage before the pipeline
-//! runs, so a malformed stage is a loud error with mongod's own code —
+//! runs, so a malformed stage is a loud error with mongod's own code,
 //! never a silently skipped stage. Probed on 8.3.9.
 
 use bson::{doc, Bson, Document};

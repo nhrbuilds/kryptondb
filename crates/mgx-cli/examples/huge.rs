@@ -221,7 +221,7 @@ async fn main() {
         .database("branch_flash")
         .run_command(doc! { "dropDatabase": 1 }, None)
         .await;
-    // real: emulate clone via aggregate $out (only way without dump/restore) — measure
+    // real: emulate clone via aggregate $out (only way without dump/restore), measure
     let t0 = Instant::now();
     let clone_coll = real
         .database("bench_real")

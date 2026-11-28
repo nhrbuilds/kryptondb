@@ -6,7 +6,7 @@
 //! element's canonical type (mongod's `canonicalizeBSONType` table, mongo/db/
 //! bsontypes.h), then either the squashed 64-bit number, the raw value region
 //! (strings include their length prefix and terminator, objects recurse with
-//! field names and a final EOO element), or — for strings under a collation —
+//! field names and a final EOO element), or, for strings under a collation,
 //! the collator's comparison key in place of the raw string. Every numeric
 //! type squashes to the same 64-bit integer (`safeNumberLongForHash`), so
 //! `5`, `5.0`, `NumberLong(5)` and `NumberDecimal("5")` share one hash bucket.

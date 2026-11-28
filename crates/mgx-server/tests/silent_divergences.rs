@@ -1,6 +1,6 @@
 //! Silent-divergence eliminations: every case here used to produce a wrong
 //! answer or a silent no-op. MongoDB either answers these correctly or fails
-//! with a shaped error — never both.
+//! with a shaped error, never both.
 
 use bson::{doc, Bson, Document};
 use mgx_core::Engine;
@@ -90,7 +90,7 @@ fn mixed_router() -> Router {
 }
 
 /// {a: {$in: [null]}} must match docs where a is null AND docs where a is
-/// missing — the classic driver query `field in (null)` for "unset".
+/// missing, the classic driver query `field in (null)` for "unset".
 #[test]
 fn in_null_matches_missing_fields() {
     let router = mixed_router();
@@ -574,7 +574,7 @@ fn count_stage_rejects_bad_names() {
 
 /// A `$match` in front of a `$count` is a count: the answer is the number
 /// of matching documents under the field the `$count` names, and nothing
-/// else — mongod writes no `_id` beside it, and an empty match answers
+/// else, mongod writes no `_id` beside it, and an empty match answers
 /// with NO document at all.
 #[test]
 fn a_match_in_front_of_a_count_answers_as_a_count() {

@@ -137,7 +137,7 @@ fn tailable_small_batch_drains_in_order() {
         })
         .collect();
     assert_eq!(ids, vec![2, 3], "{:?}", r.body);
-    // Drained but STILL open — unlike a normal cursor, which closes at 0.
+    // Drained but STILL open, unlike a normal cursor, which closes at 0.
     assert_eq!(cursor_id(&r.body), id, "{:?}", r.body);
 }
 

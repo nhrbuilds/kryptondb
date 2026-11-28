@@ -1,6 +1,6 @@
 //! Index power features: unique enforcement (mongod's E11000 shape), sparse,
 //! partialFilterExpression, wildcard `$**` indexes, and the dropIndexes
-//! command. Every expectation is computed independently of the engine —
+//! command. Every expectation is computed independently of the engine,
 //! the scan results with and without each index must be identical.
 
 use bson::{doc, Bson, Document};
@@ -162,7 +162,7 @@ fn unique_enforcement() {
             "$db": "t",
         }))
         .body;
-    // This matches the existing doc (not an upsert) — legal.
+    // This matches the existing doc (not an upsert), legal.
     assert_eq!(reply.get("ok"), Some(&Bson::Double(1.0)), "{:?}", reply);
 
     // Cross-type uniqueness: 5 and 5.0 are the same key (unified encoding).
@@ -290,7 +290,7 @@ fn partial_filter_expression() {
     assert_eq!(resp.body.get("n"), Some(&Bson::Int32(3)), "{:?}", resp.body);
 
     // Query correctness: a query that does NOT imply the partial filter
-    // cannot use the partial index — the inactive documents are not in it,
+    // cannot use the partial index, the inactive documents are not in it,
     // so they must still be found by a scan.
     let got = find_all(
         &router,
@@ -299,7 +299,7 @@ fn partial_filter_expression() {
         doc! { "_id": 1_i32 },
     );
     assert_eq!(got, vec![1, 2, 3], "inactive docs must be findable");
-    // A query that DOES imply the partial filter uses it — same answer.
+    // A query that DOES imply the partial filter uses it, same answer.
     let got = find_all(
         &router,
         "tasks",
@@ -349,7 +349,7 @@ fn wildcard_index_agreement() {
         resp.body
     );
 
-    // Equality on a wildcard-covered leaf — must match the hand-computed set.
+    // Equality on a wildcard-covered leaf, must match the hand-computed set.
     let got = find_all(&router, "w", doc! { "tag": "t3" }, doc! { "_id": 1_i32 });
     let mut expected: Vec<i64> = (0..2000)
         .filter(|i| i % 3 == 0)

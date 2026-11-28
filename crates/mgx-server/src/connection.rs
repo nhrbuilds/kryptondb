@@ -63,7 +63,7 @@ pub async fn serve_tcp(
                         // mongod sets TCP_NODELAY on every accepted socket: the wire
                         // protocol is request→response, and Nagle's delay (plus the
                         // peer's delayed ACK) adds ~0.6 ms to every small command
-                        // round trip — probed: ping 1.1 ms → matches mongod's 0.5 ms.
+                        // round trip, probed: ping 1.1 ms → matches mongod's 0.5 ms.
                         let _ = stream.set_nodelay(true);
                         let permit = match connection_limit.clone().try_acquire_owned() {
                             Ok(permit) => permit,
@@ -423,7 +423,7 @@ async fn handle_conn<S>(
         let mut header = [0u8; 16];
         // Header read: idle timeout governs waiting for the *next* request.
         // Once bytes arrive, the rest of the frame is governed by io_timeout.
-        // With idle_timeout=0 (default) there is no idle kill — driver pools stay alive.
+        // With idle_timeout=0 (default) there is no idle kill, driver pools stay alive.
         // Shutdown wins over an idle read so a signal never hangs on a pooled socket.
         let header_res: Result<(), ()> = match idle_deadline {
             None => tokio::select! {
@@ -548,7 +548,7 @@ async fn handle_conn<S>(
                             }
                             current.body.insert("localTime", bson::DateTime::now());
                         }
-                        // A byte-composed reply carries no parsed body — its
+                        // A byte-composed reply carries no parsed body, its
                         // cursor id is read off the composed bytes.
                         let cursor_id = current
                             .raw_body
@@ -786,7 +786,7 @@ async fn handle_conn<S>(
                 }
             }
             _ => {
-                // Unknown opcode: never silently drop — send a protocol error frame then close.
+                // Unknown opcode: never silently drop, send a protocol error frame then close.
                 tracing::debug!("unsupported opcode {}", op_code);
                 let out = op_query::encode_op_reply(
                     SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),

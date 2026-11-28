@@ -376,7 +376,7 @@ pub fn score(doc: &Document, spec: &TextIndexSpec, query: &TextQuery) -> f64 {
 
 /// The score of a posting-verified candidate: the sum over the query's
 /// sorted positive terms of the term's precomputed contribution for the
-/// document — the same sum `score` builds, but from the write-time postings
+/// document, the same sum `score` builds, but from the write-time postings
 /// instead of re-tokenizing the document.
 pub fn score_from_postings(
     scoring: &im::OrdMap<String, im::OrdMap<Vec<u8>, f64>>,
@@ -419,7 +419,7 @@ pub fn is_stop_word(word: &str, language: &str) -> bool {
     let mut found = false;
     for w in list {
         // The generated lists are sorted only per generation; linear scan is
-        // fine — stop words are checked once per token over ~300 entries.
+        // fine, stop words are checked once per token over ~300 entries.
         if *w == lower {
             found = true;
             break;
@@ -761,7 +761,7 @@ fn strip_diacritics(text: &str) -> String {
     out
 }
 
-/// The Snowball stemmer of `language` — every language mongod 8.3 registers
+/// The Snowball stemmer of `language`, every language mongod 8.3 registers
 /// has one (mongod calls `sb_stemmer_new(lang, "UTF_8")` for the canonical
 /// name; probe 15 pinned each language's stems, including the negatives:
 /// Dutch "huizen" does NOT stem to "huis", French "avions" not to "avion").

@@ -1,5 +1,5 @@
 //! Wire compression: OP_COMPRESSED frames through the codec and through a
-//! live TCP connection — negotiation via `hello`, compressed replies, and
+//! live TCP connection, negotiation via `hello`, compressed replies, and
 //! every implemented compressor round-tripping.
 
 use bson::{doc, Bson, Document};

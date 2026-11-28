@@ -1,7 +1,7 @@
 //! Index-ordered top-N and TTL reaping through the index.
 //!
 //! A sort that matches an index key must come back in exactly the same order
-//! an explicit sort produces — including mixed types and array-valued fields,
+//! an explicit sort produces, including mixed types and array-valued fields,
 //! where the index's byte order and the BSON sort order disagree. And TTL
 //! reaping must not need a full collection scan when a TTL index exists.
 

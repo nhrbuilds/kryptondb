@@ -1,4 +1,4 @@
-//! The byte view and the parsed view of a stored document must agree — on
+//! The byte view and the parsed view of a stored document must agree, on
 //! acceptance, on every element's value, on path resolution, on canonical
 //! keys, and on size. This is the contract every byte-mode fast path (the
 //! raw record store, the raw matcher, raw replies) stands on: the raw walk
@@ -73,7 +73,7 @@ fn every_type_roundtrips_through_the_byte_view() {
             el.name()
         );
     }
-    // The document has no _id in this corpus — id_key_of_stored is None and
+    // The document has no _id in this corpus, id_key_of_stored is None and
     // so is the parsed _id lookup.
     assert!(parsed.get("_id").is_none());
     assert!(id_key_of_stored(s.as_bytes()).is_none());
@@ -181,7 +181,7 @@ fn path_resolution_agrees_with_the_parsed_world() {
 }
 
 /// Deterministic fuzz: random documents (every leaf type, arrays, nesting,
-/// numeric names) — validator, element values, keys and path resolution all
+/// numeric names), validator, element values, keys and path resolution all
 /// agree with the parsed world.
 #[test]
 fn random_documents_agree_with_the_parsed_world() {
@@ -287,7 +287,7 @@ fn random_documents_agree_with_the_parsed_world() {
 }
 
 /// Broken bytes: whatever the mutation, the validator and the materializers
-/// never disagree in the direction that matters — a buffer the validator
+/// never disagree in the direction that matters, a buffer the validator
 /// keeps is always one the store can parse.
 #[test]
 fn mutated_bytes_never_validate_without_parsing() {
@@ -376,7 +376,7 @@ fn id_v_fixture_bytes(v: &[u8]) -> Vec<u8> {
 
 /// The depth walk off the bytes agrees with the parsed walk, and carries
 /// mongod's probed rules: plain documents tier at 180/199, and a
-/// code-with-scope element costs two levels (probed 8.3.9 — a scope chain is
+/// code-with-scope element costs two levels (probed 8.3.9, a scope chain is
 /// legal at 98 links, refused at 99; the unnamed element reads as an empty
 /// path segment, `v..in`).
 #[test]

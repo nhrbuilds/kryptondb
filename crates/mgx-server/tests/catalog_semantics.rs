@@ -66,7 +66,7 @@ fn create_existing_namespace_exists() {
 
 /// mongod's two nesting limits (probed live on 8.3.9): inserts accept
 /// documents nested to depth 199 and fail the WHOLE command at depth 200
-/// (ok:0, code 15, element path in the message, nothing written — ordered
+/// (ok:0, code 15, element path in the message, nothing written, ordered
 /// or not); update results may only nest to 180 and fail per-statement in
 /// writeErrors with "Plan executor error during update".
 #[test]
@@ -198,7 +198,7 @@ fn bson_depth_limit() {
     );
 }
 
-/// `{$natural: 1|-1}` is the insertion sequence (or its reverse) — even when
+/// `{$natural: 1|-1}` is the insertion sequence (or its reverse), even when
 /// _id order differs from insertion order.
 #[test]
 fn natural_sort_is_insertion_order() {
@@ -226,7 +226,7 @@ fn natural_sort_is_insertion_order() {
     };
 
     // Insertion order: seq 0..29. Reverse insertion: 29..0. _id order would
-    // be seq 29..0 — so the FIRST assertion alone proves $natural works.
+    // be seq 29..0, so the FIRST assertion alone proves $natural works.
     assert_eq!(
         find_sorted(doc! { "$natural": 1_i32 }),
         (0..30).collect::<Vec<_>>()
@@ -247,7 +247,7 @@ fn natural_sort_is_insertion_order() {
         .collect::<Vec<_>>();
     assert_eq!(seqs, vec![28, 29]);
 
-    // An aggregation `$sort` rejects a `$`-prefixed key — mongod's FieldPath
+    // An aggregation `$sort` rejects a `$`-prefixed key, mongod's FieldPath
     // error (probed 8.3.9: 16410); `$natural` is a FIND-only sort.
     let resp = router.handle(op(doc! {
         "aggregate": "c",
@@ -535,7 +535,7 @@ fn doc_size_write_errors_match_mongod() {
 }
 
 /// maxWriteBatchSize: 100001 operations fail the WHOLE command with code 16
-/// before anything is written — inserts, updates and deletes alike
+/// before anything is written, inserts, updates and deletes alike
 /// (probed 8.3.9).
 #[test]
 fn write_batches_over_100000_fail_whole_command() {

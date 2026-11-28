@@ -20,7 +20,7 @@ use crate::session::{new_session_id, session_id, session_id_from_value, wants_sn
 const MINT_TTL: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// mongod's `logicalSessionTimeoutMinutes` (advertised in `hello`, probed
-/// 8.3.9): a logical session idle this long is reaped — its pinned snapshot,
+/// 8.3.9): a logical session idle this long is reaped, its pinned snapshot,
 /// retryable-write cache entries and cursors (including `noCursorTimeout`
 /// ones) all die with it.
 pub const SESSION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -29,7 +29,7 @@ pub struct Router {
     engine: Arc<Engine>,
     cursors: Arc<CursorStore>,
     retries: crate::session::RetryCache,
-    /// Last activity per logical session id — the reaping clock.
+    /// Last activity per logical session id, the reaping clock.
     session_activity: std::sync::Mutex<HashMap<String, std::time::Instant>>,
     /// Filters set through `planCacheSetFilter`, per `"<db>.<coll>"`.
     plan_cache: admin::PlanCacheFilters,
@@ -80,7 +80,7 @@ impl Router {
 
     /// Reap one expired session's holdings: the engine's pinned snapshot
     /// (which also aborts its transaction), the retryable-write cache
-    /// entries, and its cursors — including `noCursorTimeout` ones (mongod:
+    /// entries, and its cursors, including `noCursorTimeout` ones (mongod:
     /// a `noCursorTimeout` cursor still dies when its session expires).
     /// Returns how many cursors died.
     pub fn reap_session(&self, sid: &str) -> usize {
@@ -139,7 +139,7 @@ impl Router {
     fn handle_inner(&self, msg: OpMsg, byte_lane: bool) -> OpMsg {
         // The message is consumed: its body and sequences MOVE through the
         // dispatcher. The earlier `msg.body.clone()` deep-copied every
-        // document of every command before the handler even ran — measured
+        // document of every command before the handler even ran, measured
         // ~6.5µs per bulk-inserted document at 500k, half the router cost.
         let request_id = msg.request_id;
         let OpMsg {
@@ -259,7 +259,7 @@ impl Router {
 
     /// Retryable-write replay: a write command carrying `lsid` + `txnNumber` +
     /// `stmtId` (or batch `stmtIds`) whose (lsid, txn, stmt) already executed
-    /// returns the stored reply — the write itself is never re-run.
+    /// returns the stored reply, the write itself is never re-run.
     fn replay_retry(&self, body: &Document) -> Option<Document> {
         let (lsid, txn) = (session_id(body)?, txn_number(body)?);
         // Single-statement form (findAndModify, write commands with one stmt).
@@ -1145,7 +1145,7 @@ pub fn map_engine_error(e: EngineError) -> Document {
             key_value,
         } => {
             // mongod's shape: "E11000 duplicate key error collection: <ns>
-            // index: <name> dup key: { ... }" — no codeName, but the index's
+            // index: <name> dup key: { ... }", no codeName, but the index's
             // key pattern and the offending key's values ride along (probed
             // 8.3.9).
             doc! { "ok": 0.0,
@@ -1240,7 +1240,7 @@ pub fn map_engine_error(e: EngineError) -> Document {
             // DIE (probed: capping the journal's file size killed mongod
             // with SIGXFSZ, and the client saw a dropped connection, not
             // an error reply). There is no error shape to match, because
-            // there is no server left to send one — so mgx answers the
+            // there is no server left to send one, so mgx answers the
             // same way.
             eprintln!("FATAL: the durable log failed: {msg}");
             std::process::exit(1);

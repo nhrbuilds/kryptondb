@@ -22,7 +22,7 @@ pub fn entropy_seed() -> u64 {
     nanos ^ count.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ addr.rotate_left(17)
 }
 
-/// SplitMix64 — a small, fast, well-distributed generator. `$sample` only
+/// SplitMix64, a small, fast, well-distributed generator. `$sample` only
 /// needs uniform draws, so the generator's quality is not observable
 /// beyond the sample being unpredictable and unbiased.
 pub struct SplitMix64(u64);

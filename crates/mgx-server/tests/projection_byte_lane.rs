@@ -3,8 +3,8 @@
 //! A pure include/exclude projection lifts the kept paths off the record's
 //! bytes while the find materializes, so a document the projection trims
 //! never parses whole. These tests hold the lane to the parsed lane's
-//! output — the aggregation `$project` stage runs the parsed projector
-//! over materialized documents — and pin the shapes mongod defines: `_id`
+//! output, the aggregation `$project` stage runs the parsed projector
+//! over materialized documents, and pin the shapes mongod defines: `_id`
 //! leads an inclusion unless excluded, exclusion keeps the record's field
 //! order, dotted includes parse only the subtree they name, and dotted
 //! exclusions prune inside the subtree.
@@ -50,7 +50,7 @@ fn projected(router: &Router, filter: Document, projection: Document) -> Vec<Doc
         .collect()
 }
 
-/// The same query through aggregation's `$project` — the parsed lane.
+/// The same query through aggregation's `$project`, the parsed lane.
 fn projected_via_agg(router: &Router, filter: Document, projection: Document) -> Vec<Document> {
     let resp = router.handle(op(doc! {
         "aggregate": "t",
@@ -83,7 +83,7 @@ fn batch_of(reply: &Document, field: &str) -> Vec<Document> {
 }
 
 /// The wire lane: a projected find's reply is composed from the records'
-/// projected bytes — no BSON tree on the way out. Every page, including
+/// projected bytes, no BSON tree on the way out. Every page, including
 /// the ones a getMore drains, must hold the parsed lane's documents.
 async fn drained(router: &Router, cmd: Document, batch_size: i32) -> Vec<Document> {
     let mut body = doc! { "find": "t", "batchSize": batch_size };
@@ -155,13 +155,13 @@ fn inclusion_matches_the_parsed_lane() {
 }
 
 /// An inclusion projection answers the RECORD's fields in the record's own
-/// order — not the projection's (probed against mongod 8.3.9: a document
+/// order, not the projection's (probed against mongod 8.3.9: a document
 /// `{_id, z, a, m}` projected with `{m:1, z:1, a:1}` answers
 /// `_id, z, a, m`, whatever order the projection names them in, and the
 /// projection spec's own order never shows up in the answer).
 ///
 /// Every other fixture in this file has alphabetical field order, so the
-/// two orders never differed — this one is deliberately not alphabetical.
+/// two orders never differed, this one is deliberately not alphabetical.
 #[test]
 fn an_inclusion_projection_keeps_the_record_s_field_order() {
     let router = router_with(vec![doc! { "_id": 1, "z": 26, "a": 1, "m": 13 }]);
@@ -175,7 +175,7 @@ fn an_inclusion_projection_keeps_the_record_s_field_order() {
         let parsed = projected_via_agg(&router, doc! {}, p.clone());
         assert_eq!(lane, parsed, "lane mismatch on {p:?}");
         // The record's order, whatever the projection named: the record
-        // holds _id, z, a, m — the answer keeps that order and drops the
+        // holds _id, z, a, m, the answer keeps that order and drops the
         // fields the projection left out.
         let excluded_id = p.get("_id") == Some(&Bson::Int32(0));
         let named: Vec<&str> = p
@@ -239,7 +239,7 @@ fn exclusion_matches_the_parsed_lane() {
     );
 }
 
-/// The lane rides a sorted find's materialization too — the projected
+/// The lane rides a sorted find's materialization too, the projected
 /// sort byte lane must order exactly as the parsed projector would.
 #[test]
 fn a_sorted_projected_find_matches_the_parsed_lane() {
@@ -263,7 +263,7 @@ fn a_sorted_projected_find_matches_the_parsed_lane() {
 
 /// The wire lane: a projected find's reply is composed from the records'
 /// projected bytes. It must answer exactly what the parsed lane answers,
-/// document for document — including the pages a getMore drains.
+/// document for document, including the pages a getMore drains.
 #[tokio::test]
 async fn the_wire_lane_projects_exactly_like_the_parsed_lane() {
     let router = router_with(corpus());
@@ -322,7 +322,7 @@ async fn a_filtered_sorted_projected_find_pages_correctly() {
     assert_eq!(wire.len(), 4 * 24 - 3);
 }
 
-/// A projection the byte projector cannot answer on its own — a `$slice` —
+/// A projection the byte projector cannot answer on its own, a `$slice`,
 /// stays on the parsed lane: the wire answers with a built body, and the
 /// documents are the parsed lane's.
 #[tokio::test]

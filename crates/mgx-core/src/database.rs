@@ -12,7 +12,7 @@ use crate::collection::CollectionState;
 /// Mongod frees replaced storage off the write path (WiredTiger reclaims
 /// pages in the background; a drop is a catalog operation plus a file
 /// unlink). mgx's states are persistent `im` forests, so replacing one leaves
-/// the previous forest uniquely owned — freeing it inline under the database
+/// the previous forest uniquely owned, freeing it inline under the database
 /// write lock costs ~600µs at 500k docs per write call (P0 measurement), and
 /// bulk batches only amortize that over the batch. The reaper thread owns
 /// retired states and frees them outside any lock.
@@ -34,14 +34,14 @@ pub struct RetireQueue<T> {
 /// thread reclaims the freed pages in bounded batches and yields between
 /// them, so a drop never holds the foreground off for a whole
 /// collection's worth of pages. mgx's records are heap objects, so the
-/// same rule applies to the free — the retired forest is released in
+/// same rule applies to the free, the retired forest is released in
 /// bounded batches, and the reaper yields between them.
 pub trait FreeInBatches {
     fn free_in_batches(self);
 }
 
 /// Records released per batch. A parsed record costs ~1.4µs to release
-/// (the parsed copy is the expensive part — a record that holds only bytes
+/// (the parsed copy is the expensive part, a record that holds only bytes
 /// costs ~0.15µs), so a batch is a fraction of a millisecond: short enough
 /// that the foreground is not held off, long enough that the bookkeeping
 /// does not dominate the free.
@@ -157,12 +157,12 @@ impl DatabaseState {
     /// owns is released the same way the collection's own retirement does.
     ///
     /// A collection shared with a fork (a `forkDatabase` clone) is not
-    /// freed here — the fork still holds it, so only the reference count
+    /// freed here, the fork still holds it, so only the reference count
     /// moves.
     pub fn free_in_batches(self) {
         // The collections are taken out first: the map's own nodes are
         // cheap to release, and a collection that is still shared with a
-        // fork is left alone — the fork holds it.
+        // fork is left alone, the fork holds it.
         let collections: Vec<Arc<CollectionState>> = self
             .collections
             .iter()
@@ -180,7 +180,7 @@ impl DatabaseState {
     /// Mongod mutates the live collection in place. `Arc::make_mut` keeps
     /// forks structurally shared (an O(1) shell clone when a fork or snapshot
     /// holds this state) and mutates the `im` trees copy-on-write, so a write
-    /// never frees a whole forest under the write lock — the clone-and-swap
+    /// never frees a whole forest under the write lock, the clone-and-swap
     /// pattern freed the previous 500k-entry forest inline per call (~600µs,
     /// P0 measurement).
     pub fn collection_mut(&mut self, name: &str) -> Option<&mut CollectionState> {
@@ -253,7 +253,7 @@ impl DatabaseState {
 mod tests {
     use super::*;
 
-    /// The batched free must release EVERY record — a batch boundary that
+    /// The batched free must release EVERY record, a batch boundary that
     /// dropped or duplicated one would leak the forest.
     #[test]
     fn free_records_in_batches_releases_every_record() {

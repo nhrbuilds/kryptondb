@@ -1,4 +1,4 @@
-//! P1 probe: COUNT_SCAN targets at 500k docs — count over an index range,
+//! P1 probe: COUNT_SCAN targets at 500k docs, count over an index range,
 //! range+sort+limit find, plain sort+limit find, distinct.
 //!
 //! cargo run --release -p mgx-server --example p1probe

@@ -1,5 +1,5 @@
-//! The duplicate `_id` is found by the unique index itself — the way mongod
-//! finds it — and it is reported in mongod's shape: the collection, the
+//! The duplicate `_id` is found by the unique index itself, the way mongod
+//! finds it, and it is reported in mongod's shape: the collection, the
 //! `_id_` index, the offending key, with the STORED document's `_id` as the
 //! key value (probed 8.3.9: inserting 1.0 against a stored 1 prints
 //! `{ _id: 1 }`).
@@ -149,7 +149,7 @@ fn an_unordered_batch_attempts_every_document_and_reports_in_batch_order() {
 fn an_ordered_batch_reports_only_the_first_failure() {
     // A duplicate `_id` at index 1 and a document that fails the unique
     // index at index 2: mongod stops at the first failure, so exactly one
-    // error comes back — the duplicate, at the lower index.
+    // error comes back, the duplicate, at the lower index.
     let engine = Engine::new();
     engine
         .insert_documents("t", "c", vec![doc! { "_id": 1_i32, "v": "a" }])
@@ -169,7 +169,7 @@ fn an_ordered_batch_reports_only_the_first_failure() {
             true,
         )
         .unwrap();
-    // The third document would violate the unique index on `u` — but the
+    // The third document would violate the unique index on `u`, but the
     // batch stopped at the duplicate `_id` first.
     assert!(outcome.errors.len() <= 1, "{outcome:?}");
     if let Some((index, err)) = outcome.errors.first() {

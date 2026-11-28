@@ -2,7 +2,7 @@
 //! recovers it.
 //!
 //! The writer buffers: an append copies the record into a pending buffer
-//! and returns. The buffer reaches the file when the writer is flushed —
+//! and returns. The buffer reaches the file when the writer is flushed,
 //! on the 100 ms timer that is mongod's journal interval (probed:
 //! `journalCommitInterval` = 100 ms), or on an explicit sync.
 //!
@@ -27,7 +27,7 @@ use crate::format::{self, Record};
 ///
 /// `Buffered` is mongod's default (`j:false`): mongod's journal flushes on
 /// a 100 ms timer, and a write acknowledged inside that window is lost by a
-/// crash — probed, 100 of 200 acknowledged writes lost with a `kill -9`
+/// crash, probed, 100 of 200 acknowledged writes lost with a `kill -9`
 /// and no delay after the ack. `Fsync` is mongod's `j:true`: the write is
 /// on the disk before the ack, so nothing is lost (probed, 0 of 200).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +174,7 @@ impl Wal {
         Ok(())
     }
 
-    /// How many bytes of the log are on the disk — the pending ones are
+    /// How many bytes of the log are on the disk, the pending ones are
     /// not: they are not durable yet.
     pub fn flushed_len(&self) -> u64 {
         self.sink.lock().len
@@ -234,7 +234,7 @@ pub struct Recovered {
     /// The length of the valid prefix of the file: everything before it is
     /// a whole record.
     pub valid_len: usize,
-    /// Whether the file was longer than its valid prefix — a torn tail.
+    /// Whether the file was longer than its valid prefix, a torn tail.
     pub torn: bool,
 }
 
@@ -243,7 +243,7 @@ impl Recovered {
     ///
     /// Each record borrows the file's bytes: a record's document is a
     /// slice of the file, not a copy of it. A payload that is not a
-    /// record this build understands ends the run — the file ends there.
+    /// record this build understands ends the run, the file ends there.
     pub fn records(&self) -> Records<'_> {
         Records {
             file: self,

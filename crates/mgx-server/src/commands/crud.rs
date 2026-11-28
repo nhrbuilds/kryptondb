@@ -28,7 +28,7 @@ pub use crate::session::{session_id, wants_snapshot};
 /// A writeErrors entry in mongod's key order: index, code, codeName,
 /// errmsg, then any extra fields the mapped error carried. mongod's
 /// writeErrors never carry a codeName (probed 8.3.9 across depth, size,
-/// duplicate-key and update failures) — it is dropped here even when the
+/// duplicate-key and update failures), it is dropped here even when the
 /// mapped error had one.
 fn write_error_entry(index: i32, mapped: Document) -> Document {
     let mut out = Document::new();
@@ -224,7 +224,7 @@ pub fn handle_insert(
         _ => return doc! { "ok": 0.0, "errmsg": "missing collection name", "code": 2_i32 },
     };
     let db = get_db_from_body(&body);
-    // The records MOVE into the engine — the wire's own bytes, validated at
+    // The records MOVE into the engine, the wire's own bytes, validated at
     // the message boundary and never parsed: mongod hands the record's
     // bytes straight to the write path. A client that sent its documents in
     // the body array (not a document sequence) pays one encode to store
@@ -288,18 +288,18 @@ pub fn handle_insert(
     }
 }
 
-/// A find the byte lane served: a composed wire body, or — for direct
-/// callers (`handle`) — the same find answered as a parsed reply document.
+/// A find the byte lane served: a composed wire body, or, for direct
+/// callers (`handle`), the same find answered as a parsed reply document.
 pub(crate) enum RawFind {
     Bytes(Vec<u8>),
     Doc(Document),
 }
 
 /// The find byte lane, tried before `handle_find` on the wire: the result is
-/// composed from the record store's own bytes — mongod's output builder
+/// composed from the record store's own bytes, mongod's output builder
 /// handing `BSONObj`s straight to the message. Every check here mirrors
 /// `handle_find`, and any query the byte views cannot serve byte-for-byte
-/// answers `None` so the parsed pipeline runs: the safe failure direction —
+/// answers `None` so the parsed pipeline runs: the safe failure direction,
 /// a missed eligibility check costs a fast path, never a wrong answer.
 pub(crate) fn find_batch(
     engine: &Engine,
@@ -312,7 +312,7 @@ pub(crate) fn find_batch(
     if body.contains_key("min") || body.contains_key("max") {
         return None;
     }
-    // Options whose reply is built from mutated documents — parsed.
+    // Options whose reply is built from mutated documents, parsed.
     if body.contains_key("returnKey")
         || body.contains_key("collation")
         || body.get("showRecordId") == Some(&Bson::Boolean(true))
@@ -324,7 +324,7 @@ pub(crate) fn find_batch(
     // A pure include/exclude projection rides this lane: each record's
     // projected bytes are written into the reply, so a projected find
     // never builds a BSON tree. A `$slice`/`$elemMatch`/positional/`$meta`
-    // term needs a parsed document beside the record — parsed. An invalid
+    // term needs a parsed document beside the record, parsed. An invalid
     // projection (a mixed inclusion and exclusion) falls through to the
     // parsed lane, which answers with mongod's error.
     let projection = match body.get("projection").and_then(|v| v.as_document()) {
@@ -375,7 +375,7 @@ pub(crate) fn find_batch(
         }
     }
     let snapshot = snapshot_for(engine, body, &db);
-    // A view translates to a pipeline — parsed.
+    // A view translates to a pipeline, parsed.
     if super::views::resolve_view_chain(engine, &db, &coll, snapshot.as_deref())
         .ok()?
         .is_some()
@@ -445,7 +445,7 @@ pub(crate) fn find_batch(
             )));
         }
         // Direct callers ride the usual builder, which pages into the cursor
-        // store exactly as before — cursor options included.
+        // store exactly as before, cursor options included.
         let docs = arcs
             .iter()
             .map(|a| match projection.as_deref() {
@@ -765,7 +765,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
         ),
         _ => {
             // mongod serves a sorted find from the index itself (a backward
-            // scan for descending), so the tie order is the index walk's —
+            // scan for descending), so the tie order is the index walk's,
             // an equal-key leaf's records come back REVERSED, which no
             // stable in-memory sort reproduces. Ride the ordered walk when
             // one can serve the whole query (skip included); only a sort no
@@ -796,7 +796,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                 None => {
                     // The byte lane: a sort no index serves orders the record
                     // handles by their encoded keys, and the documents
-                    // materialize afterwards — the sort never builds a
+                    // materialize afterwards, the sort never builds a
                     // Document to compare one. A collation (query or
                     // collection default), a `$meta` term and `$natural`
                     // stay on the parsed path below.
@@ -835,7 +835,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                                 collation.as_ref(),
                             )
                             .map(|all| {
-                                // {$natural: 1|-1} orders by the insertion sequence —
+                                // {$natural: 1|-1} orders by the insertion sequence,
                                 // resolved through the collection's sequence map, like the
                                 // engine's own find paths.
                                 let natural = sort
@@ -905,7 +905,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
         }
     }
     strip_text_score(&mut docs);
-    // TAILABLE: the cursor NEVER closes — the first batch carries the
+    // TAILABLE: the cursor NEVER closes, the first batch carries the
     // open-time matches, the stored tail cursor drains the rest and then
     // every later insert past the high-water sequence (probe 16: a tailable
     // find whose result fits one batch still returns cursor id != 0).
@@ -1181,7 +1181,7 @@ fn strip_text_score(docs: &mut [Document]) {
 
 /// The wire's `getMore`: a cursor that holds the records answers with the
 /// records' own bytes, the way mongod writes a batch it already holds.
-/// Every other cursor — and every guarded getMore — rides the parsed lane,
+/// Every other cursor, and every guarded getMore, rides the parsed lane,
 /// so mongod's errors keep their shape.
 pub(crate) fn get_more_batch(store: &CursorStore, body: &Document) -> Option<RawFind> {
     let id = body.get("getMore").and_then(as_i64).unwrap_or(0);
@@ -1262,7 +1262,7 @@ pub fn handle_get_more(engine: &Engine, store: &CursorStore, body: &Document) ->
 }
 
 /// One tailable `getMore`: drain the open-time remainder, then every insert
-/// past the high-water mark. The fetch itself is a single pass — an
+/// past the high-water mark. The fetch itself is a single pass, an
 /// awaitData cursor's wait happens in the router's async loop (bounded by
 /// `maxTimeMS`, default 1s), so the executor thread never blocks.
 fn tail_get_more(
@@ -1312,7 +1312,7 @@ fn tail_get_more(
 /// the ring has already evicted the resume point, deliver `invalidate` and close.
 pub fn handle_kill_cursors(store: &CursorStore, body: &Document) -> Document {
     // killCursors: { killCursors: coll, cursors: [id,...] }. The reply lists
-    // ids per bucket, exactly like mongod — drivers read cursorsNotFound to
+    // ids per bucket, exactly like mongod, drivers read cursorsNotFound to
     // distinguish "already closed" from "never existed".
     let Some(Bson::Array(arr)) = body.get("cursors") else {
         return doc! {
@@ -1533,7 +1533,7 @@ pub fn handle_update(
         }
     }
     // mongod's update reply order (probed 8.3.9): n, [upserted],
-    // [writeErrors], nModified, ok — the failures sit between `n` and
+    // [writeErrors], nModified, ok, the failures sit between `n` and
     // `nModified`, not after `ok`.
     let mut reply = doc! { "n": n_matched as i32 };
     if !upserted.is_empty() {
@@ -1819,7 +1819,7 @@ pub fn handle_find_and_modify(engine: &Engine, body: &Document) -> Document {
         Ok(v) => v,
         // mongod names the findAndModify plan executor in the validation
         // failure's message (probed 8.3.9): the error comes up from the
-        // update machinery already carrying errInfo — only the prefix
+        // update machinery already carrying errInfo, only the prefix
         // changes.
         Err(EngineError::DocumentValidation {
             err_info,
@@ -1924,7 +1924,7 @@ pub fn handle_distinct(engine: &Engine, body: &Document) -> Document {
     }
 }
 
-/// Whether a filter is nothing but an `_id` equality — the query mongod
+/// Whether a filter is nothing but an `_id` equality, the query mongod
 /// answers from the `_id_` index without a fetch (probed 8.3.9).
 fn pure_id_equality(filter: &Document) -> bool {
     if filter.len() != 1 {
@@ -2019,7 +2019,7 @@ fn parsed_query(filter: Option<&Document>) -> Document {
 /// mongod's query planner document: the fields beside the winning plan
 /// (probed 8.3.9).
 ///
-/// `parsedQuery` is the query as mongod's planner reads it — the
+/// `parsedQuery` is the query as mongod's planner reads it, the
 /// canonical form, where a plain equality is an `$eq`.
 fn query_planner_doc(namespace: &str, parsed_query: Document, winning_plan: Document) -> Document {
     let query_hash = query_hash_hex(&parsed_query);
@@ -2069,8 +2069,8 @@ fn explain_document(
 /// A stable hash of a query, as eight upper-case hex digits.
 ///
 /// mongod's own `queryHash` is an internal SBE hash, so its value cannot
-/// be reproduced; mgx's hash answers the same question — "is this the
-/// same query?" — over the canonical form.
+/// be reproduced; mgx's hash answers the same question, "is this the
+/// same query?", over the canonical form.
 fn query_hash_hex(query: &Document) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bson::to_vec(query).unwrap_or_default() {
@@ -2187,7 +2187,7 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
         _ => "queryPlanner",
     };
     let snapshot = snapshot_for(engine, body, &db);
-    // TIME-SERIES: mongod explains the BUCKETS namespace — an IXSCAN on the
+    // TIME-SERIES: mongod explains the BUCKETS namespace, an IXSCAN on the
     // buckets auto-index for a metaField equality, a COLLSCAN otherwise,
     // followed by the `$_internalUnpackBucket` stage (probed 14b on 8.3.9).
     if let Some(spec) = engine.timeseries_options(&db, &coll) {
@@ -2344,7 +2344,7 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
         }
     }
     // A sorted find an index can serve IS that index's walk: mongod's plan
-    // has no SORT stage — the walk's direction and bounds are named, and a
+    // has no SORT stage, the walk's direction and bounds are named, and a
     // limit or skip is a stage of its own above the fetch.
     let limit = inner.get("limit").and_then(as_i64).map(|v| v.abs());
     let skip = inner.get("skip").and_then(as_i64).map(|v| v.abs());

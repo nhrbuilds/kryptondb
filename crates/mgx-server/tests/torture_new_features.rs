@@ -80,7 +80,7 @@ fn watch_two_watchers_interleaved_writes() {
 fn watch_lag_invalidate_after_overflow() {
     let e = Engine::new();
     let id = e.watch_registry().latest_seq();
-    // flood past ring capacity (10k) — use 12k inserts
+    // flood past ring capacity (10k), use 12k inserts
     for chunk in 0..12 {
         let docs: Vec<_> = (0..1_000)
             .map(|i| doc! {"_id": chunk * 1_000 + i})

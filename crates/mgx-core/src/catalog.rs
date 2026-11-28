@@ -1,7 +1,7 @@
 //! The catalog's round-trippable form.
 //!
-//! A collection's metadata — its uuid, its options, its default
-//! collation, its index definitions — has to survive a restart, and the
+//! A collection's metadata, its uuid, its options, its default
+//! collation, its index definitions, has to survive a restart, and the
 //! log does not carry it: the log records DOCUMENTS, and the catalog is
 //! the checkpoint's business.
 //!
@@ -40,7 +40,7 @@ pub fn collection_meta(state: &CollectionState) -> Document {
 /// Restore a collection's metadata.
 ///
 /// Returns the index definitions the collection must be BUILT with, or
-/// `None` when the document is not one this build understands — the
+/// `None` when the document is not one this build understands, the
 /// checkpoint is then refused rather than half-applied.
 ///
 /// The definitions are NOT copied into the collection: an index's ENTRIES

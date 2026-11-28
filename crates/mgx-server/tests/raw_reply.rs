@@ -1,5 +1,5 @@
 //! The wire's byte-composed reply must answer exactly what the parsed
-//! reply answers — same documents, same namespace, same shape. The two
+//! reply answers, same documents, same namespace, same shape. The two
 //! lanes are only allowed to differ where mongod's differ too (the cursor
 //! id is minted per find).
 

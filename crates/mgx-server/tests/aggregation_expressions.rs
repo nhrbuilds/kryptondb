@@ -68,7 +68,7 @@ fn known_expression_operators_are_evaluated() {
     let batch = first_batch(&resp.body);
     assert_eq!(batch[0].get_str("lower").ok(), Some("alice"));
 
-    // $concat — real mongod requires string arguments, so a numeric field
+    // $concat, real mongod requires string arguments, so a numeric field
     // must be converted with $toString first.
     let resp = router.handle(op(doc! {
         "aggregate": "c",

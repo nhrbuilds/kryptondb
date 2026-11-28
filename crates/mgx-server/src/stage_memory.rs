@@ -34,7 +34,7 @@ pub fn limit() -> u64 {
 /// mongod's SBE `getApproximateSize` (sbe/values/row.cpp): the memory a
 /// Value costs. Scalars and short strings are shallow (9 bytes: the 8-byte
 /// value cell plus the 1-byte type tag); long strings carry their payload;
-/// containers recurse. Exact for the scalar/string cases the probes pin —
+/// containers recurse. Exact for the scalar/string cases the probes pin,
 /// container costs are SBE-shaped approximations, which the cap only needs
 /// to be order-correct about (a cap check is never silent).
 pub fn sbe_value_size(v: &Bson) -> i64 {

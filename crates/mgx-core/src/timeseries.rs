@@ -127,7 +127,7 @@ fn column_get(col: &Bson, index: &str) -> Option<Bson> {
 }
 
 /// Unpack one v1 (or mixed) bucket into measurements. `_id` is never
-/// surfaced — mongod 8.3 find on a time-series collection omits it.
+/// surfaced, mongod 8.3 find on a time-series collection omits it.
 /// Measurements come back in TIME order within the bucket (mongod sorts
 /// the columns on unpack; probed: out-of-order inserts read time-sorted).
 pub fn unpack_bucket(bucket: &Document, spec: &TimeSeriesSpec) -> Vec<Document> {

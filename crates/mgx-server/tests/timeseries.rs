@@ -1,5 +1,5 @@
 //! Time-series collections: `create {timeseries: {...}}` with mongod's
-//! observable semantics — measurements stored and queried individually, the
+//! observable semantics, measurements stored and queried individually, the
 //! metaField auto-indexed, listCollections echoing `type: "timeseries"`, and
 //! `expireAfterSeconds` expiring against the timeField.
 

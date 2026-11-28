@@ -56,7 +56,7 @@ pub enum Cursor {
         collation: Option<std::sync::Arc<mgx_core::collation::MongodCollator>>,
     },
     /// Tailable change-stream cursor; `after_seq` is the last delivered event.
-    /// `stages` is the pipeline AFTER `$changeStream` — only the stages mongod
+    /// `stages` is the pipeline AFTER `$changeStream`, only the stages mongod
     /// permits in a change stream (probed 18), applied per event.
     Change {
         after_seq: u64,
@@ -134,7 +134,7 @@ struct Entry {
     /// transaction ends, or an aborted snapshot would leak its writes.
     owner: Option<(String, i64)>,
     /// The logical session that opened the cursor. Session expiry (mongod's
-    /// `logicalSessionTimeoutMinutes`) kills these cursors — including
+    /// `logicalSessionTimeoutMinutes`) kills these cursors, including
     /// `noCursorTimeout` ones.
     lsid: Option<String>,
 }
@@ -231,8 +231,8 @@ impl CursorStore {
         }
     }
 
-    /// Kill every cursor opened by the given sessions — including
-    /// `noCursorTimeout` ones — returning how many died.
+    /// Kill every cursor opened by the given sessions, including
+    /// `noCursorTimeout` ones, returning how many died.
     pub fn reap_sessions(&self, sids: &[&str]) -> usize {
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         let before = map.len();
@@ -418,7 +418,7 @@ impl CursorStore {
         }
     }
 
-    /// What a cursor holds — the kind decides which lane drains it.
+    /// What a cursor holds, the kind decides which lane drains it.
     pub fn holds_records(&self, id: i64) -> Option<bool> {
         let map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         Some(match map.get(&id)?.cursor {
@@ -541,7 +541,7 @@ impl CursorStore {
                 (batch, exhausted, ns)
             }
             // A cursor that holds records answers a parsed drain by parsing
-            // them — the records are already materialized once. A projection
+            // them, the records are already materialized once. A projection
             // rides along, so the drained documents carry it.
             Cursor::Arcs {
                 remaining,
@@ -570,7 +570,7 @@ impl CursorStore {
     }
 
     /// Drain one batch from a cursor that holds the records themselves.
-    /// A cursor holding parsed documents is left untouched — the parsed lane
+    /// A cursor holding parsed documents is left untouched, the parsed lane
     /// owns that drain.
     pub fn get_more_arcs(&self, id: i64, batch_size: usize) -> Option<ArcsBatch> {
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());

@@ -4,7 +4,7 @@
 //! Two things make mongod's percentile different from a naive one:
 //!
 //!  - the `p` values are FRACTIONS in [0.0, 1.0] (not percentages), and the
-//!    spec must carry `method: "approximate"` — mongod's IDL requires the
+//!    spec must carry `method: "approximate"`, mongod's IDL requires the
 //!    field, and only "approximate" is implemented;
 //!  - the percentile itself is the sample at the "true rank"
 //!    `max(0, ceil(n * p) - 1)` (and `n - 1` for `p >= 1.0`), resolving the

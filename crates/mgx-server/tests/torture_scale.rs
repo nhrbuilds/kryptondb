@@ -26,10 +26,10 @@ fn one_million_plus_scale() {
     // aggregate count via fast path
     let r = Router::new(Arc::new(Engine::new()));
     let e2 = Arc::new(Engine::new());
-    // copy by re-insert? too slow — instead fork trick not available; insert directly into e2 via router test on e:
+    // copy by re-insert? too slow, instead fork trick not available; insert directly into e2 via router test on e:
     let r2 = Router::new(Arc::new(Engine::new()));
     // Use engine directly for aggregate: simulate handle by cloning Arc<Engine> sharing? Router takes ownership; use e (non-Arc) via a second Engine:
-    // Simpler: verify engine-level count + full scan paths scale (find_all clones all 1M — must not OOM on test box)
+    // Simpler: verify engine-level count + full scan paths scale (find_all clones all 1M, must not OOM on test box)
     let _ = (r, r2, &e2);
     let n = e.count_documents("big", "c").unwrap();
     assert_eq!(n, total);
@@ -142,7 +142,7 @@ fn large_doc_and_frame_caps() {
         found[0].get("payload").unwrap().as_str().unwrap().len(),
         1_000_000
     );
-    // huge doc (10MB) — engine has no per-doc cap documented; check it doesn't crash
+    // huge doc (10MB), engine has no per-doc cap documented; check it doesn't crash
     let huge = Bson::String("y".repeat(10_000_000));
     let res = e.insert_documents("t", "c", vec![doc! {"_id": 2, "payload": huge}]);
     println!("10MB doc insert -> {:?}", res);

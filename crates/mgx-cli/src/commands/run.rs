@@ -1,0 +1,197 @@
+//! Start the database server and load optional seed or WAL state.
+
+use std::sync::Arc;
+
+use mgx_core::Engine;
+use mgx_server::{Server, ServerOptions};
+
+use crate::cli::RunArgs;
+use crate::seed::seed_from_dir;
+use crate::signals::ShutdownSignals;
+
+pub(super) async fn run(args: RunArgs) {
+    if let Err(e) = validate_run_args(&args) {
+        eprintln!("mgx: {}", e);
+        std::process::exit(2);
+    }
+    #[cfg(target_os = "linux")]
+    let rss_limit = args.rss_limit_mb * 1024 * 1024;
+    #[cfg(not(target_os = "linux"))]
+    let rss_limit = 0;
+    #[cfg(not(target_os = "linux"))]
+    if args.rss_limit_mb > 0 {
+        eprintln!("warning: --rss-limit-mb is Linux-only; ignored on this platform");
+    }
+    let mut engine = Engine::with_all_limits(args.mem_limit_db, args.mem_limit_runtime, rss_limit);
+    // The durable mode is opt-in: without `--data-dir` the engine holds no
+    // log, and nothing it writes survives the process.
+    let mut durable = false;
+    if let Some(data_dir) = args.data_dir.as_deref() {
+        durable = true;
+        eprintln!(
+            "WARNING: --data-dir WAL is experimental; drops and branch TTLs are not restart-safe, and some storage errors may not reach clients."
+        );
+        let Some(durability) = mgx_storage::Durability::parse(&args.durability) else {
+            eprintln!(
+                "mgx: --durability must be 'buffered' or 'fsync' (got '{}')",
+                args.durability
+            );
+            std::process::exit(2);
+        };
+        let log = match mgx_storage::FileLog::open(data_dir, durability) {
+            Ok(log) => Arc::new(log),
+            Err(e) => {
+                eprintln!(
+                    "mgx: cannot open the durable log at {}: {}",
+                    data_dir.display(),
+                    e
+                );
+                std::process::exit(2);
+            }
+        };
+        // Restore what the log holds BEFORE the engine starts serving: a
+        // server that came up with a half-restored database would be
+        // worse than one that refused to start.
+        let report = match mgx_storage::recover_into(data_dir, &engine) {
+            Ok(report) => report,
+            Err(e) => {
+                eprintln!(
+                    "mgx: cannot restore the durable log at {}: {}",
+                    data_dir.display(),
+                    e
+                );
+                std::process::exit(2);
+            }
+        };
+        engine.set_log(Some(log.clone()));
+        // A checkpoint stores the whole database so old log entries can be removed.
+        engine.set_storage(Some(Arc::new(mgx_storage::FileStorage::new(
+            data_dir.to_path_buf(),
+            log,
+        ))));
+        if report.torn > 0 {
+            // A torn tail means a crash during a write. The records
+            // before it are intact; the ones after it never existed.
+            eprintln!(
+                "mgx: {} log(s) had an unfinished write; the records before it were restored",
+                report.torn
+            );
+        }
+        println!(
+            "mgx: durable mode ({}): restored {} document(s) from {}",
+            args.durability,
+            report.documents,
+            data_dir.display()
+        );
+    }
+    let engine = Arc::new(engine);
+    // The checkpoint timer: mongod's checkpoint runs about every 60 s
+    // (probed), and mgx's does the same. The disposable mode has no
+    // checkpoint to write, so it has no timer.
+    if durable {
+        let weak = Arc::downgrade(&engine);
+        std::thread::Builder::new()
+            .name("mgx-checkpoint".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                let Some(engine) = weak.upgrade() else {
+                    return;
+                };
+                if let Err(e) = engine.checkpoint_all() {
+                    // A checkpoint that cannot be written is a database
+                    // that cannot promise what it promised: the log it
+                    // would have emptied still holds the writes, but the
+                    // next one will fail the same way.
+                    eprintln!("FATAL: the checkpoint failed: {e}");
+                    std::process::exit(1);
+                }
+            })
+            .expect("the checkpoint thread starts");
+    }
+    if let Some(seed_dir) = args.seed.as_deref() {
+        match seed_from_dir(&engine, seed_dir) {
+            Ok(n) => println!("seed loaded {} docs from {}", n, seed_dir.display()),
+            Err(e) => {
+                // Never start with a silently partial seed: an agent would get an
+                // empty database and report confusing failures later.
+                eprintln!("mgx: {}", e);
+                std::process::exit(2);
+            }
+        }
+    }
+    let ip: std::net::IpAddr = args.bind.parse().unwrap_or_else(|_| {
+        eprintln!("mgx: invalid --bind {} (expected an IP address)", args.bind);
+        std::process::exit(2);
+    });
+    let addr = std::net::SocketAddr::new(ip, args.port);
+    // The explain document names the server it ran on (probed 8.3.9).
+    let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_string());
+    mgx_server::server_info::set_server_info(host, args.port);
+    let socket_path = if args.no_socket {
+        None
+    } else {
+        Some(args.socket.unwrap_or_else(mgx_server::default_socket_path))
+    };
+    let opts = ServerOptions {
+        max_connections: args.max_connections,
+        io_timeout: std::time::Duration::from_secs(args.io_timeout_secs),
+        idle_timeout: std::time::Duration::from_secs(args.idle_timeout_secs),
+        cursor_ttl: std::time::Duration::from_secs(args.cursor_ttl_secs),
+        max_cursors: args.max_cursors,
+        stage_memory_limit_bytes: args.stage_memory_mb * 1024 * 1024,
+    };
+    // Register handlers before advertising readiness: a SIGTERM that arrives
+    // immediately after the ready line must still shut down cleanly.
+    let signals = match ShutdownSignals::install() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("mgx: cannot install signal handlers: {}", e);
+            std::process::exit(1);
+        }
+    };
+    let server = match Server::bind(engine, Some(addr), socket_path, opts) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("mgx: {}", e);
+            std::process::exit(1);
+        }
+    };
+    println!("mgx {}", env!("CARGO_PKG_VERSION"));
+    if let Some(addr) = server.tcp_addr() {
+        println!("  TCP  mongodb://{}  (mongosh/mongo drivers)", addr);
+    }
+    if let Some(path) = server.socket_path() {
+        #[cfg(windows)]
+        println!("  PIPE {}", path.display());
+        #[cfg(not(windows))]
+        println!("  UDS  {}", path.display());
+    }
+    if args.bind == "0.0.0.0" {
+        eprintln!("WARNING: no auth — 0.0.0.0 exposes mgx to LAN. Use 127.0.0.1 for local dev.");
+    }
+    #[cfg(windows)]
+    println!("ready — Ctrl-C to exit");
+    #[cfg(not(windows))]
+    println!("ready — Ctrl-C or SIGTERM to exit");
+    server.serve(signals.recv()).await;
+    println!("mgx: shut down");
+}
+
+/// Reject configurations that would silently disable functionality: a zero
+/// IO timeout closes every connection, zero cursors breaks >batch finds, and a
+/// zero connection pool accepts nothing.
+fn validate_run_args(args: &RunArgs) -> Result<(), String> {
+    if args.io_timeout_secs == 0 {
+        return Err("--io-timeout-secs must be at least 1".into());
+    }
+    if args.cursor_ttl_secs == 0 {
+        return Err("--cursor-ttl-secs must be at least 1".into());
+    }
+    if args.max_cursors == 0 {
+        return Err("--max-cursors must be at least 1".into());
+    }
+    if args.max_connections == 0 {
+        return Err("--max-connections must be at least 1".into());
+    }
+    Ok(())
+}

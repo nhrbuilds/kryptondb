@@ -14,7 +14,7 @@ The opt-in WAL is explicitly experimental and outside the supported launch contr
 
 ## Available today
 
-- A single-process MongoDB wire-protocol server with a default loopback bind and a shared connection cap across TCP and the local socket. Supported behavior is a subset of MongoDB; see [the documented limits](../README.md#operational-boundaries) and the server/core implementation.
+- A single-process MongoDB wire-protocol server with a default loopback bind and a shared connection cap across TCP and the local socket. Supported behavior is a subset of MongoDB; see [the documented limits](../README.md#operating-limits) and the server/core implementation.
 - Copy-on-write forks, branch TTL cleanup while the process is running, explicit drop/list/status commands, and a `branch` command that emits a valid URI path while preserving supported URI options.
 - Branch TTL is a sliding idle timeout: database activity extends its deadline. Set it beyond the longest expected idle gap; the shell example's cleanup trap drops branches immediately on normal exit and uses TTL as a fallback for abandoned branches.
 - `--seed` imports BSON and JSON documents from a directory tree. It does not import dump metadata, indexes, validators, or collection options.

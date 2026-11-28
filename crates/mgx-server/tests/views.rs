@@ -1,5 +1,5 @@
 //! Views: catalog storage in system.views, read-through, write rejection,
-//! collMod, drop semantics — every shape probed against a live mongod 8.3.9
+//! collMod, drop semantics, every shape probed against a live mongod 8.3.9
 //! (probe13/13b/13c + the replset watch probe).
 
 use bson::{doc, Bson, Document};

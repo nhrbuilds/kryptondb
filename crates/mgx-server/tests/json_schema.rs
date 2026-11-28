@@ -123,7 +123,7 @@ fn validator_rejects_insert_and_update() {
         "$jsonSchema"
     );
     let rules = details.get_array("schemaRulesNotSatisfied").unwrap();
-    // properties (name's type) first, then required (age missing) —
+    // properties (name's type) first, then required (age missing),
     // mongod's order (probed).
     assert_eq!(rules.len(), 2, "{rules:?}");
     let properties = rules[0].as_document().unwrap();
@@ -245,7 +245,7 @@ fn find_and_modify_validation_fails_loudly_with_errinfo() {
     assert_eq!(err_info.get("failingDocumentId"), Some(&Bson::Int32(1)));
 }
 
-/// A validator is a full match expression, not only $jsonSchema — and
+/// A validator is a full match expression, not only $jsonSchema, and
 /// its writeError carries the failing clause (probed 8.3.9).
 #[test]
 fn match_expression_validator() {
@@ -417,7 +417,7 @@ fn json_schema_query_operator() {
     assert_eq!(got, expected);
 }
 
-/// A malformed schema fails the query loudly — with zero documents.
+/// A malformed schema fails the query loudly, with zero documents.
 #[test]
 fn invalid_schema_fails_loudly() {
     let engine = Arc::new(Engine::new());

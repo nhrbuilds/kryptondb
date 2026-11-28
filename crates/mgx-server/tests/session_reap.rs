@@ -1,6 +1,6 @@
 //! Session reaping (mongod's `logicalSessionTimeoutMinutes` contract, 30
 //! minutes, probed in `hello`): a session idle past its TTL dies with
-//! everything it holds — its pinned snapshot, its retryable-write cache
+//! everything it holds, its pinned snapshot, its retryable-write cache
 //! entries, and its cursors INCLUDING `noCursorTimeout` ones.
 
 use std::sync::Arc;
@@ -58,8 +58,8 @@ fn crate_ls_id(lsid_doc: &Document) -> String {
     mgx_server::session::session_id(&body).unwrap()
 }
 
-/// Session expiry kills a session's cursors — including a `noCursorTimeout`
-/// one — and drops its retryable-write cache.
+/// Session expiry kills a session's cursors, including a `noCursorTimeout`
+/// one, and drops its retryable-write cache.
 #[test]
 fn session_expiry_kills_cursors_and_retry_cache() {
     let router = router_with_corpus();
@@ -121,7 +121,7 @@ fn session_expiry_kills_cursors_and_retry_cache() {
     assert_eq!(more.get_i32("code").unwrap_or(0), 43, "{more:?}");
 
     // The retry cache is empty: the same statement RE-EXECUTES instead of
-    // replaying — it runs for real and hits the duplicate key from the first
+    // replaying, it runs for real and hits the duplicate key from the first
     // execution (mongod semantics: an expired session's retryable state is
     // gone).
     let rerun = router.handle(op(write)).body;

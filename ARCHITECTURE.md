@@ -1,0 +1,63 @@
+# Architecture
+
+This guide maps the code to the work it does. The project is a Cargo workspace with a command line program and four library crates.
+
+## Request flow
+
+A MongoDB driver sends a wire message over TCP or a local socket. The connection layer decodes it, the router selects a command handler, and the core engine reads or updates database state. The server encodes the reply and sends it back.
+
+```text
+MongoDB driver
+    ↓
+mgx-protocol: frame, decode, and encode
+    ↓
+mgx-server: listener and connection
+    ↓
+mgx-server: router and command handler
+    ↓
+mgx-core: database, collection, index, and query state
+    ↓
+mgx-protocol: encode reply
+```
+
+A CLI branch command follows a shorter path. It parses arguments, connects with the MongoDB Rust driver, sends `forkDatabase`, and prints a URI for the new database.
+
+## Workspace crates
+
+| Crate | Responsibility | Useful entry points |
+|---|---|---|
+| `mgx-cli` | Parse commands, load seed files, configure the engine, and start mgx. | `src/main.rs`, `src/cli.rs`, `src/commands/`, `src/seed.rs`, `src/uri.rs` |
+| `mgx-server` | Bind listeners, process wire connections, route commands, manage cursors and sessions, and run cleanup tasks. | `src/server.rs`, `src/connection.rs`, `src/router.rs`, `src/commands/` |
+| `mgx-protocol` | Read and write MongoDB wire messages, headers, handshakes, and compression. | `src/op_msg.rs`, `src/op_query.rs`, `src/compression.rs` |
+| `mgx-core` | Own databases, collections, documents, indexes, queries, transactions, snapshots, and in-memory forks. | `src/engine/`, `src/database.rs`, `src/collection/`, `src/expression.rs` |
+| `mgx-storage` | Write and recover the optional log and checkpoints. This mode is experimental. | `src/wal.rs`, `src/log.rs`, `src/checkpoint.rs`, `src/recovery.rs` |
+
+The dependency direction keeps wire handling and CLI setup above the engine. The core crate does not depend on the server or CLI. Storage uses the core storage interface.
+
+## Server request path
+
+- `connection` owns TCP and local socket listeners, frame limits, timeouts, and connection shutdown.
+- `router` handles command selection, request metadata, sessions, retry records, and transaction context.
+- `commands` contains handlers grouped by MongoDB command area. Shared cursor and reply helpers live in `common`.
+- `aggregation` evaluates pipeline stages. `views` resolves view definitions, and `change_stream` builds change stream replies.
+- `server` owns startup options, listener binding, graceful shutdown, and periodic TTL cleanup.
+
+The server crate exposes `Server`, `ServerOptions`, `StartupError`, and convenience functions from its crate root. Keep that public API stable when moving implementation files.
+
+## State and storage
+
+`Engine` owns the database catalog and coordinates collection access. `DatabaseState` groups the state for one database. `CollectionState` owns document records, indexes, and query planning. A fork creates a new database view that shares unchanged state with its source and copies data when writes diverge.
+
+The default mode keeps state in memory. The optional storage crate records changes and restores snapshots. Drop and expiry lifecycle events are not restart-safe in that mode yet. See [readiness](docs/readiness.md) before changing storage guarantees.
+
+## Tests and examples
+
+- Unit tests live beside private implementation details.
+- `crates/mgx-core/tests/` checks engine, document, query, and storage behavior.
+- `crates/mgx-server/tests/` checks driver commands, wire behavior, compatibility, and server lifecycle.
+- `crates/mgx-storage/tests/` checks recovery.
+- `crates/mgx-cli/tests/` checks the real binary lifecycle.
+- `examples/branch-fanout.sh` shows isolated worker branches and cleanup.
+- `scripts/perf-campaign/` contains comparison workloads and recorded results.
+
+Run `cargo test --all --locked` for the workspace suite. See [contributing](CONTRIBUTING.md) for the checks used before review.

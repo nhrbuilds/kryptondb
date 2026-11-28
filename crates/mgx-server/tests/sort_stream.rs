@@ -4,8 +4,8 @@
 //! the ordered record handles themselves: the first batch is composed
 //! from the records' bytes and every getMore drains more handles, so a
 //! no-limit sort never materializes the whole result set before paging.
-//! These tests hold the stream to the parsed lane's output — the same
-//! queries answered in one batch — document for document, across page
+//! These tests hold the stream to the parsed lane's output, the same
+//! queries answered in one batch, document for document, across page
 //! boundaries, on the probed edge corpus, with skip and limit riding the
 //! handles; and they pin the guards that keep the parsed lane owning the
 //! queries the handles cannot serve (a query-level collation, a `$meta`
@@ -86,7 +86,7 @@ async fn drain(
     (docs, pages, true)
 }
 
-/// The same find answered in one batch — the parsed lane's reference.
+/// The same find answered in one batch, the parsed lane's reference.
 fn parsed(router: &Router, cmd: Document) -> Vec<Document> {
     let mut body = doc! { "find": "t", "batchSize": 100_000_i32 };
     for (k, v) in cmd {
@@ -98,7 +98,7 @@ fn parsed(router: &Router, cmd: Document) -> Vec<Document> {
     batch(&resp.body, "firstBatch")
 }
 
-/// A corpus big enough to span several pages, with heavy key duplication —
+/// A corpus big enough to span several pages, with heavy key duplication,
 /// the ties ride the pages and must keep the insertion order across every
 /// boundary.
 fn tied_corpus(n: i32) -> Vec<Document> {
@@ -150,7 +150,7 @@ async fn the_sorted_stream_pages_the_parsed_order() {
             streamed, reference,
             "the streamed pages must hold the parsed lane's order"
         );
-        // Every page is the batch size except a short final remainder —
+        // Every page is the batch size except a short final remainder,
         // and an exact multiple ends on a full page.
         let remainder = 600 % 40;
         let last = pages.last().copied().unwrap();
@@ -162,7 +162,7 @@ async fn the_sorted_stream_pages_the_parsed_order() {
 }
 
 /// The probed edge rules hold through the stream: MinKey first, the null
-/// group tied, arrays riding their extreme, MaxKey last — ascending and
+/// group tied, arrays riding their extreme, MaxKey last, ascending and
 /// descending, over pages of two.
 #[tokio::test]
 async fn the_edge_corpus_streams_in_the_parsed_order() {
@@ -241,7 +241,7 @@ async fn a_collated_sorted_find_stays_parsed() {
     );
 }
 
-/// A `$meta` sort term keeps the parsed lane owning the reply too — the
+/// A `$meta` sort term keeps the parsed lane owning the reply too, the
 /// two lanes must answer identically whatever that answer is.
 #[tokio::test]
 async fn a_meta_sorted_find_stays_parsed() {

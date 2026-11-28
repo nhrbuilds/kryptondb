@@ -23,19 +23,19 @@
 //!
 //! A path is always false when it holds `Eq(v)` and `Ne(v)` for the same
 //! value, `In(S)` and `Nin(S)` for the same set, or `All(S)` and `Ne(v)`
-//! for a `v` in `S` — the array would have to hold `v` and not hold it.
+//! for a `v` in `S`, the array would have to hold `v` and not hold it.
 //!
 //! A conjunction is always false when one of its clauses is. A
 //! disjunction is always false when every branch is. `$nor` is the
 //! negation of a disjunction. A branch of a disjunction is judged
 //! against the constraints the enclosing conjunction has already
-//! collected — which is how mongod's planner splits a query into its OR
+//! collected, which is how mongod's planner splits a query into its OR
 //! branches with the rest of the query attached to each.
 //!
 //! The fold is deliberately conservative: where mongod does not fold,
 //! neither does this. A `$not` over more than one operator has no
 //! canonical negation, and an `$elemMatch` only folds on an empty
-//! `$in`/`$all` — both probed 8.3.9.
+//! `$in`/`$all`, both probed 8.3.9.
 
 use std::collections::BTreeMap;
 
@@ -93,7 +93,7 @@ impl PathPredicate {
             return Verdict::False;
         }
         if self.atoms.is_empty() {
-            // The path constrains the value without saying which one —
+            // The path constrains the value without saying which one,
             // `$gt` and friends. It holds for some documents and not for
             // others, so it cannot decide anything.
             return Verdict::Either;
@@ -155,15 +155,15 @@ type Collected = BTreeMap<String, PathPredicate>;
 enum Clause<'a> {
     /// A path and its operator document.
     Path(&'a str, &'a Bson),
-    /// `$and` — a nested conjunction.
+    /// `$and`, a nested conjunction.
     And(Vec<Clause<'a>>),
-    /// `$or` — a disjunction.
+    /// `$or`, a disjunction.
     Or(Vec<Vec<Clause<'a>>>),
-    /// `$nor` — the negation of a disjunction.
+    /// `$nor`, the negation of a disjunction.
     Nor(Vec<Vec<Clause<'a>>>),
 }
 
-/// Whether the filter can never match a document — mongod's
+/// Whether the filter can never match a document, mongod's
 /// `predicateEvalsToFalse`.
 pub fn filter_is_always_false(filter: &Document) -> bool {
     let clauses = split_clauses(filter);
@@ -219,7 +219,7 @@ fn split_clauses(filter: &Document) -> Vec<Clause<'_>> {
 }
 
 /// The truth of a conjunction. The paths it collects constrain every
-/// disjunction nested in it — that is how mongod's planner splits a query
+/// disjunction nested in it, that is how mongod's planner splits a query
 /// into its OR branches with the rest of the query attached to each.
 fn eval_conjunction(clauses: &[Clause<'_>], outer: &Collected) -> Verdict {
     let mut collected = outer.clone();
@@ -236,7 +236,7 @@ fn eval_conjunction(clauses: &[Clause<'_>], outer: &Collected) -> Verdict {
             Clause::Nor(branches) => negate(eval_disjunction(branches, &collected)),
         };
         // A conjunction is false when one clause is, and true only when
-        // every clause is — so an always-true clause is the identity.
+        // every clause is, so an always-true clause is the identity.
         verdict = match (verdict, v) {
             (Verdict::False, _) | (_, Verdict::False) => Verdict::False,
             (Verdict::True, x) => x,
@@ -271,7 +271,7 @@ fn eval_disjunction(branches: &[Vec<Clause<'_>>], outer: &Collected) -> Verdict 
     for branch in branches {
         let v = eval_conjunction(branch, outer);
         // A disjunction is true when one branch is, and false only when
-        // every branch is — so an always-false branch is the identity.
+        // every branch is, so an always-false branch is the identity.
         verdict = match (verdict, v) {
             (Verdict::True, _) | (_, Verdict::True) => Verdict::True,
             (Verdict::False, x) => x,
@@ -344,7 +344,7 @@ fn path_atoms(value: &Bson) -> Vec<Atom> {
 }
 
 /// Whether an `$elemMatch` predicate can never hold. mongod folds only
-/// an empty `$in` or `$all` — a contradiction between two operators
+/// an empty `$in` or `$all`, a contradiction between two operators
 /// inside the match is not folded (probed 8.3.9).
 fn elem_match_never_holds(ops: &Document) -> bool {
     if is_operator_doc(ops) {
@@ -362,7 +362,7 @@ fn elem_match_never_holds(ops: &Document) -> bool {
 /// The atoms of a negated operator document: the negation of its
 /// predicate. A contradiction inside the negation holds always, and a
 /// vacuous one holds never. A negation of more than one operator has no
-/// canonical form — mongod does not fold it (probed 8.3.9).
+/// canonical form, mongod does not fold it (probed 8.3.9).
 fn negated_atoms(ops: &Document) -> Vec<Atom> {
     let atoms = path_atoms(&Bson::Document(ops.clone()));
     if atoms.iter().any(|a| matches!(a, Atom::Never)) || atoms_conflict_any(&atoms) {

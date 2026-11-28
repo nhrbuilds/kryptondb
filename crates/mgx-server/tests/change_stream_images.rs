@@ -122,7 +122,7 @@ fn default_mode_omits_full_document_on_updates() {
 }
 
 /// `whenAvailable` on a collection without images: the event comes back with
-/// `fullDocument: null` — exactly what the live mongod returned.
+/// `fullDocument: null`, exactly what the live mongod returned.
 #[test]
 fn when_available_without_images_yields_null() {
     let e = Arc::new(Engine::new());

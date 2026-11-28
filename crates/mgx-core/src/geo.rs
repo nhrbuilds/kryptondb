@@ -21,7 +21,7 @@ use bson::{Bson, Document};
 // Public types
 // ---------------------------------------------------------------------------
 
-/// The equatorial radius of the earth, in meters — MongoDB's
+/// The equatorial radius of the earth, in meters, MongoDB's
 /// `kRadiusOfEarthInMeters` (`src/mongo/db/geo/geoconstants.h`).
 pub const EARTH_RADIUS_METERS: f64 = 6378.1 * 1000.0;
 
@@ -140,7 +140,7 @@ fn number(v: &Bson) -> Option<f64> {
     }
 }
 
-/// `mongod`'s `GeoParser::parseFlatPointCoordinates` — the shared "read a coordinate
+/// `mongod`'s `GeoParser::parseFlatPointCoordinates`, the shared "read a coordinate
 /// pair" routine. `allow_addl_fields` allows the GeoJSON altitude element.
 fn parse_flat_point(elem: &Bson, allow_addl_fields: bool) -> Result<Point, String> {
     match elem {
@@ -456,7 +456,7 @@ fn parse_rings(arr: &[Bson]) -> Result<Vec<Vec<Point>>, String> {
         }
         // mongod's S2 loop validation (probe 19): a ring whose edges properly
         // cross is BadValue with the first crossing pair reported. Adjacent
-        // edges share an endpoint — that is not a crossing.
+        // edges share an endpoint, that is not a crossing.
         let n = pts.len();
         let edge = |i: usize| -> (Point, Point) { (pts[i], pts[(i + 1) % n]) };
         for i in 0..n {
@@ -618,7 +618,7 @@ fn radius_of(v: &Bson) -> Result<f64, String> {
 // Distances
 // ---------------------------------------------------------------------------
 
-/// Planar distance in coordinate units — `mongod`'s `distance()`
+/// Planar distance in coordinate units, `mongod`'s `distance()`
 /// (`shapes.cpp`). The `a == 0` / `b == 0` special cases avoid the numerical
 /// error that would otherwise show up for axis-aligned points.
 pub fn planar_distance(a: Point, b: Point) -> f64 {
@@ -633,7 +633,7 @@ pub fn planar_distance(a: Point, b: Point) -> f64 {
     ((dx * dx) + (dy * dy)).sqrt()
 }
 
-/// Great-circle distance in **radians** — `mongod`'s `spheredist_deg()`
+/// Great-circle distance in **radians**, `mongod`'s `spheredist_deg()`
 /// (`shapes.cpp`), which uses the n-vector formula.
 ///
 /// `x` is longitude and `y` is latitude, in degrees.
@@ -653,7 +653,7 @@ pub fn spherical_distance_rad(a: Point, b: Point) -> f64 {
         (cosy1 * cosx1 * cosy2 * cosx2) + (cosy1 * sinx1 * cosy2 * sinx2) + (siny1 * siny2);
 
     if cross_prod >= 1.0 || cross_prod <= -1.0 {
-        // "fun with floats" — mongod asserts |cross_prod| - 1 < 1e-6 here.
+        // "fun with floats", mongod asserts |cross_prod| - 1 < 1e-6 here.
         return if cross_prod > 0.0 {
             0.0
         } else {
@@ -666,7 +666,7 @@ pub fn spherical_distance_rad(a: Point, b: Point) -> f64 {
 /// mongod 8.3's `2dsphere` distance: the S2 path. The two points become
 /// unit vectors exactly as `S2LatLng::ToPoint` builds them (phi/theta
 /// radians, cos-phi scaling), and the angle between them is the S1Angle
-/// `atan2(|a×b|, a·b)` — precise for tiny angles where
+/// `atan2(|a×b|, a·b)`, precise for tiny angles where
 /// `acos(dot)` clamps to 0 ("fun with floats" hides a real 0.011 m as 0).
 pub fn s2_point_distance_rad(a: Point, b: Point) -> f64 {
     const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
@@ -682,7 +682,7 @@ pub fn s2_point_distance_rad(a: Point, b: Point) -> f64 {
     let x2 = c2 * theta2.cos();
     let y2 = c2 * theta2.sin();
     let z2 = s2;
-    // a×b, component-wise, then its Euclidean norm — S2Point::Norm().
+    // a×b, component-wise, then its Euclidean norm, S2Point::Norm().
     let cx = y1 * z2 - z1 * y2;
     let cy = z1 * x2 - x1 * z2;
     let cz = x1 * y2 - y1 * x2;
@@ -730,7 +730,7 @@ pub fn distance_within(a: Point, b: Point, radius: f64) -> bool {
 // Planar geometry (2d)
 // ---------------------------------------------------------------------------
 
-/// `mongod`'s `Polygon::contains(point)` — ray casting with the boundary
+/// `mongod`'s `Polygon::contains(point)`, ray casting with the boundary
 /// included (`shapes.cpp`).
 pub fn planar_point_in_polygon(ring: &[Point], p: Point) -> bool {
     let size = ring.len();
@@ -952,7 +952,7 @@ impl Ring {
     /// bounds (probe 19: BOTH windings of the antimeridian band select the
     /// band; a ring around the pole selects the cap). The normalized vertex
     /// average always points into the small side, so containment is decided
-    /// by crossing parity against that reference point — the tangent-angle
+    /// by crossing parity against that reference point, the tangent-angle
     /// winding sum is not usable here (it reports ±2π for points near the
     /// ring's antipode, where the projection degenerates).
     fn contains_strict(&self, p: V3) -> bool {
@@ -1124,7 +1124,7 @@ fn arcs_intersect(a1: V3, a2: V3, b1: V3, b2: V3) -> bool {
     false
 }
 
-/// Do the two great-circle arcs PROPERLY cross — excluding endpoint touches,
+/// Do the two great-circle arcs PROPERLY cross, excluding endpoint touches,
 /// which must not count in containment parity? The orientation signs are only
 /// necessary: two great circles meet at TWO antipodal points, and one of them
 /// must lie on BOTH short arcs for a real crossing (probe 19: the ring
@@ -1593,8 +1593,8 @@ fn spherical_geometry_within_cap(g: &Geometry, center: Point, radius_rad: f64) -
 /// * a point is contained when it is inside the polygon **or on its boundary**;
 /// * a line is contained when the whole line is inside the polygon **or on its
 ///   boundary**;
-/// * a polygon is contained when all of its vertices are **strictly** inside —
-///   a polygon that touches the query boundary is *not* contained — except when
+/// * a polygon is contained when all of its vertices are **strictly** inside,
+///   a polygon that touches the query boundary is *not* contained, except when
 ///   it is the very same polygon (same vertex set), which `mongod` reports as
 ///   contained.
 fn spherical_geometry_within_polygon(g: &Geometry, poly: &SpherePolygon) -> bool {
@@ -1830,7 +1830,7 @@ fn point_inside_planar_geometry(p: Point, g: &Geometry) -> bool {
 }
 
 /// Point vs linestring: mongod's S2 semantics (probes 19/19b) match a point
-/// only at a line VERTEX — a point strictly inside an edge is a degenerate
+/// only at a line VERTEX, a point strictly inside an edge is a degenerate
 /// crossing mongod does not count, while a point on a polygon's boundary is
 /// a match. So this is vertex equality, not arc containment.
 fn line_contains_point(pts: &[Point], p: Point) -> bool {
@@ -1996,7 +1996,7 @@ pub fn document_geometry(doc: &Document, field: &str) -> Option<Geometry> {
     geos.into_iter().next()
 }
 
-/// The point stored at `field`, navigated BY REFERENCE — the hot path of
+/// The point stored at `field`, navigated BY REFERENCE, the hot path of
 /// `$geoNear`, which measures every document's distance. The general
 /// [`document_geometries`] clones the whole document per call, so a
 /// `$geoNear` over 10k documents paid a full corpus clone per query. Only
@@ -2050,7 +2050,7 @@ pub fn document_point(doc: &Document, field: &str) -> Option<Point> {
 /// Every geometry stored at `field` in a document.
 ///
 /// For a field holding an array of geometries this returns one entry per
-/// element — MongoDB's `2d`/`2dsphere` indexes are multikey for such fields and
+/// element, MongoDB's `2d`/`2dsphere` indexes are multikey for such fields and
 /// a `$geoWithin` match needs *any* of the elements to satisfy the shape.
 pub fn document_geometries(doc: &Document, field: &str) -> Vec<Geometry> {
     let mut current: Vec<Bson> = vec![Bson::Document(doc.clone())];

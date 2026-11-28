@@ -40,7 +40,7 @@ pub struct CollectionOptions {
     pub validation_level: ValidationLevel,
     /// mongod's validationAction: `error` (default) rejects invalid
     /// documents; `warn` accepts them (a standalone has no log surface, so
-    /// `warn` is observably identical to accepting — the documents mongod
+    /// `warn` is observably identical to accepting, the documents mongod
     /// would flag are exactly the ones that fail the validator, which the
     /// `validate` command reports).
     pub validation_action: ValidationAction,
@@ -77,7 +77,7 @@ pub enum ValidationAction {
 pub struct TimeSeriesSpec {
     pub time_field: String,
     pub meta_field: Option<String>,
-    /// "seconds" | "minutes" | "hours" — mongod's bucket-pack granularity.
+    /// "seconds" | "minutes" | "hours", mongod's bucket-pack granularity.
     /// Drives `bucketRoundingSeconds` / `bucketMaxSpanSeconds` when packing
     /// `system.buckets.<coll>` (unless the explicit overrides below are set).
     pub granularity: String,
@@ -115,7 +115,7 @@ pub struct IndexSpec {
     pub collation: Option<Arc<MongodCollator>>,
     /// Reject writes whose key combination already exists (E11000).
     pub unique: bool,
-    /// Documents missing any indexed field stay out of the index — and out
+    /// Documents missing any indexed field stay out of the index, and out
     /// of its uniqueness.
     pub sparse: bool,
     /// Only documents matching this filter are indexed (mongod's allowed
@@ -141,8 +141,8 @@ pub struct IndexSpec {
     /// A hidden index: the planner never selects it (mongod's `hidden`).
     pub hidden: bool,
     /// mongod's multikey flag: some document has contributed more than one
-    /// key path to this index (an array at any indexed component). Sticky —
-    /// mongod never un-multipkeys an index without a rebuild — and it gates
+    /// key path to this index (an array at any indexed component). Sticky,
+    /// mongod never un-multipkeys an index without a rebuild, and it gates
     /// entry-exact operations (COUNT_SCAN deduplicates per record id when
     /// set, and trusts one-entry-per-document when clear).
     pub multikey: bool,
@@ -152,7 +152,7 @@ pub struct IndexSpec {
     /// Every component key in this index is a directly tagged encoding
     /// (numeric/string/ObjectId/boolean/date/null). A fallback-encoded value
     /// (a document, array, binary, …) serializes as raw BSON bytes that can
-    /// begin with any byte — including another type's tag — so a byte range
+    /// begin with any byte, including another type's tag, so a byte range
     /// over children is only entry-exact while this flag is clear. Sticky,
     /// like `multikey`.
     pub fallback_keys: bool,
@@ -448,7 +448,7 @@ pub struct FindPlan {
     /// hashed index reports bounds (`{"a": ["[12345, 12345]"]}`); other
     /// index types leave this empty.
     pub index_bounds: Option<Document>,
-    /// The winning index's shape — the flags mongod's explain reports
+    /// The winning index's shape, the flags mongod's explain reports
     /// beside the index's name.
     pub index_shape: Option<IndexShape>,
     /// Index entries the plan reads (all documents for a collection scan).
@@ -459,14 +459,14 @@ pub struct FindPlan {
     pub n_returned: usize,
     /// Documents in the collection.
     pub total_docs: usize,
-    /// The part of the filter the chosen plan does not answer — mongod's
+    /// The part of the filter the chosen plan does not answer, mongod's
     /// FETCH (or COLLSCAN) `filter`, in the matcher's normalized form. `None`
     /// when the plan answers the whole predicate.
     pub residual_filter: Option<Document>,
 }
 
 /// The index walk a sorted find rides, as mongod's plan names it: the sort
-/// IS the index's own order, so the plan is the walk — backwards through
+/// IS the index's own order, so the plan is the walk, backwards through
 /// the index for a descending sort.
 #[derive(Clone, Debug)]
 pub struct SortPlan {
@@ -478,7 +478,7 @@ pub struct SortPlan {
     pub backward: bool,
     /// mongod's bounds for the walk, when the engine can render them.
     pub bounds: Option<Document>,
-    /// The index's shape — the flags mongod's explain reports beside the
+    /// The index's shape, the flags mongod's explain reports beside the
     /// index's name.
     pub shape: Option<IndexShape>,
     /// Index entries the walk read (executionStats).
@@ -487,12 +487,12 @@ pub struct SortPlan {
     pub docs_examined: Option<usize>,
     /// Documents the walk returned.
     pub n_returned: Option<usize>,
-    /// The part of the filter the walk's bounds do not answer — mongod's
+    /// The part of the filter the walk's bounds do not answer, mongod's
     /// FETCH `filter`, normalized.
     pub residual_filter: Option<Document>,
 }
 
-/// What an ordered walk read, fetched and returned — the counts mongod's
+/// What an ordered walk read, fetched and returned, the counts mongod's
 /// `executionStats` report for the plan.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WalkCounts {
@@ -524,7 +524,7 @@ pub struct IndexShape {
 /// mongod's explain bounds for the `_id_` index answering `filter`, if it
 /// would: `{"_id": ["(5, inf]"]}` per probed mongod output. A range names
 /// the interval the predicate asks for; a range that can hold no value
-/// names no bounds at all, and an equality names none either — mongod
+/// names no bounds at all, and an equality names none either, mongod
 /// answers that one with its express plan, which carries no bounds.
 pub fn id_index_explain_bounds(filter: &Document) -> Option<Document> {
     let Bson::Document(ops) = filter.get("_id")? else {
@@ -716,7 +716,7 @@ fn is_ascending(dir: &Bson) -> bool {
 ///
 /// Most leaves hold a HANDFUL of record ids (a unique index: exactly one;
 /// a low-cardinality key: a few hundred). A small sorted Vec serves those
-/// with a memmove — measured ~20ns — where an `OrdMap` insert costs ~2µs of
+/// with a memmove, measured ~20ns, where an `OrdMap` insert costs ~2µs of
 /// chunk bookkeeping. Leaves over `INLINE_MAX_RIDS` spill to an `OrdMap`
 /// (O(log n) inserts/removes), keeping the worst case bounded. An `OrdMap`
 /// (not `OrdSet`) in the spilled arm keeps the deep type shallower: an
@@ -777,7 +777,7 @@ impl LeafIds {
         }
     }
 
-    /// Build a leaf from an ASCENDING run of record ids — the Sorter-ordered
+    /// Build a leaf from an ASCENDING run of record ids, the Sorter-ordered
     /// bulk load's leaf constructor. One copy for the common inline case, no
     /// per-insert binary search.
     fn from_sorted_rids(rids: &[u64]) -> LeafIds {
@@ -837,7 +837,7 @@ impl LeafIds {
     /// backward for a descending sort, which returns an equal-key leaf's
     /// records in REVERSE record order (probed 8.3.9: an indexed
     /// `sort {a:-1}` ties rid-descending, while the unindexed sort ties
-    /// rid-ascending) — so an ordered walk must ask its leaves for direction.
+    /// rid-ascending), so an ordered walk must ask its leaves for direction.
     pub fn keys_directed(&self, ascending: bool) -> impl Iterator<Item = u64> + '_ {
         match (self, ascending) {
             (LeafIds::Empty, _) => Box::new(std::iter::empty()) as Box<dyn Iterator<Item = u64>>,
@@ -865,7 +865,7 @@ pub struct IndexTree {
     /// Encoded value at this level -> next level.
     pub children: OrdMap<Vec<u8>, IndexTree>,
     /// Record ids stored at this node (populated at the leaf level). mongod
-    /// keys its index entries by RecordId; so does this tree — an 8-byte
+    /// keys its index entries by RecordId; so does this tree, an 8-byte
     /// integer where a 45-byte encoded `_id` copy used to be.
     pub ids: LeafIds,
 }
@@ -887,7 +887,7 @@ unsafe impl Sync for IndexTree {}
 /// one-component levels as full tree nodes, and an `im` chunk copy costs by
 /// VALUE size: the measured sorted-insert floors at 500k entries are
 /// ~1.7-2.5 us/doc for the flat map against ~2.7-3.8 us/doc for
-/// `OrdMap<Vec<u8>, IndexTree>` — the gap that kept single-field index
+/// `OrdMap<Vec<u8>, IndexTree>`, the gap that kept single-field index
 /// builds behind mongod. Compound, wildcard and text specs keep the nested
 /// tree: their entries are genuinely multi-component.
 #[derive(Clone)]
@@ -907,7 +907,7 @@ unsafe impl Sync for IndexEntry {}
 
 /// True when a spec's entries are single-component keys, stored in the
 /// flat [`IndexEntry::Flat`] shape. One predicate for the build branch, the
-/// incremental write path and every consumer dispatch — the three must
+/// incremental write path and every consumer dispatch, the three must
 /// never disagree about how an index is stored.
 pub fn index_entry_is_flat(spec: &IndexSpec) -> bool {
     spec.fields.len() == 1
@@ -1103,7 +1103,7 @@ impl IndexTree {
     }
 
     /// Number of ids stored at or below this node (O(subtree); a clean leaf
-    /// level makes it O(1) per visited node — `im` OrdMap size is O(1)).
+    /// level makes it O(1) per visited node, `im` OrdMap size is O(1)).
     pub fn total_ids(&self) -> usize {
         self.ids.len() + self.children.values().map(Self::total_ids).sum::<usize>()
     }
@@ -1119,7 +1119,7 @@ impl IndexTree {
     /// The record ids stored at exactly this path.
     ///
     /// A unique index uses this to ask "does any OTHER document already hold
-    /// this key?" — the answer decides whether a write is a duplicate.
+    /// this key?", the answer decides whether a write is a duplicate.
     pub fn ids_at_path(&self, path: &[Vec<u8>]) -> Vec<u64> {
         let mut node = self;
         for component in path {
@@ -1158,7 +1158,7 @@ enum ComponentConstraint {
 
 /// Upper bound on the number of index entries one document may contribute to
 /// one index. A document that would exceed it cannot be indexed completely,
-/// so the index is marked incomplete and never used to narrow a query — a
+/// so the index is marked incomplete and never used to narrow a query, a
 /// missing candidate would silently drop a matching document.
 const MAX_INDEX_PATHS_PER_DOC: usize = 10_000;
 
@@ -1189,8 +1189,8 @@ pub fn encoded_key_collated(v: &Bson, coll: Option<&MongodCollator>) -> Vec<u8> 
 }
 
 /// The key a spilled numeric bucket falls back to: the encoded key with the
-/// sign of a zero folded away, so -0.0 and 0.0 — the same number to mongod
-/// (probed 8.3.9: a `$lookup` joins them, a `$group` merges them) — stay
+/// sign of a zero folded away, so -0.0 and 0.0, the same number to mongod
+/// (probed 8.3.9: a `$lookup` joins them, a `$group` merges them), stay
 /// one key.
 fn spilled_key(v: &Bson, coll: Option<&MongodCollator>) -> Vec<u8> {
     match v {
@@ -1203,7 +1203,7 @@ fn spilled_key(v: &Bson, coll: Option<&MongodCollator>) -> Vec<u8> {
 /// foreign documents that carry it.
 ///
 /// A number's encoded key is a 45-byte canonical decimal, and the join pays
-/// that on BOTH sides — once per foreign document to build the index, once
+/// that on BOTH sides, once per foreign document to build the index, once
 /// per local document to probe it. Numbers therefore bucket by the cheap f64
 /// window (the same window the `$group` key uses) and a window hit is
 /// resolved by the exact numeric comparison against the bucket's
@@ -1289,7 +1289,7 @@ impl JoinIndex {
         bucket.reps.push((value.clone(), vec![position]));
     }
 
-    /// The foreign positions whose value is the same value as `value` —
+    /// The foreign positions whose value is the same value as `value`,
     /// the join's answer for one local document.
     pub fn positions(&self, value: &Bson, coll: Option<&MongodCollator>) -> Option<&[usize]> {
         if !crate::document::is_numeric(value) {
@@ -1456,7 +1456,7 @@ fn predicate_fully_answered(predicate: &Bson) -> bool {
     }
 }
 
-/// The encoded index key a hashed index holds for a query value — the query
+/// The encoded index key a hashed index holds for a query value, the query
 /// side of [`hashed_component_key`]. A collated hashed index hashes strings
 /// through the collator's sort key, exactly as it did on insert.
 fn hashed_query_key(v: &Bson, coll: Option<&MongodCollator>) -> Vec<u8> {
@@ -1469,7 +1469,7 @@ fn hashed_query_key(v: &Bson, coll: Option<&MongodCollator>) -> Vec<u8> {
 
 /// The null and undefined hash buckets: a null-equality query matches both
 /// (the matcher treats null, undefined and missing alike, so the index must
-/// surface both buckets — mongod's own bounds are hash(null) only, which
+/// surface both buckets, mongod's own bounds are hash(null) only, which
 /// would silently drop explicit `undefined` values).
 /// The two index keys a nullish equality admits: undefined sorts below
 /// null (mongod's KeyString kUndefined < kNullish).
@@ -1490,7 +1490,7 @@ fn hashed_null_keys() -> Vec<Vec<u8>> {
 /// to one bucket per element, `$exists: false` is the null bucket, and
 /// `$exists: true` is a full scan of the component. Ranges, `$ne`, regexes
 /// and the rest cannot be answered (mongod falls back to a scan). An array
-/// query value produces mongod's raw unhashed bounds — which match nothing,
+/// query value produces mongod's raw unhashed bounds, which match nothing,
 /// because a hashed index never holds array keys.
 fn component_constraint_hashed(
     predicate: &Bson,
@@ -1505,7 +1505,7 @@ fn component_constraint_hashed(
         }
         Bson::Array(_) => {
             // mongod's hashed bounds for an array equality are the raw,
-            // unhashed values — a hashed index never stores array keys, so
+            // unhashed values, a hashed index never stores array keys, so
             // the scan matches nothing.
             return Some(ComponentConstraint::Exact(encoded_key(predicate)));
         }
@@ -1569,7 +1569,7 @@ fn component_constraint_hashed(
 ///
 /// The constraints must cover a *prefix* of the index key: a constraint on a
 /// later component alone cannot be answered, because the index is ordered by
-/// the components before it. A prefix shorter than the whole key is fine —
+/// the components before it. A prefix shorter than the whole key is fine,
 /// it selects every document under that prefix, exactly as a range scan over
 /// the leading components does.
 fn walk_index(tree: &IndexTree, constraints: &[ComponentConstraint]) -> Vec<u64> {
@@ -1650,7 +1650,7 @@ fn walk_flat_index(
 /// COUNT_SCAN's entry count over a clean (non-multikey) index: sum the ids
 /// under the constrained prefix without materializing a single id. A clean
 /// index holds every document id exactly once, so the subtree sums are the
-/// match count — mongod counts index entries the same way, never fetching.
+/// match count, mongod counts index entries the same way, never fetching.
 fn count_entries_at(node: &IndexTree, constraints: &[ComponentConstraint]) -> usize {
     match constraints.split_first() {
         None => node.total_ids(),
@@ -1674,7 +1674,7 @@ fn count_entries_at(node: &IndexTree, constraints: &[ComponentConstraint]) -> us
     }
 }
 
-/// [`count_entries_at`] over the flat shape — one level of leaf sums.
+/// [`count_entries_at`] over the flat shape, one level of leaf sums.
 fn count_entries_flat(
     map: &OrdMap<Vec<u8>, LeafIds>,
     constraints: &[ComponentConstraint],
@@ -1733,10 +1733,10 @@ fn has_simple_tag(key: &[u8]) -> bool {
 
 /// Walk an index tree in its joint key order, honoring per-component
 /// directions, collecting the ids of every document the constrained prefix
-/// admits — up to `cap` ids. Returns true when the cap stopped the walk.
+/// admits, up to `cap` ids. Returns true when the cap stopped the walk.
 ///
 /// Every level's children are visited in canonical (BSON sort) order, so the
-/// ids arrive already in the order an equal-key sort requests — the base of
+/// ids arrive already in the order an equal-key sort requests, the base of
 /// the index-ordered top-N path, which stops at skip+limit instead of
 /// materializing and sorting every match. Unconstrained levels are walked
 /// lazily (tag groups in canonical rank order, byte order within a tag), so a
@@ -1770,11 +1770,11 @@ fn walk_index_ordered(
 }
 
 /// The flat twin of [`walk_ordered_level`]: one component level with leaf
-/// pages directly under the keys. Ordering rules mirror the tree walk —
+/// pages directly under the keys. Ordering rules mirror the tree walk,
 /// byte order within one directly-encoded tag group, canonical tag order
 /// across groups, canonical sort for constrained key sets, fallback-encoded
 /// keys sorted among themselves. Returns `true` when the walk stopped at
-/// `cap` (incomplete — the caller must fall back), exactly like the tree
+/// `cap` (incomplete, the caller must fall back), exactly like the tree
 /// walk.
 fn walk_flat_ordered(
     map: &OrdMap<Vec<u8>, LeafIds>,
@@ -1851,7 +1851,7 @@ fn walk_flat_ordered(
             }
             WalkEnd::Complete
         }
-        // Unconstrained: canonical order without materializing the level —
+        // Unconstrained: canonical order without materializing the level,
         // tag groups in canonical rank order, byte order within a tag.
         None => walk_flat_level_canonical(map, cap, out, ascending),
     }
@@ -1874,7 +1874,7 @@ fn walk_flat_level_canonical(
     }
     // The key's type tag IS its place in the canonical order (mongod's
     // KeyString type bytes), so the map's own byte order IS the canonical
-    // order — no type-group probing, no second sort.
+    // order, no type-group probing, no second sort.
     if ascending {
         for (_key, leaf) in map.iter() {
             if emit_leaf(leaf, ascending, cap, out) {
@@ -1922,7 +1922,7 @@ fn walk_ordered_level(
         // visit it in canonical order.
         Some(constraint) => {
             // A range whose bounds share one directly-encoded type is ordered
-            // by its bytes, so it can be walked lazily — materializing every
+            // by its bytes, so it can be walked lazily, materializing every
             // key below the lower bound turned an index-ordered top-N into a
             // scan of the whole range (103 ms at 500k docs). Cross-type and
             // fallback-encoded ranges still take the canonical sort below.
@@ -2003,7 +2003,7 @@ fn walk_ordered_level(
             }
             WalkEnd::Complete
         }
-        // Unconstrained: canonical order without materializing the level —
+        // Unconstrained: canonical order without materializing the level,
         // tag groups in canonical rank order, byte order within a tag.
         None => walk_level_canonical(node, depth, constraints, dirs, cap, out, ascending),
     }
@@ -2022,8 +2022,8 @@ fn walk_level_canonical(
     // KeyString type bytes), so the children map's own byte order IS the
     // canonical order: the walk reads it in order and stops at the cap,
     // instead of sorting the level (which made every unconstrained sorted
-    // top-N O(n) at each index level — 10 ms per descending top-100 at 50k
-    // docs — defeating the point of walking the index).
+    // top-N O(n) at each index level, 10 ms per descending top-100 at 50k
+    // docs, defeating the point of walking the index).
     if ascending {
         for (_key, child) in node.children.iter() {
             let end = walk_ordered_level(child, depth + 1, constraints, dirs, cap, out);
@@ -2045,7 +2045,7 @@ fn walk_level_canonical(
 /// BSON size + per-document bookkeeping overhead, used for every memory
 /// estimate so accounting is consistent between insert, update and eviction.
 pub fn doc_bytes(doc: &Document) -> u64 {
-    // The exact serialized length — mongod's per-document cap and every
+    // The exact serialized length, mongod's per-document cap and every
     // reported size measure the same number (probed 8.3.9: a
     // {_id: Int32, s: string} doc is 22 bytes + string length). Computed by
     // walking the value tree, not serializing: one pass, no allocation.
@@ -2055,14 +2055,14 @@ pub fn doc_bytes(doc: &Document) -> u64 {
 /// Key(s) a document contributes to a secondary index. Arrays are multikey:
 /// each element becomes its own entry, like MongoDB. Path resolution descends
 /// into arrays along the way, so an index on `items.price` holds one entry per
-/// element's price — the same values the matcher resolves for `items.price`,
+/// element's price, the same values the matcher resolves for `items.price`,
 /// which is what keeps indexed and scanned queries in agreement.
 /// Key(s) a document contributes to a secondary index, collation-aware:
 /// strings carry the index collator's sort key when the index has one; the
 /// `_id` index and simple indexes keep the plain byte keys. Arrays are
 /// multikey: each element becomes its own entry, like MongoDB. Path
 /// resolution descends into arrays along the way, so an index on `items.price`
-/// holds one entry per element's price — the same values the matcher resolves
+/// holds one entry per element's price, the same values the matcher resolves
 /// for `items.price`, which is what keeps indexed and scanned queries in
 /// agreement.
 fn index_keys_collated(field: &str, doc: &Document, coll: Option<&MongodCollator>) -> Vec<Vec<u8>> {
@@ -2071,7 +2071,7 @@ fn index_keys_collated(field: &str, doc: &Document, coll: Option<&MongodCollator
     for value in get_path_values(doc, field) {
         // A final array expands one entry per element (multikey), including
         // the top-level arrays this used to handle directly. An EMPTY array
-        // contributes the UNDEFINED key — mongod's key generator (probed:
+        // contributes the UNDEFINED key, mongod's key generator (probed:
         // indexed distinct on {a: []} yields undefined, and the sparse index
         // still holds {a: []} because the field exists).
         let expanded: Vec<&Bson> = match value {
@@ -2092,7 +2092,7 @@ fn index_keys_collated(field: &str, doc: &Document, coll: Option<&MongodCollator
     out
 }
 
-/// The index keys one stored document contributes to a single index field —
+/// The index keys one stored document contributes to a single index field,
 /// the raw twin of [`index_keys_collated`]: the same path resolution and the
 /// same multikey expansion, read off the record's bytes.
 fn index_keys_collated_raw(
@@ -2104,7 +2104,7 @@ fn index_keys_collated_raw(
     let mut seen: HashSet<Vec<u8>> = HashSet::new();
     for el in crate::raw::get_path_values_raw(bytes, field) {
         // A final array expands one entry per element (multikey); an EMPTY
-        // array contributes the UNDEFINED key — the parsed path's probed
+        // array contributes the UNDEFINED key, the parsed path's probed
         // rule, kept byte-identical.
         let expanded: Vec<crate::raw::Element<'_>> = match el.ty() {
             0x04 if crate::raw::RawIter::new(el.raw_value()).next().is_none() => {
@@ -2127,7 +2127,7 @@ fn index_keys_collated_raw(
     out
 }
 
-/// A stored document holds an ARRAY under one of the index's fields — the
+/// A stored document holds an ARRAY under one of the index's fields, the
 /// raw twin of [`doc_holds_indexed_array`].
 fn doc_holds_indexed_array_raw(spec: &IndexSpec, bytes: &[u8]) -> bool {
     if spec.fields.len() == 1 && !spec.fields[0].0.contains('.') {
@@ -2152,7 +2152,7 @@ fn multikey_field_raw(spec: &IndexSpec, bytes: &[u8]) -> Option<String> {
     })
 }
 
-/// Resolve a hashed-index path over stored bytes — the raw twin of
+/// Resolve a hashed-index path over stored bytes, the raw twin of
 /// [`resolve_hashed_path`]: arrays are never traversed (mongod's 16766), a
 /// missing leaf is None, an embedded document is the value itself.
 fn resolve_hashed_path_raw(bytes: &[u8], path: &str) -> Result<Option<Bson>, (i32, String)> {
@@ -2202,7 +2202,7 @@ fn hashed_component_key_raw(
     Ok(encoded_key(&Bson::Int64(hashed)))
 }
 
-/// A stored document's scalar leaves, keyed by path — the raw twin of
+/// A stored document's scalar leaves, keyed by path, the raw twin of
 /// [`wildcard_leaves`]. Only leaves materialize (scalars are cheap).
 fn wildcard_leaves_raw(bytes: &[u8], prefix: &str) -> Vec<(String, Bson)> {
     fn collect(el: crate::raw::Element<'_>, path: &str, out: &mut Vec<(String, Bson)>) {
@@ -2247,7 +2247,7 @@ fn wildcard_leaves_raw(bytes: &[u8], prefix: &str) -> Vec<(String, Bson)> {
     out
 }
 
-/// The index paths a STORED document contributes — the raw twin of
+/// The index paths a STORED document contributes, the raw twin of
 /// [`index_paths_checked`]: the same shapes, with partial filters answered
 /// by the byte matcher and every value read off the record's bytes.
 pub(crate) fn index_paths_checked_raw(
@@ -2342,7 +2342,7 @@ pub(crate) fn index_paths_raw(spec: &IndexSpec, bytes: &[u8]) -> Option<IndexKey
 }
 
 /// Resolve a single value along an index path the way mongod's hashed-index
-/// key generator does: arrays are never traversed or expanded — an array at
+/// key generator does: arrays are never traversed or expanded, an array at
 /// any point of the path is mongod's 16766 error, a missing leaf is `None`,
 /// and a leaf that is an embedded document is the hashed value itself.
 fn resolve_hashed_path(doc: &Document, path: &str) -> Result<Option<Bson>, (i32, String)> {
@@ -2454,7 +2454,7 @@ pub(crate) fn index_paths_checked(
         }
         return Ok(Some(paths));
     }
-    // A single top-level component (the overwhelmingly common index shape —
+    // A single top-level component (the overwhelmingly common index shape,
     // and the _id index) resolves its one value straight off the document:
     // no dotted-path frontier walk, no per-document dedupe set, no nested
     // Vec allocations. mongod's key generation reads the field off the
@@ -2472,7 +2472,7 @@ pub(crate) fn index_paths_checked(
         let key = match doc.get(field) {
             Some(Bson::Array(items)) if items.is_empty() => {
                 // An empty array contributes the UNDEFINED key, sparse
-                // included — mongod keeps {a: []} in a sparse index because
+                // included, mongod keeps {a: []} in a sparse index because
                 // the field exists (probed).
                 vec![vec![encoded_key(&Bson::Undefined)]]
             }
@@ -2548,7 +2548,7 @@ pub(crate) fn dup_key_document(spec: &IndexSpec, doc: &Document) -> Document {
 }
 
 /// Render a key document the way mongod prints it in an E11000 message:
-/// `{ email: "a@x.io" }` — unquoted field names, double-quoted strings.
+/// `{ email: "a@x.io" }`, unquoted field names, double-quoted strings.
 pub fn render_dup_key(key: &Document) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(key.len());
     for (k, v) in key {
@@ -2558,7 +2558,7 @@ pub fn render_dup_key(key: &Document) -> String {
 }
 
 /// Render a document the way mongod prints an index SPEC in error messages:
-/// `{ key: { a: 1 }, name: "x" }` — unquoted field names, double-quoted
+/// `{ key: { a: 1 }, name: "x" }`, unquoted field names, double-quoted
 /// strings, lowercase `nan`/`inf`, recursive documents and arrays.
 pub fn render_mongod_spec(doc: &Document) -> String {
     let parts: Vec<String> = doc
@@ -2805,7 +2805,7 @@ pub struct CollectionState {
     /// A stable UUID, like mongod's collection UUIDs (`info.uuid` in
     /// `listCollections`, and the identity tailable cursors die with).
     pub uuid: String,
-    /// Primary record store: mongod's shape — RecordId -> document. The
+    /// Primary record store: mongod's shape, RecordId -> document. The
     /// RecordId is assigned monotonically at insert time (never reused), so
     /// natural order IS insertion order, exactly like a WiredTiger record
     /// store. Values are `Arc`d so a fork's first write copies chunks of
@@ -2816,7 +2816,7 @@ pub struct CollectionState {
     /// the separation is what makes an insert one integer assignment plus
     /// one index entry instead of a 45-byte keyed map write.
     ///
-    /// The key is an [`IdKey`] — the same encoded bytes, held inline when
+    /// The key is an [`IdKey`], the same encoded bytes, held inline when
     /// they fit. `im`'s B-tree clones the key at every level it descends,
     /// so a `Vec<u8>` key paid a heap allocation per level; the inline key
     /// is a copy.
@@ -2842,7 +2842,7 @@ pub struct CollectionState {
     /// text index is never on the bulk-write hot path.
     pub text_postings: OrdMap<String, OrdMap<String, OrdMap<Vec<u8>, f64>>>,
     /// Next RecordId to hand out. Monotonic per collection; never reused
-    /// (mongod's rule — a freed RecordId could alias a stale cursor). Also
+    /// (mongod's rule, a freed RecordId could alias a stale cursor). Also
     /// the insert high-water the tailable cursors tail: RecordId order IS
     /// insertion order, so there is no separate sequence to track.
     pub next_rid: u64,
@@ -2928,7 +2928,7 @@ impl crate::database::FreeInBatches for CollectionState {
     /// copy costs ~1.4µs to release against ~0.15µs for its bytes alone,
     /// and a read fills that copy in. mongod hands the freed pages to the
     /// storage engine's eviction thread, which reclaims them in bounded
-    /// batches and yields between them — the foreground is never held off
+    /// batches and yields between them, the foreground is never held off
     /// for a whole collection's worth. The same rule applies here: the
     /// records are taken out of the store (the store's own nodes are cheap
     /// to release) and then freed in bounded batches.
@@ -2940,7 +2940,7 @@ impl crate::database::FreeInBatches for CollectionState {
             ..
         } = self;
         // Take the records out first. The walk clones the store's nodes, so
-        // it yields between batches too — the reply of the command that
+        // it yields between batches too, the reply of the command that
         // retired this collection is still on its way out.
         let mut records = Vec::with_capacity(documents.len());
         for (_, record) in documents.iter() {
@@ -2967,3469 +2967,17 @@ impl crate::database::FreeInBatches for CollectionState {
 pub(crate) type FreshDoc = (usize, IdKey, Bson, crate::raw::StoredDoc, u64);
 
 /// What a fresh batch wrote: the records it stored, and the documents whose
-/// `_id` was already taken — the document's position in the batch and the
+/// `_id` was already taken, the document's position in the batch and the
 /// record id that holds the duplicate.
 pub(crate) struct FreshBatch {
     pub written: Vec<(Bson, u64, Arc<crate::raw::StoredDoc>)>,
     pub conflicts: Vec<(usize, u64)>,
 }
 
-impl CollectionState {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    // ---------------------------------------------------------------------
-    // The durable log
-    //
-    // The three helpers below are the ONLY place a write is recorded. Every
-    // mutation of the record store funnels through one of them, so the log
-    // is a mirror of the store: it can only ever contain writes the store
-    // really performed. That is why each helper records AFTER the store
-    // write — the store write cannot fail (the `_id` duplicate check runs
-    // before it), so "recorded" always means "really happened".
-    //
-    // With no log attached — the disposable mode, and every transaction's
-    // private engine — each helper is ONE branch and nothing else: no
-    // allocation, no copy, no call. The in-memory write path stays
-    // byte-identical to what it was before the durable mode existed.
-    // ---------------------------------------------------------------------
-
-    /// A record was written into the store under a new record id.
-    ///
-    /// The `_id` key rides along because the `_id` index maps that key to
-    /// the record id, and a replay has to rebuild it.
-    fn record_insert(&self, rid: u64, id_key: &[u8], bytes: &[u8]) {
-        let Some(log) = &self.log else {
-            return;
-        };
-        log.append(&crate::journal::JournalOp::Insert {
-            rid,
-            id_key: id_key.to_vec(),
-            bytes: bytes.to_vec(),
-        });
-    }
-
-    /// A record was replaced in place: the same record id, new bytes.
-    ///
-    /// The `_id` is immutable, so the `_id` index entry did not change and
-    /// the key does not ride along.
-    fn record_replace(&self, rid: u64, bytes: &[u8]) {
-        let Some(log) = &self.log else {
-            return;
-        };
-        log.append(&crate::journal::JournalOp::Replace {
-            rid,
-            bytes: bytes.to_vec(),
-        });
-    }
-
-    /// A record was removed. The `_id` key rides along so the replay can
-    /// drop the `_id` index entry too.
-    fn record_delete(&self, rid: u64, id_key: &[u8]) {
-        let Some(log) = &self.log else {
-            return;
-        };
-        log.append(&crate::journal::JournalOp::Delete {
-            rid,
-            id_key: id_key.to_vec(),
-        });
-    }
-
-    pub fn len(&self) -> usize {
-        self.documents.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.documents.is_empty()
-    }
-
-    /// Exact live bytes for this collection. O(1).
-    pub fn estimated_bytes(&self) -> usize {
-        self.total_bytes as usize
-    }
-
-    // ---------------------------------------------------------------------
-    // The replay
-    //
-    // The recovery puts the records back exactly where they were: the
-    // record id the log holds is the record id the store uses, so a
-    // restored collection is the same collection, not merely a collection
-    // with the same documents in a different order.
-    //
-    // Only the record store and the `_id` index are maintained here. The
-    // secondary indexes are rebuilt in bulk when the recovery is done (a
-    // bulk load is far faster than indexing every document as it arrives),
-    // and the log does not carry the catalog that would say which indexes
-    // exist.
-    // ---------------------------------------------------------------------
-
-    /// Put a record into the store under the record id the log holds.
-    pub(crate) fn replay_insert(&mut self, rid: u64, id_key: &[u8], stored: crate::raw::StoredDoc) {
-        if !has_simple_tag(id_key) {
-            // A fallback-encoded `_id`: byte ranges over the store stop
-            // being entry-exact, so the flag is set the same way the
-            // insert path sets it.
-            self.id_keys_simple = false;
-        }
-        let bytes = stored.wire_len() as u64;
-        self.id_index.insert(IdKey::from_bytes(id_key), rid);
-        if let Some(old) = self.documents.insert(rid, Arc::new(stored)) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.wire_len() as u64);
-        }
-        self.total_bytes = self.total_bytes.saturating_add(bytes);
-        // The record ids are handed out in order, so the next one is
-        // past the highest the log holds.
-        self.next_rid = self.next_rid.max(rid);
-    }
-
-    /// Replace a record's bytes, at the record id the log holds.
-    pub(crate) fn replay_replace(&mut self, rid: u64, stored: crate::raw::StoredDoc) {
-        let bytes = stored.wire_len() as u64;
-        if let Some(old) = self.documents.insert(rid, Arc::new(stored)) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.wire_len() as u64);
-        }
-        self.total_bytes = self.total_bytes.saturating_add(bytes);
-        self.next_rid = self.next_rid.max(rid);
-    }
-
-    /// Remove a record, at the record id and `_id` key the log holds.
-    pub(crate) fn replay_delete(&mut self, rid: u64, id_key: &[u8]) {
-        if let Some(old) = self.documents.remove(&rid) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.wire_len() as u64);
-        }
-        self.id_index.remove(id_key);
-    }
-    pub fn contains_id(&self, id: &Bson) -> bool {
-        self.id_index.contains_key(&IdKey::of(id))
-    }
-
-    /// The text-term score map of one document for one text index: mongod's
-    /// `score_field` over every indexed field value with the scoring options
-    /// (case and diacritic insensitive, the document's language), summed per
-    /// term. The same map `text::score` builds per query — here it is built
-    /// once per write instead of per query per document.
-    pub(crate) fn text_term_scores(
-        tspec: &crate::text::TextIndexSpec,
-        doc: &Document,
-    ) -> std::collections::HashMap<String, f64> {
-        let language = crate::text::document_language(doc, tspec);
-        let scoring = crate::text::TextOptions {
-            case_sensitive: false,
-            diacritic_sensitive: false,
-            language: None,
-        };
-        let mut scores: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
-        for field in &tspec.fields {
-            let weight = tspec.weight_for(field);
-            for value in crate::text::field_values(doc, field) {
-                for (term, contribution) in
-                    crate::text::score_field(&value, &language, weight, scoring.clone())
-                {
-                    *scores.entry(term).or_insert(0.0) += contribution;
-                }
-            }
-        }
-        scores
-    }
-
-    /// Add one document's text postings under a text index.
-    ///
-    /// In-place mutation (`OrdMap::get_mut`), like `add_index_entry` — a
-    /// cloned postings tree would pay copy-on-write on every chunk touched.
-    pub(crate) fn add_text_postings(
-        &mut self,
-        name: &str,
-        tspec: &crate::text::TextIndexSpec,
-        dk: &[u8],
-        doc: &Document,
-    ) {
-        match self.text_postings.get_mut(name) {
-            Some(terms) => {
-                for (term, score) in Self::text_term_scores(tspec, doc) {
-                    match terms.get_mut(&term) {
-                        Some(posting) => {
-                            posting.insert(dk.to_vec(), score);
-                        }
-                        None => {
-                            let mut posting = OrdMap::new();
-                            posting.insert(dk.to_vec(), score);
-                            terms.insert(term, posting);
-                        }
-                    }
-                }
-            }
-            None => {
-                let mut terms = OrdMap::new();
-                for (term, score) in Self::text_term_scores(tspec, doc) {
-                    let mut posting = OrdMap::new();
-                    posting.insert(dk.to_vec(), score);
-                    terms.insert(term, posting);
-                }
-                self.text_postings.insert(name.to_string(), terms);
-            }
-        }
-    }
-
-    /// Remove one document's text postings from a text index (the OLD
-    /// document's terms — its language at removal time).
-    /// Remove one document's postings for the given terms — the diff path
-    /// already computed the old scores, so no old-document read is needed.
-    pub(crate) fn remove_text_posting_terms(
-        &mut self,
-        name: &str,
-        terms: impl Iterator<Item = String>,
-        dk: &[u8],
-    ) {
-        let Some(terms_map) = self.text_postings.get_mut(name) else {
-            return;
-        };
-        for term in terms {
-            let empty = match terms_map.get_mut(&term) {
-                Some(posting) => {
-                    posting.remove(dk);
-                    posting.is_empty()
-                }
-                None => false,
-            };
-            if empty {
-                terms_map.remove(&term);
-            }
-        }
-    }
-
-    /// Add a document to an index at the given path.
-    ///
-    /// Mutates the live tree in place (`OrdMap::get_mut`): cloning the tree
-    /// first would share every chunk with the stored copy, and `insert_path`
-    /// would pay copy-on-write on each chunk the path touches — measured
-    /// ~36µs per document on batch inserts at 500k (mongod mutates its btree
-    /// in place, touching only the affected pages).
-    fn add_index_entry(&mut self, name: &str, path: &[Vec<u8>], rid: u64) {
-        if self.indexes.contains_key(name) {
-            if let Some(entry) = self.indexes.get_mut(name) {
-                entry.insert_path(path, rid);
-            }
-            return;
-        }
-        // A fresh index entry: the shape its spec dictates (an index exists
-        // in the specs map before its tree exists — the build or a write
-        // racing the build lands here).
-        let mut entry = match self.index_specs.get(name).map(index_entry_is_flat) {
-            Some(true) => IndexEntry::Flat(OrdMap::new()),
-            _ => IndexEntry::Tree(IndexTree::default()),
-        };
-        entry.insert_path(path, rid);
-        self.indexes.insert(name.to_string(), entry);
-    }
-
-    /// Remove a document from an index at the given path.
-    fn remove_index_entry(&mut self, name: &str, path: &[Vec<u8>], rid: u64) {
-        if let Some(entry) = self.indexes.get_mut(name) {
-            entry.remove_path(path, rid);
-        }
-    }
-
-    /// Insert or replace a document, maintaining indexes, FIFO order and size.
-    pub fn insert(&mut self, id: Bson, doc: Document) {
-        let dk = IdKey::of(&id);
-        let bytes = doc_bytes(&doc);
-        let Some(stored) = crate::raw::StoredDoc::from_document(doc) else {
-            return;
-        };
-        let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
-        self.insert_inner(dk, id, stored, bytes, &specs);
-    }
-
-    /// Bulk insert with precomputed encoded `_id` keys, BSON sizes and one
-    /// index-field snapshot. This is the engine's hot path: the caller pays
-    /// for each document's encoding and size ONCE (at parse time), the store
-    /// never re-serializes or re-encodes — mongod's insert path works the
-    /// same way off the parsed BSON buffer.
-    pub fn insert_prepared_batch(
-        &mut self,
-        docs: Vec<(IdKey, Bson, crate::raw::StoredDoc, u64)>,
-    ) -> usize {
-        let n = docs.len();
-        if n == 0 {
-            return 0;
-        }
-        let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
-        for (dk, id, stored, bytes) in docs {
-            self.insert_inner(dk, id, stored, bytes, &specs);
-        }
-        n
-    }
-
-    /// The reporting bulk insert (mongod's write path): every document takes
-    /// the NEXT record id and is written straight into the store — no
-    /// `id_index` lookup, no old-record read.
-    ///
-    /// The insert into the `_id` index IS the duplicate check, the way
-    /// mongod's unique index does it: ONE index operation per document, and
-    /// the operation itself reports the conflict. `im::OrdMap::insert`
-    /// returns the value the key already had, so a duplicate `_id` comes
-    /// back as the record id that holds it. The mapping is put back and the
-    /// document is not written.
-    ///
-    /// The documents carry their position in the batch, so the caller can
-    /// report the conflict with the right index — mongod's writeErrors name
-    /// the document that failed.
-    ///
-    /// The stored `(id, Arc)` pairs come back so the caller can emit watch
-    /// events from the records themselves instead of re-walking `id_index`.
-    ///
-    /// The caller MUST filter evicted records before emitting: capped
-    /// eviction after the batch can retire the front of the store, and an
-    /// evicted record emits no event (the old path saw that as a missing
-    /// `id_index` entry).
-    pub(crate) fn insert_fresh_batch(&mut self, docs: Vec<FreshDoc>, ordered: bool) -> FreshBatch {
-        let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
-        let mut out = Vec::with_capacity(docs.len());
-        let mut conflicts: Vec<(usize, u64)> = Vec::new();
-        for (batch_index, dk, id, stored, bytes) in docs {
-            self.next_rid += 1;
-            let rid = self.next_rid;
-            // The unique index insert is the duplicate check (mongod). It
-            // runs FIRST: a conflict must be known before anything else is
-            // touched.
-            if let Some(existing) = self.id_index.insert(dk.clone(), rid) {
-                // The key is already in the index: put the mapping back and
-                // leave the document unwritten.
-                self.id_index.insert(dk, existing);
-                conflicts.push((batch_index, existing));
-                if ordered {
-                    // mongod stops at the first failure.
-                    break;
-                }
-                continue;
-            }
-            if !has_simple_tag(dk.as_bytes()) {
-                // Same fallback-key guard the incremental insert applies.
-                self.id_keys_simple = false;
-            }
-            let arc = Arc::new(stored);
-            self.index_insert_fresh(rid, dk.as_bytes(), &arc, &specs);
-            self.total_bytes = self.total_bytes.saturating_add(bytes);
-            self.documents.insert(rid, Arc::clone(&arc));
-            // The log records the DOCUMENT, not the batch (mongod's journal is
-            // per-document — probed). The bytes are the record's own, so a
-            // replay restores exactly what the store holds.
-            self.record_insert(rid, dk.as_bytes(), arc.as_bytes());
-            out.push((id, rid, arc));
-        }
-        FreshBatch {
-            written: out,
-            conflicts,
-        }
-    }
-
-    pub(crate) fn insert_inner(
-        &mut self,
-        dk: IdKey,
-        _id: Bson,
-        stored: crate::raw::StoredDoc,
-        bytes: u64,
-        specs: &[IndexSpec],
-    ) {
-        if !has_simple_tag(dk.as_bytes()) {
-            // A fallback-encoded `_id`: byte ranges over the store stop being
-            // entry-exact (the serialized key can start with any byte), so
-            // COUNT_SCAN ranges over `_id` stand down from here on.
-            self.id_keys_simple = false;
-        }
-        // mongod's record store: an existing `_id` re-uses its RecordId (an
-        // update replaces in place); a new `_id` gets the next one. The
-        // `_id_` index carries the encoded key; the record store only the
-        // integer.
-        let rid = match self.id_index.get(&dk) {
-            Some(&r) => r,
-            None => {
-                self.next_rid += 1;
-                let r = self.next_rid;
-                self.id_index.insert(dk.clone(), r);
-                r
-            }
-        };
-        self.insert_at_rid(rid, dk.as_bytes(), stored, bytes, specs);
-    }
-
-    /// Replace the document at `rid` with `doc` (same `_id`), preserving the
-    /// record id and the FIFO position — the transaction commit's update
-    /// replaces a record in place, like mongod.
-    pub(crate) fn replace_at_rid(&mut self, rid: u64, doc: Document) {
-        let bytes = doc_bytes(&doc);
-        let dk = IdKey::of(doc.get("_id").unwrap_or(&Bson::Null));
-        let Some(stored) = crate::raw::StoredDoc::from_document(doc) else {
-            return;
-        };
-        let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
-        self.insert_at_rid(rid, dk.as_bytes(), stored, bytes, &specs);
-    }
-
-    /// Write a document at a KNOWN record id, maintaining indexes, FIFO order
-    /// and size. The record id is never changed and the FIFO position kept —
-    /// mongod's update replaces a record in place. `dk` must be the encoded
-    /// `_id` of `doc` (the `_id` is immutable, so it also matches the entry
-    /// already in `id_index` for an existing `rid`).
-    fn insert_at_rid(
-        &mut self,
-        rid: u64,
-        dk: &[u8],
-        stored: crate::raw::StoredDoc,
-        bytes: u64,
-        specs: &[IndexSpec],
-    ) {
-        // Whether the record is new decides the log's shape: a new record is
-        // an INSERT (it needs its `_id` key), a replaced one is a REPLACE
-        // (the `_id` is immutable, so the key does not change).
-        let existed = self.documents.contains_key(&rid);
-        self.index_diff_at_rid(rid, dk, &stored, bytes, specs);
-        let old_bytes = self.documents.get(&rid).map(|o| o.wire_len() as u64);
-        if let Some(b) = old_bytes {
-            self.total_bytes = self.total_bytes.saturating_sub(b);
-        }
-        self.total_bytes = self.total_bytes.saturating_add(bytes);
-        let arc = Arc::new(stored);
-        self.documents.insert(rid, Arc::clone(&arc));
-        if existed {
-            self.record_replace(rid, arc.as_bytes());
-        } else {
-            self.record_insert(rid, dk, arc.as_bytes());
-        }
-    }
-
-    /// [`Self::insert_at_rid`] for an already-shared record: the SAME `Arc`
-    /// lands in the record store, so a watch event holding the updated
-    /// document costs nothing extra (mongod's update points the record at
-    /// the already-built doc).
-    pub(crate) fn store_arc_at_rid(
-        &mut self,
-        rid: u64,
-        dk: &[u8],
-        stored: Arc<crate::raw::StoredDoc>,
-        bytes: u64,
-        specs: &[IndexSpec],
-    ) {
-        self.index_diff_at_rid(rid, dk, &stored, bytes, specs);
-        let old_bytes = self.documents.get(&rid).map(|o| o.wire_len() as u64);
-        if let Some(b) = old_bytes {
-            self.total_bytes = self.total_bytes.saturating_sub(b);
-        }
-        self.total_bytes = self.total_bytes.saturating_add(bytes);
-        self.documents.insert(rid, stored);
-        // The update path always replaces an existing record (the record id
-        // came out of the store), so this is a REPLACE: the `_id` index entry
-        // did not change, so the key does not ride along.
-        if let Some(doc) = self.documents.get(&rid) {
-            self.record_replace(rid, doc.as_bytes());
-        }
-    }
-
-    /// The index half of a record-store write: diff the old and new key
-    /// paths (mongod's setDifference) and touch only the entries that
-    /// changed. The OLD document is read under one borrow — its key paths,
-    /// text-term scores and byte size are computed against the borrowed
-    /// record, and nothing clones it. `self.total_bytes` is NOT adjusted
-    /// here; the callers do that around their own store.
-    fn index_diff_at_rid(
-        &mut self,
-        rid: u64,
-        dk: &[u8],
-        stored: &crate::raw::StoredDoc,
-        bytes: u64,
-        specs: &[IndexSpec],
-    ) {
-        // Only a TEXT index needs the parsed document — its postings are
-        // term scores, not key paths. Every other index keys off the
-        // record's bytes, so a write never parses what it stores
-        // (mongod's index insert reads the record's key fields, not a
-        // parsed copy of it).
-        let parsed = specs
-            .iter()
-            .any(|spec| spec.text.is_some())
-            .then(|| stored.parse());
-        struct OldState {
-            paths: IndexKeyPaths,
-            scores: Option<std::collections::HashMap<String, f64>>,
-        }
-        // One entry PER SPEC — `None` when the record is fresh, so the diff
-        // loop below always runs for every index (a fresh insert's entries
-        // are pure additions).
-        let old_states: Vec<Option<OldState>> = match self.documents.get(&rid) {
-            Some(o) => specs
-                .iter()
-                .map(|spec| {
-                    Some(OldState {
-                        paths: if spec.text.is_none() {
-                            index_paths_raw(spec, o.as_bytes()).unwrap_or_default()
-                        } else {
-                            Vec::new()
-                        },
-                        scores: spec
-                            .text
-                            .as_ref()
-                            .map(|ts| Self::text_term_scores(ts, o.parse())),
-                    })
-                })
-                .collect(),
-            None => specs.iter().map(|_| None).collect(),
-        };
-        let _ = bytes;
-        for (spec, old) in specs.iter().zip(old_states) {
-            // mongod's update key-diff (index_access_method's setDifference):
-            // generate the old and new key paths, and touch ONLY the entries
-            // that differ — an update that leaves an indexed field alone
-            // costs the index nothing, where the rewrite-all pattern removed
-            // and re-added every entry of every index on every write.
-            let old_paths = old.as_ref().map(|o| o.paths.clone()).unwrap_or_default();
-            if let Some(tspec) = &spec.text {
-                // Text postings diff by their term/score map: an update that
-                // leaves the indexed text unchanged rewrites nothing. The
-                // old scores were computed under the borrow — no old clone.
-                let doc = parsed.expect("a text index parses the document");
-                let old_scores = old.and_then(|o| o.scores).unwrap_or_default();
-                let new_scores = Self::text_term_scores(tspec, doc);
-                if old_scores != new_scores {
-                    self.remove_text_posting_terms(&spec.name, old_scores.into_keys(), dk);
-                    self.add_text_postings(&spec.name, tspec, dk, doc);
-                }
-            }
-            match index_paths_checked_raw(spec, stored.as_bytes()) {
-                Ok(Some(new_paths)) => {
-                    // mongod's multikey transition: a document contributing
-                    // more than one key path flips the index's multikey bit,
-                    // permanently. Same for the fallback-key guard — one
-                    // document/array/binary value poisons byte ranges. Both
-                    // flags are read by entry-exact operations (COUNT_SCAN),
-                    // so they must be set before the next query can observe
-                    // the new entries. (The old document's transitions were
-                    // applied when it was written; only new paths can flip.)
-                    let multikey =
-                        new_paths.len() > 1 || doc_holds_indexed_array_raw(spec, stored.as_bytes());
-                    let fallback = new_paths.iter().flatten().any(|k| !has_simple_tag(k));
-                    if multikey || fallback {
-                        if let Some(s) = self.index_specs.get_mut(&spec.name) {
-                            if multikey {
-                                s.multikey = true;
-                                // mongod names the component that expanded.
-                                if let Some(field) = multikey_field_raw(spec, stored.as_bytes()) {
-                                    if !s.multikey_paths.contains(&field) {
-                                        s.multikey_paths.push(field);
-                                    }
-                                }
-                            }
-                            if fallback {
-                                s.fallback_keys = true;
-                            }
-                        }
-                    }
-                    // Key paths are short (one per key combination); a linear
-                    // membership test beats hashing them.
-                    for path in &old_paths {
-                        if !new_paths.contains(path) {
-                            self.remove_index_entry(&spec.name, path, rid);
-                        }
-                    }
-                    for path in &new_paths {
-                        if !old_paths.contains(path) {
-                            self.add_index_entry(&spec.name, path, rid);
-                        }
-                    }
-                }
-                // A hashed index cannot key array values: the document
-                // simply holds no entry, which no hashed-equality query can
-                // observe (an array query matches nothing regardless).
-                Err(_) if spec.hashed_field.is_some() => {}
-                _ => {
-                    // This document cannot be fully represented in the index.
-                    // The index may now be missing matching entries, so it
-                    // must stop narrowing queries — and the old entries come
-                    // out (they no longer belong to the stored document).
-                    for path in &old_paths {
-                        self.remove_index_entry(&spec.name, path, rid);
-                    }
-                    self.incomplete_indexes.insert(spec.name.clone(), ());
-                }
-            }
-        }
-    }
-
-    /// Insert a fresh record's secondary index entries without constructing
-    /// the old-state vector used by updates. A bulk insert always has a new
-    /// RecordId, so there is no prior key set to diff against.
-    fn index_insert_fresh(
-        &mut self,
-        rid: u64,
-        dk: &[u8],
-        stored: &crate::raw::StoredDoc,
-        specs: &[IndexSpec],
-    ) {
-        let parsed = specs
-            .iter()
-            .any(|spec| spec.text.is_some())
-            .then(|| stored.parse());
-        for spec in specs {
-            if let Some(text) = &spec.text {
-                let doc = parsed.expect("a text index parses the document");
-                self.add_text_postings(&spec.name, text, dk, doc);
-            }
-            match index_paths_checked_raw(spec, stored.as_bytes()) {
-                Ok(Some(new_paths)) => {
-                    let multikey =
-                        new_paths.len() > 1 || doc_holds_indexed_array_raw(spec, stored.as_bytes());
-                    let fallback = new_paths.iter().flatten().any(|key| !has_simple_tag(key));
-                    if multikey || fallback {
-                        if let Some(index_spec) = self.index_specs.get_mut(&spec.name) {
-                            if multikey {
-                                index_spec.multikey = true;
-                                if let Some(field) = multikey_field_raw(spec, stored.as_bytes()) {
-                                    if !index_spec.multikey_paths.contains(&field) {
-                                        index_spec.multikey_paths.push(field);
-                                    }
-                                }
-                            }
-                            if fallback {
-                                index_spec.fallback_keys = true;
-                            }
-                        }
-                    }
-                    for path in &new_paths {
-                        self.add_index_entry(&spec.name, path, rid);
-                    }
-                }
-                Err(_) if spec.hashed_field.is_some() => {}
-                _ => {
-                    self.incomplete_indexes.insert(spec.name.clone(), ());
-                }
-            }
-        }
-    }
-
-    /// Enforce capped limits after insert (synchronous). Returns number evicted.
-    pub fn enforce_capped(&mut self) -> usize {
-        let Some(capped) = self.options.capped.clone() else {
-            return 0;
-        };
-        let mut evicted = 0usize;
-        // Oldest-first is RecordId order — the record store IS the insertion
-        // order (mongod's capped record stores evict from the front the same
-        // way). No side FIFO, no scan of dead ids.
-        let victims: Vec<u64> = self.documents.keys().copied().collect();
-        for rid in victims {
-            let over_bytes = self.total_bytes as usize > capped.max_bytes;
-            let over_docs = capped
-                .max_docs
-                .map(|m| self.documents.len() > m)
-                .unwrap_or(false);
-            if !over_bytes && !over_docs {
-                break;
-            }
-            self.remove_by_rid(rid);
-            evicted += 1;
-        }
-        evicted
-    }
-
-    pub fn remove(&mut self, id: &Bson) {
-        let dk = IdKey::of(id);
-        let Some(&rid) = self.id_index.get(&dk) else {
-            return;
-        };
-        self.remove_by_rid(rid);
-    }
-
-    /// Remove the document at one record id: its index entries, FIFO slot and
-    /// byte accounting leave with it. Returns whether the record existed.
-    pub(crate) fn remove_by_rid(&mut self, rid: u64) -> bool {
-        let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
-        self.remove_by_rid_with(rid, &specs)
-    }
-
-    /// Remove a document by its record id against the statement's index
-    /// catalogue. The catalogue cannot change while a statement holds the
-    /// collection, so a statement that removes many records reads it once
-    /// — mongod's delete executor walks the catalogue it planned with,
-    /// not a fresh copy per record.
-    pub(crate) fn remove_by_rid_with(&mut self, rid: u64, specs: &[IndexSpec]) -> bool {
-        let Some(stored) = self.documents.get(&rid).cloned() else {
-            return false;
-        };
-        for spec in specs {
-            if let Some(paths) = index_paths_raw(spec, stored.as_bytes()) {
-                for path in &paths {
-                    self.remove_index_entry(&spec.name, path, rid);
-                }
-            }
-        }
-        self.total_bytes = self.total_bytes.saturating_sub(stored.wire_len() as u64);
-        self.documents.remove(&rid);
-        if let Some(id) = stored.id_element().and_then(|e| e.to_bson()) {
-            // The same key the `_id` index holds: it is computed the same
-            // way the insert path computes it, so the replay drops exactly
-            // the entry the insert added.
-            let dk = IdKey::of(&id);
-            self.id_index.remove(&dk);
-            self.record_delete(rid, dk.as_bytes());
-        } else {
-            // A stored document always carries an `_id` (mgx stamps one on
-            // insert), so this is unreachable in practice. The delete is
-            // still recorded: the record id alone is enough to remove the
-            // record from the store on replay.
-            self.record_delete(rid, &[]);
-        }
-        true
-    }
-
-    pub fn get(&self, id: &Bson) -> Option<&Document> {
-        let rid = self.id_index.get(&IdKey::of(id))?;
-        self.documents.get(rid).map(|d| d.parse())
-    }
-
-    /// A document by its encoded `_id` key — the `_id_` index's own lookup.
-    pub(crate) fn get_by_dk(&self, dk: &[u8]) -> Option<&Document> {
-        let rid = self.id_index.get(dk)?;
-        self.documents.get(rid).map(|d| d.parse())
-    }
-
-    /// Remove a document by its encoded `_id` key. Returns true if it existed.
-    pub(crate) fn remove_by_dk(&mut self, dk: &[u8]) -> bool {
-        let Some(&rid) = self.id_index.get(dk) else {
-            return false;
-        };
-        self.remove_by_rid(rid);
-        true
-    }
-
-    /// Record ids of documents whose TTL-indexed field value expired before
-    /// `cutoff_ms`, read straight off the TTL index: O(expired), not
-    /// O(collection).
-    ///
-    /// Date keys encode with tag 0x09 and order-preserving milliseconds, and
-    /// every other type's tag falls outside the date span, so one byte range
-    /// selects exactly the expired dates — missing fields (null) and mixed
-    /// types cannot leak in. `None` = no usable TTL index; the caller falls
-    /// back to a scan.
-    pub fn expired_ids_via_index(&self, spec: &IndexSpec, cutoff_ms: i64) -> Option<Vec<u64>> {
-        if spec.fields.len() != 1 || self.incomplete_indexes.contains_key(&spec.name) {
-            return None;
-        }
-        let entry = self.indexes.get(&spec.name)?;
-        let cutoff = encoded_key(&Bson::DateTime(bson::DateTime::from_millis(cutoff_ms)));
-        let earliest: Vec<u8> = vec![0x09, 0, 0, 0, 0, 0, 0, 0, 0];
-        let mut ids = Vec::new();
-        for (_ek, leaf) in entry.level_range(Bound::Included(earliest), Bound::Excluded(cutoff)) {
-            ids.extend(leaf.keys());
-        }
-        Some(ids)
-    }
-
-    /// Set/change collection options (create, capped).
-    pub fn set_capped(&mut self, max_bytes: usize, max_docs: Option<usize>) {
-        self.options.capped = Some(CappedSpec {
-            max_bytes,
-            max_docs,
-        });
-    }
-
-    /// Set the collection's default collation (the `create` command's
-    /// `collation` document, parsed by the caller). Queries inherit it when
-    /// they pass none of their own.
-    pub fn set_default_collation(&mut self, collation: Option<Arc<MongodCollator>>) {
-        self.default_collation = collation;
-    }
-
-    /// Create a single-field secondary index (built from current docs).
-    pub fn create_index(&mut self, field: &str, ascending: bool) {
-        let mut key = Document::new();
-        key.insert(field, if ascending { 1 } else { -1 });
-        if let Some(spec) = IndexSpec::new(&key, None, None) {
-            self.create_index_with_options(&spec);
-        }
-    }
-
-    /// Create an index from its key specification (built from current docs).
-    ///
-    /// Rebuilding an existing index with the same name is a no-op, matching
-    /// mongod. A different key under an existing name is rejected by the
-    /// caller before it gets here.
-    pub fn create_index_with_options(&mut self, spec: &IndexSpec) {
-        if self.index_specs.contains_key(&spec.name) {
-            return;
-        }
-        // mongod's build shape: generate every (key, record id) pair, SORT
-        // the pairs (the Sorter stage), then bulk-load: each maximal run of
-        // equal keys becomes ONE tree insertion with a bulk-built leaf. One
-        // walk per distinct key, never the lookup-then-insert double walk
-        // the incremental path pays on every unique key.
-        let mut complete = true;
-        let mut multikey = spec.multikey;
-        let mut multikey_paths = spec.multikey_paths.clone();
-        let mut fallback_keys = spec.fallback_keys;
-        let single = index_entry_is_flat(spec);
-        let entry = if single {
-            // The overwhelmingly common shape (and the _id index): keys are
-            // the whole path, so pairs collect FLAT — one allocation per
-            // key, and the sort compares keys directly instead of chasing
-            // an arena of nested paths.
-            let mut pairs: Vec<(Vec<u8>, u64)> = Vec::with_capacity(self.documents.len());
-            for (rid, doc) in self.documents.iter() {
-                match index_paths_raw(spec, doc.as_bytes()) {
-                    Some(paths) => {
-                        if paths.len() > 1 || doc_holds_indexed_array_raw(spec, doc.as_bytes()) {
-                            multikey = true;
-                            // mongod names the component that expanded.
-                            if let Some(field) = multikey_field_raw(spec, doc.as_bytes()) {
-                                if !multikey_paths.contains(&field) {
-                                    multikey_paths.push(field);
-                                }
-                            }
-                        }
-                        if paths.iter().flatten().any(|k| !has_simple_tag(k)) {
-                            fallback_keys = true;
-                        }
-                        for path in paths {
-                            debug_assert_eq!(path.len(), 1);
-                            if let Some(key) = path.into_iter().next() {
-                                pairs.push((key, *rid));
-                            }
-                        }
-                    }
-                    None => complete = false,
-                }
-            }
-            pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            let mut map: OrdMap<Vec<u8>, LeafIds> = OrdMap::new();
-            let mut i = 0;
-            while i < pairs.len() {
-                let mut j = i + 1;
-                while j < pairs.len() && pairs[j].0 == pairs[i].0 {
-                    j += 1;
-                }
-                let rids: Vec<u64> = pairs[i..j].iter().map(|(_, r)| *r).collect();
-                let key = std::mem::take(&mut pairs[i].0);
-                map.insert(key, LeafIds::from_sorted_rids(&rids));
-                i = j;
-            }
-            IndexEntry::Flat(map)
-        } else {
-            // Compound / wildcard / text builds: the generated key paths
-            // live in one arena Vec so the sort borrows them — no per-pair
-            // clone.
-            let mut tree = IndexTree::default();
-            let mut arena: Vec<Vec<Vec<u8>>> = Vec::with_capacity(self.documents.len());
-            let mut flat: Vec<(u32, u64)> = Vec::with_capacity(self.documents.len());
-            for (rid, doc) in self.documents.iter() {
-                match index_paths_raw(spec, doc.as_bytes()) {
-                    Some(paths) => {
-                        if paths.len() > 1 || doc_holds_indexed_array_raw(spec, doc.as_bytes()) {
-                            multikey = true;
-                            // mongod names the component that expanded.
-                            if let Some(field) = multikey_field_raw(spec, doc.as_bytes()) {
-                                if !multikey_paths.contains(&field) {
-                                    multikey_paths.push(field);
-                                }
-                            }
-                        }
-                        if paths.iter().flatten().any(|k| !has_simple_tag(k)) {
-                            fallback_keys = true;
-                        }
-                        for path in paths {
-                            flat.push((arena.len() as u32, *rid));
-                            arena.push(path);
-                        }
-                    }
-                    None => complete = false,
-                }
-            }
-            flat.sort_by(|a, b| arena[a.0 as usize].cmp(&arena[b.0 as usize]));
-            let mut i = 0;
-            while i < flat.len() {
-                let mut j = i + 1;
-                while j < flat.len() && arena[flat[j].0 as usize] == arena[flat[i].0 as usize] {
-                    j += 1;
-                }
-                let mut leaf = LeafIds::default();
-                for &(_, rid) in &flat[i..j] {
-                    leaf.insert(rid);
-                }
-                tree.insert_path_bulk(&arena[flat[i].0 as usize], leaf);
-                i = j;
-            }
-            IndexEntry::Tree(tree)
-        };
-        if !complete {
-            // The initial build could not hold every document: the planner
-            // must not narrow queries with it until it is rebuilt whole.
-            self.incomplete_indexes.insert(spec.name.clone(), ());
-        } else {
-            self.incomplete_indexes.remove(&spec.name);
-        }
-        self.indexes.insert(spec.name.clone(), entry);
-        let mut spec = spec.clone();
-        spec.multikey = multikey;
-        spec.multikey_paths = multikey_paths;
-        spec.fallback_keys = fallback_keys;
-        let tspec = spec.text.clone();
-        let spec_name = spec.name.clone();
-        self.index_specs.insert(spec.name.clone(), spec);
-        // Text postings: the inverted term index the `$text` queries ride.
-        if let Some(tspec) = &tspec {
-            let mut terms: OrdMap<String, OrdMap<Vec<u8>, f64>> = Default::default();
-            for (_, doc) in self.documents.iter() {
-                let dk = id_key(
-                    &doc.id_element()
-                        .and_then(|e| e.to_bson())
-                        .unwrap_or(Bson::Null),
-                );
-                for (term, score) in Self::text_term_scores(tspec, doc.parse()) {
-                    let mut posting = terms.get(&term).cloned().unwrap_or_default();
-                    posting.insert(dk.clone(), score);
-                    terms.insert(term, posting);
-                }
-            }
-            self.text_postings.insert(spec_name, terms);
-        }
-    }
-
-    /// The unique-index conflict a document would cause, if any.
-    ///
-    /// `exclude` is the encoded `_id` of the document being replaced (an
-    /// update re-indexes the same document, which must not conflict with
-    /// itself). `None` for a fresh insert.
-    ///
-    /// The returned document is the mongod `dup key` payload: the index key
-    /// of the offending entry.
-    pub fn unique_conflict(
-        &self,
-        spec: &IndexSpec,
-        doc: &Document,
-        exclude: Option<u64>,
-    ) -> Option<Document> {
-        if !spec.unique {
-            return None;
-        }
-        let paths = index_paths(spec, doc)?;
-        let entry = self.indexes.get(&spec.name)?;
-        for path in &paths {
-            for rid in entry.ids_at_path(path) {
-                if Some(rid) == exclude {
-                    continue;
-                }
-                // The conflicting entry's key, as mongod reports it.
-                return Some(dup_key_document(spec, doc));
-            }
-        }
-        None
-    }
-
-    /// The raw twin of `unique_conflict`: key paths read off the record's
-    /// bytes. The conflict document materializes only on the error path.
-    pub fn unique_conflict_raw(
-        &self,
-        spec: &IndexSpec,
-        bytes: &[u8],
-        exclude: Option<u64>,
-    ) -> Option<Document> {
-        if !spec.unique {
-            return None;
-        }
-        let paths = index_paths_raw(spec, bytes)?;
-        let entry = self.indexes.get(&spec.name)?;
-        for path in &paths {
-            for rid in entry.ids_at_path(path) {
-                if Some(rid) == exclude {
-                    continue;
-                }
-                let doc = crate::raw::materialize_document(bytes).unwrap_or_default();
-                return Some(dup_key_document(spec, &doc));
-            }
-        }
-        None
-    }
-
-    /// True when an index exists whose key starts with this field.
-    pub fn has_index(&self, field: &str) -> bool {
-        self.index_specs
-            .values()
-            .any(|s| s.fields.first().map(|(f, _)| f == field).unwrap_or(false))
-    }
-
-    /// The single-field index on `field`, if there is one.
-    ///
-    /// A compound index is not a substitute: `distinct` over a compound key
-    /// cannot read one component out of the joint ordering, so it falls back
-    /// to a scan, exactly like mongod.
-    pub fn single_field_index(&self, field: &str) -> Option<&IndexSpec> {
-        self.index_specs
-            .values()
-            .find(|s| s.fields.len() == 1 && s.fields[0].0 == field)
-    }
-
-    /// Candidate encoded `_id` keys for a filter, using the best available
-    /// index.
-    ///
-    /// Returns `None` when no index can narrow the result without changing
-    /// semantics — the caller then falls back to a collection scan.
-    ///
-    /// An index is usable when the filter constrains a *prefix* of its key:
-    /// equality (or a range) on the leading components. The prefix must be
-    /// contiguous — a filter on the second component alone cannot use an
-    /// index whose first component is unconstrained, because the index is
-    /// ordered by the first component.
-    fn index_candidates(
-        &self,
-        filter: &Document,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<Vec<u64>> {
-        self.plan_best(filter, collation).map(|(_, _, ids)| ids)
-    }
-
-    /// De-duplicated candidate document keys for a filter, when an index can
-    /// narrow it. `None` means the caller must scan. Used by the update and
-    /// delete paths, which would otherwise walk every document per statement.
-    pub(crate) fn candidate_keys(
-        &self,
-        filter: &Document,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<Vec<u64>> {
-        let mut ids = self.index_candidates(filter, collation)?;
-        let mut seen: HashSet<u64> = HashSet::new();
-        ids.retain(|k| seen.insert(*k));
-        Some(ids)
-    }
-
-    /// The index that would win this filter, chosen by constrained depth
-    /// alone — [`Self::plan_best`]'s decision WITHOUT enumerating any
-    /// candidate (the enumeration is the expensive byproduct the streaming
-    /// range lane exists to avoid). Same admission rules, same preference:
-    /// the deepest constraining index, an exact-path index over a wildcard
-    /// fallback at equal depth.
-    fn best_spec_depth(
-        &self,
-        filter: &Document,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<(usize, &IndexSpec)> {
-        let mut best: Option<(usize, &IndexSpec)> = None;
-        for spec in self.index_specs.values() {
-            // An index that could not hold every document is never used to
-            // narrow a query: a missing entry would silently drop a match.
-            if self.incomplete_indexes.contains_key(&spec.name) {
-                continue;
-            }
-            // A hidden index is invisible to the planner (mongod's rule).
-            if spec.hidden {
-                continue;
-            }
-            // A collated index only serves a query carrying the SAME collation
-            // (and a simple index only a collation-less query).
-            if spec.collation.as_ref() != collation {
-                continue;
-            }
-            let Some(depth) = self.plan_depth(spec, filter) else {
-                continue;
-            };
-            let better = match &best {
-                None => true,
-                Some((d, s)) => {
-                    depth > *d
-                        || (depth == *d
-                            && s.wildcard_prefix.is_some()
-                            && spec.wildcard_prefix.is_none())
-                }
-            };
-            if better {
-                best = Some((depth, spec));
-            }
-        }
-        best
-    }
-
-    /// The winning index for a filter: `(name, key document, candidate rids)`.
-    ///
-    /// `None` means no index can narrow the result. Among usable indexes the
-    /// one constraining the most key components wins. An index whose collation
-    /// differs from the query's is never usable — mongod's rule.
-    /// Candidates from the implicit `_id` primary key: top-level `_id`
-    /// equality or `$in`, over the scalar types (sub-document equality is
-    /// order-sensitive and the matcher owns it — no fast path for those).
-    fn primary_key_candidates(
-        &self,
-        filter: &Document,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<Vec<u64>> {
-        fn collation_safe(v: &Bson) -> bool {
-            !matches!(v, Bson::String(_))
-        }
-        match filter.get("_id")? {
-            v @ (Bson::String(_)
-            | Bson::Int32(_)
-            | Bson::Int64(_)
-            | Bson::Double(_)
-            | Bson::ObjectId(_)
-            | Bson::Boolean(_)
-            | Bson::DateTime(_)
-            | Bson::Null) => {
-                if collation.is_some() && !collation_safe(v) {
-                    return None;
-                }
-                let key = IdKey::of(v);
-                Some(
-                    self.id_index
-                        .get(&key)
-                        .map(|r| vec![*r])
-                        .unwrap_or_default(),
-                )
-            }
-            Bson::Document(d) if d.len() == 1 && d.contains_key("$in") => {
-                let Bson::Array(items) = d.get("$in")? else {
-                    return None;
-                };
-                if collation.is_some() && items.iter().any(|v| !collation_safe(v)) {
-                    return None;
-                }
-                let mut keys = items.iter().map(IdKey::of).collect::<Vec<_>>();
-                keys.sort();
-                keys.dedup();
-                // Walk in index order: MongoDB's `$in` IXSCAN returns keys
-                // in `_id` order regardless of the order of the input list.
-                let out = self
-                    .id_index
-                    .iter()
-                    .filter(|(key, _)| keys.binary_search(key).is_ok())
-                    .map(|(_, rid)| *rid)
-                    .collect();
-                Some(out)
-            }
-            // `{$eq: v}` is an equality, and the `_id_` index serves it
-            // like the bare value (mongod's express plan, probed 8.3.9).
-            Bson::Document(d) if d.len() == 1 && d.contains_key("$eq") => {
-                let v = d.get("$eq")?;
-                if collation.is_some() && !collation_safe(v) {
-                    return None;
-                }
-                let key = IdKey::of(v);
-                Some(
-                    self.id_index
-                        .get(&key)
-                        .map(|r| vec![*r])
-                        .unwrap_or_default(),
-                )
-            }
-            // A range over the `_id`: mongod rides the `_id_` index for it
-            // (probed 8.3.9), and the walk's order is the `_id` order.
-            Bson::Document(d) => {
-                if collation.is_some() {
-                    // A collated comparison is the collator's, not the
-                    // encoding's: the `_id_` index cannot answer it.
-                    return None;
-                }
-                if d.len() == 1 && (d.contains_key("$ne") || d.contains_key("$nin")) {
-                    let excluded = match d.iter().next()? {
-                        (op, value) if op == "$ne" => vec![value],
-                        (op, Bson::Array(values)) if op == "$nin" => values.iter().collect(),
-                        _ => return None,
-                    };
-                    let mut keys = excluded.iter().map(|v| IdKey::of(v)).collect::<Vec<_>>();
-                    keys.sort();
-                    keys.dedup();
-                    Some(
-                        self.id_index
-                            .iter()
-                            .filter(|(key, _)| keys.binary_search(key).is_err())
-                            .map(|(_, rid)| *rid)
-                            .collect(),
-                    )
-                } else {
-                    self.id_range_candidates(d)
-                }
-            }
-            _ => None,
-        }
-    }
-
-    /// The `_id` index's answer to a range predicate: the record ids of the
-    /// documents whose `_id` falls in the range, in the `_id` order.
-    ///
-    /// The walk is over the ordered key store, so it reads the range and
-    /// nothing else — a range over a large collection costs a seek and the
-    /// keys in the range, not a scan of the collection (probed 8.3.9: the
-    /// plan is an IXSCAN over the range's bounds).
-    fn id_range_candidates(&self, ops: &Document) -> Option<Vec<u64>> {
-        let range = crate::id_range::parse(ops)?;
-        // A range that holds no value has no bounds and no keys.
-        if crate::id_range::is_empty(&range) {
-            return Some(Vec::new());
-        }
-        let keys = crate::id_range::key_bounds(&range);
-        let start: Bound<&[u8]> = match &keys.lower {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
-        };
-        let end: Bound<&[u8]> = match &keys.upper {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
-        };
-        let mut out = Vec::new();
-        for (key, rid) in self
-            .id_index
-            .range::<(Bound<&[u8]>, Bound<&[u8]>), [u8]>((start, end))
-        {
-            // A comparison is bracketed by type: the range covers one
-            // type's keys only.
-            if let Some(tag) = keys.tag {
-                if key.as_bytes().first() != Some(&tag) {
-                    continue;
-                }
-            }
-            out.push(*rid);
-        }
-        Some(out)
-    }
-
-    /// Stream an `_id` range directly from the primary index, stopping once
-    /// skip and limit have been satisfied. A residual predicate is checked
-    /// on each fetched record, as it is for a secondary-index scan.
-    fn find_id_range_arcs(
-        &self,
-        filter: &Document,
-        limit: Option<i64>,
-        skip: Option<i64>,
-    ) -> Option<Vec<Arc<crate::raw::StoredDoc>>> {
-        if !self.id_keys_simple {
-            return None;
-        }
-        let Bson::Document(ops) = filter.get("_id")? else {
-            return None;
-        };
-        let range = crate::id_range::parse(ops)?;
-        let mut out = Vec::new();
-        if crate::id_range::is_empty(&range) {
-            return Some(out);
-        }
-        let keys = crate::id_range::key_bounds(&range);
-        let start: Bound<&[u8]> = match &keys.lower {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
-        };
-        let end: Bound<&[u8]> = match &keys.upper {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
-        };
-        let skip = skip_n(skip);
-        let limit = want_count(limit);
-        let mut matched = 0usize;
-        for (key, rid) in self.id_index.range::<_, [u8]>((start, end)) {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if keys
-                .tag
-                .is_some_and(|tag| key.as_bytes().first() != Some(&tag))
-            {
-                break;
-            }
-            let Some(doc) = self.documents.get(rid) else {
-                continue;
-            };
-            if !filter_matches_bytes(doc.as_bytes(), filter, None) {
-                continue;
-            }
-            if matched >= skip {
-                out.push(Arc::clone(doc));
-                if limit.is_some_and(|n| out.len() >= n) {
-                    break;
-                }
-            }
-            matched += 1;
-        }
-        Some(out)
-    }
-
-    fn plan_best(
-        &self,
-        filter: &Document,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<(String, Document, Vec<u64>)> {
-        // The implicit primary key: the store IS the `_id` index (mongod's
-        // auto-created `_id_`), so `_id` equality/`$in` rides it directly —
-        // an O(log n) point lookup where a full scan stood before. The
-        // candidates are a superset of the matches (the caller re-checks
-        // every candidate with the full matcher). Collation-affecting string
-        // values stay off the fast path: their equality is the collator's,
-        // not the encoding's.
-        if let Some(ids) = self.primary_key_candidates(filter, collation) {
-            let mut key_doc = Document::new();
-            key_doc.insert("_id", Bson::Int32(1));
-            return Some(("_id_".to_string(), key_doc, ids));
-        }
-        let mut best: Option<(usize, &IndexSpec, Vec<u64>)> = None;
-        for spec in self.index_specs.values() {
-            // An index that could not hold every document is never used to
-            // narrow a query: a missing entry would silently drop a match.
-            if self.incomplete_indexes.contains_key(&spec.name) {
-                continue;
-            }
-            // A hidden index is invisible to the planner (mongod's rule).
-            if spec.hidden {
-                continue;
-            }
-            // A collated index only serves a query carrying the SAME collation
-            // (and a simple index only a collation-less query).
-            if spec.collation.as_ref() != collation {
-                continue;
-            }
-            let Some((depth, ids)) = self.plan_for_spec(spec, filter) else {
-                continue;
-            };
-            // mongod prefers an exact-path index over the wildcard fallback
-            // when both can answer the query equally well.
-            let better = match &best {
-                None => true,
-                Some((d, s, _)) => {
-                    depth > *d
-                        || (depth == *d
-                            && s.wildcard_prefix.is_some()
-                            && spec.wildcard_prefix.is_none())
-                }
-            };
-            if better {
-                best = Some((depth, spec, ids));
-            }
-        }
-        best.map(|(_, spec, ids)| (spec.name.clone(), spec.key_document(), ids))
-    }
-
-    /// The plan `find` would follow for this filter, without executing it.
-    ///
-    /// Mirrors the decision `find_filtered` makes, so an
-    /// explain never disagrees with what a query actually does.
-    pub fn find_plan(&self, filter: Option<&Document>) -> FindPlan {
-        let total = self.documents.len();
-        let mut plan = FindPlan {
-            index_name: None,
-            index_key: None,
-            index_bounds: None,
-            index_shape: None,
-            keys_examined: total,
-            docs_examined: total,
-            n_returned: 0,
-            total_docs: total,
-            residual_filter: None,
-        };
-        if let Some(f) = filter {
-            // Plans describe collation-less queries: a collated index is
-            // invisible to `explain` unless it also answers the simple query.
-            if let Some((name, key, ids)) = self.plan_best(f, None) {
-                let spec = self.index_specs.get(&name);
-                // A wildcard index is keyed by (path, value): its key
-                // pattern names the queried path beside `$_path`, and its
-                // bounds name both intervals (probed 8.3.9).
-                let wildcard = spec
-                    .filter(|s| s.wildcard_prefix.is_some())
-                    .and_then(|s| self.wildcard_plan_parts(s, f));
-                plan.index_bounds = match &wildcard {
-                    Some((_key, bounds, _shape)) => Some(bounds.clone()),
-                    // The `_id_` index reports the bounds of the range the
-                    // predicate names (probed 8.3.9).
-                    None if name == "_id_" => id_index_explain_bounds(f),
-                    None => spec.and_then(|s| {
-                        // A hashed index reports its hash bounds; a plain
-                        // single-field index reports the range the filter asks
-                        // for, in the scan's order.
-                        hashed_explain_bounds(s, f).or_else(|| self.explain_index_bounds(s, f))
-                    }),
-                };
-                let mut seen: HashSet<u64> = HashSet::new();
-                let mut docs_examined = 0usize;
-                let mut n_returned = 0usize;
-                for rid in &ids {
-                    if !seen.insert(*rid) {
-                        continue;
-                    }
-                    if let Some(doc) = self.documents.get(rid) {
-                        docs_examined += 1;
-                        if filter_matches_bytes(doc.as_bytes(), f, None) {
-                            n_returned += 1;
-                        }
-                    }
-                }
-                plan.index_name = Some(name.clone());
-                plan.index_key = Some(match &wildcard {
-                    Some((key, _bounds, _shape)) => key.clone(),
-                    None => key,
-                });
-                plan.index_shape = match (&wildcard, spec) {
-                    (Some((_key, _bounds, shape)), _) => Some(shape.clone()),
-                    (None, Some(s)) => Some(s.shape()),
-                    // The `_id_` index mongod creates for every collection:
-                    // unique, and never multikey.
-                    (None, None) => Some(IndexShape {
-                        multikey: false,
-                        multikey_paths: {
-                            let mut paths = Document::new();
-                            paths.insert("_id", Bson::Array(Vec::new()));
-                            paths
-                        },
-                        unique: true,
-                        sparse: false,
-                        partial: false,
-                    }),
-                };
-                plan.keys_examined = ids.len();
-                plan.docs_examined = docs_examined;
-                plan.n_returned = n_returned;
-                // The FETCH stage names what the bounds leave unanswered.
-                let answered = match (name.as_str(), spec) {
-                    ("_id_", _) => match f.get("_id") {
-                        Some(v) if predicate_fully_answered(v) => vec!["_id".to_string()],
-                        _ => Vec::new(),
-                    },
-                    (_, Some(spec)) => self.explained_answered_fields(spec, f),
-                    _ => Vec::new(),
-                };
-                plan.residual_filter = crate::explain_filter::residual_filter(
-                    f,
-                    &answered,
-                    spec.and_then(|s| s.hashed_field.as_deref()),
-                );
-                return plan;
-            }
-            plan.n_returned = self
-                .documents
-                .values()
-                .filter(|doc| filter_matches_bytes(doc.as_bytes(), f, None))
-                .count();
-            // A collection scan runs the whole predicate as its filter.
-            plan.residual_filter = crate::explain_filter::normalize_filter(f);
-        }
-        plan
-    }
-
-    /// The fields whose predicates the winning index answers exactly — the
-    /// ones mongod leaves out of the plan's `filter`.
-    ///
-    /// A hashed component never answers its predicate (the hash collides, so
-    /// the matcher re-checks); a plain component answers one while the
-    /// predicate is exactly what the bounds express — an equality, a range,
-    /// or an `$in` of scalars. A null, an array or an operator the bounds
-    /// only approximate keeps the predicate in the filter (probed 8.3.9).
-    fn explained_answered_fields(&self, spec: &IndexSpec, filter: &Document) -> Vec<String> {
-        if spec.wildcard_prefix.is_some() {
-            // A wildcard index answers the ONE path it walked; every other
-            // path stays in the residual filter (probed 8.3.9).
-            let Some(path) = self.wildcard_query_path(spec, filter) else {
-                return Vec::new();
-            };
-            return match filter.get(&path) {
-                Some(predicate) if predicate_fully_answered(predicate) => vec![path],
-                _ => Vec::new(),
-            };
-        }
-        let coll = spec.collation.as_deref();
-        let mut out = Vec::new();
-        for (field, _) in &spec.fields {
-            let Some(predicate) = filter.get(field) else {
-                break;
-            };
-            let hashed = spec.hashed_field.as_deref() == Some(field.as_str());
-            let constraint = if hashed {
-                component_constraint_hashed(predicate, coll)
-            } else {
-                component_constraint_collated(predicate, coll)
-            };
-            // The walk stops at the first component the filter cannot
-            // constrain; nothing after it is answered either.
-            if constraint.is_none() {
-                break;
-            }
-            if !hashed && predicate_fully_answered(predicate) {
-                out.push(field.clone());
-            }
-        }
-        out
-    }
-
-    /// The candidate ids a single index yields for a filter, and how many key
-    /// components the plan constrains.
-    ///
-    /// `None` means this index cannot be used. `Some((depth, ids))` means it
-    /// can: `ids` is every document the constrained prefix admits.
-    fn plan_for_spec(&self, spec: &IndexSpec, filter: &Document) -> Option<(usize, Vec<u64>)> {
-        let entry = self.indexes.get(&spec.name)?;
-        let coll = spec.collation.as_deref();
-        // A wildcard index is keyed by (path, value): the query's field name
-        // selects the path, the predicate the value. Wildcards are always
-        // stored as trees (their entries are two-component).
-        if spec.wildcard_prefix.is_some() {
-            return match entry {
-                IndexEntry::Tree(tree) => self.plan_for_wildcard(spec, tree, filter, coll),
-                IndexEntry::Flat(_) => None,
-            };
-        }
-        let depth = self.plan_depth(spec, filter)?;
-        let constraints = self.walk_constraints(spec, filter)?;
-        let ids = match entry {
-            IndexEntry::Tree(tree) => walk_index(tree, &constraints),
-            IndexEntry::Flat(map) => walk_flat_index(map, &constraints),
-        };
-        Some((depth, ids))
-    }
-
-    /// Whether an index may answer this filter at all, and how many key
-    /// components the filter constrains — the planner's choice, made
-    /// WITHOUT enumerating candidates (the enumeration is the byproduct
-    /// [`Self::plan_for_spec`] carries for the lanes that want it).
-    fn plan_depth(&self, spec: &IndexSpec, filter: &Document) -> Option<usize> {
-        self.indexes.get(&spec.name)?;
-        // Wildcards keep the candidates lane (their two-component keys walk
-        // differently); the depth question only concerns plain indexes.
-        if spec.wildcard_prefix.is_some() {
-            return None;
-        }
-        // A sparse index holds only documents that HAVE the indexed field, so
-        // it may only answer a query that requires the field to exist.
-        if spec.sparse && !spec.fields.iter().all(|(f, _)| requires_field(filter, f)) {
-            return None;
-        }
-        // A partial index holds only documents matching its filter, so it may
-        // only answer a query that implies that filter.
-        if let Some(pf) = &spec.partial_filter {
-            if !query_implies(filter, pf) {
-                return None;
-            }
-        }
-        Some(self.walk_constraints(spec, filter)?.len())
-    }
-
-    /// One constraint per key component, up to the first component the
-    /// filter does not constrain (or cannot constrain) — the bounds the
-    /// index walks ride.
-    fn walk_constraints(
-        &self,
-        spec: &IndexSpec,
-        filter: &Document,
-    ) -> Option<Vec<ComponentConstraint>> {
-        let coll = spec.collation.as_deref();
-        let mut constraints: Vec<ComponentConstraint> = Vec::new();
-        for (field, _) in &spec.fields {
-            let Some(predicate) = filter.get(field) else {
-                break;
-            };
-            let constraint = if spec.hashed_field.as_deref() == Some(field.as_str()) {
-                component_constraint_hashed(predicate, coll)
-            } else {
-                component_constraint_collated(predicate, coll)
-            };
-            let Some(constraint) = constraint else {
-                break;
-            };
-            constraints.push(constraint);
-        }
-        if constraints.is_empty() {
-            return None;
-        }
-        Some(constraints)
-    }
-
-    /// Plan for a wildcard index: the filter's field name is the indexed
-    /// path, its predicate the indexed value.
-    ///
-    /// The wildcard index holds every leaf path of every document, so a
-    /// query on one path can be answered exactly — but only when the query
-    /// constrains that path alone (a second, unrelated predicate would need
-    /// its own index entry to be answered from the wildcard tree).
-    fn plan_for_wildcard(
-        &self,
-        spec: &IndexSpec,
-        tree: &IndexTree,
-        filter: &Document,
-        coll: Option<&MongodCollator>,
-    ) -> Option<(usize, Vec<u64>)> {
-        let field = self.wildcard_query_path(spec, filter)?;
-        let predicate = filter.get(&field)?;
-        let constraint = component_constraint_collated(predicate, coll)?;
-        let path_key = encoded_key_collated(&Bson::String(field.clone()), coll);
-        let ids = walk_index(tree, &[ComponentConstraint::Exact(path_key), constraint]);
-        Some((1, ids))
-    }
-
-    /// The path a wildcard index answers for this filter: the first field
-    /// the filter constrains on a path the wildcard covers. A query with
-    /// a logical operator beside it is not answered from a wildcard index
-    /// (probed 8.3.9).
-    fn wildcard_query_path(&self, spec: &IndexSpec, filter: &Document) -> Option<String> {
-        let prefix = spec.wildcard_prefix.as_deref().unwrap_or("");
-        for (field, _predicate) in filter {
-            if field.starts_with('$') {
-                // $and/$or/$nor trees are not answered from a wildcard index.
-                return None;
-            }
-            if path_covered_by_wildcard(prefix, field) {
-                return Some(field.clone());
-            }
-        }
-        None
-    }
-
-    /// mongod's wildcard plan (probed 8.3.9): the index is keyed by
-    /// (path, value), so the key pattern names `$_path` beside the
-    /// queried path, the bounds name the path's point interval and the
-    /// value's interval, and the index is never multikey.
-    fn wildcard_plan_parts(
-        &self,
-        spec: &IndexSpec,
-        filter: &Document,
-    ) -> Option<(Document, Document, IndexShape)> {
-        let path = self.wildcard_query_path(spec, filter)?;
-        let mut key = Document::new();
-        key.insert("$_path", Bson::Int32(1));
-        key.insert(path.clone(), Bson::Int32(1));
-        let mut bounds = Document::new();
-        bounds.insert(
-            "$_path",
-            Bson::Array(vec![Bson::String(format!("[\"{path}\", \"{path}\"]"))]),
-        );
-        if let Some(value_bounds) = self.explain_field_bounds(Some(filter), &path, false) {
-            bounds.insert(path.clone(), Bson::Array(value_bounds));
-        }
-        let mut multikey_paths = Document::new();
-        multikey_paths.insert("$_path", Bson::Array(Vec::new()));
-        multikey_paths.insert(path.clone(), Bson::Array(Vec::new()));
-        let shape = IndexShape {
-            multikey: false,
-            multikey_paths,
-            unique: false,
-            sparse: false,
-            partial: false,
-        };
-        Some((key, bounds, shape))
-    }
-
-    /// The index whose key is exactly this sort pattern (same fields in the
-    /// same order with the same directions) and whose collation the query
-    /// accepts. Walking that index yields the requested order directly.
-    fn index_matching_sort(
-        &self,
-        sort: &Document,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<&IndexSpec> {
-        self.index_specs.values().find(|spec| {
-            if spec.collation.as_ref() != collation
-                || spec.fields.len() != sort.len()
-                || spec
-                    .fields
-                    .iter()
-                    .zip(sort.iter())
-                    .any(|((sf, _), (k, _))| {
-                        // A hashed component's key order is the hash space, not the
-                        // value space: it can never serve a sort.
-                        sf != k || spec.hashed_field.as_deref() == Some(sf)
-                    })
-            {
-                return false;
-            }
-            // mongod walks an index backwards for a fully inverted sort
-            // (`{i:-1}` over an `{i:1}` index); mixed directions need an index
-            // whose components run that way. The walk direction is the sort's.
-            let dirs: Vec<bool> = spec.fields.iter().map(|(_, a)| *a).collect();
-            let want: Vec<bool> = sort.iter().map(|(_, v)| is_ascending(v)).collect();
-            dirs.iter().zip(want.iter()).all(|(a, b)| a == b)
-                || dirs.iter().zip(want.iter()).all(|(a, b)| a != b)
-        })
-    }
-
-    /// The index that answers `sort`, and the walk it would take: mongod
-    /// plans a sorted find as the index's own order, so the plan IS the
-    /// walk — backwards for a descending sort. `None` when no index can
-    /// serve the sort (mongod then sorts in memory).
-    ///
-    /// The admission is the ordered walk's own, so the plan never names a
-    /// walk the engine would not take.
-    pub fn sort_plan(
-        &self,
-        filter: Option<&Document>,
-        sort: &Document,
-        skip: Option<i64>,
-        limit: Option<i64>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<SortPlan> {
-        let spec = self.ordered_walk_spec(filter, sort, collation)?;
-        let dirs: Vec<bool> = sort.iter().map(|(_, v)| is_ascending(v)).collect();
-        let index_dirs: Vec<bool> = spec.fields.iter().map(|(_, a)| *a).collect();
-        // mongod walks the index backwards when the sort is the index's
-        // reverse. A point bound is scanned forwards (probed 8.3.9: an
-        // equality on the indexed field plans a forward scan even for a
-        // descending sort).
-        let inverted = index_dirs.iter().zip(dirs.iter()).all(|(a, b)| a != b);
-        let point = self.walk_is_point_bound(filter, spec);
-        let backward = inverted && !point;
-        // The walk's own counts — what mongod's executionStats report for
-        // the plan. A walk that cannot fill the page (it falls back to
-        // sorting in memory) has no counts to report.
-        let counts = self
-            .find_via_ordered_index_arcs(filter, spec, Some(sort), limit, skip, collation)
-            .map(|(_, c)| c);
-        Some(SortPlan {
-            name: spec.name.clone(),
-            key: spec.key_document(),
-            backward,
-            bounds: self.explain_walk_bounds(filter, spec, backward),
-            shape: Some(spec.shape()),
-            keys_examined: counts.map(|c| c.keys_examined),
-            docs_examined: counts.map(|c| c.docs_examined),
-            n_returned: counts.map(|c| c.n_returned),
-            residual_filter: filter.and_then(|f| {
-                crate::explain_filter::residual_filter(
-                    f,
-                    &self.explained_answered_fields(spec, f),
-                    spec.hashed_field.as_deref(),
-                )
-            }),
-        })
-    }
-
-    /// The index whose own order answers `sort`, with the same admission the
-    /// ordered walk makes: an incomplete index, a multikey index whose
-    /// indexed field the query constrains, and a collation the query does
-    /// not share all keep the walk off the path.
-    fn ordered_walk_spec(
-        &self,
-        filter: Option<&Document>,
-        sort: &Document,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<&IndexSpec> {
-        // Distance and full-text predicates order results themselves — mongod
-        // serves those from geo/text plans, never a btree walk.
-        if let Some(f) = filter {
-            if f.keys()
-                .any(|k| matches!(k.as_str(), "$near" | "$nearSphere" | "$text" | "$geoWithin"))
-            {
-                return None;
-            }
-        }
-        let spec = self.index_matching_sort(sort, collation)?;
-        if self.incomplete_indexes.contains_key(&spec.name) {
-            return None;
-        }
-        if spec.multikey {
-            let constrained = filter
-                .map(|f| spec.fields.iter().any(|(field, _)| f.contains_key(field)))
-                .unwrap_or(false);
-            if constrained {
-                return None;
-            }
-        }
-        Some(spec)
-    }
-
-    /// True when the filter pins the index's first component to one value:
-    /// the walk then covers a single key, and mongod scans it forwards.
-    fn walk_is_point_bound(&self, filter: Option<&Document>, spec: &IndexSpec) -> bool {
-        let Some(f) = filter else { return false };
-        let Some((field, _)) = spec.fields.first() else {
-            return false;
-        };
-        match f.get(field) {
-            Some(Bson::Document(ops)) => ops.contains_key("$eq"),
-            Some(Bson::Array(_)) => false,
-            Some(_) => true,
-            None => false,
-        }
-    }
-
-    /// mongod's index bounds for the walk, as its explain renders them: the
-    /// scan's own order (a backwards scan starts at the top), with
-    /// "MinKey"/"MaxKey" for an index nothing constrains and "inf"/"-inf"
-    /// for the half-open end a filter asked for.
-    ///
-    /// Only a single-component index renders bounds here: a compound index's
-    /// bounds are per component in the index's own order, which is not the
-    /// walk's, so the engine leaves them out rather than guess.
-    fn explain_walk_bounds(
-        &self,
-        filter: Option<&Document>,
-        spec: &IndexSpec,
-        backward: bool,
-    ) -> Option<Document> {
-        if spec.fields.len() != 1 {
-            return None;
-        }
-        let (field, _) = &spec.fields[0];
-        let bounds = self.explain_field_bounds(filter, field, backward)?;
-        let mut out = Document::new();
-        out.insert(field.clone(), Bson::Array(bounds));
-        Some(out)
-    }
-
-    /// mongod's bounds for an index answering a filter: the range the
-    /// filter asks for, in the scan's order. A compound index's bounds are
-    /// per component in the index's own order, which the engine leaves out
-    /// rather than guess.
-    fn explain_index_bounds(&self, spec: &IndexSpec, filter: &Document) -> Option<Document> {
-        if spec.fields.len() != 1 {
-            return None;
-        }
-        let (field, _) = &spec.fields[0];
-        let bounds = self.explain_field_bounds(Some(filter), field, false)?;
-        let mut out = Document::new();
-        out.insert(field.clone(), Bson::Array(bounds));
-        Some(out)
-    }
-
-    /// mongod's bounds for one index field: one string per interval the
-    /// filter asks for, in the scan's order.
-    fn explain_field_bounds(
-        &self,
-        filter: Option<&Document>,
-        field: &str,
-        backward: bool,
-    ) -> Option<Vec<Bson>> {
-        let unbounded = || {
-            let text = if backward {
-                "[MaxKey, MinKey]"
-            } else {
-                "[MinKey, MaxKey]"
-            };
-            Some(vec![Bson::String(text.to_string())])
-        };
-        let Some(f) = filter else { return unbounded() };
-        let Some(predicate) = f.get(field) else {
-            return unbounded();
-        };
-        let one = |text: String| Some(vec![Bson::String(text)]);
-        match predicate {
-            // A plain value is an equality: mongod's bounds are the point.
-            Bson::Document(ops) => {
-                if ops.len() != 1 {
-                    return None;
-                }
-                let (op, value) = ops.iter().next()?;
-                let rendered = render_bound_value_checked(value)?;
-                match op.as_str() {
-                    "$eq" => one(format!("[{rendered}, {rendered}]")),
-                    "$gte" => one(if backward {
-                        format!("[inf, {rendered}]")
-                    } else {
-                        format!("[{rendered}, inf]")
-                    }),
-                    "$gt" => one(if backward {
-                        format!("[inf, {rendered})")
-                    } else {
-                        format!("({rendered}, inf]")
-                    }),
-                    "$lte" => one(if backward {
-                        format!("[{rendered}, -inf]")
-                    } else {
-                        format!("[-inf, {rendered}]")
-                    }),
-                    "$lt" => one(if backward {
-                        format!("({rendered}, -inf]")
-                    } else {
-                        format!("[-inf, {rendered})")
-                    }),
-                    "$in" => {
-                        let Bson::Array(items) = value else {
-                            return None;
-                        };
-                        let mut points: Vec<String> = items
-                            .iter()
-                            .map(|v| {
-                                let r = render_bound_value_checked(v)?;
-                                Some(format!("[{r}, {r}]"))
-                            })
-                            .collect::<Option<Vec<String>>>()?;
-                        // The scan visits the points in its own order.
-                        if backward {
-                            points.reverse();
-                        }
-                        Some(points.into_iter().map(Bson::String).collect())
-                    }
-                    _ => None,
-                }
-            }
-            value => {
-                let rendered = render_bound_value_checked(value)?;
-                one(format!("[{rendered}, {rendered}]"))
-            }
-        }
-    }
-
-    /// A sorted find served entirely by the sort-matching index's own order
-    /// (mongod's index scan, backward for a descending sort — the tie order
-    /// is the walk's, not a stable sort's). Unlimited: the walk re-verifies
-    /// every candidate, so the result is complete, not a capped first batch.
-    /// `None` when no index can serve this sort — the caller materializes
-    /// and sorts instead.
-    pub fn find_via_sort_index(
-        &self,
-        filter: Option<&Document>,
-        sort: &Document,
-        skip: Option<i64>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<Vec<Document>> {
-        // Distance and full-text predicates order results themselves —
-        // mongod serves those from geo/text plans, never a btree walk.
-        if let Some(f) = filter {
-            if f.keys()
-                .any(|k| matches!(k.as_str(), "$near" | "$nearSphere" | "$text" | "$geoWithin"))
-            {
-                return None;
-            }
-        }
-        let spec = self.index_matching_sort(sort, collation)?;
-        self.find_via_ordered_index(filter, spec, sort, None, skip, collation, None)
-    }
-
-    /// Index-ordered top-N: walk the sort-matching index in its joint key
-    /// order, re-verify each candidate with the full matcher, and stop once
-    /// skip+limit matches are collected — no materializing or sorting of the
-    /// remaining matches.
-    ///
-    /// Returns `None` to signal the caller must fall back to the generic path:
-    /// a candidate sorts on an array field, where the index's per-element
-    /// entries and the canonical sort of the array value itself disagree.
-    fn find_via_ordered_index(
-        &self,
-        filter: Option<&Document>,
-        spec: &IndexSpec,
-        sort: &Document,
-        limit: Option<i64>,
-        skip: Option<i64>,
-        collation: Option<&Arc<MongodCollator>>,
-        proj: Option<&ParsedProjection>,
-    ) -> Option<Vec<Document>> {
-        // One walk, two materializations: the parsed lane clones each match's
-        // parse out of the record arc, exactly as it did when it collected
-        // parsed documents directly. A pure projection lifts the kept
-        // paths off the bytes instead.
-        self.find_via_ordered_index_arcs(filter, spec, Some(sort), limit, skip, collation)
-            .map(|(arcs, _)| arcs.iter().map(|a| materialize_stored(a, proj)).collect())
-    }
-
-    /// [`Self::find_via_ordered_index`] handing back record arcs — the byte
-    /// lane's ordered walk. Same admission gates, same order, same cap.
-    /// The counts are what the walk read, fetched and returned — the numbers
-    /// mongod's `executionStats` report for the plan.
-    fn find_via_ordered_index_arcs(
-        &self,
-        filter: Option<&Document>,
-        spec: &IndexSpec,
-        sort: Option<&Document>,
-        limit: Option<i64>,
-        skip: Option<i64>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
-        if self.incomplete_indexes.contains_key(&spec.name) {
-            return None;
-        }
-        // A multikey index serves a SORTED walk only while the query does
-        // not constrain the indexed field: mongod's planner then rides the
-        // index (probed 8.3.9 — `sort {a: 1}` over a multikey index plans
-        // as a backward or forward IXSCAN with no SORT stage), and the walk
-        // reproduces mongod's order because the first key a document is met
-        // under IS its extreme element: the smallest for ascending, the
-        // largest for descending. Once the query constrains the indexed
-        // field, mongod plans a SORT stage over the index (probed: a filter
-        // on `a` turns it into a SORT + IXSCAN), because the per-element
-        // entries and the canonical sort of the array value itself
-        // disagree. An UNSORTED walk has no canonical order to disagree
-        // with: the entries stream in the index's own order and the
-        // matcher re-checks every fetch.
-        if spec.multikey && sort.is_some() {
-            let constrained = filter
-                .map(|f| spec.fields.iter().any(|(field, _)| f.contains_key(field)))
-                .unwrap_or(false);
-            if constrained {
-                return None;
-            }
-        }
-        // Collation gating: only a query whose collation equals the index's
-        // may ride it (find_filtered skips this whole path for collated
-        // queries anyway; the check keeps the contract local and exact).
-        if spec.collation.as_ref() != collation {
-            return None;
-        }
-        let entry = self.indexes.get(&spec.name)?;
-        // Walk in the requested sort order; `index_matching_sort` already
-        // admitted the index only when its components all match or all
-        // invert. A filter-only range walks the index in its own stored
-        // order — the candidates lane's enumeration order.
-        let dirs: Vec<bool> = match sort {
-            Some(s) => s.iter().map(|(_, v)| is_ascending(v)).collect(),
-            None => vec![true; spec.fields.len()],
-        };
-        let mut constraints: Vec<ComponentConstraint> = Vec::new();
-        if let Some(f) = filter {
-            for (field, _) in &spec.fields {
-                let Some(predicate) = f.get(field) else {
-                    break;
-                };
-                let constraint = if spec.hashed_field.as_deref() == Some(field.as_str()) {
-                    component_constraint_hashed(predicate, spec.collation.as_deref())
-                } else {
-                    component_constraint_collated(predicate, spec.collation.as_deref())
-                };
-                let Some(constraint) = constraint else {
-                    break;
-                };
-                constraints.push(constraint);
-            }
-        }
-        let mut ids: Vec<u64> = Vec::new();
-        let skip_n = skip_n(skip);
-        let want = want_count(limit);
-        // The walk reads the index until the PAGE is full — mongod's plan
-        // for a sorted find: the limit caps the documents the walk
-        // returns, not the entries it reads (probed 8.3.9: a find with a
-        // filter on another field reads 9997 index entries to return 100
-        // documents). So the walk's cap is on the entries read, and when
-        // the page is not full the walk reads on.
-        let mut cap = match want {
-            Some(w) => skip_n.saturating_add(w),
-            None => usize::MAX,
-        };
-        let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
-        let mut seen: HashSet<u64> = HashSet::new();
-        let mut matched = 0usize;
-        let mut fetched = 0usize;
-        let mut checked = 0usize;
-        loop {
-            ids.clear();
-            let end = walk_index_ordered(entry, &constraints, &dirs, cap, &mut ids);
-            // Only the entries this round adds are checked: the walk always
-            // starts at the top of the index, so the ones before are the
-            // ones already checked.
-            for rid in ids[checked.min(ids.len())..].iter().copied() {
-                if !seen.insert(rid) {
-                    continue;
-                }
-                let Some(doc) = self.documents.get(&rid) else {
-                    continue;
-                };
-                fetched += 1;
-                if let Some(f) = filter {
-                    if !filter_matches_bytes(doc.as_bytes(), f, spec.collation.as_deref()) {
-                        continue;
-                    }
-                }
-                if matched >= skip_n {
-                    out.push(doc.clone());
-                    if let Some(w) = want {
-                        if out.len() >= w {
-                            let counts = WalkCounts {
-                                keys_examined: seen.len(),
-                                docs_examined: fetched,
-                                n_returned: out.len(),
-                            };
-                            return Some((out, counts));
-                        }
-                    }
-                }
-                matched += 1;
-            }
-            checked = ids.len();
-            match end {
-                // The index ended: the result is complete, not a short
-                // page — mongod returns what matched, too.
-                WalkEnd::Complete => {
-                    let counts = WalkCounts {
-                        keys_examined: seen.len(),
-                        docs_examined: fetched,
-                        n_returned: out.len(),
-                    };
-                    return Some((out, counts));
-                }
-                // The order the walk read is not the canonical one: the
-                // caller must sort in memory instead.
-                WalkEnd::Incomplete => return None,
-                // The cap stopped the walk: read on.
-                WalkEnd::Stopped => {
-                    cap = cap.saturating_mul(4).max(skip_n.saturating_add(1));
-                }
-            }
-        }
-    }
-
-    pub fn find(
-        &self,
-        filter: Option<&Document>,
-        limit: Option<i64>,
-        skip: Option<i64>,
-    ) -> Vec<Document> {
-        self.find_with_opts(filter, limit, skip, None, None, None)
-    }
-
-    /// Find with sort/projection and the query's collation. When `collation`
-    /// is `Some`, matching and in-memory sorting are locale-aware: string
-    /// comparisons go through the collator, the index-ordered top-N path is
-    /// skipped, and only indexes whose collation equals the query's may
-    /// narrow or order the result.
-    pub fn find_with_opts(
-        &self,
-        filter: Option<&Document>,
-        limit: Option<i64>,
-        skip: Option<i64>,
-        sort: Option<&Document>,
-        projection: Option<&Document>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Vec<Document> {
-        self.find_with_opts_extras(
-            filter,
-            limit,
-            skip,
-            sort,
-            projection,
-            collation,
-            &QueryExtras::default(),
-        )
-    }
-
-    /// [`CollectionState::find_with_opts`] with the collection's full-text and
-    /// geospatial predicates.
-    #[allow(clippy::too_many_arguments)]
-    pub fn find_with_opts_extras(
-        &self,
-        filter: Option<&Document>,
-        limit: Option<i64>,
-        skip: Option<i64>,
-        sort: Option<&Document>,
-        projection: Option<&Document>,
-        collation: Option<&Arc<MongodCollator>>,
-        extras: &QueryExtras,
-    ) -> Vec<Document> {
-        // A pure include/exclude projection lifts the kept paths off the
-        // record bytes as each lane materializes, so a document the
-        // projection trims never parses whole. A `$slice`/`$elemMatch`/
-        // positional/`$meta` term keeps the parsed lane below.
-        let parsed_proj = projection.map(parse_projection);
-        let pure = parsed_proj
-            .as_ref()
-            .filter(|p| p.specials.is_empty() && !p.has_positional);
-        let mut out = self.find_filtered(filter, limit, skip, sort, collation, extras, pure);
-        if let Some(p) = projection {
-            let metas = projection_metas(p);
-            if metas.has_sort_key {
-                let fields: Vec<String> = sort
-                    .map(|s| s.keys().cloned().collect())
-                    .unwrap_or_default();
-                for doc in out.iter_mut() {
-                    let key: Vec<Bson> = fields
-                        .iter()
-                        .map(|f| doc.get(f).cloned().unwrap_or(Bson::Null))
-                        .collect();
-                    doc.insert(SORT_KEY_FIELD, Bson::Array(key));
-                }
-            }
-            if metas.has_index_key {
-                if let Some(key) = self.meta_index_key(filter, sort, collation) {
-                    for doc in out.iter_mut() {
-                        let mut ik = Document::new();
-                        for (field, _) in &key {
-                            ik.insert(field.clone(), doc.get(field).cloned().unwrap_or(Bson::Null));
-                        }
-                        doc.insert(INDEX_KEY_FIELD, Bson::Document(ik));
-                    }
-                }
-            }
-            if pure.is_none() {
-                out = project_docs_with_filter(out, p, filter);
-            }
-        }
-        out
-    }
-
-    /// The index key document a find would have used, for `$meta: "indexKey"`.
-    fn meta_index_key(
-        &self,
-        filter: Option<&Document>,
-        sort: Option<&Document>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<Document> {
-        if let Some(sort) = sort {
-            if let Some(spec) = self.index_matching_sort(sort, collation) {
-                return Some(spec.key_document());
-            }
-        }
-        if collation.is_none() {
-            if let Some(f) = filter {
-                if let Some((name, key, _)) = self.plan_best(f, None) {
-                    let _ = name;
-                    return Some(key);
-                }
-            }
-        }
-        None
-    }
-
-    /// The byte lane for finds: `Some(arcs)` when the query is served
-    /// without materializing a single match — the index-ordered walk, index
-    /// candidates, or a plain collection scan, each handing back the record
-    /// store's own arcs (mongod's FETCH stage passes `BSONObj`s straight to
-    /// the reply). `None` sends the caller to the parsed lanes: collated
-    /// queries, `$natural` order, in-memory sorts (the top-k keys are parsed
-    /// values), text/geo predicates, anything the byte views don't cover.
-    /// An absent limit means every match — the materialized lane's contract.
-    pub(crate) fn find_arcs(
-        &self,
-        filter: Option<&Document>,
-        limit: Option<i64>,
-        skip: Option<i64>,
-        sort: Option<&Document>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<Vec<Arc<crate::raw::StoredDoc>>> {
-        if collation.is_some() {
-            return None;
-        }
-        let natural = sort.and_then(|s| {
-            (s.len() == 1 && s.contains_key("$natural"))
-                .then(|| natural_dir_is_negative(s.get("$natural")))
-        });
-        if natural.is_some() {
-            return None;
-        }
-        // Text and geo predicates plan against indexes and score parsed
-        // documents — their lanes stay parsed.
-        let extras = self.plan_extras(filter).ok()?;
-        if extras.text.is_some() || extras.geo.is_some() {
-            return None;
-        }
-        if sort.is_none() {
-            if let Some(f) = filter {
-                if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
-                    return Some(arcs);
-                }
-            }
-        }
-        let skip_count = skip_n(skip);
-        let want = match limit {
-            Some(l) if l > 0 => Some(l as usize),
-            _ => None,
-        };
-        // 1) A sort an index can serve IS the walk (find_filtered's first
-        // gate). A sort nothing serves orders the record handles by their
-        // encoded keys — the cursor pages the ordered handles, so a no-limit
-        // sort never materializes the whole result set before paging.
-        if let Some(sort_doc) = sort {
-            return match self.index_matching_sort(sort_doc, None) {
-                Some(spec) => self
-                    .find_via_ordered_index_arcs(filter, &spec, Some(sort_doc), limit, skip, None)
-                    .map(|(arcs, _)| arcs),
-                None => self.page_sorted_handles(filter, sort_doc, &extras, skip_count, want),
-            };
-        }
-        // 2) The streaming range lane: a filter an index constrains,
-        // without a sort, reads the index in its own order and fetches as
-        // it goes — stopping once the page is full, so a range over 250k
-        // keys that wants 10k documents reads 10k entries, not the whole
-        // index (the candidates lane below enumerates every candidate
-        // before the first document materializes). Same re-verify
-        // contract: the matcher answers every fetch, so the result set is
-        // the candidates lane's.
-        if let Some(f) = filter {
-            if let Some((_depth, spec)) = self.best_spec_depth(f, None) {
-                if let Some((arcs, _)) =
-                    self.find_via_ordered_index_arcs(Some(f), &spec, None, limit, skip, None)
-                {
-                    return Some(arcs);
-                }
-            }
-        }
-        // 3) Index candidates: every candidate is re-checked with the full
-        // matcher, exactly like the parsed lane, but a match pushes the
-        // record's arc instead of a clone.
-        if let Some(f) = filter {
-            if let Some(mut ids) = self.index_candidates(f, None) {
-                let mut seen: HashSet<u64> = HashSet::new();
-                ids.retain(|k| seen.insert(*k));
-                let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
-                let mut matched = 0usize;
-                for rid in ids {
-                    if crate::deadline::exceeded() {
-                        break;
-                    }
-                    let Some(doc) = self.documents.get(&rid) else {
-                        continue;
-                    };
-                    if !filter_matches_bytes(doc.as_bytes(), f, None) {
-                        continue;
-                    }
-                    matched += 1;
-                    if matched > skip_count {
-                        out.push(doc.clone());
-                        if let Some(w) = want {
-                            if out.len() >= w {
-                                break;
-                            }
-                        }
-                    }
-                }
-                return Some(out);
-            }
-        }
-        // 3) The plain collection scan, in record order.
-        let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
-        let mut skipped = 0usize;
-        for doc in self.documents.values() {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, &extras) {
-                    continue;
-                }
-            }
-            if skipped < skip_count {
-                skipped += 1;
-                continue;
-            }
-            out.push(doc.clone());
-            if let Some(w) = want {
-                if out.len() >= w {
-                    break;
-                }
-            }
-        }
-        Some(out)
-    }
-
-    fn find_filtered(
-        &self,
-        filter: Option<&Document>,
-        limit: Option<i64>,
-        skip: Option<i64>,
-        sort: Option<&Document>,
-        collation: Option<&Arc<MongodCollator>>,
-        extras: &QueryExtras,
-        proj: Option<&ParsedProjection>,
-    ) -> Vec<Document> {
-        // `{$natural: 1|-1}` orders by the insertion sequence (or its
-        // reverse). No index can serve it, so it is resolved from sequence
-        // numbers after filtering; the command layer rejects it combined
-        // with other sort fields, like mongod.
-        let natural = sort.and_then(|s| {
-            if s.len() == 1 && s.contains_key("$natural") {
-                Some(natural_dir_is_negative(s.get("$natural")))
-            } else {
-                None
-            }
-        });
-        // The byte projector answers plain queries only: a `$natural` sort
-        // keys off the record's `_id` (a projection may drop it), and
-        // text/geo carry score fields beside the parsed document.
-        let proj = if natural.is_some() || extras.text.is_some() || extras.geo.is_some() {
-            None
-        } else {
-            proj
-        };
-        let sort = match natural {
-            Some(_) => None,
-            None => sort,
-        };
-        // `$near` orders the results by distance; a requested sort cannot
-        // override it (mongod sorts a `$near` query by distance).
-        let near = match &extras.geo {
-            Some(plan) => matches!(plan.op, GeoOp::Near { .. }),
-            None => false,
-        };
-        let coll = collation.map(|c| c.as_ref());
-        // One collation normalization per query, not per document.
-        let normalized;
-        let filter = match (filter, coll) {
-            (Some(f), Some(_)) => {
-                normalized = collated_filter_form(f);
-                Some(&normalized)
-            }
-            (f, _) => f,
-        };
-        // Index-ordered top-N: when the requested sort is exactly an index's
-        // key pattern, the index walk IS the sort — stop at skip+limit
-        // instead of materializing and sorting every match. A collated query
-        // sorts in memory instead: the walk order is the index's collation,
-        // and staying off the path keeps every collated sort in one place.
-        // Full-text and geospatial predicates are not btree predicates, so
-        // they never take the index paths.
-        let plain = extras.text.is_none() && extras.geo.is_none();
-        if collation.is_none() && plain {
-            if let Some(sort) = sort {
-                if let Some(spec) = self.index_matching_sort(sort, None) {
-                    if let Some(ordered) =
-                        self.find_via_ordered_index(filter, spec, sort, limit, skip, None, proj)
-                    {
-                        return ordered;
-                    }
-                }
-            }
-        }
-        // The streaming range lane: a filter an index constrains, without a
-        // sort, reads the index in its own order and fetches as it goes —
-        // stopping once the page is full, so a range over 250k keys that
-        // wants 10k documents reads 10k entries, not the whole index (the
-        // candidates lane below enumerates every candidate before the first
-        // document materializes). Same re-verify contract: the matcher
-        // answers every fetch, so the result set is the candidates lane's.
-        if plain && coll.is_none() && sort.is_none() && !near && natural.is_none() {
-            if let Some(f) = filter {
-                if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
-                    return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
-                }
-                if let Some((_depth, spec)) = self.best_spec_depth(f, collation) {
-                    if let Some((arcs, _)) =
-                        self.find_via_ordered_index_arcs(filter, spec, None, limit, skip, None)
-                    {
-                        return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
-                    }
-                }
-            }
-        }
-        // Index fast path: candidate generation only. Every candidate is
-        // re-checked with the full matcher so indexed and non-indexed results
-        // are identical (arrays, missing fields, cross-type numbers).
-        if plain {
-            if let Some(f) = filter {
-                if let Some(mut ids) = self.index_candidates(f, collation) {
-                    // De-duplicate multikey/$in candidates.
-                    let mut seen: HashSet<u64> = HashSet::new();
-                    ids.retain(|k| seen.insert(*k));
-                    let mut docs = Vec::with_capacity(ids.len());
-                    for rid in ids {
-                        if crate::deadline::exceeded() {
-                            break;
-                        }
-                        if let Some(doc) = self.documents.get(&rid) {
-                            if filter_matches_bytes(doc.as_bytes(), f, coll) {
-                                docs.push(materialize_stored(doc, proj));
-                            }
-                        }
-                    }
-                    if let Some(desc) = natural {
-                        let ordered = natural_order(self, docs, desc);
-                        return page_docs(ordered, limit, skip, None, coll);
-                    }
-                    return page_docs(docs, limit, skip, sort, coll);
-                }
-            }
-        }
-        // Collection scan. A `$text` query with postings touches only the
-        // candidate documents (a superset of the matches; the matcher
-        // re-checks each one) — the whole-collection tokenization ran per
-        // query before. The scan rides the stored records: a candidate the
-        // filter rejects (or a pure projection drops) never parses.
-        let scan: Box<dyn Iterator<Item = &Arc<crate::raw::StoredDoc>> + '_> = match &extras.text {
-            Some(plan) if plan.candidates.is_some() => {
-                let cands = plan.candidates.as_ref().expect("candidates");
-                Box::new(cands.iter().filter_map(|dk| {
-                    self.id_index
-                        .get(dk.as_slice())
-                        .and_then(|rid| self.documents.get(rid))
-                }))
-            }
-            _ => Box::new(self.documents.values()),
-        };
-        let sorting = sort.is_some() || natural.is_some() || near;
-        let skip_n = skip_n(skip);
-        let want = want_n(limit);
-        // The byte-lane sort: a collection scan that sorts rides the stored
-        // bytes — the filter matches raw, every candidate's sort keys encode
-        // once, and only the returned page materializes. Collated, `$meta`,
-        // `$near` and `$natural` sorts keep the parsed lane (the collator
-        // orders strings; the score and the distance live beside the parsed
-        // document).
-        if plain && coll.is_none() && !near {
-            if let Some(s) = sort {
-                let meta_sort = s
-                    .iter()
-                    .any(|(_, d)| matches!(d, Bson::Document(m) if m.contains_key("$meta")));
-                if !meta_sort {
-                    if let Some(docs) =
-                        self.find_sorted_bytes(filter, s, extras, skip_n, want, proj)
-                    {
-                        return docs;
-                    }
-                }
-                // A `$meta` term or a record the byte reader could not
-                // encode falls through.
-            }
-        }
-        // Top-k: with a sort and a small limit only skip+limit documents can
-        // be returned — keep the k best by the sort key instead of
-        // materializing and sorting every match (mongod's top-k sort; the
-        // audit's 8x full-sort gap). `$near` orders by distance and a huge
-        // k is just the full sort, so both stay on the old path.
-        let topk_limit = if sorting && !near && limit.map(|l| l > 0).unwrap_or(false) {
-            let k = skip_n + want;
-            (k <= 4096).then_some(k)
-        } else {
-            None
-        };
-        let dirs: Vec<bool> = sort
-            .map(|s| {
-                s.iter()
-                    .map(|(_, dir)| {
-                        !matches!(dir, Bson::Document(meta) if meta.contains_key("$meta"))
-                            && match dir {
-                                Bson::Int32(v) => *v < 0,
-                                Bson::Int64(v) => *v < 0,
-                                Bson::Double(v) => *v < 0.0,
-                                _ => false,
-                            }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut topk: Vec<(Vec<(bool, Bson)>, Document)> = Vec::new();
-        let mut out = Vec::new();
-        let mut skipped = 0usize;
-        for doc in scan {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, coll, extras) {
-                    continue;
-                }
-            }
-            if !sorting {
-                if skipped < skip_n {
-                    skipped += 1;
-                    continue;
-                }
-            }
-            if let Some(k) = topk_limit {
-                // Key the BORROWED document — a clone is paid only for the
-                // k survivors, never for a document the heap evicts.
-                let held = doc.parse();
-                let score = extras.text.as_ref().map(|plan| score_for(plan, held));
-                let key = topk_key(held, sort.expect("sorting"), coll, score);
-                if topk.len() == k {
-                    // Drop the LAST occurrence of the maximum: a stable sort
-                    // would place it beyond the cut.
-                    let mut worst = topk.len() - 1;
-                    for i in (0..worst).rev() {
-                        if topk_cmp(
-                            coll,
-                            &dirs,
-                            (&topk[i].0, &topk[i].1),
-                            (&topk[worst].0, &topk[worst].1),
-                        ) == std::cmp::Ordering::Greater
-                        {
-                            worst = i;
-                        }
-                    }
-                    let (wk, wd) = &topk[worst];
-                    if topk_cmp(coll, &dirs, (&key, held), (wk, wd)) != std::cmp::Ordering::Less {
-                        // Not better than the worst kept entry: dropped.
-                        // ("Better" always sorts before it; ties keep the
-                        // earlier document, like the stable sort.)
-                        continue;
-                    }
-                    topk.remove(worst);
-                }
-                let mut owned = held.clone();
-                if let Some(score) = score {
-                    owned.insert(TEXT_SCORE_FIELD, Bson::Double(score));
-                }
-                topk.push((key, owned));
-                continue;
-            }
-            out.push(materialize_stored(doc, proj));
-            if !sorting && out.len() >= want {
-                break;
-            }
-        }
-        if topk_limit.is_some() {
-            topk.sort_by(|a, b| topk_cmp(coll, &dirs, (&a.0, &a.1), (&b.0, &b.1)));
-            let docs: Vec<Document> = topk.into_iter().map(|(_, d)| d).collect();
-            return page_docs(docs, limit, skip, None, None);
-        }
-        // The text score travels with the document so the projection and the
-        // sort can use it (`$meta: "textScore"`).
-        if let Some(plan) = &extras.text {
-            for doc in out.iter_mut() {
-                let score = score_for(plan, doc);
-                doc.insert(TEXT_SCORE_FIELD, Bson::Double(score));
-            }
-        }
-        if near {
-            if let Some(plan) = &extras.geo {
-                out.sort_by(|a, b| {
-                    let da = geo_distance(a, plan).unwrap_or(f64::INFINITY);
-                    let db = geo_distance(b, plan).unwrap_or(f64::INFINITY);
-                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                });
-            }
-            return page_docs(out, limit, skip, None, coll);
-        }
-        if let Some(desc) = natural {
-            let ordered = natural_order(self, out, desc);
-            page_docs(ordered, limit, skip, None, coll)
-        } else if sort.is_some() {
-            page_docs(out, limit, skip, sort, coll)
-        } else {
-            out
-        }
-    }
-
-    /// Return all matching documents without the find batch cap (aggregation).
-    pub fn find_all(
-        &self,
-        filter: Option<&Document>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> Vec<Document> {
-        self.find_all_extras(filter, collation, &QueryExtras::default())
-    }
-
-    /// [`CollectionState::find_all`] with the collection's full-text and
-    /// geospatial predicates.
-    pub fn find_all_extras(
-        &self,
-        filter: Option<&Document>,
-        collation: Option<&Arc<MongodCollator>>,
-        extras: &QueryExtras,
-    ) -> Vec<Document> {
-        // The no-limit find path shares `find_filtered`'s indexed fast
-        // path — an equality query rides the best index (a hashed index's
-        // empty bounds then return nothing, exactly like mongod) — but it
-        // is NOT capped at one batch: aggregation sources and distinct read
-        // everything. Only text/geo queries keep the full scan.
-        if extras.text.is_none() && extras.geo.is_none() {
-            if let Some(f) = filter {
-                if let Some(mut ids) = self.index_candidates(f, collation) {
-                    let mut seen: HashSet<u64> = HashSet::new();
-                    ids.retain(|k| seen.insert(*k));
-                    let coll = collation.map(|c| c.as_ref());
-                    let mut out = Vec::with_capacity(ids.len());
-                    for rid in ids {
-                        if crate::deadline::exceeded() {
-                            break;
-                        }
-                        if let Some(doc) = self.documents.get(&rid) {
-                            if filter_matches_extras_bytes(doc.as_bytes(), f, coll, extras) {
-                                out.push(doc.parse().clone());
-                            }
-                        }
-                    }
-                    return out;
-                }
-            }
-        }
-        let coll = collation.map(|c| c.as_ref());
-        let normalized;
-        let filter = match (filter, coll) {
-            (Some(f), Some(_)) => {
-                normalized = collated_filter_form(f);
-                Some(&normalized)
-            }
-            (f, _) => f,
-        };
-        let mut out = Vec::new();
-        let scan: Box<dyn Iterator<Item = &Document> + '_> = match &extras.text {
-            Some(plan) if plan.candidates.is_some() => {
-                let cands = plan.candidates.as_ref().expect("candidates");
-                Box::new(cands.iter().filter_map(|dk| self.get_by_dk(dk)))
-            }
-            _ => Box::new(self.documents.values().map(|d| d.parse())),
-        };
-        for doc in scan {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras(doc, f, coll, extras) {
-                    continue;
-                }
-            }
-            out.push(doc.clone());
-        }
-        if let Some(plan) = &extras.text {
-            for doc in out.iter_mut() {
-                let score = score_for(plan, doc);
-                doc.insert(TEXT_SCORE_FIELD, Bson::Double(score));
-            }
-        }
-        out
-    }
-
-    /// The no-limit sorted scan over stored bytes: every match as a record
-    /// handle, ordered by the encoded sort keys — the caller materializes
-    /// (and pages) afterwards. `None` falls back to the parsed lane (a
-    /// `$meta` term the encoded keys cannot carry, or a value the byte
-    /// reader could not encode). Collation-free by construction, like
-    /// [`Self::find_sorted_bytes`].
-    pub(crate) fn scan_sorted_bytes(
-        &self,
-        filter: Option<&Document>,
-        sort: &Document,
-        extras: &QueryExtras,
-    ) -> Option<Vec<std::sync::Arc<crate::raw::StoredDoc>>> {
-        let dirs: std::sync::Arc<[bool]> = sort
-            .iter()
-            .map(|(_, dir)| match dir {
-                Bson::Int32(v) => Some(*v < 0),
-                Bson::Int64(v) => Some(*v < 0),
-                Bson::Double(v) => Some(*v < 0.0),
-                _ => None, // a `$meta` term: the score lives beside the parsed document
-            })
-            .collect::<Option<Vec<bool>>>()?
-            .into();
-        let mut all: Vec<TopKEntry> = Vec::new();
-        for doc in self.documents.values() {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, extras) {
-                    continue;
-                }
-            }
-            let keys = sort_keys_bytes(doc.as_bytes(), sort, &dirs)?;
-            all.push(TopKEntry {
-                keys,
-                doc: doc.clone(),
-                seq: 0,
-                dirs: dirs.clone(),
-            });
-        }
-        all.sort();
-        Some(all.into_iter().map(|e| e.doc).collect())
-    }
-
-    /// The collection scan's sort, as ordered record handles: candidates
-    /// filtered raw, keyed once, and — when the caller wants a small page —
-    /// a top-k of handles kept (keeping one is an `Arc` bump; the survivors
-    /// are the only candidates a page can still name). A page past the top-k
-    /// cut orders every match and trims afterwards, and the streaming cursor
-    /// drains the ordered handles without a parse, so a no-limit sort never
-    /// materializes the whole result set before paging. `None` falls back to
-    /// the parsed lane, for a `$meta` term (the score lives beside the parsed
-    /// document) or a value the byte reader could not encode.
-    ///
-    /// Collation-free by construction, like [`Self::find_sorted_bytes`].
-    fn page_sorted_handles(
-        &self,
-        filter: Option<&Document>,
-        sort: &Document,
-        extras: &QueryExtras,
-        skip_count: usize,
-        want: Option<usize>,
-    ) -> Option<Vec<Arc<crate::raw::StoredDoc>>> {
-        // Every sort value must be a plain direction: anything else (a
-        // `$meta` term above all) stays on the parsed lane.
-        let dirs: std::sync::Arc<[bool]> = sort
-            .iter()
-            .map(|(_, dir)| match dir {
-                Bson::Int32(v) => Some(*v < 0),
-                Bson::Int64(v) => Some(*v < 0),
-                Bson::Double(v) => Some(*v < 0.0),
-                _ => None,
-            })
-            .collect::<Option<Vec<bool>>>()?
-            .into();
-        let topk = want.map(|w| skip_count + w).filter(|k| *k <= 4096);
-        let mut heap: std::collections::BinaryHeap<TopKEntry> = std::collections::BinaryHeap::new();
-        let mut all: Vec<TopKEntry> = Vec::new();
-        let mut seq: u64 = 0;
-        for doc in self.documents.values() {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, extras) {
-                    continue;
-                }
-            }
-            let keys = sort_keys_bytes(doc.as_bytes(), sort, &dirs)?;
-            let entry = TopKEntry {
-                keys,
-                doc: doc.clone(),
-                seq,
-                dirs: dirs.clone(),
-            };
-            seq += 1;
-            if let Some(k) = topk {
-                if heap.len() == k {
-                    // The root is the worst kept entry — the one a stable
-                    // sort would place last (largest in sort order, and
-                    // among equals the latest inserted). Anything that does
-                    // not strictly beat it is dropped, so ties keep the
-                    // earlier document, like the stable sort.
-                    let worse = entry.cmp(heap.peek().expect("full"));
-                    if worse != std::cmp::Ordering::Less {
-                        continue;
-                    }
-                    heap.pop();
-                }
-                heap.push(entry);
-            } else {
-                all.push(entry);
-            }
-        }
-        let mut ordered = if topk.is_some() {
-            // Ascending in sort order, ties in insertion order — the
-            // stable sort's output, straight out of the heap.
-            heap.into_sorted_vec()
-        } else {
-            all.sort();
-            all
-        };
-        Some(
-            ordered
-                .drain(..)
-                .skip(skip_count)
-                .take(want.unwrap_or(usize::MAX))
-                .map(|e| e.doc)
-                .collect(),
-        )
-    }
-
-    /// The collection scan's sort, over stored bytes: candidates filtered
-    /// raw, keyed once, ordered by the encoded keys — and only the returned
-    /// page materialized, so a document the sort drops never becomes a
-    /// `Document` at all. With a bounded limit the scan keeps a top-k of
-    /// record handles (keeping one is an `Arc` bump; the survivors are the
-    /// only parses). `None` falls back to the parsed lane, for a value the
-    /// byte reader could not encode.
-    ///
-    /// Collation-free by construction (the collator orders strings the
-    /// encoded keys cannot): the caller routes collated, `$meta`, `$near`
-    /// and `$natural` sorts to the parsed lane.
-    fn find_sorted_bytes(
-        &self,
-        filter: Option<&Document>,
-        sort: &Document,
-        extras: &QueryExtras,
-        skip_count: usize,
-        want: usize,
-        proj: Option<&ParsedProjection>,
-    ) -> Option<Vec<Document>> {
-        let dirs: std::sync::Arc<[bool]> = sort
-            .iter()
-            .map(|(_, dir)| match dir {
-                Bson::Int32(v) => *v < 0,
-                Bson::Int64(v) => *v < 0,
-                Bson::Double(v) => *v < 0.0,
-                _ => false,
-            })
-            .collect();
-        let topk = (skip_count + want <= 4096).then_some(skip_count + want);
-        let mut heap: std::collections::BinaryHeap<TopKEntry> = std::collections::BinaryHeap::new();
-        let mut all: Vec<TopKEntry> = Vec::new();
-        let mut seq: u64 = 0;
-        for doc in self.documents.values() {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, extras) {
-                    continue;
-                }
-            }
-            let keys = sort_keys_bytes(doc.as_bytes(), sort, &dirs)?;
-            let entry = TopKEntry {
-                keys,
-                doc: doc.clone(),
-                seq,
-                dirs: dirs.clone(),
-            };
-            seq += 1;
-            if let Some(k) = topk {
-                if heap.len() == k {
-                    // The root is the worst kept entry — the one a stable
-                    // sort would place last (largest in sort order, and
-                    // among equals the latest inserted). Anything that does
-                    // not strictly beat it is dropped, so ties keep the
-                    // earlier document, like the stable sort.
-                    let worse = entry.cmp(heap.peek().expect("full"));
-                    if worse != std::cmp::Ordering::Less {
-                        continue;
-                    }
-                    heap.pop();
-                }
-                heap.push(entry);
-            } else {
-                all.push(entry);
-            }
-        }
-        let mut ordered = if topk.is_some() {
-            // Ascending in sort order, ties in insertion order — the
-            // stable sort's output, straight out of the heap.
-            heap.into_sorted_vec()
-        } else {
-            all.sort();
-            all
-        };
-        ordered.shrink_to_fit();
-        Some(
-            ordered
-                .into_iter()
-                .skip(skip_count)
-                .take(want)
-                .map(|e| materialize_stored(&e.doc, proj))
-                .collect(),
-        )
-    }
-
-    /// mongod's COUNT_SCAN: the number of documents matching `filter` when
-    /// one index's leading components fully cover it, or `None` when no
-    /// index gives an entry-exact answer.
-    ///
-    /// Exactness contract — tighter than the find planner's, because a count
-    /// cannot re-check candidates with the matcher without paying the very
-    /// cost the scan avoids:
-    /// - every filter field resolves to a count-safe constraint (scalar
-    ///   equality, `$in` or a type-bracketed range — see
-    ///   [`Self::count_constraint`]);
-    /// - no filter field is left unconstrained, or a document could match
-    ///   the remainder without sitting under the prefix;
-    /// - sparse, partial, collated, hashed, wildcard, geo and text indexes
-    ///   stay off the path: their entry sets answer a narrower question
-    ///   than the filter asks (a sparse compound index drops documents
-    ///   missing an unconstrained component; a partial index drops
-    ///   non-matching ones);
-    /// - a multikey index deduplicates entries per record id (mongod's
-    ///   COUNT_SCAN RecordId dedupe); a clean index trusts one entry per
-    ///   document;
-    /// - range constraints stand down once the index ever held a
-    ///   fallback-encoded key (raw BSON bytes that can start with any byte).
-    fn count_via_index(&self, filter: &Document) -> Option<usize> {
-        // The implicit `_id_` index — the store itself. Never multikey
-        // (mongod rejects an array `_id`); ranges stand down once a
-        // fallback-encoded `_id` entered the store.
-        if filter.len() == 1 {
-            if let Some(predicate) = filter.get("_id") {
-                if let Some(constraint) = Self::count_constraint(predicate) {
-                    match constraint {
-                        ComponentConstraint::Exact(key) => {
-                            return Some(usize::from(self.id_index.contains_key(key.as_slice())));
-                        }
-                        ComponentConstraint::OneOf(keys) => {
-                            return Some(
-                                keys.iter()
-                                    .filter(|k| self.id_index.contains_key(k.as_slice()))
-                                    .count(),
-                            );
-                        }
-                        ComponentConstraint::Range { lower, upper } => {
-                            if self.id_keys_simple {
-                                let lo: Bound<&[u8]> = bound_ref(&lower);
-                                let hi: Bound<&[u8]> = bound_ref(&upper);
-                                return Some(self.id_index.range::<_, [u8]>((lo, hi)).count());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let mut best: Option<(usize, usize)> = None;
-        for spec in self.index_specs.values() {
-            if self.incomplete_indexes.contains_key(&spec.name)
-                || spec.hidden
-                || spec.collation.is_some()
-                || spec.sparse
-                || spec.partial_filter.is_some()
-                || spec.wildcard_prefix.is_some()
-                || spec.geo.is_some()
-                || spec.text.is_some()
-                || spec.hashed_field.is_some()
-            {
-                continue;
-            }
-            let Some(entry) = self.indexes.get(&spec.name) else {
-                continue;
-            };
-            let mut constraints: Vec<ComponentConstraint> = Vec::new();
-            for (field, _) in &spec.fields {
-                let Some(predicate) = filter.get(field) else {
-                    break;
-                };
-                let Some(constraint) = Self::count_constraint(predicate) else {
-                    break;
-                };
-                constraints.push(constraint);
-            }
-            // Full coverage: every filter field must be a constrained
-            // component, or a document could match the unconstrained
-            // remainder without sitting under the prefix.
-            if constraints.is_empty() || constraints.len() != filter.len() {
-                continue;
-            }
-            if constraints
-                .iter()
-                .any(|c| matches!(c, ComponentConstraint::Range { .. }))
-                && spec.fallback_keys
-            {
-                continue;
-            }
-            let n = if spec.multikey {
-                // Repeated entries need the per-record-id dedupe, and dedupe
-                // needs to see every id: materialize (mongod's COUNT_SCAN
-                // RecordId dedupe), but never fetch a document.
-                let ids = match entry {
-                    IndexEntry::Tree(tree) => walk_index(tree, &constraints),
-                    IndexEntry::Flat(map) => walk_flat_index(map, &constraints),
-                };
-                let mut seen: HashSet<u64> = HashSet::with_capacity(ids.len());
-                ids.iter().filter(|k| seen.insert(**k)).count()
-            } else {
-                match entry {
-                    IndexEntry::Tree(tree) => count_entries_at(tree, &constraints),
-                    IndexEntry::Flat(map) => count_entries_flat(map, &constraints),
-                }
-            };
-            if best
-                .as_ref()
-                .map(|(d, _)| constraints.len() > *d)
-                .unwrap_or(true)
-            {
-                best = Some((constraints.len(), n));
-            }
-        }
-        best.map(|(_, n)| n)
-    }
-
-    /// The COUNT_SCAN constraint for one filter predicate, or `None` when
-    /// entry semantics could differ from matcher semantics.
-    ///
-    /// Exact shapes:
-    /// - bare scalar equality — numeric (all numeric types encode to one
-    ///   order-preserving key, cross-type equal), string, ObjectId, boolean,
-    ///   date — in bare or `$eq` form;
-    /// - `$in` over such scalars (keys deduplicated: equal values of
-    ///   different numeric types encode identically);
-    /// - `$gt`/`$gte`/`$lt`/`$lte` (and a mix, ANDed like the matcher) over
-    ///   numeric/string/ObjectId/boolean/date bounds, byte-bracketed to the
-    ///   bound's type tag so no other type leaks in — mongod's type
-    ///   bracketing.
-    ///
-    /// `$exists`, null (a missing field and an explicit null are different
-    /// questions through entries and the matcher), arrays and documents
-    /// (whole-array/document equality has no entry), `$ne`/`$nin`, `$not`,
-    /// regexes and type operators all return `None`, and the count falls
-    /// back to candidates plus the matcher.
-    fn count_constraint(predicate: &Bson) -> Option<ComponentConstraint> {
-        fn count_scalar(v: &Bson) -> bool {
-            matches!(
-                v,
-                Bson::Int32(_)
-                    | Bson::Int64(_)
-                    | Bson::Double(_)
-                    | Bson::Decimal128(_)
-                    | Bson::String(_)
-                    | Bson::ObjectId(_)
-                    | Bson::Boolean(_)
-                    | Bson::DateTime(_)
-            )
-        }
-        // The tag a range bound brackets to. NaN and Decimal128 bounds stay
-        // off ranges (a NaN bound matches nothing in the matcher but would
-        // bracket every numeric here; decimal NaN is not worth detecting).
-        fn range_tag(v: &Bson) -> Option<u8> {
-            match v {
-                Bson::Double(d) if d.is_nan() => None,
-                Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) => {
-                    Some(crate::document::TAG_NUMBER)
-                }
-                Bson::String(_) => Some(crate::document::TAG_STRING),
-                Bson::ObjectId(_) => Some(crate::document::TAG_OBJECT_ID),
-                Bson::Boolean(_) => Some(crate::document::TAG_BOOLEAN),
-                Bson::DateTime(_) => Some(crate::document::TAG_DATE),
-                _ => None,
-            }
-        }
-        match predicate {
-            Bson::Document(d) => {
-                if d.len() == 1 && d.contains_key("$in") {
-                    let Some(Bson::Array(items)) = d.get("$in") else {
-                        return None;
-                    };
-                    let mut keys: Vec<Vec<u8>> = items
-                        .iter()
-                        .filter(|v| count_scalar(v))
-                        .map(crate::document::encoded_key)
-                        .collect();
-                    if keys.len() != items.len() {
-                        return None;
-                    }
-                    keys.sort();
-                    keys.dedup();
-                    return Some(ComponentConstraint::OneOf(keys));
-                }
-                if !d.is_empty() && d.iter().all(|(k, _)| k.starts_with('$')) {
-                    let mut lo: Option<(Vec<u8>, bool)> = None; // (key, inclusive)
-                    let mut hi: Option<(Vec<u8>, bool)> = None;
-                    let mut tag: Option<u8> = None;
-                    for (op, v) in d.iter() {
-                        match op.as_str() {
-                            "$eq" => {
-                                // Equality ANDed with anything else would
-                                // need an intersection; the plain form is exact.
-                                if d.len() == 1 && count_scalar(v) {
-                                    return Some(ComponentConstraint::Exact(
-                                        crate::document::encoded_key(v),
-                                    ));
-                                }
-                                return None;
-                            }
-                            "$gt" | "$gte" | "$lt" | "$lte" => {
-                                let t = range_tag(v)?;
-                                // Bounds of different types AND to an empty
-                                // match in the matcher (type bracketing);
-                                // fall back rather than reason about it.
-                                if let Some(prev) = tag {
-                                    if prev != t {
-                                        return None;
-                                    }
-                                } else {
-                                    tag = Some(t);
-                                }
-                                let key = crate::document::encoded_key(v);
-                                let inclusive = matches!(op.as_str(), "$gte" | "$lte");
-                                let bound = (key, inclusive);
-                                if matches!(op.as_str(), "$gt" | "$gte") {
-                                    // Tighter lower = larger key; a tie is
-                                    // won by Excluded.
-                                    lo = Some(match lo {
-                                        Some((k, inc)) if k > bound.0 || (k == bound.0 && inc) => {
-                                            (k, inc)
-                                        }
-                                        _ => bound,
-                                    });
-                                } else {
-                                    // Tighter upper = smaller key; a tie is
-                                    // won by Excluded.
-                                    hi = Some(match hi {
-                                        Some((k, inc)) if k < bound.0 || (k == bound.0 && !inc) => {
-                                            (k, inc)
-                                        }
-                                        _ => bound,
-                                    });
-                                }
-                            }
-                            _ => return None,
-                        }
-                    }
-                    let tag = tag?;
-                    // Any key of this tag sorts before `vec![tag + 1]` and
-                    // after `vec![tag]`, so the tag itself brackets the
-                    // unbounded side.
-                    let lower = match lo {
-                        Some((k, true)) => Bound::Included(k),
-                        Some((k, false)) => Bound::Excluded(k),
-                        None => Bound::Included(vec![tag]),
-                    };
-                    let upper = match hi {
-                        Some((k, true)) => Bound::Included(k),
-                        Some((k, false)) => Bound::Excluded(k),
-                        None => Bound::Excluded(vec![tag + 1]),
-                    };
-                    return Some(ComponentConstraint::Range { lower, upper });
-                }
-                None
-            }
-            v if count_scalar(v) => {
-                Some(ComponentConstraint::Exact(crate::document::encoded_key(v)))
-            }
-            _ => None,
-        }
-    }
-
-    /// One candidate value of a distinct scan: under a collation, strings the
-    /// collator considers equal merge into one entry (compared against the
-    /// entries kept so far); numerics bucket by their encoded f64 window —
-    /// mongod's SBE value-hash shape — with an exact comparison against the
-    /// bucket's representatives (equal numbers share the window; different
-    /// numbers that share one — a decimal against its double — are kept apart);
-    /// everything else dedupes by encoded key.
-    fn push_distinct(
-        item: &Bson,
-        coll: Option<&MongodCollator>,
-        seen: &mut Vec<Bson>,
-        seen_keys: &mut HashSet<Vec<u8>>,
-        numeric_reps: &mut std::collections::HashMap<u64, Vec<Bson>>,
-    ) {
-        // A collection scan's distinct folds undefined into null (probed
-        // 8.3.9: distinct over a field holding `undefined` yields null),
-        // while the INDEXED distinct keeps undefined and null apart — the
-        // index holds them under two different keys.
-        let folded;
-        let item = if matches!(item, Bson::Undefined) {
-            folded = Bson::Null;
-            &folded
-        } else {
-            item
-        };
-        if let (Some(c), Bson::String(s)) = (coll, item) {
-            let dup = seen.iter().any(|prev| match prev {
-                Bson::String(p) => c.compare_strs(p, s) == std::cmp::Ordering::Equal,
-                _ => false,
-            });
-            if !dup {
-                seen.push(item.clone());
-            }
-            return;
-        }
-        if matches!(
-            item,
-            Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_)
-        ) {
-            let bucket = crate::document::numeric_window(item);
-            match numeric_reps.entry(bucket) {
-                std::collections::hash_map::Entry::Vacant(e) => {
-                    e.insert(vec![item.clone()]);
-                    seen.push(item.clone());
-                }
-                std::collections::hash_map::Entry::Occupied(mut e) => {
-                    let reps = e.get_mut();
-                    if reps.iter().any(|rep| {
-                        // Same-representation duplicates (the overwhelmingly
-                        // common shape) short-circuit; cross-type equal values
-                        // fall to the exact numeric comparison.
-                        rep == item
-                            || crate::document::cmp_values(rep, item)
-                                == Some(std::cmp::Ordering::Equal)
-                    }) {
-                        return;
-                    }
-                    reps.push(item.clone());
-                    seen.push(item.clone());
-                }
-            }
-            return;
-        }
-        if seen_keys.insert(crate::document::encoded_key(item)) {
-            seen.push(item.clone());
-        }
-    }
-
-    /// mongod's distinct stage over a collection scan: documents stream
-    /// through the value extractor WITHOUT being copied — only the distinct
-    /// values themselves are allocated. (The engine used to fetch a cloned
-    /// `Vec<Document>` of every match first: 500k document clones before the
-    /// first value was looked at.)
-    ///
-    /// The extractor reads the RAW document: mongod's distinct stage pulls
-    /// the value out of the stored bytes, so a document is never
-    /// materialized to read one field out of it.
-    ///
-    /// Arrays resolve per element (distinct on an array field yields its
-    /// elements), dedupe is by encoded key, and under a collation strings the
-    /// collator considers equal merge into one entry — the same semantics the
-    /// engine's fetch-then-dedupe path had. `want_reads` collects the
-    /// document ids seen, for transactional read tracking.
-    pub fn distinct_scan_borrowed(
-        &self,
-        key: &str,
-        filter: Option<&Document>,
-        coll: Option<&MongodCollator>,
-        extras: &QueryExtras,
-        want_reads: bool,
-    ) -> (Vec<Bson>, Vec<u64>) {
-        let mut seen_keys: HashSet<Vec<u8>> = HashSet::new();
-        let mut numeric_reps: std::collections::HashMap<u64, Vec<Bson>> =
-            std::collections::HashMap::new();
-        let mut seen: Vec<Bson> = Vec::new();
-        let mut reads: Vec<u64> = Vec::new();
-        // A top-level key resolves straight off the document — no per-doc
-        // frontier Vec the dotted-path walker builds.
-        let top_level = !key.contains('.');
-        // The values of one document, read out of the stored bytes.
-        let mut buf: Vec<Bson> = Vec::new();
-        for (rid, doc) in self.documents.iter() {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, coll, extras) {
-                    continue;
-                }
-            }
-            if want_reads {
-                reads.push(*rid);
-            }
-            // The value is read out of the stored bytes: a top-level field
-            // is one element scan, a dotted path resolves the same way the
-            // parsed path does — the byte view and the parsed view agree
-            // (the `raw_equiv` contract).
-            buf.clear();
-            let mut unreadable = false;
-            if top_level {
-                if let Some(el) = doc.get(key) {
-                    match el.to_bson() {
-                        Some(v) => buf.push(v),
-                        None => unreadable = true,
-                    }
-                }
-            } else {
-                for el in crate::raw::get_path_values_raw(doc.as_bytes(), key) {
-                    match el.to_bson() {
-                        Some(v) => buf.push(v),
-                        None => {
-                            unreadable = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            // A shape the byte decoder refuses falls back to the parsed
-            // document — the same value, read the other way.
-            if unreadable {
-                buf.clear();
-                buf.extend(get_path_values(doc.parse(), key).into_iter().cloned());
-            }
-            let values: &[Bson] = &buf;
-            for v in values {
-                match v {
-                    Bson::Array(items) => {
-                        // Elements borrow the array; the empty-array case
-                        // contributes nothing (as the fetch path did).
-                        for item in items.iter() {
-                            Self::push_distinct(
-                                item,
-                                coll,
-                                &mut seen,
-                                &mut seen_keys,
-                                &mut numeric_reps,
-                            );
-                        }
-                    }
-                    other => Self::push_distinct(
-                        other,
-                        coll,
-                        &mut seen,
-                        &mut seen_keys,
-                        &mut numeric_reps,
-                    ),
-                }
-            }
-        }
-        seen.sort_by(|a, b| cmp_values_collated(coll, a, b));
-        (seen, reads)
-    }
-
-    pub fn count_matching(
-        &self,
-        filter: Option<&Document>,
-        skip: Option<i64>,
-        limit: Option<i64>,
-        collation: Option<&Arc<MongodCollator>>,
-    ) -> usize {
-        self.count_matching_extras(filter, skip, limit, collation, &QueryExtras::default())
-    }
-
-    /// [`CollectionState::count_matching`] with the collection's full-text and
-    /// geospatial predicates.
-    pub fn count_matching_extras(
-        &self,
-        filter: Option<&Document>,
-        skip: Option<i64>,
-        limit: Option<i64>,
-        collation: Option<&Arc<MongodCollator>>,
-        extras: &QueryExtras,
-    ) -> usize {
-        let coll = collation.map(|c| c.as_ref());
-        let normalized;
-        let filter = match (filter, coll) {
-            (Some(f), Some(_)) => {
-                normalized = collated_filter_form(f);
-                Some(&normalized)
-            }
-            (f, _) => f,
-        };
-        let skip_n = skip_n(skip);
-        let want = want_count(limit);
-        // mongod's COUNT_SCAN: a filter fully covered by one index's leading
-        // components counts INDEX entries — no document fetches, no matcher
-        // (the COUNT_SCAN stage of `count`). Entry semantics equal matcher
-        // semantics only for the predicate shapes [`Self::count_constraint`]
-        // accepts; a multikey index's repeated entries deduplicate per
-        // record id.
-        if collation.is_none() && extras.text.is_none() && extras.geo.is_none() {
-            if let Some(f) = filter {
-                if let Some(n) = self.count_via_index(f) {
-                    let n = n.saturating_sub(skip_n);
-                    return want.map_or(n, |l| n.min(l));
-                }
-            }
-        }
-        let mut count = 0usize;
-        let mut skipped = 0usize;
-        // Same candidate set as find; verify with the matcher so `$ne`, arrays
-        // and multikey buckets cannot inflate or deflate the count.
-        if extras.text.is_none() && extras.geo.is_none() {
-            if let Some(f) = filter {
-                if let Some(ids) = self.index_candidates(f, collation) {
-                    let mut seen: HashSet<u64> = HashSet::new();
-                    for rid in ids {
-                        if crate::deadline::exceeded() {
-                            return count;
-                        }
-                        if !seen.insert(rid) {
-                            continue;
-                        }
-                        let Some(doc) = self.documents.get(&rid) else {
-                            continue;
-                        };
-                        if !filter_matches_bytes(doc.as_bytes(), f, coll) {
-                            continue;
-                        }
-                        if skipped < skip_n {
-                            skipped += 1;
-                            continue;
-                        }
-                        count += 1;
-                        if let Some(l) = want {
-                            if count >= l {
-                                return count;
-                            }
-                        }
-                    }
-                    return count;
-                }
-            }
-        }
-        let scan: Box<dyn Iterator<Item = &Document> + '_> = match &extras.text {
-            Some(plan) if plan.candidates.is_some() => {
-                let cands = plan.candidates.as_ref().expect("candidates");
-                Box::new(cands.iter().filter_map(|dk| self.get_by_dk(dk)))
-            }
-            _ => Box::new(self.documents.values().map(|d| d.parse())),
-        };
-        for doc in scan {
-            if crate::deadline::exceeded() {
-                return count;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras(doc, f, coll, extras) {
-                    continue;
-                }
-            }
-            if skipped < skip_n {
-                skipped += 1;
-                continue;
-            }
-            count += 1;
-            if let Some(l) = want {
-                if count >= l {
-                    break;
-                }
-            }
-        }
-        count
-    }
-
-    /// Record id + document, in RecordId (insertion) order.
-    pub fn iter(&self) -> impl Iterator<Item = (u64, &Document)> {
-        self.documents.iter().map(|(rid, d)| (*rid, d.parse()))
-    }
-
-    pub fn values(&self) -> impl Iterator<Item = &Document> {
-        self.documents.values().map(|d| d.parse())
-    }
-}
+mod indexes;
+mod planning;
+mod queries;
+mod records;
 
 fn skip_n(skip: Option<i64>) -> usize {
     skip.unwrap_or(0).clamp(0, 1_000_000) as usize
@@ -6507,7 +3055,7 @@ fn topk_cmp(
     std::cmp::Ordering::Equal
 }
 
-/// Sort, then skip, then limit — once. Used by every find path.
+/// Sort, then skip, then limit, once. Used by every find path.
 fn page_docs(
     docs: Vec<Document>,
     limit: Option<i64>,
@@ -6549,8 +3097,8 @@ fn filter_matches(doc: &Document, filter: &Document, coll: Option<&MongodCollato
 
 /// The same filter check, over a stored record's bytes.
 ///
-/// mongod's matcher reads the stored record — the `BSONObj` the scan hands
-/// it — and never builds a document object graph to answer a predicate.
+/// mongod's matcher reads the stored record, the `BSONObj` the scan hands
+/// it, and never builds a document object graph to answer a predicate.
 /// The byte matcher answers the same predicates over the same bytes, and
 /// falls back to the parsed matcher for the few that need the whole
 /// document at once.
@@ -6620,7 +3168,7 @@ pub struct TextPlan {
     pub spec: TextIndexSpec,
     pub query: TextQuery,
     /// The encoded `_id`s a `$text` query may match, from the text index's
-    /// inverted postings — a SUPERSET of the matches (the matcher re-checks
+    /// inverted postings, a SUPERSET of the matches (the matcher re-checks
     /// every candidate). The postings stay keyed by encoded `_id` (they are
     /// read through `score_for`/`filter_matches_extras`, which hold only the
     /// document); every OTHER structure keys by record id.
@@ -6631,7 +3179,7 @@ pub struct TextPlan {
     /// The term postings when the query is PHRASE-LESS and insensitive:
     /// presence and negation are then fully decided by the candidate set,
     /// so the candidates ARE the matches and the score comes from the
-    /// postings — no per-document tokenization at all.
+    /// postings, no per-document tokenization at all.
     pub scoring: Option<OrdMap<String, OrdMap<Vec<u8>, f64>>>,
 }
 
@@ -6704,7 +3252,7 @@ fn is_geo_op(op: &str) -> bool {
 impl CollectionState {
     /// Tailable-cursor fetch: documents inserted strictly after the record
     /// `after` (an id from `next_rid` at cursor-open time), in insertion
-    /// order — which is RecordId order, so this is one range scan over the
+    /// order, which is RecordId order, so this is one range scan over the
     /// record store. Returns them with the new high-water mark.
     pub fn documents_after_seq(&self, after: u64, max: usize) -> (Vec<(u64, &Document)>, u64) {
         let mut out = Vec::new();
@@ -6868,7 +3416,7 @@ impl CollectionState {
     ///  - no document carrying a negative term or phrase matches, so those
     ///    postings are subtracted.
     ///
-    /// The postings are keyed by the document-side stemmed term — exactly
+    /// The postings are keyed by the document-side stemmed term, exactly
     /// what `text::matches` compares the query terms against.
     fn text_candidates(
         &self,
@@ -6972,7 +3520,7 @@ impl CollectionState {
         let index_type = match &op {
             GeoOp::Near { legacy, .. } => match self.geo_index(field) {
                 // A legacy pair rides a `2d` index, a GeoJSON shape a
-                // `2dsphere` index — mongod's plan rule.
+                // `2dsphere` index, mongod's plan rule.
                 Some((t, _)) if t == GeoIndexType::TwoD && !*legacy => {
                     return Err(PlanError::new(
                         291,
@@ -7152,7 +3700,7 @@ fn geo_matches(doc: &Document, plan: &GeoPlan) -> bool {
 }
 
 /// The full filter check with the collection's full-text and geospatial
-/// predicates — the same check, over a stored record's bytes.
+/// predicates, the same check, over a stored record's bytes.
 ///
 /// The full-text and geospatial predicates need the document itself, so
 /// the record is materialized for them; every other predicate is answered
@@ -7178,7 +3726,7 @@ pub fn filter_matches_extras_bytes(
     filter_matches_bytes(bytes, filter, coll)
 }
 
-/// Whether the filter carries a predicate that reads the whole document —
+/// Whether the filter carries a predicate that reads the whole document,
 /// `$text` or a geospatial operator. Those are answered by the parsed
 /// matcher; everything else is answered by the byte matcher.
 fn filter_needs_document(filter: &Document) -> bool {
@@ -7233,7 +3781,7 @@ pub fn filter_matches_extras(
                 // matcher still verifies every candidate). For a PHRASE-LESS
                 // query the candidate set already decides everything the
                 // matcher would (presence of a positive term, absence of a
-                // negative one) — the candidates ARE the matches.
+                // negative one), the candidates ARE the matches.
                 if let Some(cands) = &plan.candidates {
                     let dk = crate::document::id_key(doc.get("_id").unwrap_or(&Bson::Null));
                     if !cands.contains(&dk) {
@@ -7355,8 +3903,8 @@ fn bson_type_name(v: &Bson) -> &'static str {
 /// (`{field: "café"}`) are rewritten as `$eq` so the matcher's collated
 /// operator branch compares them through the collator. mongod semantics are
 /// identical (`{f: v}` and `{f: {$eq: v}}` are the same predicate), and every
-/// other predicate — operator documents, `$and`/`$or`/`$nor`/`$not` trees,
-/// non-string values — already threads the collation or is unaffected by it.
+/// other predicate, operator documents, `$and`/`$or`/`$nor`/`$not` trees,
+/// non-string values, already threads the collation or is unaffected by it.
 /// Run ONCE per query, before the per-document loop.
 pub fn collated_filter_form(filter: &Document) -> Document {
     let mut out = Document::new();
@@ -7403,8 +3951,8 @@ pub fn collated_filter_form(filter: &Document) -> Document {
 /// single sort implementation used by find and aggregation; the server must not
 /// carry a second one.
 ///
-/// Array fields sort by their extreme element — lowest for ascending, highest
-/// for descending — which is MongoDB's documented array sort order and the
+/// Array fields sort by their extreme element, lowest for ascending, highest
+/// for descending, which is MongoDB's documented array sort order and the
 /// order a multikey index walk yields, so indexed top-N and in-memory sorts
 /// agree.
 pub fn apply_sort_public(docs: Vec<Document>, sort: Option<&Document>) -> Vec<Document> {
@@ -7460,13 +4008,13 @@ pub fn apply_sort_collated(
 /// The encoded key of a field whose own value is an empty array: MinKey's
 /// tag followed by the smallest payload, so the marker sorts strictly
 /// between MinKey (`[TAG_MIN_KEY]`, one byte) and undefined
-/// (`[TAG_UNDEFINED]`) — the probed rule (`{a: []}` sorts before
+/// (`[TAG_UNDEFINED]`), the probed rule (`{a: []}` sorts before
 /// `{a: undefined}` ascending) that no value encoding expresses, because
 /// an empty array as an ELEMENT encodes in the array group.
 static EMPTY_ARRAY_SORT_KEY: [u8; 2] = [crate::document::TAG_MIN_KEY, 0x01];
 
 /// The encoded sort key of one candidate element. Undefined ties null in
-/// the VALUE order — the matcher and every sort treat them as one value —
+/// the VALUE order, the matcher and every sort treat them as one value,
 /// so the sort encodes it as null, even though the index encoding keeps
 /// the two apart.
 fn sort_key_of_element(el: &crate::raw::Element<'_>) -> Option<Vec<u8>> {
@@ -7480,7 +4028,7 @@ fn sort_key_of_element(el: &crate::raw::Element<'_>) -> Option<Vec<u8>> {
 /// record's bytes: the extreme (min or max, per direction) of every value
 /// the path resolves to, arrays expanded per element, nothing resolved
 /// sorting as null. Byte order is the canonical total order the indexes
-/// sort by, so comparing these keys — descending fields reversed — is
+/// sort by, so comparing these keys, descending fields reversed, is
 /// exactly the in-memory sort's comparison, computed once per candidate
 /// instead of once per comparison. `None` when a value cannot be read off
 /// the bytes (the caller falls back to the parsed lane).
@@ -7528,7 +4076,7 @@ fn pick_extreme(best: Option<Vec<u8>>, key: Vec<u8>, desc: bool) -> Option<Vec<u
 
 /// The comparison of two documents' encoded sort keys: fields in pattern
 /// order, each compared in the canonical byte order with the descending
-/// fields reversed — the lexicographic order the in-memory sort applies.
+/// fields reversed, the lexicographic order the in-memory sort applies.
 fn cmp_encoded_keys(a: &[Vec<u8>], b: &[Vec<u8>], dirs: &[bool]) -> std::cmp::Ordering {
     for ((x, y), &desc) in a.iter().zip(b.iter()).zip(dirs) {
         let mut ord = x.cmp(y);
@@ -7545,7 +4093,7 @@ fn cmp_encoded_keys(a: &[Vec<u8>], b: &[Vec<u8>], dirs: &[bool]) -> std::cmp::Or
 /// One candidate of the byte-lane sort: its precomputed encoded keys, the
 /// record handle, and the scan position. Ordered by the sort order with
 /// the scan position as the final tiebreak, so the top-k heap's root is
-/// exactly the entry a stable sort would place last — the one eviction
+/// exactly the entry a stable sort would place last, the one eviction
 /// drops.
 struct TopKEntry {
     keys: Vec<Vec<u8>>,
@@ -7581,8 +4129,8 @@ pub fn natural_dir_is_negative(v: Option<&Bson>) -> bool {
     }
 }
 
-/// Natural (insertion) order for a candidate set — the meaning of
-/// `{$natural: 1}` — or its reverse for `{$natural: -1}`. The record store
+/// Natural (insertion) order for a candidate set, the meaning of
+/// `{$natural: 1}`, or its reverse for `{$natural: -1}`. The record store
 /// is keyed by RecordId, assigned at insert time, so the record id IS the
 /// insertion rank (mongod's natural order is its storage order too).
 pub fn natural_order(
@@ -7642,8 +4190,8 @@ enum SortKey<'a> {
 /// A missing field sorts as null (mongod's rule).
 static NULL_VALUE: Bson = Bson::Null;
 
-/// The empty array a marked key stands for. Its VALUE never matters — the
-/// marker alone decides the comparison — but a value keeps the key
+/// The empty array a marked key stands for. Its VALUE never matters, the
+/// marker alone decides the comparison, but a value keeps the key
 /// comparable by shape.
 static EMPTY_ARRAY: Bson = Bson::Array(Vec::new());
 
@@ -7771,7 +4319,7 @@ enum Special {
 }
 
 /// A parsed projection: the tree of kept paths, the specials that need a
-/// parsed document, and the two modes. Opaque to the caller — the server
+/// parsed document, and the two modes. Opaque to the caller, the server
 /// holds one to project a drained batch.
 pub struct ParsedProjection {
     tree: ProjNode,
@@ -7784,7 +4332,7 @@ pub struct ParsedProjection {
 
 impl ParsedProjection {
     /// A projection the byte projector can answer on its own: no
-    /// `$slice`, `$elemMatch`, positional or `$meta` term — those need a
+    /// `$slice`, `$elemMatch`, positional or `$meta` term, those need a
     /// parsed document beside the record.
     pub fn is_pure(&self) -> bool {
         self.specials.is_empty() && !self.has_positional
@@ -7925,7 +4473,7 @@ fn project_one(
             }
         }
         // mongod's order: the DOCUMENT's field order, not the
-        // projection's (probed 8.3.9 — an inclusion projection answers
+        // projection's (probed 8.3.9, an inclusion projection answers
         // the record's fields in the order the record holds them).
         for (k, v) in doc.iter() {
             let Some(child) = parsed.tree.children.get(k) else {
@@ -8019,7 +4567,7 @@ fn project_one(
     }
 }
 
-/// The projected document of a stored record, read off its bytes — the
+/// The projected document of a stored record, read off its bytes, the
 /// pure include/exclude shapes: no `$slice`/`$elemMatch`/positional/`$meta`
 /// term (the caller checks `specials`), each kept path lifted from the
 /// record's own elements, so only the projected subtrees parse. `None`
@@ -8028,7 +4576,7 @@ fn project_one(
 fn project_stored(doc: &[u8], parsed: &ParsedProjection) -> Option<Document> {
     if parsed.include_mode && !parsed.exclusion_mode {
         // mongod's order (probed 8.3.9): `_id` first, then the RECORD's
-        // fields in the record's own order — the record's elements walked
+        // fields in the record's own order, the record's elements walked
         // once, not the projection's names looked up one by one.
         let mut out = Document::new();
         if !parsed.id_excluded {
@@ -8053,7 +4601,7 @@ fn project_stored(doc: &[u8], parsed: &ParsedProjection) -> Option<Document> {
     } else {
         // Exclusion keeps the record's field order, dropping the named
         // paths. A dotted exclusion prunes inside a subtree the parsed
-        // lane rebuilds — the byte reader answers top-level leaves only.
+        // lane rebuilds, the byte reader answers top-level leaves only.
         if parsed
             .tree
             .children
@@ -8085,7 +4633,7 @@ fn materialize_stored(
 ) -> Document {
     match proj {
         // The byte projector's own fallback (a shape it cannot lift off
-        // the bytes — a dotted exclusion pruning inside a subtree)
+        // the bytes, a dotted exclusion pruning inside a subtree)
         // materializes whole and runs the parsed projector, because the
         // caller skips its own projection pass for a pure one.
         Some(p) => project_stored_document(doc.as_bytes(), p),
@@ -8107,13 +4655,13 @@ pub fn project_stored_document(doc: &[u8], parsed: &ParsedProjection) -> Documen
     }
 }
 
-/// The projected document's OWN bytes — the byte projector answering in
+/// The projected document's OWN bytes, the byte projector answering in
 /// wire form. A projected document never becomes a BSON tree: the kept
 /// elements are copied straight out of the record, so a reply built from
 /// these bytes carries no serializer pass and no per-value allocation.
 ///
 /// `None` for a shape the byte reader cannot rebuild (a dotted include
-/// into an array, a dotted exclusion pruning inside a subtree) — the
+/// into an array, a dotted exclusion pruning inside a subtree), the
 /// caller falls back to the parsed projector for that document.
 pub fn project_stored_bytes(doc: &[u8], parsed: &ParsedProjection) -> Option<Vec<u8>> {
     if parsed.include_mode && !parsed.exclusion_mode {
@@ -8138,7 +4686,7 @@ pub fn project_stored_bytes(doc: &[u8], parsed: &ParsedProjection) -> Option<Vec
         Some(build_document(&elements))
     } else {
         // Exclusion keeps the record's field order, dropping the named
-        // paths. A dotted exclusion prunes inside a subtree — the byte
+        // paths. A dotted exclusion prunes inside a subtree, the byte
         // reader answers top-level leaves only.
         if parsed
             .tree
@@ -8177,7 +4725,7 @@ pub fn project_stored_to_bytes(doc: &[u8], parsed: &ParsedProjection) -> Vec<u8>
 }
 
 /// One element's bytes, copied verbatim: its type byte, its name, its
-/// value — the payload exactly as the record holds it.
+/// value, the payload exactly as the record holds it.
 fn element_bytes(el: crate::raw::Element<'_>) -> Vec<u8> {
     let mut out = Vec::with_capacity(1 + el.name().len() + 1 + el.raw_value().len());
     out.push(el.ty());
@@ -8207,7 +4755,7 @@ fn projected_element_bytes(el: crate::raw::Element<'_>, node: &ProjNode) -> Opti
     }
     // A dotted include: the value is a document rebuilt from the named
     // children. An array (or a scalar) with a dotted path is the parsed
-    // lane's shape — the byte reader does not rebuild it.
+    // lane's shape, the byte reader does not rebuild it.
     if el.ty() != 0x03 {
         return None;
     }
@@ -8278,7 +4826,7 @@ impl ProjNode {
 }
 
 /// Build the included form of `val` under `node`; `None` omits the value.
-/// Structured include of several dot-paths with array shapes preserved —
+/// Structured include of several dot-paths with array shapes preserved,
 /// used by the aggregation computed-$project path for numeric-include
 /// entries mixed among computed fields.
 pub fn project_includes(doc: &Document, paths: &[String]) -> Document {

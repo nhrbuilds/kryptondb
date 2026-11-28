@@ -1,4 +1,4 @@
-//! `$jsonSchema` — mongod's schema-validation keyword evaluator.
+//! `$jsonSchema`, mongod's schema-validation keyword evaluator.
 //!
 //! Implements the keywords mongod supports (bsonType/type, required,
 //! properties/patternProperties/additionalProperties, items/
@@ -51,7 +51,7 @@ fn validate_at(schema: &Document, value: &Bson, path: &str) -> Result<(), String
         }
     }
 
-    // numeric bounds — mongod's $jsonSchema follows draft-04: minimum and
+    // numeric bounds, mongod's $jsonSchema follows draft-04: minimum and
     // maximum bound inclusively unless the boolean modifier
     // exclusiveMinimum/exclusiveMaximum is true.
     if let Some(min) = numeric_keyword(schema.get("minimum"), value) {
@@ -295,7 +295,7 @@ fn apply_additional(extra: &Bson, value: &Bson, path: &str) -> Result<(), String
 // and a `details` tree naming every keyword that failed, in mongod's own
 // vocabulary (probed on 8.3.9; the probe and its pinned cases are
 // `mgx-ref/probes/validation_errinfo_*.py`). The verdict path above stays
-// fail-fast and boolean — the report is built only ON failure, so the hot
+// fail-fast and boolean, the report is built only ON failure, so the hot
 // write path never pays for it, and the two walkers are pinned to agree
 // by the tests at the bottom of this file.
 
@@ -310,7 +310,7 @@ pub fn failure_report(schema: &Document, value: &Bson) -> Document {
 
 /// The `errInfo.details` for a plain match-expression validator. The
 /// validator's top level is an implicit `$and` over its entries, and a
-/// failure reports EVERY failing clause (`clausesNotSatisfied`) — or the
+/// failure reports EVERY failing clause (`clausesNotSatisfied`), or the
 /// single clause directly, without the wrapper, when only one failed.
 pub fn match_failure_report(validator: &Document, doc: &Document) -> Document {
     let mut failing: Vec<(usize, Document)> = Vec::new();
@@ -374,13 +374,13 @@ fn bound_entry(base: &str, exclusive: bool, specified: Bson, considered: &Bson) 
 }
 
 /// One top-level validator entry's report, when that entry is what
-/// failed. `index` is the clause's position — an explicit `$and`/`$or`
+/// failed. `index` is the clause's position, an explicit `$and`/`$or`
 /// reports its sub-clauses by their array position (probed).
 fn clause_failure(key: &str, expected: &Bson, doc: &Document, _index: usize) -> Option<Document> {
     match key {
         "$and" | "$or" => {
             // A clause that itself matched is not reported, whatever its
-            // own sub-clauses did — an $or with one passing arm passes.
+            // own sub-clauses did, an $or with one passing arm passes.
             let mut whole = Document::new();
             whole.insert(key, expected.clone());
             if crate::document::matches(doc, &whole) {
@@ -395,7 +395,7 @@ fn clause_failure(key: &str, expected: &Bson, doc: &Document, _index: usize) -> 
                     continue;
                 };
                 // An explicit $and fails when any of its clauses fails; an
-                // $or reaches the report only when EVERY clause failed —
+                // $or reaches the report only when EVERY clause failed,
                 // one passing clause would have passed the validator.
                 let reported: Option<Document> = match key {
                     "$and" => clause
@@ -465,7 +465,7 @@ fn clause_failure(key: &str, expected: &Bson, doc: &Document, _index: usize) -> 
 
 /// One `field: predicate` clause's report. The reason is the operator's
 /// own (probed per operator on 8.3.9); the considered value is the
-/// field's value when there is one — a missing field is its own reason.
+/// field's value when there is one, a missing field is its own reason.
 fn field_clause_failure(field: &str, predicate: &Bson, doc: &Document) -> Option<Document> {
     let value = doc.get(field);
     let (op, specified): (&str, Bson) = match predicate {
@@ -498,7 +498,7 @@ fn field_clause_failure(field: &str, predicate: &Bson, doc: &Document) -> Option
         }
         ("$exists", _) => {
             // The clause failed, so the answer is the wrong side of the
-            // asked-for existence — mongod's phrasing is its own.
+            // asked-for existence, mongod's phrasing is its own.
             entry.insert("reason", "path does exist");
         }
         ("$ne", Some(v)) => {
@@ -530,7 +530,7 @@ fn field_clause_failure(field: &str, predicate: &Bson, doc: &Document) -> Option
 fn report_entries(schema: &Document, value: &Bson) -> Vec<Document> {
     let mut out = Vec::new();
 
-    // numeric comparisons — draft-04: the base bound is inclusive unless the
+    // numeric comparisons, draft-04: the base bound is inclusive unless the
     // boolean modifier is true, and the report always names the base keyword
     // (probed 8.3.9; `exclusiveMinimum: false` is omitted from specifiedAs).
     if let Some(min) = numeric_keyword(schema.get("minimum"), value) {
@@ -790,7 +790,7 @@ fn report_entries(schema: &Document, value: &Bson) -> Vec<Document> {
             }
         }
         // additionalProperties: mongod names every property the schema
-        // did not claim — `_id` included (probed).
+        // did not claim, `_id` included (probed).
         if let Some(extra) = schema.get("additionalProperties") {
             let claimed: Vec<&str> = schema
                 .get("properties")
@@ -1031,7 +1031,7 @@ fn type_name_of(v: &Bson) -> &'static str {
 
 /// Every keyword mongod's `$jsonSchema` accepts. `title`/`description` are
 /// accepted and ignored, like mongod; `type` is our lenient alias for
-/// `bsonType` (JSON-Schema habit — accepting more than mongod rejects is
+/// `bsonType` (JSON-Schema habit, accepting more than mongod rejects is
 /// safe, the reverse is not).
 const SCHEMA_KEYWORDS: &[&str] = &[
     "bsonType",
@@ -1090,7 +1090,7 @@ const BSON_TYPE_ALIASES: &[&str] = &[
 
 /// Lint a `$jsonSchema` document eagerly, the way mongod parses the schema
 /// before running the query: unknown keywords and malformed keyword values
-/// fail loudly — a bad schema must never silently match nothing.
+/// fail loudly, a bad schema must never silently match nothing.
 pub fn schema_error(schema: &Bson) -> Result<(), String> {
     let Bson::Document(doc) = schema else {
         return Err("$jsonSchema must be a document".into());

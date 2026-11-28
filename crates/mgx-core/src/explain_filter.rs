@@ -42,7 +42,7 @@ const OTHER: u8 = 100;
 /// One child of a normalized MatchExpression tree.
 #[derive(Clone, Debug)]
 enum Node {
-    /// `{path: {op: value}}` — a path-bearing leaf. `$elemMatch` and
+    /// `{path: {op: value}}`, a path-bearing leaf. `$elemMatch` and
     /// `$regex` (with `$options`) live here too; `ops` is the serialized
     /// operator document.
     Field {
@@ -53,7 +53,7 @@ enum Node {
         ops: Document,
         rank: u8,
     },
-    /// `{path: {$not: {...}}}` — `$ne`, `$nin`, `$exists: false`, and `$not`.
+    /// `{path: {$not: {...}}}`, `$ne`, `$nin`, `$exists: false`, and `$not`.
     NotField {
         path: String,
         inner: Document,
@@ -129,7 +129,7 @@ pub fn normalize_filter(filter: &Document) -> Option<Document> {
     build(nodes_from_filter(filter), false, None)
 }
 
-/// The part of `filter` the chosen index does not answer — mongod's FETCH
+/// The part of `filter` the chosen index does not answer, mongod's FETCH
 /// `filter`. `answered` names the fields whose predicates the index's bounds
 /// cover. A hashed index answers none of them (hash collisions force the
 /// matcher to re-check), so callers leave its field out of `answered` and
@@ -172,7 +172,7 @@ fn build(mut nodes: Vec<Node>, expand_nor: bool, pinned: Option<&str>) -> Option
         }
         // A residual whose every leaf rides one path reports the path's
         // negations before its comparisons (probed 8.3.9: the residual of
-        // `{g: {$ne: 2, $gt: 1}}` lists the `$not` first — the same filter
+        // `{g: {$ne: 2, $gt: 1}}` lists the `$not` first, the same filter
         // on a COLLSCAN lists `$gt` first, by match type).
         if let Some(path) = single_path(&nodes) {
             nodes = negations_first(nodes, path);
@@ -232,7 +232,7 @@ fn negations_first(nodes: Vec<Node>, path: String) -> Vec<Node> {
 }
 
 /// The canonical query's optimizer rewrites a `$nor` as the smaller
-/// conjunction it is — an AND of the branches' negations — and appends them
+/// conjunction it is, an AND of the branches' negations, and appends them
 /// after the other conjuncts (probed 8.3.9). Its branch children are already
 /// sorted, and the appended children keep that order.
 fn expand_nors(mut nodes: Vec<Node>) -> Vec<Node> {
@@ -622,7 +622,7 @@ fn normalized_op_doc(ops: &Document) -> Document {
 // ------------------------------------------------------------- ordering
 
 /// The `$and` children's order: by the match type each child parses into
-/// (probed 8.3.9 — an equality on `z` sorts before a `$ne` on `a`, and an
+/// (probed 8.3.9, an equality on `z` sorts before a `$ne` on `a`, and an
 /// `$or` before both), then by path, then by the serialized form. Equal
 /// field leaves keep their query order (a `$all`'s equalities arrive in
 /// value order).
@@ -871,7 +871,7 @@ mod tests {
         );
     }
 
-    /// A lone `$not` is a node of its own — the predicate survives the
+    /// A lone `$not` is a node of its own, the predicate survives the
     /// serialization, and beside its path's other operators it ranks after
     /// them (NOT's match type is late) (probed 8.3.9).
     #[test]
@@ -1119,7 +1119,7 @@ mod tests {
         );
     }
 
-    /// The residual expands a `$nor` as the conjunction of negations it is —
+    /// The residual expands a `$nor` as the conjunction of negations it is,
     /// the branches' negations appended after the other leaves, and NOT of
     /// an AND an OR of the negations (probed 8.3.9).
     #[test]
@@ -1251,7 +1251,7 @@ mod tests {
             Some(doc! { "g": { "$not": { "$gt": 3 } } })
         );
         // The hashed index's predicate is pinned to the front of the
-        // residual `$and` — a hash never answers its predicate, so both
+        // residual `$and`, a hash never answers its predicate, so both
         // leaves stay (probed 8.3.9).
         let hashed = doc! { "g": 2, "h": 5 };
         assert_eq!(

@@ -5,20 +5,20 @@
 //! stores the raw IEEE 764-2008 bits; this module decodes/encodes them
 //! directly and provides:
 //!
-//! * exact comparison — `cmp_dec128` is total over finite values and agrees
+//! * exact comparison, `cmp_dec128` is total over finite values and agrees
 //!   with mongod's numeric ordering across Int32/Int64/Double/Decimal128;
-//! * exact equality with doubles — a double equals a decimal only when its
+//! * exact equality with doubles, a double equals a decimal only when its
 //!   exact binary value has a 34-digit-or-fewer decimal expansion (which is
 //!   mongod's rule: `Decimal128("0.1") != Double(0.1)`);
 //! * arithmetic via `rust_decimal` (96-bit, half-even). Inputs beyond that
-//!   range are rejected loudly — never a silently wrong answer.
+//!   range are rejected loudly, never a silently wrong answer.
 
 use bson::Decimal128;
 
 /// A decoded, normalized-or-not decimal value: `value = sign × coeff × 10^exp`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dec128 {
-    /// True for negative values (and negative zero — callers normalize).
+    /// True for negative values (and negative zero, callers normalize).
     pub neg: bool,
     /// True for NaN. `neg` is meaningless for NaN (mongod renders NaN unsigned).
     pub nan: bool,
@@ -44,7 +44,7 @@ const EXP_MIN: i32 = -6176;
 const EXP_MIN_LARGE: i32 = -32;
 /// Maximum coefficient magnitude (34 decimal digits).
 const COEFF_MAX: u128 = 10_u128.pow(34) - 1;
-/// 2^113 — the largest coefficient the "small" form holds.
+/// 2^113, the largest coefficient the "small" form holds.
 const COEFF_SMALL_MAX: u128 = 1u128 << 113;
 
 impl Dec128 {
@@ -134,13 +134,13 @@ pub fn decode(d: &Decimal128) -> Dec128 {
 /// (coefficient too large, exponent out of range).
 ///
 /// The IEEE decimal128 layout has two finite forms:
-/// * **small** — the coefficient fits in 113 bits and the exponent is in
+/// * **small**, the coefficient fits in 113 bits and the exponent is in
 ///   `[−6176, 6111]`;
-/// * **large** — the coefficient's leading bits are `100` (114 bits total)
+/// * **large**, the coefficient's leading bits are `100` (114 bits total)
 ///   and the exponent is in `[−32, 6144]`.
 ///
 /// mongod (Intel BID128) encodes up to E+6144, so the large form must be
-/// reachable for exponents above 6111 — probed: 1E+6144 round-trips,
+/// reachable for exponents above 6111, probed: 1E+6144 round-trips,
 /// 1E+6145 is rejected as an overflow.
 pub fn encode(d: &Dec128) -> Option<Decimal128> {
     let mut v: u128 = 0;
@@ -167,7 +167,7 @@ pub fn encode(d: &Dec128) -> Option<Decimal128> {
             }
             if !large_coeff {
                 // Exponent alone forces the large form: the coefficient must
-                // then be scaled to carry the `100` prefix — only possible
+                // then be scaled to carry the `100` prefix, only possible
                 // when it is a multiple of 2^113's factor... in practice
                 // BID128 keeps such values in the small form by construction,
                 // so this combination cannot arise from our arithmetic.
@@ -249,7 +249,7 @@ fn cmp_magnitude(a: &Dec128, b: &Dec128) -> std::cmp::Ordering {
     // Align exponents: multiply the smaller-exponent side up by 10^gap. The
     // gap is bounded here (≤ 35: bigger gaps were settled by adj above, and
     // equal-or-1-gap plus 34-digit coefficients keeps the product ≤ 10^38ish
-    // — checked, falling back to the adj decision on overflow).
+    //, checked, falling back to the adj decision on overflow).
     let gap = a.exp - b.exp;
     match gap.cmp(&0) {
         std::cmp::Ordering::Equal => a.coeff.cmp(&b.coeff),
@@ -368,13 +368,13 @@ pub fn cmp_dec_vs_bson(d: &Dec128, other: &BsonNum) -> Option<std::cmp::Ordering
                 });
             }
             // The double's exact decimal expansion decides whenever it fits
-            // in 34 digits — which covers every "normal" comparison. (mongod
+            // in 34 digits, which covers every "normal" comparison. (mongod
             // compares against the double's exact value too.)
             if let Some(exact) = exact_decimal_of_f64(*x) {
                 return Some(cmp_finite(d, &exact));
             }
             // Expansion needs > 34 digits: decimal vs double can still be
-            // ordered by rounding the decimal to its nearest f64 — exact
+            // ordered by rounding the decimal to its nearest f64, exact
             // unless they land on the same double (then incomparable here).
             let d64 = dec_to_f64(d);
             if d64 == *x {
@@ -419,7 +419,7 @@ pub enum BsonNum {
 /// Exact decimal expansion of a finite double, when it fits 34 digits.
 ///
 /// `x = m × 2^q` with m odd-normalized. For q ≥ 0 the value is the integer
-/// `m × 2^q`; for q < 0 it is `m × 5^(-q) × 10^(q)` — both exact in u128
+/// `m × 2^q`; for q < 0 it is `m × 5^(-q) × 10^(q)`, both exact in u128
 /// while the expansion stays ≤ 34 digits (which is every double within the
 /// decimal128 "common" range: q down to −22 keeps m·5^k ≤ 2^104).
 pub fn exact_decimal_of_f64(x: f64) -> Option<Dec128> {
@@ -469,7 +469,7 @@ pub fn exact_decimal_of_f64(x: f64) -> Option<Dec128> {
     }
     let k = (-q) as u32;
     if k > 25 {
-        // The expansion m × 5^k would exceed 34 significant digits — the
+        // The expansion m × 5^k would exceed 34 significant digits, the
         // double is not exactly representable as a decimal128 coefficient
         // (mongod rounds such conversions to 34 digits instead).
         return None;
@@ -502,7 +502,7 @@ fn checked_pow2(v: u128, k: u32) -> Option<u128> {
 }
 
 /// Nearest-f64 rendering of a decimal (used where a double approximation is
-/// explicitly acceptable — mongod's `$toDouble` behaves the same way).
+/// explicitly acceptable, mongod's `$toDouble` behaves the same way).
 pub fn dec_to_f64(d: &Dec128) -> f64 {
     if d.nan {
         return f64::NAN;
@@ -520,14 +520,14 @@ pub fn dec_to_f64(d: &Dec128) -> f64 {
 
 fn render_finite_magnitude(d: &Dec128) -> f64 {
     // Render the coefficient + exponent to a decimal string and let the
-    // f64 parser round to nearest — exact per IEEE-754 parsing rules.
+    // f64 parser round to nearest, exact per IEEE-754 parsing rules.
     let s = format!("{}e{}", d.coeff, d.exp);
     s.parse::<f64>()
         .unwrap_or(if d.exp >= 0 { f64::INFINITY } else { 0.0 })
 }
 
 /// Convert to `rust_decimal` for arithmetic. `None` when the value exceeds
-/// the 96-bit mantissa / 28-digit scale window — callers must then fail
+/// the 96-bit mantissa / 28-digit scale window, callers must then fail
 /// loudly rather than lose precision silently.
 pub fn to_rust_decimal(d: &Dec128) -> Option<rust_decimal::Decimal> {
     use rust_decimal::Decimal;
@@ -619,7 +619,7 @@ pub fn dec_eq_bson(d: &Dec128, other: &BsonNum) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Canonical numeric views — the shared model that makes Int32, Int64,
+// Canonical numeric views, the shared model that makes Int32, Int64,
 // Double and Decimal128 compare and encode identically.
 // ---------------------------------------------------------------------------
 
@@ -655,7 +655,7 @@ impl Dec128 {
         (digits10(self.coeff) as i32) - 1 + self.exp
     }
 
-    /// The 34-ASCII-digit big-endian encoding of the coefficient — fixed
+    /// The 34-ASCII-digit big-endian encoding of the coefficient, fixed
     /// width so byte order equals digit order.
     pub fn digits34(&self) -> [u8; 34] {
         let mut out = [b'0'; 34];
@@ -663,7 +663,7 @@ impl Dec128 {
         out
     }
 
-    /// The same 34 digits, written into `out` — no allocation.
+    /// The same 34 digits, written into `out`, no allocation.
     ///
     /// The coefficient of a decimal128 is at most 34 digits, so the
     /// digits fill the buffer from its right end. A wider coefficient is
@@ -697,18 +697,18 @@ pub fn view_of_int(i: i64) -> Dec128 {
 
 /// The mongod model of a double inside BINARY ARITHMETIC (`coerceToDecimal`,
 /// `Decimal128(double)` with the default `kRoundTo15Digits`): the exact
-/// binary64 value quantized to the 10^(base10Exp−14) grid — 15 significant
-/// digits, half-even — with one retry at the −13 grid when the first guess
+/// binary64 value quantized to the 10^(base10Exp−14) grid, 15 significant
+/// digits, half-even, with one retry at the −13 grid when the first guess
 /// overshoots 15 digits (decimal128.cpp's constructor algorithm, ported).
 /// `$toDecimal` and double-vs-decimal COMPARISON use the exact 34-digit
-/// view (`view_of_double`) instead — probed both ways.
+/// view (`view_of_double`) instead, probed both ways.
 pub fn double_view_15(x: f64) -> Dec128 {
     if x.is_nan() || x.is_infinite() || x == 0.0 {
         // The constructor skips quantization for these.
         return view_of_double(x);
     }
     let exact = view_of_double(x);
-    // frexp gives E with x = m×2^E, m ∈ [0.5, 1); mongo then decrements —
+    // frexp gives E with x = m×2^E, m ∈ [0.5, 1); mongo then decrements,
     // both cancel to the raw unbiased exponent.
     let bits = x.to_bits();
     let raw_exp = ((bits >> 52) & 0x7FF) as i64;
@@ -740,7 +740,7 @@ pub fn double_view_15(x: f64) -> Dec128 {
 /// Round `exact` to a multiple of `10^g`, half-even, as an integer
 /// coefficient: the nonNormalizingQuantize step of `double_view_15`.
 /// `None` when the on-grid coefficient overflows u128 (grid far below the
-/// value — the caller retries one grid up).
+/// value, the caller retries one grid up).
 fn quantize_to_grid(exact: &Dec128, g: i64) -> Option<u128> {
     let e = exp_low(exact);
     if e >= g {
@@ -855,7 +855,7 @@ impl DoubleDoubleSum {
         dec_add(&view_of_double(self.sum), &view_of_double(self.addend))
     }
 
-    /// `fitsLong` — the probed boundary rules, including the addend check.
+    /// `fitsLong`, the probed boundary rules, including the addend check.
     pub fn fits_long(&self) -> bool {
         const MIN: f64 = i64::MIN as f64;
         const MAX_AS_DOUBLE: f64 = 9_223_372_036_854_775_808.0; // 2^63, what `max()` casts to
@@ -871,7 +871,7 @@ impl DoubleDoubleSum {
         false
     }
 
-    /// `getLong` — round to nearest, halfway away from zero (llround).
+    /// `getLong`, round to nearest, halfway away from zero (llround).
     pub fn get_long(&self) -> i64 {
         debug_assert!(self.fits_long());
         const MAX_AS_DOUBLE: f64 = 9_223_372_036_854_775_808.0;
@@ -1048,7 +1048,7 @@ fn round_digits_to_dec128(digits: Vec<u8>, appended: i64, neg: bool) -> Dec128 {
     dec.canonical()
 }
 
-/// Total comparison of two decimal views — NaN == NaN and NaN < everything,
+/// Total comparison of two decimal views, NaN == NaN and NaN < everything,
 /// infinities order by sign, finites by cmp_finite. This is mongod's numeric
 /// total order.
 pub fn cmp_views(a: &Dec128, b: &Dec128) -> std::cmp::Ordering {
@@ -1081,13 +1081,13 @@ pub fn cmp_views(a: &Dec128, b: &Dec128) -> std::cmp::Ordering {
 }
 
 // ---------------------------------------------------------------------------
-// Native arithmetic — mongod's BID128 semantics, probed on 8.3.9
+// Native arithmetic, mongod's BID128 semantics, probed on 8.3.9
 // (probe20/20b/20c: grid exponent rules, half-even quantization, ±Inf on
 // overflow, clamp-with-rounding underflow, per-op zero-exponent adoption)
 // ---------------------------------------------------------------------------
 
 /// Little-endian decimal digits: `digits[i]` sits at `10^(exp + i)`. The
-/// grid position of the lowest digit is semantic — BID128 results keep
+/// grid position of the lowest digit is semantic, BID128 results keep
 /// their zeros (0.5 + 0.5 → coefficient 10 at exp −1, printed "1.0").
 type Digits = Vec<u8>;
 
@@ -1534,7 +1534,7 @@ fn div_views(a: &Dec128, b: &Dec128) -> Dec128 {
     }
 }
 
-/// BID128 remainder (probed): truncated-division remainder — sign follows
+/// BID128 remainder (probed): truncated-division remainder, sign follows
 /// the DIVIDEND, result in natural minimal form (−7.5 % 2 → −1.5).
 fn mod_views(a: &Dec128, b: &Dec128) -> Dec128 {
     if a.nan || b.nan {
@@ -1595,7 +1595,7 @@ pub fn expand_zero_add(y: &Dec128) -> Dec128 {
         return y.clone();
     }
     if y.exp <= 0 {
-        // The zero's exponent (0) is not below y's — y is returned as is.
+        // The zero's exponent (0) is not below y's, y is returned as is.
         return y.clone();
     }
     let digits = digits10(y.coeff) as i64;
@@ -1645,7 +1645,7 @@ mod tests {
     }
 
     /// Every expectation below is a probe20/20b/20c output from the live
-    /// mongod 8.3.9 reference — the exact string mongod returned.
+    /// mongod 8.3.9 reference, the exact string mongod returned.
     fn show(v: Dec128) -> String {
         match encode(&v) {
             Some(e) => e.to_string(),
@@ -1798,7 +1798,7 @@ mod tests {
         assert_eq!((v.coeff, v.exp), (100_000_000_000_000, -15));
         // 1e308's 15-digit view keeps 15 significant digits.
         assert_eq!(show(double_view_15(1e308)), "1.00000000000000E+308");
-        // The exact 34-digit view is a different thing — it is what the
+        // The exact 34-digit view is a different thing, it is what the
         // double-double summation and decimal/double COMPARISON use.
         let exact = view_of_double(0.1);
         assert_eq!(exact.coeff, 1_000_000_000_000_000_055_511_151_231_257_827);
@@ -2127,11 +2127,11 @@ mod tests {
 
     #[test]
     fn exact_double_equality() {
-        // 0.5 is exactly representable in binary — decimal 0.5 == double 0.5.
+        // 0.5 is exactly representable in binary, decimal 0.5 == double 0.5.
         assert!(dec_eq_bson(&dec("0.5"), &BsonNum::Double(0.5)));
-        // 0.1 is NOT exactly representable — mongod treats them as unequal.
+        // 0.1 is NOT exactly representable, mongod treats them as unequal.
         assert!(!dec_eq_bson(&dec("0.1"), &BsonNum::Double(0.1)));
-        // The exact expansion of double 0.1 needs 55 digits — no decimal128
+        // The exact expansion of double 0.1 needs 55 digits, no decimal128
         // equals it, so even the "rounded" decimal 0.1 is unequal.
         assert!(exact_decimal_of_f64(0.1).is_none());
         assert!(!dec_eq_bson(&dec("0.1"), &BsonNum::Double(0.1)));
@@ -2244,7 +2244,7 @@ pub enum QuantizeMode {
 /// decNumber quantize: the same value with the exponent set to `target`,
 /// rounded per `mode`. `None` is decNumber's invalid operation: the result
 /// would need more than the 34 coefficient digits (or the input is not
-/// finite). Callers pick mongod's fallback per operator — probed 8.3.9:
+/// finite). Callers pick mongod's fallback per operator, probed 8.3.9:
 /// `$round`/`$trunc` keep the value (padded to 34 digits), `$floor`/`$ceil`
 /// yield NaN, and decimal Infinity flows through round/trunc untouched.
 pub fn quantize(d: &Dec128, target: i32, mode: QuantizeMode) -> Option<Dec128> {
@@ -2268,7 +2268,7 @@ pub fn quantize(d: &Dec128, target: i32, mode: QuantizeMode) -> Option<Dec128> {
     }
     // Lower the exponent: drop `k` low-order digits with rounding.
     let k = (target - d.exp) as u32;
-    // k may exceed any u128 power; 10^38 is the widest divisor we need —
+    // k may exceed any u128 power; 10^38 is the widest divisor we need,
     // beyond it the whole coefficient drops and is far below half.
     let p = 10u128.pow(k.min(38));
     let keep = d.coeff / p;
@@ -2309,7 +2309,7 @@ pub fn quantize(d: &Dec128, target: i32, mode: QuantizeMode) -> Option<Dec128> {
     })
 }
 
-/// The value unchanged with the coefficient padded to 34 digits — the form
+/// The value unchanged with the coefficient padded to 34 digits, the form
 /// mongod's `$round`/`$trunc` return when quantize would be invalid (probed:
 /// round of NumberDecimal("1e40") is "1.000000000000000000000000000000000E+40").
 pub fn pad34(d: &Dec128) -> Dec128 {

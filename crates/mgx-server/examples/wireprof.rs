@@ -1,6 +1,6 @@
 //! Index-build attribution at the ENGINE entry: seeds 500k docs through the
-//! reporting insert path, then times `create_index_with_raw_spec` — the exact
-//! function the createIndexes command handler calls — so engine-side build
+//! reporting insert path, then times `create_index_with_raw_spec`, the exact
+//! function the createIndexes command handler calls, so engine-side build
 //! cost can be diffed against the wire timing (MGX probe index_build_perf.js).
 use bson::{doc, Document};
 use mgx_core::Engine;

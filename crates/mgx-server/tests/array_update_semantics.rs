@@ -1,6 +1,6 @@
-//! Tier 3a: array update semantics — positional `$`, `$[]`, `$[id]` with
+//! Tier 3a: array update semantics, positional `$`, `$[]`, `$[id]` with
 //! arrayFilters, `$push` modifiers ($each/$slice/$sort/$position), `$pull`
-//! conditions, `$addToSet $each` — through the wire, at realistic scale.
+//! conditions, `$addToSet $each`, through the wire, at realistic scale.
 
 use bson::{doc, Bson, Document};
 use mgx_core::Engine;
@@ -183,7 +183,7 @@ fn all_elements_and_array_filters() {
     assert_eq!(errs[0].as_document().unwrap().get_i32("index"), Ok(0));
 }
 
-/// $push with $each/$sort/$slice/$position — the manual's Combined Modifiers
+/// $push with $each/$sort/$slice/$position, the manual's Combined Modifiers
 /// example, then a 3,000-doc scale pass.
 #[test]
 fn push_modifiers() {

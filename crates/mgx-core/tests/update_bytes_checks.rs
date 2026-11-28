@@ -1,4 +1,4 @@
-//! The update's write checks read the record's bytes — mongod validates the
+//! The update's write checks read the record's bytes, mongod validates the
 //! record it is about to store, not a tree it built from it. The byte
 //! answer must be the parsed answer: the same documents pass, the same
 //! documents fail, and the same error comes back.

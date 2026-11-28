@@ -368,7 +368,7 @@ async fn exhaust_get_more_streams_more_to_come_batches() {
 }
 
 /// A message over the 48 MB wire cap is a protocol error: mongod stops
-/// reading and closes the connection mid-send (probed 8.3.9 — the client's
+/// reading and closes the connection mid-send (probed 8.3.9, the client's
 /// write fails or reads EOF) while the server itself stays healthy.
 #[tokio::test]
 async fn message_over_the_wire_cap_closes_the_connection() {
@@ -412,21 +412,21 @@ async fn message_over_the_wire_cap_closes_the_connection() {
 }
 
 /// A structurally broken body is answered with mongod's InvalidBSON shape
-/// and the connection stays alive (probed 8.3.9) — never a silent drop.
+/// and the connection stays alive (probed 8.3.9), never a silent drop.
 #[tokio::test]
 async fn malformed_body_gets_invalid_bson_and_keeps_the_connection() {
     let (_engine, addr) = spawn_server().await;
     let mut stream = connect(addr).await;
 
     // A sub-document whose declared length (20) runs past its actual
-    // bytes (13) — the kind of structural break mongod answers with
+    // bytes (13), the kind of structural break mongod answers with
     // InvalidBSON.
     let mut subdoc = Vec::new();
     subdoc.extend_from_slice(&20i32.to_le_bytes()); // declared: 20 bytes
     subdoc.push(0x10);
     subdoc.extend_from_slice(b"v\0");
     subdoc.extend_from_slice(&9_999i32.to_le_bytes());
-    subdoc.push(0); // actual: 13 bytes — parse must fail
+    subdoc.push(0); // actual: 13 bytes, so parsing must fail
 
     let mut elem = Vec::new();
     elem.push(0x03); // document element

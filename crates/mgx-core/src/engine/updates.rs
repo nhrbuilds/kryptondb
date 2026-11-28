@@ -1,0 +1,971 @@
+//! Document updates, deletes, and find-and-modify operations.
+
+use super::*;
+
+impl Engine {
+    pub fn update_documents(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: &Document,
+        multi: bool,
+        upsert: bool,
+    ) -> Result<(usize, usize), EngineError> {
+        let (matched, modified, upserted) = self.update_documents_reporting_upsert(
+            db_name,
+            coll_name,
+            filter,
+            update,
+            multi,
+            upsert,
+            &Document::new(),
+            None,
+        )?;
+        // Preserve the historical engine contract where an inserted upsert
+        // counted as one modified document; the wire handler uses the explicit
+        // upserted id below to report MongoDB's n/nModified split.
+        Ok((matched, modified + if upserted.is_some() { 1 } else { 0 }))
+    }
+
+    /// Update documents and report the `_id` created by an upsert, if any.
+    /// `(matched, modified, upserted_id)` follows wire-command semantics: an
+    /// inserted upsert has `matched == 0`, `modified == 0`, and a Some(id).
+    /// `collation` makes the per-document filter match locale-aware (the
+    /// positional `$` resolution and arrayFilters stay simple, like mongod
+    /// v1 parity for this engine).
+    pub fn update_documents_reporting_upsert(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: &Document,
+        multi: bool,
+        upsert: bool,
+        array_filters: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<(usize, usize, Option<Bson>), EngineError> {
+        self.update_documents_with_pipeline(
+            db_name,
+            coll_name,
+            filter,
+            update,
+            None,
+            multi,
+            upsert,
+            array_filters,
+            collation,
+        )
+    }
+
+    /// Update with either an update document or an update pipeline.
+    ///
+    /// mongod accepts `u: [stages]`; the pipeline runs per matched document
+    /// (and over the synthesized upsert document).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_documents_with_pipeline(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: &Document,
+        pipeline: Option<&[Document]>,
+        multi: bool,
+        upsert: bool,
+        array_filters: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<(usize, usize, Option<Bson>), EngineError> {
+        self.update_documents_with_pipeline_sorted(
+            db_name,
+            coll_name,
+            filter,
+            update,
+            pipeline,
+            multi,
+            upsert,
+            array_filters,
+            collation,
+            None,
+        )
+    }
+
+    /// `update_documents_with_pipeline` with mongod 8.0's update `sort`:
+    /// the first matching document in sort order is the one updated.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_documents_with_pipeline_sorted(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: &Document,
+        pipeline: Option<&[Document]>,
+        multi: bool,
+        upsert: bool,
+        array_filters: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+        sort: Option<&Document>,
+    ) -> Result<(usize, usize, Option<Bson>), EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        self.check_writable(db_name, coll_name)?;
+        validate_filter(filter).map_err(EngineError::InvalidQuery)?;
+        if pipeline.is_none() {
+            validate_update(update)?;
+        }
+        if let Some(spec) = self.timeseries_options(db_name, coll_name) {
+            return self.update_timeseries(
+                db_name, coll_name, &spec, filter, update, pipeline, multi, upsert, collation,
+            );
+        }
+        // mongod runs a direct bucket update through bucket validation, which
+        // rejects it (probed 14b: 121 "Plan executor error during update").
+        // Bucket mutation happens through the time-series write paths only.
+        if crate::timeseries::is_buckets_coll(coll_name) {
+            return Err(EngineError::QueryPlan {
+                code: 121,
+                message: "Plan executor error during update :: caused by :: BadValue: direct bucket updates are rejected by bucket validation".into(),
+            });
+        }
+        let mem_cur_db = if self.mem_limit_db > 0 {
+            self.estimate_db_bytes(db_name)
+        } else {
+            0
+        };
+        let mem_cur_rt = if self.mem_limit_runtime > 0 {
+            self.estimate_runtime_bytes()
+        } else {
+            0
+        };
+        // Upsert onto a missing DB must create it (mirrors insert semantics).
+        if self.get_handle(db_name).is_none() {
+            if upsert {
+                let id = match pipeline {
+                    Some(stages) => {
+                        self.insert_upsert_with_pipeline(db_name, coll_name, filter, stages)?
+                    }
+                    None => self.insert_upsert(db_name, coll_name, filter, update)?,
+                };
+                return Ok((0, 0, Some(id)));
+            }
+            return Err(EngineError::DatabaseNotFound(db_name.to_string()));
+        }
+        let handle = self
+            .get_handle(db_name)
+            .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+        let mut db = handle.write();
+        let old_coll = match db.get_collection(coll_name) {
+            Some(c) => c,
+            None => {
+                drop(db);
+                if upsert {
+                    let id = match pipeline {
+                        Some(stages) => {
+                            self.insert_upsert_with_pipeline(db_name, coll_name, filter, stages)?
+                        }
+                        None => self.insert_upsert(db_name, coll_name, filter, update)?,
+                    };
+                    return Ok((0, 0, Some(id)));
+                }
+                return Err(EngineError::CollectionNotFound(
+                    db_name.to_string(),
+                    coll_name.to_string(),
+                ));
+            }
+        };
+        let coll = collation.map(|c| c.as_ref());
+        // One collation normalization per query, not per document. Positional
+        // `$` resolution below keeps the caller's original filter.
+        let normalized;
+        let match_filter = match (filter, coll) {
+            (_, Some(_)) => {
+                normalized = crate::collection::collated_filter_form(filter);
+                &normalized
+            }
+            _ => filter,
+        };
+        // Updates must not need a full scan. `_id` equality rides the implicit
+        // primary key; anything else uses the same index candidates as find.
+        // A single-document update only takes a candidate set that is already
+        // unique, so multi-match filters keep the natural-order choice they
+        // had; a multi update has no observable order. Candidates are RECORD
+        // IDS: the store is rid-keyed, so matching borrows each record
+        // instead of cloning every candidate document, mongod's update
+        // executor plans RecordIds the same way.
+        let matching_rids: Vec<u64> = if let Some(id) = id_equality(filter) {
+            let dk = IdKey::of(id);
+            old_coll
+                .id_index
+                .get(&dk)
+                .copied()
+                .filter(|rid| {
+                    old_coll
+                        .documents
+                        .get(rid)
+                        .is_some_and(|doc| filter_matches_bytes(doc.as_bytes(), match_filter, coll))
+                })
+                .into_iter()
+                .collect()
+        } else if sort.is_none() {
+            match old_coll
+                .candidate_keys(match_filter, collation)
+                .filter(|k| multi || k.len() == 1)
+            {
+                Some(keys) => keys
+                    .into_iter()
+                    .filter(|rid| {
+                        old_coll.documents.get(rid).is_some_and(|doc| {
+                            filter_matches_bytes(doc.as_bytes(), match_filter, coll)
+                        })
+                    })
+                    .collect(),
+                None => old_coll
+                    .documents
+                    .iter()
+                    .filter(|(_, doc)| filter_matches_bytes(doc.as_bytes(), match_filter, coll))
+                    .map(|(rid, _)| *rid)
+                    .collect(),
+            }
+        } else {
+            // A sorted update orders by document (the rare path): sort the
+            // matching documents, then read each winner's record id, only
+            // the first for a single-document update.
+            let mut candidates: Vec<Document> = old_coll
+                .documents
+                .values()
+                .map(|d| d.parse().clone())
+                .filter(|doc| filter_matches(doc, match_filter, coll))
+                .collect();
+            candidates = crate::collection::apply_sort_public(candidates, sort);
+            let rids: Vec<u64> = candidates
+                .iter()
+                .filter_map(|d| d.get("_id"))
+                .filter_map(|id| old_coll.id_index.get(&IdKey::of(id)).copied())
+                .collect();
+            if multi {
+                rids
+            } else {
+                rids.into_iter().take(1).collect()
+            }
+        };
+        let matched = matching_rids.len();
+        if matched == 0 {
+            drop(db);
+            if upsert {
+                let id = match pipeline {
+                    Some(stages) => {
+                        self.insert_upsert_with_pipeline(db_name, coll_name, filter, stages)?
+                    }
+                    None => self.insert_upsert(db_name, coll_name, filter, update)?,
+                };
+                return Ok((0, 0, Some(id)));
+            }
+            return Ok((0, 0, None));
+        }
+        // Mongod's write path: the statement computes and validates every
+        // updated document FIRST (a quota failure applies nothing), then
+        // applies them to the live collection in place, no clone-and-swap,
+        // so no replaced forest is ever freed on the write path.
+        //
+        // Phase A: compute every updated document and validate the sizes and
+        // the memory growth, against the pre-statement view. The old record
+        // is borrowed, cloned ONCE to apply the update, and its Arc rides
+        // into phase B for the change-stream pre-image.
+        //
+        // A record the byte lane can patch is NOT parsed at all: mongod's
+        // mutable BSON rewrites the one element that changed and copies the
+        // rest of the record verbatim.
+        let mut planned: Vec<(u64, std::sync::Arc<crate::raw::StoredDoc>, Planned)> = Vec::new();
+        let mut growth: i64 = 0;
+        // Whether the update reads the positional operator at all: the
+        // matched-element map is built per document only when it does.
+        let needs_positional = update_uses_positional(update);
+        for rid in matching_rids {
+            let Some(existing) = old_coll.documents.get(&rid) else {
+                continue;
+            };
+            // The byte patch: the record's bytes with the changed element
+            // rewritten. It applies to a plain operator update on top-level
+            // fields, everything else is the parsed path's.
+            if pipeline.is_none() {
+                if let Some(patched) = patch_record(existing.as_bytes(), update) {
+                    let size = patched.len() as u64;
+                    if size > MAX_DOCUMENT_BYTES as u64 {
+                        return Err(EngineError::DocTooLargeUpdate);
+                    }
+                    growth += size as i64 - existing.wire_len() as i64;
+                    planned.push((
+                        rid,
+                        std::sync::Arc::clone(existing),
+                        Planned::Patched(patched),
+                    ));
+                    continue;
+                }
+            }
+            let mut updated = existing.parse().clone();
+            // A pipeline update is never a replacement: the stages run
+            // over the existing document.
+            let is_replacement = pipeline.is_none() && !update.keys().any(|k| k.starts_with('$'));
+            if is_replacement {
+                if let Some(new_id) = update.get("_id") {
+                    if let Some(orig_id) = existing.parse().get("_id") {
+                        if !crate::document::bson_equal(new_id, orig_id) {
+                            return Err(EngineError::ImmutableId);
+                        }
+                    }
+                }
+                updated = update.clone();
+                if let Some(orig_id) = existing.parse().get("_id") {
+                    updated.insert("_id", orig_id.clone());
+                } else {
+                    ensure_id(&mut updated);
+                }
+            } else {
+                match pipeline {
+                    Some(stages) => {
+                        apply_update_pipeline(&mut updated, stages)
+                            .map_err(EngineError::InvalidQuery)?;
+                    }
+                    None => {
+                        // The positional element is resolved only when the
+                        // update reads it.
+                        let matched_idx = if needs_positional {
+                            crate::document::first_matched_indices(existing.parse(), filter)
+                        } else {
+                            std::collections::HashMap::new()
+                        };
+                        apply_update_doc(&mut updated, update, &matched_idx, array_filters)
+                            .map_err(EngineError::InvalidQuery)?;
+                    }
+                }
+            }
+            // The document's size is measured once: mongod measures the
+            // record it is about to store, not the tree it came from.
+            let size = crate::collection::doc_bytes(&updated);
+            if size > MAX_DOCUMENT_BYTES as u64 {
+                return Err(EngineError::DocTooLargeUpdate);
+            }
+            growth += size as i64 - existing.wire_len() as i64;
+            planned.push((
+                rid,
+                std::sync::Arc::clone(existing),
+                Planned::Parsed(updated),
+            ));
+        }
+        let pre_bytes = old_coll.estimated_bytes();
+        // `old_coll` drops here: the live state must be uniquely owned when
+        // phase B mutates it, or every chunk the statement touches pays
+        // copy-on-write (measured 130µs -> 4µs per insert at 500k docs).
+        drop(old_coll);
+        self.check_memory_growth(
+            db_name,
+            pre_bytes,
+            (pre_bytes as i64 + growth).max(0) as usize,
+            mem_cur_db,
+            mem_cur_rt,
+        )?;
+        // Phase B: apply to the live collection, re-checking each document
+        // against the CURRENT state (prior updates of this statement are
+        // visible, exactly like the sequential apply mongod runs). The
+        // checks passed in phase A against identical inputs, so a failure
+        // here is the mongod partial-apply case only. Each record is
+        // REPLACED at its record id, the `_id` is immutable, so `id_index`
+        // never moves. The same Arc that lands in the store rides into the
+        // change-stream post-image: zero extra clones.
+        let new_state = db.collection_mut(coll_name).expect("collection exists");
+        self.attach_log(new_state, db_name, coll_name);
+        // The statement's index specs are read once: they cannot change
+        // while the statement holds the collection, and mongod's update
+        // executor plans its index work once for the whole statement.
+        let specs: Vec<crate::collection::IndexSpec> =
+            new_state.index_specs.values().cloned().collect();
+        // The `_id` is immutable, so an update never re-keys the `_id` index:
+        // the record keeps the key it was stored under. The key is computed
+        // only when an index needs it, a text index's postings are keyed by
+        // the record's `_id`, and the `_id` VALUE only when a unique index
+        // needs to exclude the record from its own conflict check.
+        let needs_dk = specs.iter().any(|s| s.text.is_some());
+        let unique_specs: Vec<crate::collection::IndexSpec> =
+            specs.iter().filter(|s| s.unique).cloned().collect();
+        let mut modified = 0usize;
+        let mut events: Vec<(
+            std::sync::Arc<crate::raw::StoredDoc>,
+            std::sync::Arc<crate::raw::StoredDoc>,
+        )> = Vec::new();
+        for (rid, existing, planned) in planned {
+            // The record is encoded FIRST: the write checks read the bytes
+            // the store is about to hold, mongod validates the record it
+            // stores, not the tree it came from. A patched record already
+            // has its bytes; a parsed one is encoded here.
+            let stored = match planned {
+                Planned::Patched(bytes) => crate::raw::StoredDoc::from_patched_bytes(bytes)
+                    .ok_or(EngineError::DocTooLargeUpdate)?,
+                Planned::Parsed(updated) => crate::raw::StoredDoc::from_document(updated)
+                    .ok_or(EngineError::DocTooLargeUpdate)?,
+            };
+            let post = std::sync::Arc::new(stored);
+            Self::check_write_doc_raw_update(new_state, existing.as_bytes(), post.as_bytes())?;
+            // The record being rewritten is excluded from its own conflict
+            // check, the record id says which one it is, so the `_id` does
+            // not have to be decoded for it.
+            Self::check_unique_raw_with(
+                new_state,
+                db_name,
+                coll_name,
+                post.as_bytes(),
+                if unique_specs.is_empty() {
+                    None
+                } else {
+                    Some(rid)
+                },
+                &unique_specs,
+            )?;
+            let dk = if needs_dk {
+                crate::document::id_key(
+                    &existing
+                        .id_element()
+                        .and_then(|e| e.to_bson())
+                        .unwrap_or(Bson::Null),
+                )
+            } else {
+                Vec::new()
+            };
+            // The stored record's own length, exact, and no second walk of
+            // the tree.
+            let bytes = post.as_bytes().len() as u64;
+            new_state.store_arc_at_rid(rid, &dk, std::sync::Arc::clone(&post), bytes, &specs);
+            events.push((existing, post));
+            modified += 1;
+        }
+        let images = new_state.options.change_stream_pre_and_post_images;
+        let update_uuid = new_state.uuid.clone();
+        for (before, after) in events {
+            self.emit_update(db_name, coll_name, &before, &after, images, &update_uuid);
+        }
+        Ok((matched, modified, None))
+    }
+
+    /// Build, id-stamp, and insert the document created by an upsert. The id is
+    /// returned so the wire reply can include MongoDB's `upserted` entry.
+    fn insert_upsert(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: &Document,
+    ) -> Result<Bson, EngineError> {
+        let mut new_doc = upsert_document(filter, update).map_err(EngineError::InvalidQuery)?;
+        ensure_id(&mut new_doc);
+        let id = new_doc.get("_id").cloned().unwrap_or(Bson::Null);
+        self.insert_documents(db_name, coll_name, vec![new_doc])?;
+        Ok(id)
+    }
+
+    /// The upsert of a pipeline update: the document is synthesized from the
+    /// filter's equality fields, then the pipeline runs over it.
+    fn insert_upsert_with_pipeline(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        stages: &[Document],
+    ) -> Result<Bson, EngineError> {
+        let mut new_doc = upsert_base_document(filter);
+        apply_update_pipeline(&mut new_doc, stages).map_err(EngineError::InvalidQuery)?;
+        ensure_id(&mut new_doc);
+        let id = new_doc.get("_id").cloned().unwrap_or(Bson::Null);
+        self.insert_documents(db_name, coll_name, vec![new_doc])?;
+        Ok(id)
+    }
+
+    pub fn delete_documents(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        limit: Option<i64>,
+    ) -> Result<usize, EngineError> {
+        self.delete_documents_collated(db_name, coll_name, filter, limit, None)
+    }
+
+    /// [`Engine::delete_documents`] with a query collation: the per-document
+    /// filter match is locale-aware when one applies.
+    pub fn delete_documents_collated(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<usize, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        self.check_writable(db_name, coll_name)?;
+        validate_filter(filter).map_err(EngineError::InvalidQuery)?;
+        if let Some(spec) = self.timeseries_options(db_name, coll_name) {
+            return self.delete_timeseries(db_name, coll_name, &spec, filter, limit, collation);
+        }
+        let handle = self
+            .get_handle(db_name)
+            .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+        let mut db = handle.write();
+        let old_coll = db.get_collection(coll_name).ok_or_else(|| {
+            EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+        })?;
+        let lim = limit.unwrap_or(0);
+        // The victims are planned as RECORD IDS, mongod's delete executor
+        // plans the addresses it will free, not the keys it would have to
+        // look up again.
+        let mut to_delete: Vec<u64> = Vec::new();
+        let coll = collation.map(|c| c.as_ref());
+        // One collation normalization per query, not per document.
+        let normalized;
+        let match_filter = match (filter, coll) {
+            (_, Some(_)) => {
+                normalized = crate::collection::collated_filter_form(filter);
+                &normalized
+            }
+            _ => filter,
+        };
+        // `_id` equality rides the implicit primary key; otherwise index
+        // candidates (see the update path). delete_one takes only a unique
+        // candidate set; delete_many has no observable order.
+        if let Some(id) = id_equality(filter) {
+            let dk = IdKey::of(id);
+            if let Some(&rid) = old_coll.id_index.get(&dk) {
+                if let Some(doc) = old_coll.documents.get(&rid) {
+                    if filter_matches_bytes(doc.as_bytes(), match_filter, coll) {
+                        to_delete.push(rid);
+                    }
+                }
+            }
+        } else {
+            let indexed = old_coll.candidate_keys(match_filter, collation);
+            match indexed.filter(|k| lim != 1 || k.len() == 1) {
+                Some(keys) => {
+                    for key in keys {
+                        if let Some(doc) = old_coll.documents.get(&key) {
+                            if filter_matches_bytes(doc.as_bytes(), match_filter, coll) {
+                                to_delete.push(key);
+                                if lim == 1 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                None => {
+                    for (rid, doc) in old_coll.documents.iter() {
+                        if filter_matches_bytes(doc.as_bytes(), match_filter, coll) {
+                            to_delete.push(*rid);
+                            if lim == 1 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let n = to_delete.len();
+        if n == 0 {
+            return Ok(0);
+        }
+        // Mongod deletes in place once the victim set is planned, no error
+        // paths remain, so the live collection mutates directly. `old_coll`
+        // drops first: the state must be uniquely owned at mutation time or
+        // every touched chunk pays copy-on-write.
+        drop(old_coll);
+        let new_state = db.collection_mut(coll_name).expect("collection exists");
+        self.attach_log(new_state, db_name, coll_name);
+        // The statement's index catalogue is read once: it cannot change
+        // while the statement holds the collection.
+        let specs: Vec<crate::collection::IndexSpec> =
+            new_state.index_specs.values().cloned().collect();
+        let mut deleted: Vec<std::sync::Arc<crate::raw::StoredDoc>> = Vec::new();
+        for rid in &to_delete {
+            if let Some(stored) = new_state.documents.get(rid) {
+                deleted.push(std::sync::Arc::clone(stored));
+            }
+            new_state.remove_by_rid_with(*rid, &specs);
+        }
+        let images = new_state.options.change_stream_pre_and_post_images;
+        let delete_uuid = std::sync::Arc::<str>::from(new_state.uuid.as_str());
+        let ns = std::sync::Arc::<str>::from(format!("{}.{}", db_name, coll_name));
+        for d in deleted {
+            let _ = self.watch.push(
+                "delete",
+                &ns,
+                Some(std::sync::Arc::clone(&delete_uuid)),
+                None,
+                crate::watch::DocumentKey::Id(
+                    d.id_element()
+                        .and_then(|e| e.to_bson())
+                        .unwrap_or(Bson::Null),
+                ),
+                None,
+                if images { Some(d) } else { None },
+                None,
+            );
+        }
+        Ok(n)
+    }
+
+    /// Atomic single-document find/update/delete/upsert (`findAndModify`).
+    /// `value` is the pre-image unless `return_new`, matching MongoDB. The
+    /// `collation` makes the filter match locale-aware when present.
+    #[allow(clippy::too_many_arguments)]
+    pub fn find_and_modify(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: Option<&Document>,
+        remove: bool,
+        sort: Option<&Document>,
+        upsert: bool,
+        return_new: bool,
+        array_filters: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<(Option<Document>, bool, Option<Bson>), EngineError> {
+        self.find_and_modify_with_pipeline(
+            db_name,
+            coll_name,
+            filter,
+            update,
+            None,
+            remove,
+            sort,
+            upsert,
+            return_new,
+            array_filters,
+            collation,
+        )
+    }
+
+    /// [`Engine::find_and_modify`] with an update pipeline.
+    #[allow(clippy::too_many_arguments)]
+    pub fn find_and_modify_with_pipeline(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: Option<&Document>,
+        pipeline: Option<&[Document]>,
+        remove: bool,
+        sort: Option<&Document>,
+        upsert: bool,
+        return_new: bool,
+        array_filters: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Result<(Option<Document>, bool, Option<Bson>), EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        // A view namespace cannot take findAndModify (mongod 166), checked
+        // before existence so a view in a missing/empty database still gets
+        // 166, not CollectionNotFound.
+        if self.is_view(db_name, coll_name) {
+            return Err(Self::view_write_error(db_name, coll_name));
+        }
+        if self.timeseries_options(db_name, coll_name).is_some() {
+            return Err(EngineError::QueryPlan {
+                code: 72,
+                message: "Cannot perform findAndModify on a time-series collection".into(),
+            });
+        }
+        validate_filter(filter).map_err(EngineError::InvalidQuery)?;
+        if let Some(u) = update {
+            validate_update(u)?;
+        }
+        if let Some(s) = sort {
+            validate_sort(s).map_err(EngineError::InvalidQuery)?;
+        }
+        let Some(handle) = self.get_handle(db_name) else {
+            if upsert && !remove {
+                let mut new_doc = match pipeline {
+                    Some(stages) => {
+                        let mut base = upsert_base_document(filter);
+                        apply_update_pipeline(&mut base, stages)
+                            .map_err(EngineError::InvalidQuery)?;
+                        base
+                    }
+                    None => upsert_document(filter, update.unwrap_or(&Document::new()))
+                        .map_err(EngineError::InvalidQuery)?,
+                };
+                ensure_id(&mut new_doc);
+                let id = new_doc.get("_id").cloned();
+                let value = if return_new {
+                    Some(new_doc.clone())
+                } else {
+                    None
+                };
+                self.insert_documents(db_name, coll_name, vec![new_doc])?;
+                return Ok((value, false, id));
+            }
+            return Err(EngineError::DatabaseNotFound(db_name.to_string()));
+        };
+        let mem_cur_db = if self.mem_limit_db > 0 {
+            self.estimate_db_bytes(db_name)
+        } else {
+            0
+        };
+        let mem_cur_rt = if self.mem_limit_runtime > 0 {
+            self.estimate_runtime_bytes()
+        } else {
+            0
+        };
+        let mut db = handle.write();
+        let Some(old_coll) = db.get_collection(coll_name) else {
+            drop(db);
+            if upsert && !remove {
+                let mut new_doc = match pipeline {
+                    Some(stages) => {
+                        let mut base = upsert_base_document(filter);
+                        apply_update_pipeline(&mut base, stages)
+                            .map_err(EngineError::InvalidQuery)?;
+                        base
+                    }
+                    None => upsert_document(filter, update.unwrap_or(&Document::new()))
+                        .map_err(EngineError::InvalidQuery)?,
+                };
+                ensure_id(&mut new_doc);
+                let id = new_doc.get("_id").cloned();
+                let value = if return_new {
+                    Some(new_doc.clone())
+                } else {
+                    None
+                };
+                self.insert_documents(db_name, coll_name, vec![new_doc])?;
+                return Ok((value, false, id));
+            }
+            return Err(EngineError::CollectionNotFound(
+                db_name.to_string(),
+                coll_name.to_string(),
+            ));
+        };
+        let candidates: Vec<Document> = {
+            let coll = collation.map(|c| c.as_ref());
+            // One collation normalization for the whole scan; the positional
+            // `$` resolution below keeps the caller's original filter.
+            let normalized;
+            let match_filter = match (filter, coll) {
+                (_, Some(_)) => {
+                    normalized = crate::collection::collated_filter_form(filter);
+                    &normalized
+                }
+                _ => filter,
+            };
+            old_coll
+                .values()
+                .filter(|d| filter_matches(d, match_filter, coll))
+                .cloned()
+                .collect()
+        };
+        // `{$natural: 1|-1}` orders by the insertion sequence, resolved
+        // through the state's sequence map, like every find path.
+        let natural = match sort {
+            Some(s) if s.len() == 1 && s.contains_key("$natural") => Some(
+                crate::collection::natural_dir_is_negative(s.get("$natural")),
+            ),
+            _ => None,
+        };
+        let candidates = match natural {
+            Some(desc) => crate::collection::natural_order(&old_coll, candidates, desc),
+            None => crate::collection::apply_sort_public(candidates, sort),
+        };
+        // findAndModify decides what to write from the documents it matched.
+        if self.read_log.is_some() {
+            let dks = candidates
+                .iter()
+                .map(|d| crate::document::id_key(d.get("_id").unwrap_or(&Bson::Null)));
+            self.record_read_ids(db_name, coll_name, dks);
+        }
+        if let Some(target) = candidates.into_iter().next() {
+            let old = target.clone();
+            let pre_bytes = old_coll.estimated_bytes();
+            // In-place mutation: every failure mode above precedes the insert
+            // and the quota check moved before it, so the statement is still
+            // atomic without a clone-and-swap. `old_coll` drops first so the
+            // mutation happens on a uniquely-owned state (no copy-on-write).
+            drop(old_coll);
+            let new_state = db.collection_mut(coll_name).expect("collection exists");
+            self.attach_log(new_state, db_name, coll_name);
+            let id = old.get("_id").cloned().unwrap_or(Bson::Null);
+            let old_stored = std::sync::Arc::new(
+                crate::raw::StoredDoc::from_document(old.clone())
+                    .ok_or(EngineError::DocTooLargeUpdate)?,
+            );
+            let mut value = Some(old.clone());
+            if remove {
+                new_state.remove(&id);
+                let images = new_state.options.change_stream_pre_and_post_images;
+                let _ = self.watch.push(
+                    "delete",
+                    &std::sync::Arc::<str>::from(format!("{}.{}", db_name, coll_name)),
+                    Some(std::sync::Arc::<str>::from(new_state.uuid.as_str())),
+                    None,
+                    crate::watch::DocumentKey::Id(id),
+                    None,
+                    if images { Some(old_stored) } else { None },
+                    None,
+                );
+            } else if update.is_some() || pipeline.is_some() {
+                let mut updated = old.clone();
+                match pipeline {
+                    Some(stages) => {
+                        apply_update_pipeline(&mut updated, stages)
+                            .map_err(EngineError::InvalidQuery)?;
+                    }
+                    None => {
+                        let update = update.expect("update present when no pipeline");
+                        let is_replacement = !update.keys().any(|k| k.starts_with('$'));
+                        if is_replacement {
+                            if let Some(new_id) = update.get("_id") {
+                                if !crate::document::bson_equal(new_id, &id) {
+                                    return Err(EngineError::ImmutableId);
+                                }
+                            }
+                            updated = update.clone();
+                            updated.insert("_id", id.clone());
+                        } else {
+                            let matched_idx = if update_uses_positional(update) {
+                                crate::document::first_matched_indices(&old, filter)
+                            } else {
+                                std::collections::HashMap::new()
+                            };
+                            apply_update_doc(&mut updated, update, &matched_idx, array_filters)
+                                .map_err(EngineError::InvalidQuery)?;
+                        }
+                    }
+                }
+                ensure_doc_size_as(&updated, |_| EngineError::DocTooLargeUpdate)?;
+                // The statement is atomic: check the quota growth before the
+                // mutation lands (mongod frees nothing on the write path).
+                self.check_memory_growth(
+                    db_name,
+                    pre_bytes,
+                    pre_bytes as i64 as usize
+                        + (crate::collection::doc_bytes(&updated) as i64
+                            - crate::collection::doc_bytes(&old) as i64)
+                            .max(0) as usize,
+                    mem_cur_db,
+                    mem_cur_rt,
+                )?;
+                Self::check_write_doc(&new_state, &old, &updated, true, 0, false)?;
+                Self::check_unique(&new_state, db_name, coll_name, &updated, Some(&id))?;
+                let post = std::sync::Arc::new(
+                    crate::raw::StoredDoc::from_document(updated.clone())
+                        .ok_or(EngineError::DocTooLargeUpdate)?,
+                );
+                new_state.insert(id.clone(), updated.clone());
+                self.emit_update(
+                    db_name,
+                    coll_name,
+                    &old_stored,
+                    &post,
+                    new_state.options.change_stream_pre_and_post_images,
+                    &new_state.uuid,
+                );
+                if return_new {
+                    value = Some(updated);
+                }
+            }
+            return Ok((value, true, None));
+        }
+        drop(db);
+        if upsert && !remove {
+            let mut new_doc = match pipeline {
+                Some(stages) => {
+                    let mut base = upsert_base_document(filter);
+                    apply_update_pipeline(&mut base, stages).map_err(EngineError::InvalidQuery)?;
+                    base
+                }
+                None => upsert_document(filter, update.unwrap_or(&Document::new()))
+                    .map_err(EngineError::InvalidQuery)?,
+            };
+            ensure_id(&mut new_doc);
+            let id = new_doc.get("_id").cloned();
+            let value = if return_new {
+                Some(new_doc.clone())
+            } else {
+                None
+            };
+            self.insert_documents(db_name, coll_name, vec![new_doc])?;
+            return Ok((value, false, id));
+        }
+        Ok((None, false, None))
+    }
+
+    /// The `create` event mongod publishes when a write implicitly creates a
+    /// collection (`showExpandedEvents` streams only).
+    pub(super) fn push_implicit_create(&self, db_name: &str, coll_name: &str, uuid: &str) {
+        self.watch.push_expanded(
+            "create",
+            &std::sync::Arc::<str>::from(format!("{}.{}", db_name, coll_name)),
+            Some(std::sync::Arc::<str>::from(uuid)),
+            Some(doc! {
+                "idIndex": { "v": 2_i32, "key": { "_id": 1_i32 }, "name": "_id_" }
+            }),
+            None,
+            Some("collection".to_string()),
+        );
+    }
+
+    /// Emit an `update` change event.
+    ///
+    /// The writer records the change and nothing else: the document key
+    /// comes off the record's own bytes, and the images ride the event as
+    /// the Arcs the store holds. mongod's writer does the same, the
+    /// change description (the dotted-path diff) is built by the change
+    /// stream, when a reader asks for one, not by the write.
+    fn emit_update(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        before: &std::sync::Arc<crate::raw::StoredDoc>,
+        after: &std::sync::Arc<crate::raw::StoredDoc>,
+        images: bool,
+        collection_uuid: &str,
+    ) {
+        // Pre/post images ride the event when the collection records them,
+        // the very Arcs the store holds, so an image costs a refcount.
+        let (pre, post) = if images {
+            (
+                Some(std::sync::Arc::clone(before)),
+                Some(std::sync::Arc::clone(after)),
+            )
+        } else {
+            (None, None)
+        };
+        // The key is read off the record's bytes: the `_id` is where the
+        // record already keeps it.
+        let key = crate::watch::DocumentKey::Id(
+            after
+                .id_element()
+                .and_then(|e| e.to_bson())
+                .unwrap_or(Bson::Null),
+        );
+        // `full_document` stays unset here: the change-stream delivery layer
+        // decides per the stream's fullDocument mode (mongod's default update
+        // event carries no fullDocument).
+        let _ = self.watch.push(
+            "update",
+            &std::sync::Arc::<str>::from(format!("{}.{}", db_name, coll_name)),
+            Some(std::sync::Arc::<str>::from(collection_uuid)),
+            None,
+            key,
+            Some((std::sync::Arc::clone(before), std::sync::Arc::clone(after))),
+            pre,
+            post,
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // The replay
+    //
+    // The recovery puts the store back from the log. The record id is the
+    // one the log holds, so the restored collection IS the collection,
+    // the same records, in the same order, under the same ids.
+    //
+    // Nothing is logged here: the log is what is being replayed, and a
+    // replay that wrote to the log would double every record.
+    // ---------------------------------------------------------------------
+}

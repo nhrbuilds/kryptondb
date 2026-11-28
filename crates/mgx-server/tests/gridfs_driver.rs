@@ -1,8 +1,8 @@
 //! GridFS through the OFFICIAL Rust driver (2.8.2) over TCP. Every expected
 //! shape here was produced by running the same operations against a live
-//! mongod 8.3.9 (probe 17): the driver owns the whole protocol — it creates
+//! mongod 8.3.9 (probe 17): the driver owns the whole protocol, it creates
 //! `fs.files`/`fs.chunks` itself, lazily, at first upload, with non-unique
-//! indexes — so the server must just be mongod-shaped for plain collections.
+//! indexes, so the server must just be mongod-shaped for plain collections.
 
 use bson::{doc, Bson};
 use futures::io::Cursor;
@@ -241,7 +241,7 @@ async fn revisions_ride_sort_and_skip() {
     assert!(none.is_none());
 }
 
-// Missing name/id downloads are the driver's client-side FileNotFound — the
+// Missing name/id downloads are the driver's client-side FileNotFound, the
 // server answered the underlying finds with nothing.
 #[tokio::test]
 async fn missing_file_downloads_error() {

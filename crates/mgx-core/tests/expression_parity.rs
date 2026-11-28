@@ -344,7 +344,7 @@ fn conversion_operators() {
 #[test]
 fn date_operators_utc() {
     let d = doc! {};
-    // 2026-03-15T10:20:30.456Z — a Sunday.
+    // 2026-03-15T10:20:30.456Z, a Sunday.
     let date =
         Bson::DateTime(bson::DateTime::parse_rfc3339_str("2026-03-15T10:20:30.456Z").unwrap());
     let parts = doc! { "date": date.clone() };
@@ -598,7 +598,7 @@ fn zip_and_n_selectors() {
 #[test]
 fn remove_marker_and_unknown_ops() {
     let d = doc! { "x": 1 };
-    // $$REMOVE is stripped from document literals — the field disappears.
+    // $$REMOVE is stripped from document literals, the field disappears.
     assert_eq!(
         ev(
             &d,
@@ -899,7 +899,7 @@ fn round_family_matches_mongod() {
         .contains("$round only supports numeric types, not string"));
 
     // $floor/$ceil take no place argument and run plain f64 math on
-    // doubles — floor of 1e300 is 1e300, not NaN.
+    // doubles, floor of 1e300 is 1e300, not NaN.
     assert_eq!(ev(&d, doc! { "$floor": 2.5 }), Bson::Double(2.0));
     assert_eq!(
         ev(&d, doc! { "$floor": doc! { "$literal": 7 } }),

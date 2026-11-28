@@ -4,8 +4,8 @@
 //! written. The store comes back exactly as it was: the same records, at
 //! the same record ids, in the same order.
 //!
-//! The replay restores the DOCUMENTS. The catalog — a collection's
-//! existence, its options, its index definitions — is carried by the
+//! The replay restores the DOCUMENTS. The catalog, a collection's
+//! existence, its options, its index definitions, is carried by the
 //! checkpoint, which is a separate mechanism; a log alone restores the
 //! documents of the collections it names.
 
@@ -31,7 +31,7 @@ pub struct Recovery {
     pub checkpoints: usize,
     /// The catalogs that were restored.
     pub catalogs: usize,
-    /// The logs that had a torn tail — a crash during a write. Their
+    /// The logs that had a torn tail, a crash during a write. Their
     /// whole records before the tear survived.
     pub torn: usize,
 }
@@ -54,7 +54,7 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
     let mut report = Recovery::default();
     // The catalogs are collected here and applied at the END: an index's
     // ENTRIES are built from the documents, so a catalog applied before
-    // the documents would build empty indexes — and a query riding an
+    // the documents would build empty indexes, and a query riding an
     // empty index answers wrongly.
     let mut catalogs: HashMap<(String, String), bson::Document> = HashMap::new();
     for db in crate::log::FileLog::databases(root)? {
@@ -126,7 +126,7 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
     }
     // The catalogs: a collection's uuid, its options and its index
     // definitions. They come LAST, because the indexes are BUILT from
-    // the documents — a catalog applied before the documents would build
+    // the documents, a catalog applied before the documents would build
     // empty indexes.
     for db in crate::log::FileLog::databases(root)? {
         for (name, meta) in self::catalogs(root, &db)? {
@@ -147,7 +147,7 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
 
 /// Replay one log into the engine.
 ///
-/// `limit` stops the replay at a byte offset — the fork's base needs the
+/// `limit` stops the replay at a byte offset, the fork's base needs the
 /// parent's log only up to the moment of the fork, and the parent's later
 /// writes are not the fork's.
 #[allow(clippy::too_many_arguments)]
@@ -165,7 +165,7 @@ fn replay_log(
     }
     // The collection names: the ids the records use are named by the
     // records that came before them. The name is read out of the log's
-    // own bytes — no copy of the document, one string per collection.
+    // own bytes, no copy of the document, one string per collection.
     let mut names: HashMap<u32, String> = HashMap::new();
     for (start, end) in recovered.ranges() {
         let payload = &recovered.bytes()[*start..*end];
@@ -174,7 +174,7 @@ fn replay_log(
         }
     }
     // The pending batch of inserts: a run of inserts for one collection
-    // goes in as a batch — one lock for the whole run.
+    // goes in as a batch, one lock for the whole run.
     //
     // The batch BORROWS the log's bytes: a record's document is a slice
     // of the file, and the copy happens once, where it reaches the

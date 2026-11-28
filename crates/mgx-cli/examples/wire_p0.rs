@@ -1,4 +1,4 @@
-//! P0 wire attribution: same driver, same machine — retryable-write ops
+//! P0 wire attribution: same driver, same machine, retryable-write ops
 //! (`insert_one`/`update_one`/`delete_one`, which carry lsid+txnNumber) vs
 //! plain `run_command` equivalents (no lsid) against mgx. If the retryable
 //! path is the wire gap, run_command lands near the router-in-process numbers.

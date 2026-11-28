@@ -511,7 +511,7 @@ pub fn handle_server_status(engine: &Engine, runtime_bytes: usize) -> Document {
     }
 }
 
-/// `connectionStatus` — mongod's reply names the auth info block, and
+/// `connectionStatus`, mongod's reply names the auth info block, and
 /// clients (Compass among them) destructure `authInfo.authenticatedUsers`
 /// straight out of it. mgx has no users, so the lists are empty; the shape is
 /// what matters. Probed on mongod 8.3.9.
@@ -531,7 +531,7 @@ pub fn handle_connection_status(body: &Document) -> Document {
     }
 }
 
-/// `getParameter` — mgx answers the parameters it can speak truthfully about.
+/// `getParameter`, mgx answers the parameters it can speak truthfully about.
 /// A driver reading `featureCompatibilityVersion` destructures it without a
 /// guard, so an answer that omits the field breaks the connect (probed on
 /// mongod 8.3.9: `{"featureCompatibilityVersion":{"version":"8.3"},"ok":1}`).

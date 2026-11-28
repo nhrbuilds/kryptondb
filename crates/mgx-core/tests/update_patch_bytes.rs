@@ -1,4 +1,4 @@
-//! The update patches the record in place — mongod's mutable BSON: the
+//! The update patches the record in place, mongod's mutable BSON: the
 //! record's bytes are copied and only the element that changed is
 //! re-encoded.
 //!
@@ -82,7 +82,7 @@ fn random_update(rng: &mut Lcg, doc: &Document) -> Document {
                 "$set" => random_bson(rng),
                 "$unset" => Bson::Int32(1),
                 _ => {
-                    // An `$inc` is only meaningful on a number — the parsed
+                    // An `$inc` is only meaningful on a number, the parsed
                     // path raises otherwise, and the patch stands down.
                     Bson::Int32(rng.below(7) as i32 - 3)
                 }
@@ -136,7 +136,7 @@ fn the_patched_record_is_the_parsed_record() {
     }
 }
 
-/// The patched record keeps the fields it did not touch — byte for byte.
+/// The patched record keeps the fields it did not touch, byte for byte.
 #[test]
 fn the_patched_record_keeps_the_untouched_fields() {
     let engine = Engine::new();

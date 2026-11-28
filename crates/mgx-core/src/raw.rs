@@ -1,8 +1,8 @@
-//! A byte-level view of a stored document — mgx's `BSONObj`.
+//! A byte-level view of a stored document, mgx's `BSONObj`.
 //!
 //! mongod's record store keeps each document as its wire bytes, and
-//! everything downstream — the matcher, the index key extraction, the
-//! aggregation field accessors, the reply encoder — reads those bytes
+//! everything downstream, the matcher, the index key extraction, the
+//! aggregation field accessors, the reply encoder, reads those bytes
 //! directly: a `BSONObj` is a view over a buffer and a `BSONElement` is a
 //! (type, name, byte range) triple. No document is ever materialized into an
 //! object graph just to read one field out of it.
@@ -12,7 +12,7 @@
 //! [`validate_document`] is the authority on whether a byte buffer is a
 //! document the store may keep. The materializer (`decode_document`, and
 //! serde behind it for the deprecated type family) stays in [`crate::decode`]
-//! for the consumers that still want a `Document` — the two agree on every
+//! for the consumers that still want a `Document`, the two agree on every
 //! acceptance question, pinned by `tests/raw_equiv.rs`.
 
 use crate::decode::{
@@ -22,21 +22,21 @@ use crate::decode::{
 use bson::{oid::ObjectId, Bson, DateTime, Document};
 
 /// The stored form of a record: exactly the bytes a client would receive for
-/// it — mongod keeps the document's own representation in the record store
+/// it, mongod keeps the document's own representation in the record store
 /// and hands slices of it back. Field order, scalar forms, and size are the
 /// sender's, not a re-encoding's.
 #[derive(Clone, Debug)]
 pub struct StoredDoc {
     bytes: Vec<u8>,
     /// The parsed form, built the first time a consumer asks for it and
-    /// shared by every later read — a record that is never parsed costs
+    /// shared by every later read, a record that is never parsed costs
     /// only its bytes, and one that is parsed repeatedly costs it once
     /// (mongod keeps only bytes; the cache is the bridge while consumers
     /// migrate to the byte views).
     ///
     /// The parse is behind a POINTER: a `Document` is 88 bytes, and a
-    /// record that is never parsed — a recovery's records, a scan's
-    /// records — paid those 88 bytes anyway. The pointer makes the record
+    /// record that is never parsed, a recovery's records, a scan's
+    /// records, paid those 88 bytes anyway. The pointer makes the record
     /// 40 bytes instead of 120, so a collection's records take a third of
     /// the memory they did and the store's nodes copy a third of the
     /// bytes.
@@ -45,7 +45,7 @@ pub struct StoredDoc {
 
 impl StoredDoc {
     /// Encode a parsed document into its stored form, with the parsed view
-    /// already cached (the caller already owns it — keeping it is free).
+    /// already cached (the caller already owns it, keeping it is free).
     /// `None` when the document cannot be serialized (over the i32 length
     /// window), the same condition `bson::to_vec` fails on.
     pub fn from_document(doc: Document) -> Option<Self> {
@@ -64,13 +64,13 @@ impl StoredDoc {
         })
     }
 
-    /// Adopt bytes this crate's own log wrote down — a record the
+    /// Adopt bytes this crate's own log wrote down, a record the
     /// durable mode is replaying.
     ///
     /// The bytes are NOT validated: they were validated when they were
     /// written, and the log's own CRC says they arrived intact. The
     /// validation is a full walk of every document, and a recovery pays
-    /// it once per document — for nothing.
+    /// it once per document, for nothing.
     pub fn from_trusted_bytes(bytes: Vec<u8>) -> Self {
         Self {
             bytes,
@@ -78,10 +78,10 @@ impl StoredDoc {
         }
     }
 
-    /// Adopt bytes this crate's byte lane built — a patched record: a
+    /// Adopt bytes this crate's byte lane built, a patched record: a
     /// copy of a stored record with one element rewritten. Its shape is
     /// the stored record's shape, and the write checks read the bytes
-    /// themselves, so the parse stays lazy — it is built when a reader
+    /// themselves, so the parse stays lazy, it is built when a reader
     /// asks for it. Only the record's frame is checked here.
     pub fn from_patched_bytes(bytes: Vec<u8>) -> Option<Self> {
         let len = i32::from_le_bytes(*bytes.first_chunk::<4>()?) as usize;
@@ -94,7 +94,7 @@ impl StoredDoc {
         })
     }
 
-    /// Adopt bytes whose authoritative parse ALREADY succeeded — the wire's
+    /// Adopt bytes whose authoritative parse ALREADY succeeded, the wire's
     /// fallback path, where serde accepts structures the fast validator's
     /// own parse ceiling refuses (a legal depth between the parse limit and
     /// the scan limit; the deprecated type family). The bytes stay exactly
@@ -108,7 +108,7 @@ impl StoredDoc {
         }
     }
 
-    /// The parsed form — built once from the stored bytes, then shared.
+    /// The parsed form, built once from the stored bytes, then shared.
     /// A validated stored document always parses (the `raw_equiv` contract
     /// pins that); if a bug ever breaks the contract, the parse answer for
     /// this record is an empty document rather than a panic in the record
@@ -125,7 +125,7 @@ impl StoredDoc {
         parsed
     }
 
-    /// The stored bytes. Their length is the record's exact size — the
+    /// The stored bytes. Their length is the record's exact size, the
     /// accounting `total_bytes` used to pay a full tree walk for.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
@@ -159,7 +159,7 @@ impl StoredDoc {
     }
 }
 
-/// One stored element: a type byte, its name, and the value's byte range —
+/// One stored element: a type byte, its name, and the value's byte range,
 /// the payload exactly as it sits in the record (for a document or array,
 /// starting at its i32 length prefix). Every accessor is allocation-free;
 /// [`Element::to_bson`] is the one way to get an owned value back.
@@ -168,7 +168,7 @@ pub struct Element<'a> {
     name: &'a str,
     ty: u8,
     value: &'a [u8],
-    /// Where the element starts in the record — its type byte. The element's
+    /// Where the element starts in the record, its type byte. The element's
     /// whole length follows from the name and the value, so an element can
     /// be rewritten in place (mongod's mutable BSON rewrites the one
     /// element that changed and copies the rest of the record verbatim).
@@ -220,7 +220,7 @@ impl<'a> Element<'a> {
         string_payload(self.value)
     }
 
-    /// The element as an owned value — the boundary to the parsed world.
+    /// The element as an owned value, the boundary to the parsed world.
     /// Scalars are stack values; strings, binaries and containers allocate.
     pub fn to_bson(self) -> Option<Bson> {
         match self.ty {
@@ -232,7 +232,7 @@ impl<'a> Element<'a> {
             0x04 => Some(Bson::Array(decode_array(self.value, &mut 0, 0).ok()?)),
             0x05 => {
                 // i32 length + subtype + bytes; the old subtype embeds its
-                // own length inside the payload — strip it, like serde does.
+                // own length inside the payload, strip it, like serde does.
                 let len = i32::from_le_bytes(*self.value.first_chunk::<4>()?) as usize;
                 let subtype = *self.value.get(4)?;
                 let mut bytes = self.value.get(5..5 + len)?.to_vec();
@@ -319,7 +319,7 @@ fn read_regex(value: &[u8]) -> Option<bson::Regex> {
 }
 
 /// Materialize a stored document through the fast decoder, with serde
-/// behind it for the deprecated type family — the same agreement the wire
+/// behind it for the deprecated type family, the same agreement the wire
 /// path offers (`decode_document`, then `bson::from_slice`).
 pub fn materialize_document(bytes: &[u8]) -> Option<Document> {
     match decode_document(bytes) {
@@ -328,7 +328,7 @@ pub fn materialize_document(bytes: &[u8]) -> Option<Document> {
     }
 }
 
-/// Iterate the elements of a stored document (or array — same layout).
+/// Iterate the elements of a stored document (or array, same layout).
 pub struct RawIter<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -391,8 +391,8 @@ fn element_value<'a>(bytes: &'a [u8], pos: &mut usize, ty: u8) -> Option<&'a [u8
         0x02 | 0x0D | 0x0E | 0x0C => {
             // string / code / symbol / dbpointer-namespace: i32 len + bytes
             // + NUL. The dbpointer namespace is a length-prefixed string
-            // here on purpose: serde — the only reader of the deprecated
-            // family — reads it that way, and the validator must accept
+            // here on purpose: serde, the only reader of the deprecated
+            // family, reads it that way, and the validator must accept
             // exactly what the store can materialize.
             let n = read_i32(bytes, pos).ok()? as usize;
             read_slice(bytes, pos, n).ok()?;
@@ -524,7 +524,7 @@ fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result
         }
         0x0C => {
             // dbpointer: the namespace is a length-prefixed string (the
-            // shape serde reads — see `element_value`) + 12 id bytes.
+            // shape serde reads, see `element_value`) + 12 id bytes.
             let len = read_i32(bytes, pos)? as usize;
             if len < 1 {
                 return Err(DecodeError::Malformed("string length"));
@@ -567,7 +567,7 @@ fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result
     Ok(())
 }
 
-/// The deepest container nesting of a stored document — the same number
+/// The deepest container nesting of a stored document, the same number
 /// [`crate::document::bson_depth_doc`] reports for the parsed form (mongod
 /// counts container levels; scalars sit at their container's depth). The
 /// insert path reads this off the bytes rather than parsing the record to
@@ -755,7 +755,7 @@ pub fn max_depth(bytes: &[u8]) -> usize {
 }
 
 /// The dotted path of the deepest container chain that nests deeper than
-/// `limit`, read straight off the bytes — the raw twin of
+/// `limit`, read straight off the bytes, the raw twin of
 /// [`crate::document::bson_depth_violation`] (same counting, same last-deepest
 /// tie-break, the leaf's name in the path), without materializing the record:
 /// mongod names the violating element from its own byte walk, never by
@@ -981,7 +981,7 @@ pub fn depth_violation_raw(bytes: &[u8], limit: usize) -> Option<String> {
     }
 }
 
-/// The stored form of a document with `_id` PREPENDED — mongod's insert
+/// The stored form of a document with `_id` PREPENDED, mongod's insert
 /// order (probed: `{b, _id, a}` is stored as `[_id, b, a]`). The element is
 /// lifted out of a one-field encoding of the id (the encoder refuses bare
 /// values) and spliced in byte-wise; nothing parses the document.
@@ -989,7 +989,7 @@ pub fn prepend_id(bytes: &[u8], id: &Bson) -> Option<Vec<u8>> {
     let mut wrapped = Document::new();
     wrapped.insert("v", id.clone());
     let encoded = bson::to_vec(&wrapped).ok()?;
-    // [i32 len][type]["v" NUL][payload][NUL] — the element payload sits
+    // [i32 len][type]["v" NUL][payload][NUL], the element payload sits
     // between the name and the trailing terminator.
     if encoded.len() < 8 || encoded[5] != b'v' {
         return None;
@@ -1008,17 +1008,17 @@ pub fn prepend_id(bytes: &[u8], id: &Bson) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// One element's bytes — its type byte, its name and its value — the way
+/// One element's bytes, its type byte, its name and its value, the way
 /// it sits in a record.
 ///
 /// The value is encoded by wrapping it in a one-field document and lifting
-/// the payload out of it (the encoder refuses a bare value) — the same
+/// the payload out of it (the encoder refuses a bare value), the same
 /// trick [`prepend_id`] uses.
 pub fn encode_element(name: &str, value: &Bson) -> Option<Vec<u8>> {
     let mut wrapped = Document::new();
     wrapped.insert("v", value.clone());
     let encoded = bson::to_vec(&wrapped).ok()?;
-    // [i32 len][type]["v" NUL][payload][NUL] — the payload sits between the
+    // [i32 len][type]["v" NUL][payload][NUL], the payload sits between the
     // name and the trailing terminator.
     if encoded.len() < 8 || encoded[5] != b'v' {
         return None;
@@ -1042,7 +1042,7 @@ fn element_span(el: Element<'_>) -> (usize, usize) {
 
 /// The one top-level element with this name, and where it sits. `None` when
 /// the record has no such field; `None` as well when it has the field more
-/// than once — a record with a duplicate field has no single place to
+/// than once, a record with a duplicate field has no single place to
 /// rewrite, and the parsed path collapses it.
 fn top_level_span(doc: &[u8], name: &str) -> Option<Option<(usize, usize)>> {
     let mut found: Option<(usize, usize)> = None;
@@ -1059,7 +1059,7 @@ fn top_level_span(doc: &[u8], name: &str) -> Option<Option<(usize, usize)>> {
 
 /// Rewrite a top-level field's value in a stored record.
 ///
-/// The record's bytes are copied and only the field's bytes change — the
+/// The record's bytes are copied and only the field's bytes change, the
 /// rest of the record is copied verbatim, the way mongod's mutable BSON
 /// copies the record and rewrites the one element that changed. A field
 /// that is not in the record is APPENDED at the end, in the order a
@@ -1090,7 +1090,7 @@ pub fn patch_top_level(doc: &[u8], name: &str, element: &[u8]) -> Option<Vec<u8>
     Some(out)
 }
 
-/// Remove a top-level field from a stored record — mongod's `$unset`.
+/// Remove a top-level field from a stored record, mongod's `$unset`.
 ///
 /// `None` when the record holds the field more than once.
 pub fn remove_top_level(doc: &[u8], name: &str) -> Option<Vec<u8>> {
@@ -1122,7 +1122,7 @@ pub fn find_element<'a>(doc: &'a [u8], name: &str) -> Option<Element<'a>> {
 ///
 /// mongod's scan decodes a record into slots once and every stage reads
 /// the slots; the byte view walks the elements once for all the fields
-/// the statement names. `out[i]` is the FIRST match for `names[i]` — a
+/// the statement names. `out[i]` is the FIRST match for `names[i]`, a
 /// stored record never repeats a field (an insert collapses a duplicate
 /// in place, the parsed way), so for a stored record this is the answer
 /// [`find_element`] gives too, and it lets the walk stop as soon as every
@@ -1151,7 +1151,7 @@ pub fn find_elements_into<'a>(doc: &'a [u8], names: &[&str], out: &mut Vec<Optio
     }
 }
 
-/// A composed reply body's `cursor.id` — the field the connection's exhaust
+/// A composed reply body's `cursor.id`, the field the connection's exhaust
 /// loop reads to decide whether another `getMore` is due. Reading it off the
 /// composed bytes (a two-level element scan) keeps a byte-composed reply
 /// opaque to the encoder but transparent to the one reader it has.
@@ -1190,9 +1190,9 @@ pub fn get_path_values_raw<'a>(doc: &'a [u8], path: &str) -> Vec<Element<'a>> {
                 }
                 0x04 => {
                     let arr = el.raw_value();
-                    // A numeric segment indexes the array — the element keys
+                    // A numeric segment indexes the array, the element keys
                     // ARE their indexes, so the name comparison is the
-                    // parsed world's `items.get(idx)` — and a field-name
+                    // parsed world's `items.get(idx)`, and a field-name
                     // segment descends into every document element.
                     for item in RawIter::new(arr) {
                         if item.name.as_bytes() == part.as_bytes() {
@@ -1216,7 +1216,7 @@ pub fn get_path_values_raw<'a>(doc: &'a [u8], path: &str) -> Vec<Element<'a>> {
     frontier
 }
 
-/// The canonical `_id` key of a stored document — the same bytes
+/// The canonical `_id` key of a stored document, the same bytes
 /// [`crate::document::id_key`] builds for the parsed document's `_id`, read
 /// without materializing the record. `None` when the record has no `_id`.
 pub fn id_key_of_stored(doc: &[u8]) -> Option<Vec<u8>> {
@@ -1224,7 +1224,7 @@ pub fn id_key_of_stored(doc: &[u8]) -> Option<Vec<u8>> {
     Some(crate::document::encoded_key(&el.to_bson()?))
 }
 
-/// The canonical index key of one stored element — the same bytes
+/// The canonical index key of one stored element, the same bytes
 /// [`crate::document::encoded_key`] builds for the parsed value.
 pub fn encoded_key_of_element(el: &Element<'_>) -> Option<Vec<u8>> {
     Some(crate::document::encoded_key(&el.to_bson()?))
@@ -1315,7 +1315,7 @@ mod tests {
     #[test]
     fn depth_ceiling_matches_the_decoder() {
         // A document nested exactly at the ceiling parses; one level deeper
-        // is refused — by both the validator and the materializer.
+        // is refused, by both the validator and the materializer.
         let nest = |levels: usize| {
             let mut cur = doc! { "leaf": 1 };
             for _ in 0..levels {
@@ -1455,7 +1455,7 @@ mod tests {
 
     #[test]
     fn a_record_with_a_duplicate_field_is_not_patched() {
-        // A duplicate field has no single place to rewrite — the parsed
+        // A duplicate field has no single place to rewrite, the parsed
         // path collapses it, so the byte lane stands down.
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&0u32.to_le_bytes());
@@ -1492,7 +1492,7 @@ mod tests {
             let mut wrapped = Document::new();
             wrapped.insert("v", value.clone());
             let encoded = bson::to_vec(&wrapped).expect("encode");
-            // [i32 len][type]["v" NUL][payload][NUL] — the element sits
+            // [i32 len][type]["v" NUL][payload][NUL], the element sits
             // between the length prefix and the document's terminator.
             assert_eq!(element, &encoded[4..encoded.len() - 1], "{value:?}");
         }

@@ -20,7 +20,7 @@ impl Engine {
         let want_all = db_names.contains(&"*");
         // Cross-DB atomicity: take the global WRITE lock for the pin. Clone is
         // pointer work (O(1) per DB), so writers stall only for microseconds
-        // while every requested DB is pinned at one instant — MongoDB
+        // while every requested DB is pinned at one instant, MongoDB
         // snapshot/readConcern semantics without an oplog.
         let g = self.databases.write();
         for (name, handle) in g.iter() {

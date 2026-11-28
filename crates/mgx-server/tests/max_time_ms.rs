@@ -38,7 +38,7 @@ fn error_of(reply: &Document) -> (i32, String, String) {
     )
 }
 
-/// A scan past its 1 ms deadline aborts with mongod's 50 — on find,
+/// A scan past its 1 ms deadline aborts with mongod's 50, on find,
 /// aggregate, count and distinct alike.
 #[test]
 fn max_time_ms_aborts_long_operations() {
@@ -121,7 +121,7 @@ fn max_time_ms_validation_matches_mongod() {
 }
 
 /// mongod rejects a fractional `maxTimeMS` before the command runs, so the
-/// answer is the parse error and not the deadline — whatever the load.
+/// answer is the parse error and not the deadline, whatever the load.
 #[test]
 fn a_fractional_max_time_ms_is_a_parse_error_not_a_deadline() {
     let router = router_with_corpus();

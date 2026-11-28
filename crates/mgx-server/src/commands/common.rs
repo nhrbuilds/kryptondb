@@ -33,7 +33,7 @@ pub fn as_i64(v: &Bson) -> Option<i64> {
     }
 }
 
-/// The byte-composed cursor reply — mongod's output-builder mechanism: the
+/// The byte-composed cursor reply, mongod's output-builder mechanism: the
 /// batch is written as the records' own bytes, so a reply never re-encodes a
 /// document it is only carrying. The output is exactly the bytes
 /// `bson::to_vec(doc! { "cursor": { "id": id, "ns": ns, field: [...] },
@@ -41,7 +41,7 @@ pub fn as_i64(v: &Bson) -> Option<i64> {
 /// built by arithmetic instead of a serializer pass.
 ///
 /// A projection rides along: each record's projected bytes are written
-/// instead of the record's own — the projected document never becomes a
+/// instead of the record's own, the projected document never becomes a
 /// BSON tree on the way out.
 pub fn compose_cursor_batch(
     records: &[std::sync::Arc<mgx_core::raw::StoredDoc>],
@@ -130,7 +130,7 @@ pub fn compose_cursor_batch(
 /// codes (probed 8.3.9).
 pub(crate) fn filter_error_reply(errmsg: String) -> Document {
     // mongod asserts a failed query regex with 51091 and a bad option flag
-    // with 51108 — both Location* code names, not BadValue (probed 8.3.9).
+    // with 51108, both Location* code names, not BadValue (probed 8.3.9).
     let regex_code = if errmsg.starts_with("Regular expression is invalid") {
         Some((51091_i32, "Location51091"))
     } else if errmsg.starts_with(" invalid flag in regex options") {
@@ -163,7 +163,7 @@ mod cursor_compose_tests {
     }
 
     /// The composer is the serializer's twin: for every shape the two must
-    /// agree BYTE for BYTE — the drivers decode the reply, and any divergence
+    /// agree BYTE for BYTE, the drivers decode the reply, and any divergence
     /// would be a wire-visible one.
     #[test]
     fn composed_bodies_are_byte_identical_to_the_bson_encoder() {

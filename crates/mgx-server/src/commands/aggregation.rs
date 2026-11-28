@@ -149,7 +149,7 @@ fn meta_unavailable(what: &str, sort_stage: bool) -> Document {
 }
 
 /// mongod's IDL checks a `$percentile`/`$median` spec at PARSE time, so a
-/// malformed spec is a parse error with its own code — never a runtime
+/// malformed spec is a parse error with its own code, never a runtime
 /// surprise. This walks an expression tree for those operators and
 /// validates their specs.
 fn validate_percentile_specs(spec: &Bson) -> Result<(), Document> {
@@ -588,7 +588,7 @@ fn uuid_with_dashes(id: &str) -> String {
 }
 
 fn session_docs(engine: &Engine) -> Vec<Document> {
-    // SHA-256 of the empty user name, base64 — mongod's uid for an
+    // SHA-256 of the empty user name, base64, mongod's uid for an
     // unauthenticated session.
     const EMPTY_UID: &str = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
     let now = Bson::DateTime(bson::DateTime::now());
@@ -736,7 +736,7 @@ fn introspection_stage(
                 );
             }
             if wants("storageStats") {
-                // The size comes from the collection's O(1) byte counter —
+                // The size comes from the collection's O(1) byte counter,
                 // mongod reads the same number from its storage engine's
                 // cached stats. Materializing every document to measure it
                 // cost 859 ms on 500k documents (mongod: 33 ms).
@@ -1059,7 +1059,7 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
     }
     let snapshot = snapshot_for(engine, body, &db);
     // The operation's collation (the view's default is swapped in by the
-    // executor's head when the namespace is a view — mismatch is 167).
+    // executor's head when the namespace is a view, mismatch is 167).
     // It is parsed BEFORE the count fast path: a collation changes what a
     // string matches, so a count under one cannot ride the plain planner.
     let collation = match super::crud::parse_collation(body) {
@@ -1068,7 +1068,7 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
     };
     // Fast path ONLY for genuine driver `count_documents` pipelines:
     // `[{$match}? {$skip}? {$limit}? {$group: {_id: null|1, n: {$sum: 1}}} {$project}?]`
-    // and for a `$match` in front of a `$count` — a count is a count, and
+    // and for a `$match` in front of a `$count`, a count is a count, and
     // counting through the pipeline would clone every document that matches
     // to count it. So 500k-1M doc counts stay O(index) without cloning
     // every doc, while real `$group` pipelines (grouping by `$field`,
@@ -1146,7 +1146,7 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
         Ok(d) => d,
         Err(reply) => return reply,
     };
-    // Large results page through a stored cursor via getMore, like find —
+    // Large results page through a stored cursor via getMore, like find,
     // an unbounded firstBatch would break drivers and memory bounds.
     let batch_size = get_batch_size(body);
     if docs.len() > batch_size {
@@ -1167,7 +1167,7 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
 }
 
 /// Execute one pipeline. `input: None` reads the collection (snapshot-aware);
-/// `Some(docs)` runs the stages over the given documents — that is how
+/// `Some(docs)` runs the stages over the given documents, that is how
 /// sub-pipelines ($lookup, $unionWith, $facet, $graphLookup) execute.
 /// `collation` is the operation's collator (or the outermost view's default,
 /// swapped in at the head below); every string-comparing stage honors it.
@@ -1186,7 +1186,7 @@ pub fn run_pipeline(
     // through here too: validate every stage's spec before anything runs,
     // exactly like the top-level aggregate command does.
     validate_pipeline_stages(pipeline)?;
-    // A pipeline headed by $documents supplies its own input — no collection
+    // A pipeline headed by $documents supplies its own input, no collection
     // read (db-level aggregate passes an empty collection name).
     let starts_documents = pipeline
         .first()
@@ -1206,7 +1206,7 @@ pub fn run_pipeline(
             // A VIEW resolves through its definition chain; the pipeline
             // runs against the chain's source collection. The view's default
             // collation becomes the pipeline's collation, and an explicit
-            // different one is mongod's 167 — for $lookup/$unionWith/
+            // different one is mongod's 167, for $lookup/$unionWith/
             // $graphLookup foreign reads just as for the top-level aggregate.
             if let Some((source, view_pipeline)) =
                 super::views::resolve_view_chain(engine, db, coll, snapshot)?
@@ -1240,7 +1240,7 @@ pub fn run_pipeline(
             } else {
                 // mongod's streaming head: a pipeline opening with
                 // [$match]?$group over a plain collection read feeds the
-                // collection scan STRAIGHT into the hashagg — SBE streams
+                // collection scan STRAIGHT into the hashagg, SBE streams
                 // the scan; materializing every source document first cost
                 // ~1s at 500k inputs before the first accumulator ran.
                 // Only the plain live-collection path takes this (views
@@ -1275,7 +1275,7 @@ pub fn run_pipeline(
                             // document, and the group then reads the same
                             // bytes. A `$match` in front of a `$group` used
                             // to materialize every document in the
-                            // collection — the whole collection, to read one
+                            // collection, the whole collection, to read one
                             // field out of each.
                             Some(f) => {
                                 let filtered = c.documents.values().filter(move |d| {
@@ -1606,7 +1606,7 @@ pub fn run_pipeline(
                 // stages) with mongod's own codes; this arm only executes.
                 if let Bson::Document(sd) = spec {
                     // `{$meta: "geoNearDistance"}` orders by the distance
-                    // the first stage's $geoNear measured — mongod sorts the
+                    // the first stage's $geoNear measured, mongod sorts the
                     // meta descending (probed 8.3.9). The distances already
                     // sit on the documents in $geoNear's distanceField.
                     let mut sort_spec = sd.clone();
@@ -1640,7 +1640,7 @@ pub fn run_pipeline(
                     }
                     // The per-operation budget: a full sort materializes its
                     // input; mgx never spills, so an over-budget sort fails
-                    // with the sorter's 292 (mongod 8.3 spills instead — the
+                    // with the sorter's 292 (mongod 8.3 spills instead, the
                     // designed difference, see stage_memory).
                     let budget = crate::stage_memory::limit();
                     if budget > 0 {
@@ -2299,7 +2299,7 @@ pub fn run_pipeline(
             }
             "$hint" => {
                 // Plan hint: validated against the collection's indexes, then
-                // a no-op — a single-node in-memory engine has no planner
+                // a no-op, a single-node in-memory engine has no planner
                 // knobs for it to turn beyond validation.
                 let ok = match spec {
                     Bson::String(name) => engine
@@ -2334,7 +2334,7 @@ pub fn run_pipeline(
     Ok(docs)
 }
 
-/// Reject $out/$merge inside sub-pipelines ($lookup, $unionWith, $facet) —
+/// Reject $out/$merge inside sub-pipelines ($lookup, $unionWith, $facet),
 /// MongoDB forbids writes from nested pipelines.
 fn reject_writes_in_subpipeline(sub: &[Document], stage: &str) -> Result<(), Document> {
     for st in sub {
@@ -2702,7 +2702,7 @@ fn unset_value_bson(value: &mut Bson, parts: &[&str]) {
 }
 
 /// Write `val` at `path` (dotted) on `doc`, creating intermediate documents
-/// and arrays (numeric segments) as needed — used for `$lookup as` paths.
+/// and arrays (numeric segments) as needed, used for `$lookup as` paths.
 fn set_at_path(doc: &mut Document, path: &str, val: Bson) {
     let parts: Vec<&str> = path.split('.').collect();
     if parts.is_empty() {
@@ -2753,7 +2753,7 @@ fn set_bson_at_path(target: &mut Bson, parts: &[&str], val: Bson) {
     }
 }
 
-/// Every value a path resolves to, with final arrays expanded per element —
+/// Every value a path resolves to, with final arrays expanded per element,
 /// the value set an equality $lookup matches against. The values are
 /// written into a buffer the caller reuses: a join walks one document per
 /// side, and a fresh vector per document is an allocation per document for
@@ -3108,7 +3108,7 @@ fn out_write(
     }
     // $out onto a TIME-SERIES target is legal in mongod 8.3 (probed 14b):
     // the measurements replace the target's data, keeping it time-series.
-    // Drop only the bucket contents — the spec must survive the write, so
+    // Drop only the bucket contents, the spec must survive the write, so
     // the plain drop-and-recreate below never runs for a ts target.
     if engine.timeseries_options(db, coll).is_some() {
         engine.clear_timeseries_buckets(db, coll);
@@ -3691,7 +3691,7 @@ fn bucket_stage(
 }
 
 /// $bucketAuto: approximately even-count buckets over the sorted group keys
-/// (no granularity support — loud error at the stage arm). String keys sort
+/// (no granularity support, loud error at the stage arm). String keys sort
 /// under the operation's collation.
 fn bucket_auto_stage(
     docs: Vec<Document>,
@@ -3772,7 +3772,7 @@ fn bucket_auto_stage(
     }
     keyed.sort_by(|a, b| mgx_core::collection::cmp_values_collated(collation, &a.0, &b.0));
 
-    // Even splits; a boundary never splits equal keys — the earlier bucket
+    // Even splits; a boundary never splits equal keys, the earlier bucket
     // absorbs runs of identical values (MongoDB's approximate behavior).
     let mut rows: Vec<(Option<Bson>, Option<Bson>, Vec<Document>)> = Vec::new();
     let total = keyed.len();
@@ -3811,7 +3811,7 @@ fn bucket_auto_stage(
 
     // Granularity: round every boundary into the series; a boundary may
     // round up past the bucket's max, in which case mongod merges the
-    // bucket into its neighbor (documents move down — approximate).
+    // bucket into its neighbor (documents move down, approximate).
     if let Some(g) = &granularity {
         rows = apply_granularity(rows, g);
     }
@@ -3961,7 +3961,7 @@ fn round_numbers_exact(x: f64) -> Bson {
 
 // ---------------------------------------------------------------------------
 /// `WindowFunctionAvg` (window_function_avg.h): an AccumulatorSum plus a
-/// count of the numeric inputs. Empty evaluates to null — which is what
+/// count of the numeric inputs. Empty evaluates to null, which is what
 /// makes the covariance's first pair contribute nothing.
 #[derive(Default)]
 struct WfAvg {
@@ -4157,7 +4157,7 @@ fn parse_window(spec: Option<&Bson>) -> Result<WindowKind, (i32, String)> {
     let Some(Bson::Document(w)) = spec else {
         return Ok(WindowKind::Documents(None, None));
     };
-    // {documents: [lo, hi]} — offsets; "current" = 0, "unbounded" = open.
+    // {documents: [lo, hi]}, offsets; "current" = 0, "unbounded" = open.
     if let Some(Bson::Array(bounds)) = w.get("documents") {
         if bounds.len() != 2 {
             return Err((
@@ -4261,7 +4261,7 @@ fn time_unit_millis(unit: &str) -> Option<f64> {
     }
 }
 
-/// `$setWindowFields` — partitions, sorts, then computes per-document
+/// `$setWindowFields`, partitions, sorts, then computes per-document
 /// windowed values.
 fn set_window_fields_stage(
     docs: Vec<Document>,
@@ -4298,7 +4298,7 @@ fn set_window_fields_stage(
 
     // Partition: evaluate the expression per doc; missing → null key.
     // Group across the WHOLE input (like $group), preserving first-seen
-    // order — partition keys are not sorted in the input stream.
+    // order, partition keys are not sorted in the input stream.
     let mut partitions: Vec<(Bson, Vec<Document>)> = Vec::new();
     let mut part_index: HashMap<Vec<u8>, usize> = HashMap::new();
     for d in docs {
@@ -4321,7 +4321,7 @@ fn set_window_fields_stage(
 
     let mut out: Vec<Document> = Vec::new();
     // The per-operation budget: mgx never spills, so an over-budget
-    // $setWindowFields fails with mongod's own 5414201 (mongod 8.3 spills —
+    // $setWindowFields fails with mongod's own 5414201 (mongod 8.3 spills,
     // the designed difference, see stage_memory).
     let budget = crate::stage_memory::limit();
     if budget > 0 {
@@ -4932,7 +4932,7 @@ fn compute_window_field(
                 let mut hi_i = n.saturating_sub(1);
                 if let Some(lo) = lo {
                     // Ascending axis: qualifying indices below i form a
-                    // suffix — walk back to the first one that qualifies
+                    // suffix, walk back to the first one that qualifies
                     // and stop at the first miss.
                     lo_i = (0..=i)
                         .rev()
@@ -4941,7 +4941,7 @@ fn compute_window_field(
                         .unwrap_or(0);
                 }
                 if let Some(hi) = hi {
-                    // Ascending axis: qualifying indices form a prefix —
+                    // Ascending axis: qualifying indices form a prefix,
                     // take the LAST one within cur+hi.
                     hi_i = (i..n)
                         .rev()
@@ -5147,7 +5147,7 @@ fn window_accumulate(
         }
         "$covariancePop" | "$covarianceSamp" => {
             // mongod's WindowFunctionCovariance (window_function_covariance.cpp,
-            // v8.0) — a window function only, never a $group accumulator. The
+            // v8.0), a window function only, never a $group accumulator. The
             // input is ONE expression evaluating to a two-element numeric
             // array per document. The co-moment runs through RemovableAvg
             // means and a RemovableSum cXY; an empty mean evaluates to null
@@ -5226,7 +5226,7 @@ fn window_accumulate(
                     // $derivative/$integral require sortBy; the axis is the
                     // sort field's value. Re-derive from row content by
                     // scanning the sort field used in compute_window_field's
-                    // axis — here we approximate with row position deltas
+                    // axis, here we approximate with row position deltas
                     // when the caller didn't supply one.
                     None
                 })
@@ -5244,7 +5244,7 @@ fn window_accumulate(
                 }
                 return Ok(Bson::Double(acc));
             }
-            // Derivative: (last - first) / (span of index positions) —
+            // Derivative: (last - first) / (span of index positions),
             // unit spacing per row.
             let span = (hi - lo) as f64;
             if span == 0.0 {
@@ -5264,7 +5264,7 @@ fn value_or_null_bson(v: Bson) -> Bson {
     }
 }
 
-/// `$fill` — populate null/missing values by fixed value, locf, or linear
+/// `$fill`, populate null/missing values by fixed value, locf, or linear
 /// interpolation within partitions ordered by sortBy.
 fn fill_stage(docs: Vec<Document>, spec: &Document) -> Result<Vec<Document>, Document> {
     let stage_err = |e: String| -> Document {
@@ -5397,7 +5397,7 @@ fn round_num(x: f64) -> Bson {
     }
 }
 
-/// `$densify` — insert missing documents at stepped field values within the
+/// `$densify`, insert missing documents at stepped field values within the
 /// given bounds. Numeric steps, and calendar-unit steps on a date axis, are
 /// supported; bounds are `"full"` (the collection's min/max), `"partition"`
 /// (each partition's own min/max, requires partitionByFields), or an
@@ -5556,7 +5556,7 @@ fn densify_stage(docs: Vec<Document>, spec: &Document) -> Result<Vec<Document>, 
         }
     };
     // Partition by the partitionByFields tuple across the WHOLE input, in
-    // first-seen order — a key's members are not necessarily adjacent.
+    // first-seen order, a key's members are not necessarily adjacent.
     struct Partition {
         values: Vec<(String, Bson)>,
         rows: Vec<Document>,
@@ -5692,7 +5692,7 @@ fn densify_stage(docs: Vec<Document>, spec: &Document) -> Result<Vec<Document>, 
 
 /// Advance a densify date-grid point: `lo` shifted by `step × steps` of
 /// `unit`, with mongod's calendar arithmetic. `None` means the arithmetic
-/// left the representable range — treated as past the grid's end.
+/// left the representable range, treated as past the grid's end.
 fn densify_date_step(lo: f64, unit: &str, step: i64, steps: i64) -> Option<i64> {
     if steps == 0 {
         return Some(lo as i64);
@@ -5703,7 +5703,7 @@ fn densify_date_step(lo: f64, unit: &str, step: i64, steps: i64) -> Option<i64> 
     Some(shifted.timestamp_millis())
 }
 
-/// `$redact` — evaluate the expression at every level; `$$DESCEND`
+/// `$redact`, evaluate the expression at every level; `$$DESCEND`
 /// recurses, `$$PRUNE` drops the subdocument, `$$KEEP` keeps it whole.
 fn redact_stage(docs: Vec<Document>, spec: &Bson) -> Result<Vec<Document>, Document> {
     let stage_err = |e: String| -> Document {
@@ -5797,7 +5797,7 @@ struct PureCountPipeline {
     out_field: String,
     project: Option<Document>,
     /// The pipeline ends in a `$count` stage: the answer is the count
-    /// alone — mongod's `$count` writes no `_id`.
+    /// alone, mongod's `$count` writes no `_id`.
     count_stage: bool,
 }
 
@@ -5815,8 +5815,8 @@ fn count_value(n: i64) -> Bson {
 /// optional `$match`, `$skip`, `$limit`, a single `$group` with a constant `_id`
 /// (`null`, `1`, etc.) and a single `{$sum: 1}` or `{$count: {}}` accumulator,
 /// optionally followed by a pure include/exclude `$project`. The fast path must
-/// produce mongod's exact `$group` output — `[{"_id": <constant>, <field>:
-/// Int32(n)}]` with the `$project` applied on top — because a user-issued
+/// produce mongod's exact `$group` output, `[{"_id": <constant>, <field>:
+/// Int32(n)}]` with the `$project` applied on top, because a user-issued
 /// `$group {_id: null, n: {$sum: 1}}` is indistinguishable from the driver's
 /// pipeline and gets the same reply (probed 8.3.9).
 ///
@@ -5861,7 +5861,7 @@ fn detect_pure_count_pipeline(pipeline: &[Document]) -> Option<PureCountPipeline
             }
             "$count" => {
                 // mongod's `$count` writes the count under the field it
-                // names, and it answers only as the last stage — anything
+                // names, and it answers only as the last stage, anything
                 // after it runs on the counted documents, which the fast
                 // path does not produce. A name mongod rejects (empty,
                 // `$`-prefixed, dotted) goes to the pipeline, which
@@ -5956,14 +5956,14 @@ fn eval_agg_expr(doc: &Document, v: &Bson) -> Result<Bson, String> {
 /// Evaluate an accumulator argument.
 ///
 /// Accumulators skip documents whose argument is missing or non-numeric, so a
-/// missing field yields null rather than an error — but an unknown operator
+/// missing field yields null rather than an error, but an unknown operator
 /// is still an error, because it would otherwise be silently ignored.
 fn eval_accum_arg(doc: &Document, arg: &Bson) -> Result<Bson, String> {
     eval_agg_expr(doc, arg)
 }
 
 /// A `$group` expression compiled to its cheap form before the document loop
-/// — mongod's SBE compiles group keys and accumulator arguments into slot
+///, mongod's SBE compiles group keys and accumulator arguments into slot
 /// accessors the same way, so the hot path never re-walks the expression
 /// tree per document.
 #[derive(Clone, Debug)]
@@ -6003,7 +6003,7 @@ fn compile_arg(v: &Bson) -> CompiledArg {
 
 /// Where a pipeline stage reads its input document from.
 ///
-/// mongod's stages read the raw document — a view over the stored bytes —
+/// mongod's stages read the raw document, a view over the stored bytes,
 /// so a stage never materializes a document object graph to read one field
 /// out of it. mgx's group stage reads the parsed document; the byte source
 /// resolves the compiled field paths straight out of the stored bytes, and
@@ -6033,7 +6033,7 @@ impl Field<'_> {
 }
 
 impl<'a> Src<'a> {
-    /// The value of the field in `slot` — the slot the statement's one-pass
+    /// The value of the field in `slot`, the slot the statement's one-pass
     /// read filled for it. The parsed source resolves the field by name.
     fn slot(
         &self,
@@ -6051,7 +6051,7 @@ impl<'a> Src<'a> {
     }
 
     /// The document itself, for the expression shapes that need it. The byte
-    /// source materializes it here — and only here.
+    /// source materializes it here, and only here.
     fn doc(&self) -> &Document {
         match self {
             Src::Parsed(d) => d,
@@ -6130,7 +6130,7 @@ fn execute_group_stage(
 }
 
 /// The pipeline head a streaming group can consume: an optional `$match`
-/// followed by `$group`. Returns the match filter (already a filter shape —
+/// followed by `$group`. Returns the match filter (already a filter shape,
 /// `validate_pipeline_stages` ran), the group spec, and the number of head
 /// stages consumed.
 fn group_head(pipeline: &[Document]) -> Option<(Option<&Document>, &Document, usize)> {
@@ -6157,7 +6157,7 @@ fn group_head(pipeline: &[Document]) -> Option<(Option<&Document>, &Document, us
     None
 }
 
-/// [`execute_group_stage`] over a borrowed iterator — the streaming head a
+/// [`execute_group_stage`] over a borrowed iterator, the streaming head a
 /// pipeline can feed directly from a collection scan, without materializing
 /// the whole input first.
 fn execute_group_stage_from<'d>(
@@ -6204,7 +6204,7 @@ fn execute_group_stage_from<'d>(
     }
 
     // mongod's SBE hashagg: each document feeds the accumulators and is
-    // dropped — no bucket materialization. The old path cloned every input
+    // dropped, no bucket materialization. The old path cloned every input
     // document into its bucket before the first accumulator looked at it,
     // which at 500k inputs cost more than all the accumulation combined.
     // Bucket lookup stays by the order-preserving encoded key (the same
@@ -6226,7 +6226,7 @@ fn execute_group_stage_from<'d>(
     // Numeric group keys bucket by the cheap f64 window (the same prefix
     // the encoded key uses) instead of computing the 45-byte canonical
     // decimal key per document. Equal numbers share the window, so a hit is
-    // verified against the bucket's representative — different numbers that
+    // verified against the bucket's representative, different numbers that
     // share a window fall through to the full encoded-key map, which stays
     // authoritative for every non-numeric key.
     let mut by_window: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
@@ -6252,7 +6252,7 @@ fn execute_group_stage_from<'d>(
     };
     for (fed, src) in docs.enumerate() {
         // maxTimeMS: stop feeding buckets once the deadline passed. Checked
-        // every 1024 documents — a clock read per document cost more than
+        // every 1024 documents, a clock read per document cost more than
         // several accumulators combined.
         if fed & 1023 == 0 && mgx_core::deadline::exceeded() {
             break;
@@ -6410,7 +6410,7 @@ fn execute_group_stage_from<'d>(
         }
         out_docs.push(out);
     }
-    // The per-operation budget on what the stage RETAINS — mongod's tracker
+    // The per-operation budget on what the stage RETAINS, mongod's tracker
     // counts accumulator memory the same way (probed: the 146 single-array
     // cap wins over the total, so this check runs after accumulation). mgx
     // never spills; the loud 292 is the designed difference.
@@ -6429,7 +6429,7 @@ fn execute_group_stage_from<'d>(
     Ok(out_docs)
 }
 
-/// One accumulator's streaming state — mongod's SBE hashagg accumulates
+/// One accumulator's streaming state, mongod's SBE hashagg accumulates
 /// incrementally and never materializes a bucket of documents. The finalize
 /// arms mirror `accumulate`'s fold results exactly (the shared helpers keep
 /// the probed mongod semantics: MongoSum's double-double lane, the decimal
@@ -6483,7 +6483,7 @@ enum AccState {
         best: Option<(Vec<Bson>, Document)>,
     },
     /// $topN/$bottomN: kept entries ordered best-first by (sort key, feed
-    /// order) — the stable-sort equivalent ordering — capped at n.
+    /// order), the stable-sort equivalent ordering, capped at n.
     TopBottomN {
         spec: TopBottomSpec,
         n: usize,
@@ -6765,7 +6765,7 @@ impl AccState {
         })
     }
 
-    /// Feed one accumulator with an already-resolved value — the compiled
+    /// Feed one accumulator with an already-resolved value, the compiled
     /// `$field`/constant shapes. The semantics per operator mirror
     /// [`Self::feed`]'s general arms exactly (a missing top-level path
     /// evaluates to null, the same thing eval produces), borrowed so no
@@ -6834,7 +6834,7 @@ impl AccState {
                 let v = value_or_null(v.clone());
                 // mongod's single-array cap (sbe/vm.cpp builtinPushBack):
                 // an accumulated array crossing 104857600 bytes fails the
-                // operation — even with allowDiskUse.
+                // operation, even with allowDiskUse.
                 let elem = crate::stage_memory::sbe_value_size(&v);
                 if let Some(err) = crate::stage_memory::check_single_array(vals.len(), *size, elem)
                 {
@@ -6848,7 +6848,7 @@ impl AccState {
                     return Ok(());
                 }
                 // The same single-array cap counts only ACCEPTED (unique)
-                // elements — the probed deduped corpus stays far under it.
+                // elements, the probed deduped corpus stays far under it.
                 let v = value_or_null(v.clone());
                 let elem = crate::stage_memory::sbe_value_size(&v);
                 if let Some(err) = crate::stage_memory::check_single_array(vals.len(), *size, elem)
@@ -6913,7 +6913,7 @@ impl AccState {
     }
 
     /// False for the doc/whole-input accumulators that cannot take a
-    /// pre-resolved single value — the caller must feed those generally.
+    /// pre-resolved single value, the caller must feed those generally.
     fn accepts_resolved(&self) -> bool {
         !matches!(
             self,
@@ -6993,7 +6993,7 @@ impl AccState {
                 let v = value_or_null(eval_accum_arg(doc, arg).map_err(wrap_accum_err)?);
                 // mongod's single-array cap (sbe/vm.cpp builtinPushBack):
                 // an accumulated array crossing 104857600 bytes fails the
-                // operation — even with allowDiskUse.
+                // operation, even with allowDiskUse.
                 let elem = crate::stage_memory::sbe_value_size(&v);
                 if let Some(err) = crate::stage_memory::check_single_array(vals.len(), *size, elem)
                 {
@@ -7008,7 +7008,7 @@ impl AccState {
                     return Ok(());
                 }
                 // The same single-array cap counts only ACCEPTED (unique)
-                // elements — the probed deduped corpus stays far under it.
+                // elements, the probed deduped corpus stays far under it.
                 let elem = crate::stage_memory::sbe_value_size(&v);
                 if let Some(err) = crate::stage_memory::check_single_array(vals.len(), *size, elem)
                 {
@@ -7108,7 +7108,7 @@ impl AccState {
                 *seq += 1;
                 // Insert into the best-first order and keep the n best. For
                 // $top the best are the smallest keys; for $bottom the
-                // largest — both keep the FIRST of tied candidates (the
+                // largest, both keep the FIRST of tied candidates (the
                 // stable sort's order), which the seq tiebreak encodes.
                 let bottom = op == "$bottomN";
                 let pos = kept.partition_point(|(k, _, s)| {
@@ -7454,9 +7454,9 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
         }
         "$sum" => {
             // mongod's `AccumulatorSum` (accumulator_sum.cpp, v8.0): both
-            // lanes live in mgx-core's MongoSum — the non-decimal values
+            // lanes live in mgx-core's MongoSum, the non-decimal values
             // through the DoubleDoubleSummation, the decimals in Decimal128
-            // — joined only at getValue.
+            //, joined only at getValue.
             let mut total = mgx_core::mongo_sum::MongoSum::default();
             for d in bucket {
                 let v = eval_accum_arg(d, arg).map_err(wrap_accum_err)?;
@@ -7472,7 +7472,7 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
             // as `AccumulatorSum` does, and are joined at the end by
             // `_getDecimalTotal()` = `decimalTotal.add(nonDecimalTotal.getDecimal())`.
             // The result is that total divided by the count of numeric
-            // inputs — as a Decimal128 when any input was a decimal, else a
+            // inputs, as a Decimal128 when any input was a decimal, else a
             // Double.
             let mut non_decimal = mgx_core::dec128::DoubleDoubleSum::default();
             let mut sum_d: Option<mgx_core::dec128::Dec128> = None;
@@ -7562,7 +7562,7 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
                 .collect::<Result<Vec<_>, _>>()?;
             // mongod's single-array cap (sbe/vm.cpp builtinPushBack, probed
             // 8.3.9): an accumulated array crossing 104857600 bytes fails the
-            // operation — even with allowDiskUse.
+            // operation, even with allowDiskUse.
             let mut out = Vec::with_capacity(vals.len());
             let mut size: i64 = 0;
             for v in vals {
@@ -7585,7 +7585,7 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
                     continue;
                 }
                 // The same single-array cap counts only ACCEPTED (unique)
-                // elements — the probed deduped corpus stays far under it.
+                // elements, the probed deduped corpus stays far under it.
                 let elem = crate::stage_memory::sbe_value_size(&v);
                 if let Some(err) = crate::stage_memory::check_single_array(vals.len(), size, elem) {
                     return Err(err);
@@ -7786,7 +7786,7 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
             // mongod's percentile (accumulator_percentile.cpp): the `p`
             // values are FRACTIONS in [0.0, 1.0], the spec must carry
             // `method: "approximate"`, and the result is the sample at the
-            // "true rank" max(0, ceil(n * p) - 1) — keeping the input's
+            // "true rank" max(0, ceil(n * p) - 1), keeping the input's
             // BSON type (probed 8.3.9).
             use mgx_core::percentile::{compute, median, parse_spec, PercentileOp};
             let pop = if op == "$median" {

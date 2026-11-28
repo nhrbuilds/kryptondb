@@ -1,6 +1,6 @@
 //! The durable log's seam: what a write records, and where.
 //!
-//! mgx's default mode is disposable — the whole database lives in the
+//! mgx's default mode is disposable, the whole database lives in the
 //! heap and a restart loses it. The durable mode (`--data-dir`) adds a
 //! write-ahead log beside it, and this module is the boundary between
 //! the two: the store says WHAT happened to a record, and the log
@@ -35,13 +35,13 @@ use std::sync::Arc;
 
 /// What one write did to the store.
 ///
-/// The log records these per DOCUMENT, not per batch — mongod's journal is
+/// The log records these per DOCUMENT, not per batch, mongod's journal is
 /// per-document too (probed: a batch large enough to span the journal's
 /// flush window, killed mid-batch, left a contiguous PREFIX of the batch
-/// on disk — 100 500 of 200 000 documents, ids 0..100 499). A per-batch
+/// on disk, 100 500 of 200 000 documents, ids 0..100 499). A per-batch
 /// record could not produce a prefix.
 ///
-/// A document write carries the record's own bytes — the log stores what
+/// A document write carries the record's own bytes, the log stores what
 /// the store holds, so a replay restores the record exactly, not a
 /// re-encoding of it.
 ///
@@ -49,7 +49,7 @@ use std::sync::Arc;
 /// key to the record id, and a replay has to rebuild it. The key is
 /// stored rather than recomputed because the tagged encoding is what
 /// gives mgx mongod's cross-type numeric equality (`_id: 1` and
-/// `_id: 1.0` are the same key) — recomputing it from the bytes would
+/// `_id: 1.0` are the same key), recomputing it from the bytes would
 /// work today, but storing what the index actually holds cannot drift.
 #[derive(Clone, Debug, PartialEq)]
 pub enum JournalOp {
@@ -72,8 +72,8 @@ pub enum JournalOp {
 ///
 /// A handle is bound to one collection of one database: the store records
 /// a write without having to know where the log keeps it. The engine hands
-/// the store the right handle, so a forked branch — which has its own
-/// database — records into its own log and never its parent's.
+/// the store the right handle, so a forked branch, which has its own
+/// database, records into its own log and never its parent's.
 pub trait CollectionLog: Send + Sync {
     /// Record one operation.
     ///
@@ -98,7 +98,7 @@ pub trait Log: Send + Sync {
     /// The catalog is durable in its own right. The log records
     /// DOCUMENTS, and a collection's indexes and options are not
     /// documents: without this, an index created a moment before a
-    /// restart would be gone after it — and a restart that keeps the
+    /// restart would be gone after it, and a restart that keeps the
     /// documents but loses the indexes is a database that answers
     /// wrongly.
     ///
@@ -109,7 +109,7 @@ pub trait Log: Send + Sync {
         Ok(())
     }
 
-    /// Make every recorded write durable — the `fsync` barrier.
+    /// Make every recorded write durable, the `fsync` barrier.
     ///
     /// mongod's `fsync` command really flushes, and a durable log that
     /// did not would be promising something it cannot deliver.

@@ -1,13 +1,13 @@
 //! A database's snapshot: what a checkpoint writes down.
 //!
 //! The snapshot is FLAT and SORTED: the collections in name order, and
-//! each collection's documents in record order — the record store's own
+//! each collection's documents in record order, the record store's own
 //! order, which is the insertion order. A checkpoint is therefore a
 //! sequence, not a tree: it can be written in one pass and read back in
 //! one pass, with no sorting and no rebuilding of an `im` structure.
 //!
 //! That matters because a checkpoint is a whole database, and rebuilding
-//! an `im::OrdMap` from it costs about 2 µs per entry — slower than
+//! an `im::OrdMap` from it costs about 2 µs per entry, slower than
 //! rebuilding the secondary indexes from the documents themselves.
 
 use bson::{Bson, Document};
@@ -59,7 +59,7 @@ impl CollectionSnapshot {
         let meta = crate::catalog::collection_meta(state);
         let mut documents = Vec::with_capacity(state.documents.len());
         // The record store is keyed by the record id, so this walks the
-        // documents in record order — the insertion order.
+        // documents in record order, the insertion order.
         for (rid, doc) in state.documents.iter() {
             let id = doc
                 .id_element()

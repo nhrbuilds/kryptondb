@@ -1,10 +1,10 @@
-//! Collation — mongod's locale-aware string comparison and ordering.
+//! Collation, mongod's locale-aware string comparison and ordering.
 //!
 //! Parses mongod's collation document (locale, strength, caseLevel,
 //! caseFirst, numericOrdering, alternate, maxVariable, backwards,
 //! normalization), builds an ICU collator, and exposes both a comparator
 //! for in-memory paths (matcher, sorts, `$group` keys, `$lookup`
-//! equality) and byte sort keys for index encoding — so collated indexes
+//! equality) and byte sort keys for index encoding, so collated indexes
 //! stay byte-ordered walks, preserving the matcher/index agreement
 //! invariant.
 //!
@@ -15,7 +15,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-/// The parsed mongod collation spec — kept for index-spec echoing, collation
+/// The parsed mongod collation spec, kept for index-spec echoing, collation
 /// equality checks, and re-deriving the ICU collator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollationSpec {
@@ -85,7 +85,7 @@ impl MongodCollator {
         self.collator.as_borrowed().compare(a, b)
     }
 
-    /// UCA sort key — byte order equals comparison order, so collated
+    /// UCA sort key, byte order equals comparison order, so collated
     /// strings can ride the byte-ordered index trees.
     pub fn sort_key(&self, s: &str) -> Vec<u8> {
         let mut out = Vec::new();

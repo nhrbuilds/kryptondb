@@ -19,7 +19,7 @@ pub struct ViewSpec {
     pub view_on: String,
     pub pipeline: Vec<Document>,
     /// The view's default collation for reads (mongod: queries cannot
-    /// override it — code 167), as the stored spec document.
+    /// override it, code 167), as the stored spec document.
     pub collation: Option<Document>,
 }
 
@@ -163,7 +163,7 @@ impl Engine {
 
     /// mongod validates a view's definition chain at definition time, not
     /// at read time: a cycle is code 5, a resolved depth beyond 20 is code
-    /// 165. Shared by `create` and `collMod` — a collMod that would induce
+    /// 165. Shared by `create` and `collMod`, a collMod that would induce
     /// a cycle (e.g. `viewOn` pointing at a descendant) is rejected when it
     /// runs, so a bad chain can never sit in the catalog.
     fn check_view_chain(

@@ -1,10 +1,10 @@
 //! The index walk serves a sorted find whose filter is on another field.
 //!
 //! mongod's plan for a sorted find an index can serve IS that index's
-//! walk: the walk reads the index until the PAGE is full — the limit caps
+//! walk: the walk reads the index until the PAGE is full, the limit caps
 //! the documents it returns, not the entries it reads (probed 8.3.9: a
 //! find with a filter on another field reads 9997 index entries to return
-//! 100 documents) — and the tie order is the walk's: an equal-key leaf's
+//! 100 documents), and the tie order is the walk's: an equal-key leaf's
 //! records come back reversed in a backward scan.
 
 use bson::{doc, Document};

@@ -15,7 +15,7 @@ pub fn handle_drop_database(engine: &Engine, body: &Document) -> Document {
     doc! { "ok": 1.0, "dropped": db, "droppedBool": dropped }
 }
 
-/// drop: "coll" — removes the collection entirely. Mirrors mongod's ns + nIndexesWas response.
+/// drop: "coll", removes the collection entirely. Mirrors mongod's ns + nIndexesWas response.
 pub fn handle_drop_collection(engine: &Engine, body: &Document) -> Document {
     let db = get_db_name(body);
     let coll = body
@@ -75,7 +75,7 @@ fn name_matches(name: &str, filter: Option<&Document>) -> Result<bool, String> {
 }
 
 /// The listCollections filter evaluates `name` (string/regex) and `type`
-/// ("collection"/"view"/"timeseries") — mongod's rule.
+/// ("collection"/"view"/"timeseries"), mongod's rule.
 fn name_and_type_matches(
     name: &str,
     coll_type: Option<&str>,
@@ -606,7 +606,7 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
         Ok(()) => {
             // GridFS buckets are plain collections the DRIVER manages: probed on
             // live mongod 8.3.9, creating `fs.files` does NOT auto-create
-            // `fs.chunks` or any index — the official driver does both itself
+            // `fs.chunks` or any index, the official driver does both itself
             // (create_collection + {filename:1, uploadDate:1} / {files_id:1, n:1},
             // both non-unique) at first upload. No server-side magic.
             push_expanded_event(
@@ -717,7 +717,7 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         };
         // mongod's validateIndexSpec: the key and name are required, the
         // field set is closed, unknown fields are invalid (197), and the
-        // key pattern obeys the plugin rules — all with the spec echoed
+        // key pattern obeys the plugin rules, all with the spec echoed
         // mongod-style.
         if let Err((code, code_name, msg)) = validate_index_spec(&idoc) {
             return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
@@ -1034,7 +1034,7 @@ fn validate_index_spec(idoc: &Document) -> Result<(), (i32, &'static str, String
     }
     // A text index's default_language must be one mongod 8.3 registers
     // (probed 15: "none" + 15 languages with aliases; arabic/persian are NOT
-    // valid on text index version 2/3 — code 67 with the fixed-echo shape).
+    // valid on text index version 2/3, code 67 with the fixed-echo shape).
     if let Some(Bson::String(lang)) = idoc.get("default_language") {
         if !mgx_core::text::is_supported_language(lang) {
             return Err((
@@ -1364,7 +1364,7 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
                 }
                 push_modify_event(engine, &db, &coll, body);
             }
-            // A granularity-only collMod still carries the validator slots —
+            // A granularity-only collMod still carries the validator slots,
             // fall through to the normal reply paths below via the validator
             // flow with no validator.
             return doc! { "ok": 1.0 };
@@ -1479,7 +1479,7 @@ pub fn handle_rename_collection(engine: &Engine, body: &Document) -> Document {
             "codeName": "NamespaceNotFound",
         },
         // mongod's rename-onto-a-view/ts target carries its own full message
-        // (probed 14c: "a view already exists with that name: <ns>") — no
+        // (probed 14c: "a view already exists with that name: <ns>"), no
         // "target namespace exists:" prefix for it.
         Err(mgx_core::EngineError::NamespaceExists(ns))
             if ns.starts_with("a view already exists with that name") =>
@@ -1581,7 +1581,7 @@ pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
         .unwrap_or_default();
     // Probed on live mongod 8.3.9: listIndexes on a view is
     // CommandNotSupportedOnView (166), on a missing namespace NamespaceNotFound
-    // (26) — never a fabricated _id_ list. Drivers (e.g. GridFS index setup)
+    // (26), never a fabricated _id_ list. Drivers (e.g. GridFS index setup)
     // depend on the missing-namespace error.
     if engine.is_view(&db, &coll) {
         return doc! {
@@ -1709,9 +1709,9 @@ fn missing_field(field: &str) -> Document {
 /// `fsync`: flush and, with a truthy `lock`, take the global write lock.
 /// mongod accepts a bool or any number for `lock` (probed).
 ///
-/// The flush is a REAL barrier. mongod's `fsync` really flushes — with it,
+/// The flush is a REAL barrier. mongod's `fsync` really flushes, with it,
 /// an acknowledged write survives a `kill -9` immediately, and without it
-/// everything inside the 100 ms journal window is lost (probed) — so a
+/// everything inside the 100 ms journal window is lost (probed), so a
 /// durable log that did not flush would promise something it cannot
 /// deliver.
 ///

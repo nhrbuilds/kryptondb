@@ -423,7 +423,7 @@ fn out_works_and_merge_is_rejected_on_ts_targets() {
     );
 }
 
-// Change streams are refused on time-series collections with the view 166 —
+// Change streams are refused on time-series collections with the view 166,
 // on a standalone AND a replica set (mongod 8.3 treats them as views).
 #[test]
 fn watch_on_ts_is_166() {
@@ -696,7 +696,7 @@ fn missing_timefield_insert_is_code_2() {
     }
     // The valid measurement landed (ordered: the first error stops the batch,
     // so only doc 3 is present when ordered; mgx mirrors mongod's ordered
-    // stop-at-first — the probed mongosh insertMany was unordered).
+    // stop-at-first, the probed mongosh insertMany was unordered).
     let docs = find(&router, "mt", doc! {});
     assert_eq!(docs.len(), 1, "{docs:?}");
 }
@@ -859,7 +859,7 @@ fn explain_reports_the_buckets_plan() {
 }
 
 // A deterministic LCG corpus (mixed meta values, out-of-order times, sparse
-// fields) reads back EXACTLY what was inserted — the packed form is never
+// fields) reads back EXACTLY what was inserted, the packed form is never
 // observable through find/count/distinct/aggregate.
 fn measure_ts(d: &Document) -> Option<i64> {
     d.get("ts")

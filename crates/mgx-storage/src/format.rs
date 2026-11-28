@@ -12,7 +12,7 @@
 //! tail was never completed) or with a record whose bytes did not all land
 //! (the tail was partly overwritten). Both are caught the same way: the
 //! length does not fit what is left, or the CRC does not match. The reader
-//! stops there and the recovery truncates the file at that point — the
+//! stops there and the recovery truncates the file at that point, the
 //! records before it are intact, and the ones after it never existed.
 //!
 //! The CRC is the IEEE polynomial (CRC-32), the same one zlib uses. Which
@@ -121,7 +121,7 @@ pub fn frame(payload: &[u8], out: &mut Vec<u8>) {
 
 /// The records in `buf`, and the length of the valid prefix.
 ///
-/// The records are given as the RANGE of their payload inside `buf` — the
+/// The records are given as the RANGE of their payload inside `buf`, the
 /// payload is not copied out of it. The valid prefix ends where the first
 /// incomplete or corrupt record starts: everything before it is a whole
 /// record with a matching CRC, and everything after it is a torn tail that
@@ -192,7 +192,7 @@ pub fn encode(record: &Record) -> Vec<u8> {
 }
 
 /// Decode a payload into a record. `None` when the payload is not a record
-/// this build understands — a corrupt record, or one written by a newer
+/// this build understands, a corrupt record, or one written by a newer
 /// version.
 pub fn decode(payload: &[u8]) -> Option<Record> {
     let mut cur = Cursor::new(payload);

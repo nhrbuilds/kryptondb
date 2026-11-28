@@ -1,7 +1,7 @@
 //! The join key: the same answers, computed from the values.
 //!
 //! A `$lookup`/`$graphLookup` join used to compare the foreign and local
-//! values by their ENCODED key — a 45-byte canonical decimal for a number.
+//! values by their ENCODED key, a 45-byte canonical decimal for a number.
 //! The join now compares the values themselves (a number by its exact
 //! numeric equality, everything else by its encoded key), which is what
 //! mongod does and what the join's answer has always been.
@@ -34,7 +34,7 @@ fn corpus() -> Vec<Bson> {
         Bson::Double(9007199254740992.0),
         Bson::Double(f64::NAN),
         Bson::Double(f64::NAN),
-        // The zeros: the same number to mongod (probed 8.3.9 — a $lookup joins
+        // The zeros: the same number to mongod (probed 8.3.9, a $lookup joins
         // -0.0 with 0.0).
         Bson::Double(0.0),
         Bson::Double(-0.0),
@@ -166,7 +166,7 @@ fn a_window_hit_is_verified_exactly() {
 /// the same, the scan does not grow.
 #[test]
 fn a_full_bucket_spills_without_changing_the_answers() {
-    // Nine distinct decimals that all round to the double 1.0 — one
+    // Nine distinct decimals that all round to the double 1.0, one
     // window, nine values.
     let decimals: Vec<Bson> = (1..=9)
         .map(|i| {

@@ -1,4 +1,4 @@
-//! Invalid/mixed/quota/panic/crash fuzzing — server must never panic or hang.
+//! Invalid/mixed/quota/panic/crash fuzzing, server must never panic or hang.
 use bson::{doc, Bson};
 use mgx_core::Engine;
 use mgx_protocol::OpMsg;

@@ -4,7 +4,7 @@
 //! the fork's base (the parent's checkpoint a fork starts from).
 //!
 //! The fork's base is what makes a branch durable. A fork copies the
-//! parent's state in O(1) — a pointer bump, not an O(N) copy — so the
+//! parent's state in O(1), a pointer bump, not an O(N) copy, so the
 //! parent's documents are NOT in the fork's log. Without a base, a
 //! restart would bring back the branch's own writes and nothing else:
 //! the documents the branch inherited would be gone.
@@ -100,7 +100,7 @@ impl Storage for FileStorage {
         if !self.has_forks(db) {
             self.log.clear(db)?;
         }
-        // The older checkpoints are no longer needed — except the ones a
+        // The older checkpoints are no longer needed, except the ones a
         // fork's base points at.
         let pinned = self.pinned_generations(db)?;
         for older in checkpoint::generations(&self.root, db)? {
@@ -124,7 +124,7 @@ impl Storage for FileStorage {
             .and_then(|generations| generations.last().copied())
             .unwrap_or(0);
         // The log's LOGICAL length: the pending bytes are in it, and a
-        // recovery that finds a shorter file simply stops there — the
+        // recovery that finds a shorter file simply stops there, the
         // parent's writes that were not durable are the parent's loss,
         // not the fork's.
         let offset = self.log.logical_len(db).unwrap_or(0);

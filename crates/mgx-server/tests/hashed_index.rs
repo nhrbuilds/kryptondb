@@ -298,7 +298,7 @@ fn array_query_matches_nothing() {
     assert_eq!(find_ids(&router, doc! { "a": 1 }), vec![5]);
 }
 
-/// Ranges, $ne, regex and friends cannot be answered from a hashed index —
+/// Ranges, $ne, regex and friends cannot be answered from a hashed index,
 /// mongod collection-scans. The results must still be exactly the matcher's.
 #[test]
 fn non_equality_predicates_scan_and_stay_correct() {
@@ -387,7 +387,7 @@ fn unordered_insert_swallows_the_array_error() {
     assert!(find_ids(&router, doc! { "a": 9 }).is_empty());
 }
 
-/// mongod: updates do NOT enforce the hashed array rule — setting an array
+/// mongod: updates do NOT enforce the hashed array rule, setting an array
 /// through an update succeeds (probe12d).
 #[test]
 fn update_to_array_succeeds() {

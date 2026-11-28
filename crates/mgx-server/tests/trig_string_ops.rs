@@ -1,5 +1,5 @@
 //! The trigonometry family, `$sigmoid`, `$indexOfBytes`/`$indexOfCP` and
-//! `$replaceOne` — every expectation is a probed mongod 8.3.9 result
+//! `$replaceOne`, every expectation is a probed mongod 8.3.9 result
 //! (probe20.js / probe20b.js), including the error messages and codes.
 //!
 //! Floating-point references are the literals returned by the probe. Results
@@ -367,8 +367,8 @@ fn replace_one_matches_probed_values() {
         Bson::Null
     );
     // A regex `find` replaces the first match only. mongod's
-    // `ExpressionReplaceOne::_doEval` uses `input.find(find)` — a LITERAL
-    // substring search — so a regex `find` is matched as a regex and only
+    // `ExpressionReplaceOne::_doEval` uses `input.find(find)`, a LITERAL
+    // substring search, so a regex `find` is matched as a regex and only
     // the first match is replaced. Probed: /./ on "a.c" => "-.c" (the "a" is
     // replaced), while the *string* "." on "a.c" => "a-c" (the "." is).
     assert_eq!(

@@ -1,5 +1,5 @@
 //! The byte-mode matcher must answer every filter exactly the way the
-//! parsed matcher does — that is its whole reason to exist. Random
+//! parsed matcher does, that is its whole reason to exist. Random
 //! documents (every leaf type, arrays, nesting, dotted names) crossed with
 //! random filters over the operator set, plus the fallback triggers, are
 //! asserted equal, predicate by predicate.

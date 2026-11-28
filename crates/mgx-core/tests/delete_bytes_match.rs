@@ -1,4 +1,4 @@
-//! The delete path matches the filter against the stored bytes — the way
+//! The delete path matches the filter against the stored bytes, the way
 //! mongod's matcher reads the stored record. The set of deleted documents
 //! must be EXACTLY the set the parsed matcher selects, for every filter:
 //! a delete that removes the wrong document is not a performance trade, it
@@ -111,7 +111,7 @@ fn random_filter(rng: &mut Lcg) -> Document {
     f
 }
 
-/// The victims the PARSED matcher selects — the answer the byte matcher
+/// The victims the PARSED matcher selects, the answer the byte matcher
 /// must reproduce exactly.
 fn parsed_victims(docs: &[Document], filter: &Document) -> Vec<i32> {
     docs.iter()
@@ -167,7 +167,7 @@ fn the_byte_matcher_deletes_exactly_the_parsed_matchers_victims() {
 #[test]
 fn a_delete_with_a_collation_removes_the_same_documents() {
     // A collation sends the match through the parsed matcher (the byte walk
-    // does not implement ICU rules) — the victims must not change.
+    // does not implement ICU rules), the victims must not change.
     let engine = Engine::new();
     let docs: Vec<Document> = (0..8)
         .map(|i| doc! { "_id": i, "s": format!("v{i}") })

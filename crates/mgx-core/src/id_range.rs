@@ -3,7 +3,7 @@
 //!
 //! mongod rides the `_id_` index for a range predicate (probed 8.3.9):
 //! `{_id: {$gt: 5}}` is planned as an IXSCAN over `(5, inf]`, and the walk
-//! returns the documents in the `_id` order — the order the encoded keys
+//! returns the documents in the `_id` order, the order the encoded keys
 //! sort in, which is mongod's canonical type order (numbers before strings
 //! before object ids).
 //!
@@ -167,7 +167,7 @@ pub struct IdRange {
 /// The range a `_id` predicate names, or `None` when the predicate is not a
 /// range (an equality, an `$in`, a `$ne`).
 ///
-/// Where two bounds name the same side, the tighter one wins — the greater
+/// Where two bounds name the same side, the tighter one wins, the greater
 /// lower bound, the lesser upper bound, and the exclusive one when the
 /// values are equal (probed 8.3.9: `{_id: {$gt: 5, $gte: 3}}` is bounded
 /// by `(5, inf]`).
@@ -301,7 +301,7 @@ pub fn intervals(range: &IdRange) -> Vec<String> {
 }
 
 /// The key range the index walks: the lower and the upper key, each with
-/// whether the bound includes it, and the tag the walk covers — a
+/// whether the bound includes it, and the tag the walk covers, a
 /// comparison is bracketed by type, so the walk covers one type's keys.
 #[derive(Clone, Debug, Default)]
 pub struct KeyRange {

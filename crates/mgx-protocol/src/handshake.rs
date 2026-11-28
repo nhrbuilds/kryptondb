@@ -9,7 +9,7 @@ pub fn is_handshake_cmd(cmd: &str) -> bool {
     )
 }
 
-/// The server's instance UUID — mongod names it in `connectionStatus`, and
+/// The server's instance UUID, mongod names it in `connectionStatus`, and
 /// clients use it to tell one server instance from another. It is stable for
 /// the process lifetime, like mongod's.
 pub fn instance_uuid() -> &'static str {

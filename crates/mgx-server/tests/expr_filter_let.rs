@@ -156,7 +156,7 @@ fn corpus_router() -> (Router, Vec<OrderFacts>, i64) {
 }
 
 /// `$expr` field-vs-field comparison in `find` must return exactly the docs
-/// where amount > paid among open orders — at 6,000-doc scale.
+/// where amount > paid among open orders, at 6,000-doc scale.
 #[test]
 fn expr_find_field_vs_field_at_scale() {
     let (router, facts, _) = corpus_router();
@@ -216,7 +216,7 @@ fn expr_find_field_vs_field_at_scale() {
     );
 }
 
-/// `let` bindings must flow through aggregate `$match` `$expr` — including
+/// `let` bindings must flow through aggregate `$match` `$expr`, including
 /// bindings computed by arithmetic inside `let` itself.
 #[test]
 fn expr_aggregate_match_with_let_at_scale() {
@@ -376,8 +376,8 @@ fn expr_truthiness_matches_mongod() {
     );
 }
 
-/// An unknown operator inside `$expr` must fail validation loudly — in find
-/// and in aggregate $match — never silently match nothing.
+/// An unknown operator inside `$expr` must fail validation loudly, in find
+/// and in aggregate $match, never silently match nothing.
 #[test]
 fn expr_rejects_unknown_operator() {
     let (router, _, _) = corpus_router();

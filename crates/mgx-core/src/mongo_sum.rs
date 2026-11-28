@@ -1,7 +1,7 @@
 //! mongod's `AccumulatorSum` (db/pipeline/accumulator_sum.cpp, v8.0): the
-//! decimal lane and the non-decimal lane accumulate separately — the
+//! decimal lane and the non-decimal lane accumulate separately, the
 //! non-decimal values through a `DoubleDoubleSummation`, the decimals in
-//! Decimal128 — and join only at `getValue` as
+//! Decimal128, and join only at `getValue` as
 //! `decimalTotal.add(nonDecimalTotal.getDecimal())`.
 //!
 //! The integral values ride the double-double lane too (`addInt` is
@@ -70,7 +70,7 @@ impl MongoSum {
         true
     }
 
-    /// `AccumulatorSum::getValue` — the result type follows the widest
+    /// `AccumulatorSum::getValue`, the result type follows the widest
     /// input type seen, with the fitsLong boundary rules deciding between
     /// an exact integer and a Double.
     pub fn get_value(&self) -> Bson {
@@ -102,7 +102,7 @@ impl MongoSum {
     }
 
     /// `AccumulatorAvg::getValue` (accumulator_avg.cpp): the accumulated
-    /// total divided by the count of numeric inputs — a Decimal128 when a
+    /// total divided by the count of numeric inputs, a Decimal128 when a
     /// decimal was seen, else a Double.
     pub fn avg_value(&self, count: u64) -> Bson {
         if self.total_type == TotalType::Decimal {

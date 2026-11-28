@@ -3,8 +3,8 @@
 //! startAfter/resumeAfter pin the stream after a known token without replaying
 //! consumed events; a past startAtOperationTime REPLAYS the retained history;
 //! the stage whitelist is $match/$project/$addFields/$set/$unset/$replaceRoot/
-//! $replaceWith/$redact, everything else is rejected — known stages with code
-//! 20 IllegalOperation, unknown ones with 40324 — and a drop delivers a "drop"
+//! $replaceWith/$redact, everything else is rejected, known stages with code
+//! 20 IllegalOperation, unknown ones with 40324, and a drop delivers a "drop"
 //! event BEFORE the invalidate.
 
 use bson::{doc, Bson, Document};
@@ -89,7 +89,7 @@ fn start_after_pins_after_the_token() {
     for (i, opt) in ["startAfter", "resumeAfter"].into_iter().enumerate() {
         let (id2, batch2) = open_watch(&router, "p", doc! { opt: token.clone() }).unwrap();
         // Whatever is already pending (101 from the previous iteration) may
-        // arrive in the first batch — but nothing at or before the token ever
+        // arrive in the first batch, but nothing at or before the token ever
         // replays.
         for ev in &batch2 {
             let did = ev

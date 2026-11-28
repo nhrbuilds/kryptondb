@@ -1,5 +1,5 @@
 //! `$setWindowFields`, `$fill`, `$densify`, `$redact`, `$bucketAuto`
-//! granularity — through the wire, mongod manual examples and
+//! granularity, through the wire, mongod manual examples and
 //! deterministic-corpora expectations.
 
 use bson::{doc, Bson, Document};
@@ -190,7 +190,7 @@ fn set_window_fields_range_window() {
     assert_eq!(i_of(&by_id(4), "rangeSum"), 7);
 }
 
-/// $fill: fixed value, locf, linear — the manual's examples plus a
+/// $fill: fixed value, locf, linear, the manual's examples plus a
 /// deterministic interpolation check.
 #[test]
 fn fill_methods() {
@@ -296,7 +296,7 @@ fn densify_numeric_range() {
             "range": { "step": 2, "bounds": "full" },
         } }],
     );
-    // Values 0, 2, 4, 6 — one synthetic doc for 4.
+    // Values 0, 2, 4, 6, one synthetic doc for 4.
     let mut vals: Vec<i64> = rows
         .iter()
         .filter_map(|d| {

@@ -2,9 +2,9 @@
 //!
 //! A collection scan that sorts rides the stored bytes: each candidate's
 //! sort keys encode once and only the returned page materializes. These
-//! tests hold the lane to the parsed lane's order — the same queries with
+//! tests hold the lane to the parsed lane's order, the same queries with
 //! a `simple` collation take the parsed path, because the lane is
-//! collation-free by construction — and to the probed edge rules:
+//! collation-free by construction, and to the probed edge rules:
 //! a missing field sorts as null, undefined ties null, the field's OWN
 //! empty array sorts between MinKey and undefined, an empty array as an
 //! ELEMENT sorts in the array group, arrays expand per element (min for
@@ -31,7 +31,7 @@ fn router_with(docs: Vec<Document>) -> Router {
     router
 }
 
-/// The ids a find returns, in order. The command name leads the body —
+/// The ids a find returns, in order. The command name leads the body,
 /// the router reads the first field.
 fn ids(router: &Router, cmd: Document) -> Vec<i32> {
     let mut body = doc! { "find": "t" };
@@ -89,7 +89,7 @@ fn the_byte_lane_matches_the_probed_edge_order() {
     );
     // Descending reverses the whole order; ties keep the insertion order.
     // The array field rides its MAXIMUM descending, so `[3, 1]` sorts as 3
-    // — ahead of 1.5 and the plain 1.
+    //, ahead of 1.5 and the plain 1.
     assert_eq!(
         ids(&router, doc! { "sort": { "a": -1_i32 } }),
         vec![15, 14, 12, 11, 10, 9, 13, 8, 7, 6, 3, 4, 5, 2, 1]
@@ -137,7 +137,7 @@ fn dot_paths_resolve_like_the_parsed_lane() {
         ids(&router, doc! { "sort": { "a.b": 1_i32 } }),
         vec![4, 5, 2, 1, 3]
     );
-    // Descending: the maximum element — 2's key is 5, tying 1, in
+    // Descending: the maximum element, 2's key is 5, tying 1, in
     // insertion order behind 3's 9; nulls keep their insertion order at
     // the end.
     assert_eq!(
@@ -174,7 +174,7 @@ fn topk_keeps_the_same_window_the_full_sort_does() {
     );
 }
 
-/// A numeric-field sort over a bigger corpus must agree lane for lane —
+/// A numeric-field sort over a bigger corpus must agree lane for lane,
 /// the shape the bench's sort workloads ride.
 #[test]
 fn a_numeric_sort_matches_the_parsed_lane_at_scale() {
@@ -241,7 +241,7 @@ fn drained_ids(router: &Router, cmd: Document, batch: i32) -> Vec<i32> {
 
 /// The no-limit sorted find rides the byte lane too (the crud layer sorts
 /// the record handles and pages afterwards). It must match the parsed lane
-/// across every getMore batch — the batch boundaries land mid-order.
+/// across every getMore batch, the batch boundaries land mid-order.
 #[test]
 fn a_no_limit_sorted_find_matches_the_parsed_lane() {
     let docs: Vec<Document> = (0..2500)

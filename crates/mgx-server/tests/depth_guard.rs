@@ -1,5 +1,5 @@
 //! The wire-level depth guard: a message nesting deeper than the scan
-//! ceiling must be answered with mongod's code-15 Overflow error — never a
+//! ceiling must be answered with mongod's code-15 Overflow error, never a
 //! crash, never a dropped connection (probed on mongod 8.3.9: it rejects
 //! every depth loudly and the server always survives).
 
@@ -171,7 +171,7 @@ async fn legal_depth_flows_through_the_scan_inner() {
         .await
         .expect("client");
 
-    // {insert: "c", documents: [{_id: 1, v: nest(198)}]} — the deepest
+    // {insert: "c", documents: [{_id: 1, v: nest(198)}]}, the deepest
     // insert mongod accepts.
     let doc_bytes = wrap("v", &nested_bytes(179));
     let mut documents = Vec::new();

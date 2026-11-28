@@ -1,5 +1,5 @@
-//! Tier 3b: projection power features — $slice (n and [skip, limit]),
-//! $elemMatch, positional `arr.$`, $meta rejection — through find and
+//! Tier 3b: projection power features, $slice (n and [skip, limit]),
+//! $elemMatch, positional `arr.$`, $meta rejection, through find and
 //! findAndModify, with realistic corpora.
 
 use bson::{doc, Bson, Document};

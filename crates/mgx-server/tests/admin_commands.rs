@@ -1,5 +1,5 @@
 //! The Phase F admin commands: collMod, renameCollection, compact, validate
-//! and reIndex — mongod's reply shapes, verified against a live mongod
+//! and reIndex, mongod's reply shapes, verified against a live mongod
 //! (probe11) where noted.
 
 use bson::{doc, Bson, Document};
@@ -192,7 +192,7 @@ fn rename_collection_moves_documents() {
         .len();
     assert_eq!(docs, 2, "the documents moved with the collection");
     // The source is gone (a find on a missing namespace is an empty batch,
-    // like mongod's — not an error).
+    // like mongod's, not an error).
     let reply = router
         .handle(op(doc! { "find": "c", "filter": {}, "$db": "t" }))
         .body;

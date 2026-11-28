@@ -1,6 +1,6 @@
 //! Stage memory limits: mongod's single-array cap on `$push`/`$addToSet`
 //! (146 ExceededMemoryLimit, probed 8.3.9 with the exact numbers) and the
-//! per-operation budget (mgx never spills; mongod 8.3 spills instead — the
+//! per-operation budget (mgx never spills; mongod 8.3 spills instead, the
 //! designed difference, README truth table).
 
 use std::sync::Arc;
@@ -51,7 +51,7 @@ fn aggregate(router: &Router, pipeline: Document) -> Document {
         .body
 }
 
-/// A $push array crossing 104857600 bytes answers mongod's exact 146 — the
+/// A $push array crossing 104857600 bytes answers mongod's exact 146, the
 /// numbers match the live probe (25512 elements, 104854320 bytes, 4110).
 #[test]
 fn push_single_array_cap_matches_mongod() {
@@ -72,7 +72,7 @@ fn push_single_array_cap_matches_mongod() {
     );
 }
 
-/// The same cap applies to `$addToSet` — with DISTINCT values (a deduped
+/// The same cap applies to `$addToSet`, with DISTINCT values (a deduped
 /// corpus stays tiny, as mongod's own probe shape does).
 #[test]
 fn addtoset_single_array_cap() {
@@ -119,7 +119,7 @@ fn group_total_over_budget_fails_loudly() {
 }
 
 /// A $sort stage whose input is over the budget answers the sorter's 292
-/// (mongod 8.3 spills instead — the designed difference).
+/// (mongod 8.3 spills instead, the designed difference).
 #[test]
 fn sort_stage_over_budget_fails_loudly() {
     let router = router_with_corpus();

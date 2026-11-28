@@ -1,4 +1,4 @@
-//! Implicit array traversal in dot-paths — the most-used MongoDB shape.
+//! Implicit array traversal in dot-paths, the most-used MongoDB shape.
 //!
 //! Applications store arrays of subdocuments (`items: [{sku, price, qty}]`)
 //! and query `{"items.sku": ...}`, project `{"items.price": 1}`, sort and
@@ -155,7 +155,7 @@ fn query_through_array_of_subdocs() {
     );
 }
 
-/// The multikey index on an embedded path must agree with a scan — for
+/// The multikey index on an embedded path must agree with a scan, for
 /// equality, ranges and $in, in both directions.
 #[test]
 fn embedded_multikey_index_agrees_with_scan() {
@@ -543,7 +543,7 @@ fn array_sort_uses_extreme_element() {
     //
     // They agree on the ORDER OF VALUES, not on the ids behind equal keys:
     // mongod's backward index scan reverses an equal-key leaf, while its
-    // in-memory sort keeps the scan order — the same difference mongod
+    // in-memory sort keeps the scan order, the same difference mongod
     // shows between an indexed and an unindexed descending sort.
     let orders = corpus();
     let plain = seed(&orders);
@@ -553,7 +553,7 @@ fn array_sort_uses_extreme_element() {
         .unwrap();
 
     // The sort key of a document: the extreme element of the prices the path
-    // resolves to (lowest ascending, highest descending) — mongod's rule.
+    // resolves to (lowest ascending, highest descending), mongod's rule.
     let key_of = |docs: &[Document], desc: bool| -> Vec<i64> {
         docs.iter()
             .map(|d| {
@@ -621,7 +621,7 @@ fn array_sort_uses_extreme_element() {
     }
 }
 
-/// distinct() through arrays yields element values — via the index fast path
+/// distinct() through arrays yields element values, via the index fast path
 /// and via the scan path, in agreement.
 #[test]
 fn distinct_traverses_arrays() {
@@ -644,7 +644,7 @@ fn distinct_traverses_arrays() {
     got.sort();
     assert_eq!(got, expected_skus, "distinct over array of subdocs");
 
-    // Force the scan path again with a filter — must agree.
+    // Force the scan path again with a filter, must agree.
     let filtered = e
         .distinct(
             "shop",

@@ -169,7 +169,7 @@ fn drop_while_reading() {
         .unwrap();
         e.drop_database("victim");
     }
-    // hammer one db with drops interleaved with reads — must never panic
+    // hammer one db with drops interleaved with reads, must never panic
     let stop = Arc::new(AtomicBool::new(false));
     let mut hs = vec![];
     for _ in 0..4 {

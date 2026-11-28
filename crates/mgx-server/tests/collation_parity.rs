@@ -357,7 +357,7 @@ fn collated_index_serves_equal_collation_queries_only() {
         plan.index_name
     );
 
-    // With the SAME collation, the equality query finds every case variant —
+    // With the SAME collation, the equality query finds every case variant,
     // the collated index answers it (planner gate passes; candidates come off
     // the tree and the collated matcher re-verifies).
     let resp = router.handle(op(doc! {

@@ -2,18 +2,18 @@
 //!
 //! An expression is one of:
 //!
-//! * a field reference — `"$name"`, `"$a.b"`, `"$arr.0"`;
-//! * a variable reference — `$$ROOT`, `$$CURRENT`, `$$NOW`, `$$REMOVE`,
+//! * a field reference, `"$name"`, `"$a.b"`, `"$arr.0"`;
+//! * a variable reference, `$$ROOT`, `$$CURRENT`, `$$NOW`, `$$REMOVE`,
 //!   `$$this`, or a `let`/`$map`-bound variable, optionally followed by a
 //!   field path (`$$var.sub.path`);
-//! * an operator expression — a document whose first key starts with `$`;
-//! * a literal — anything else (numbers, strings not starting with `$`,
+//! * an operator expression, a document whose first key starts with `$`;
+//! * a literal, anything else (numbers, strings not starting with `$`,
 //!   booleans, null), with array and document literals evaluated
 //!   recursively.
 //!
 //! The operator namespace is **closed**: an operator mgx does not implement
 //! is an error, never a value. Storing `{"$toUpper": "alice"}` as the result
-//! of a field would be silent corruption — the caller believes it computed a
+//! of a field would be silent corruption, the caller believes it computed a
 //! string and got a document instead.
 //!
 //! `$$REMOVE` evaluates to a `Bson::MinKey` marker that this module strips
@@ -75,7 +75,7 @@ impl<'a> EvalContext<'a> {
     }
 
     /// The same context, with a different `$$CURRENT` (used by `$map`-family
-    /// operators? No — they bind variables; this exists for `$expr`, where a
+    /// operators? No, they bind variables; this exists for `$expr`, where a
     /// sub-document element becomes the evaluation root).
     pub fn rooted_at<'b>(&'b self, doc: &'b Document) -> EvalContext<'b>
     where
@@ -431,7 +431,7 @@ const SPECIAL: &[&str] = &[
     "$zip",
 ];
 
-/// Every operator this engine implements — the union of the four tables
+/// Every operator this engine implements, the union of the four tables
 /// above. The namespace stays closed: anything not in one of them is an
 /// error, never a value.
 pub const EXPRESSION_OPERATORS: &[&str] = &[
@@ -446,7 +446,7 @@ pub fn is_known_operator(op: &str) -> bool {
 /// Variadic operators that own their zero-argument behavior instead of the
 /// generic guard's message: `$round`/`$trunc` report mongod's "takes at
 /// least 1 arguments, and at most N" (probed 8.3.9); `$sum`/`$avg` of an
-/// empty array are legal — 0 and null (probed).
+/// empty array are legal, 0 and null (probed).
 const OWNS_ZERO_ARG_ARITY: &[&str] = &["$round", "$trunc", "$sum", "$avg"];
 
 // ---------------------------------------------------------------------------
@@ -638,7 +638,7 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
             f64::acosh,
             Some(Domain::Closed(1.0, f64::INFINITY)),
         ),
-        // glibc's atanh (what mongod's std::atanh computes) — Rust's own
+        // glibc's atanh (what mongod's std::atanh computes), Rust's own
         // atanh differs by 1 ulp, so the same formula is used here.
         "$atanh" => trig_unary(
             &args[0],
@@ -882,7 +882,7 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         "$percentile" | "$median" => {
             // mongod's expression form of the accumulator (probed 8.3.9):
             // the spec carries `method: "approximate"` and the `input`
-            // expression's value is the accumulator's input — an array is
+            // expression's value is the accumulator's input, an array is
             // expanded into its elements, a scalar is one value.
             use crate::percentile::{parse_spec, PercentileOp};
             let pop = if op == "$median" {
@@ -919,7 +919,7 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         "$avg" => {
             // mongod's expression $avg is `AccumulatorAvg`: the
             // DoubleDoubleSummation lanes of `AccumulatorSum`, divided by
-            // the count of numeric inputs — a Decimal128 when a decimal was
+            // the count of numeric inputs, a Decimal128 when a decimal was
             // seen, else a Double (accumulator_avg.cpp).
             let mut total = crate::mongo_sum::MongoSum::default();
             let mut count = 0u64;
@@ -1493,7 +1493,7 @@ fn eval_meta(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     match field.as_str() {
         // mongod fails loudly when the query has no text score to read
         // (probed 8.3.9: 40218 "query requires text score metadata, but it
-        // is not available") — never a silent 0.
+        // is not available"), never a silent 0.
         "textScore" => ctx
             .current
             .get(crate::collection::TEXT_SCORE_FIELD)
@@ -1562,7 +1562,7 @@ fn apply_special(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, St
         "$regexMatch" => eval_regex_match(ctx, arg, false),
         "$regexFind" => eval_regex_match(ctx, arg, true),
         "$regexFindAll" => eval_regex_find_all(ctx, arg),
-        // $trim/$ltrim/$rtrim: {input, chars?} — mongod has no array form.
+        // $trim/$ltrim/$rtrim: {input, chars?}, mongod has no array form.
         "$trim" => eval_trim(ctx, arg, TrimSide::Both),
         "$ltrim" => eval_trim(ctx, arg, TrimSide::Left),
         "$rtrim" => eval_trim(ctx, arg, TrimSide::Right),
@@ -1610,7 +1610,7 @@ fn apply_special(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, St
                 _ => Ok(Bson::Int32(nd.weekday().number_from_monday() as i32)),
             }
         }
-        // $log(value, base) — two evaluated arguments.
+        // $log(value, base), two evaluated arguments.
         "$log" => {
             let args = eval_args(ctx, arg)?;
             if args.len() != 2 {
@@ -1633,7 +1633,7 @@ fn apply_special(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, St
 
 /// The decimal128 operand view of any numeric BSON value: integers and
 /// doubles take mongod's `coerceToDecimal` view (doubles are quantized to 15
-/// digits — `Decimal128(double)`'s default), decimals decode directly.
+/// digits, `Decimal128(double)`'s default), decimals decode directly.
 fn dec_view(v: &Bson) -> crate::dec128::Dec128 {
     match v {
         Bson::Int32(i) => crate::dec128::view_of_int(*i as i64),
@@ -1673,7 +1673,7 @@ fn create_int_or_long(v: i64) -> Bson {
     }
 }
 
-/// mongod's `AddState` (db/pipeline/expression.cpp:345) — the model behind
+/// mongod's `AddState` (db/pipeline/expression.cpp:345), the model behind
 /// `$add`.
 ///
 /// A `long long` total accumulates the integral operands and promotes to a
@@ -1753,7 +1753,7 @@ fn mongod_add_fold(args: &[Bson]) -> Result<Bson, String> {
     })
 }
 
-/// mongod's `MultiplyState` (db/pipeline/expression.cpp:3380) — the model
+/// mongod's `MultiplyState` (db/pipeline/expression.cpp:3380), the model
 /// behind `$multiply`.
 ///
 /// The exact product lives in a `long long` while it fits; a double product
@@ -2072,7 +2072,7 @@ fn round_family_args(args: &[Bson], op: &str, mode: RoundOp) -> Result<Bson, Str
 
 /// mongod's rounding family (probed 8.3.9). Ties go half-to-even, the result
 /// keeps the argument's numeric type, and doubles and integers go through
-/// exact decimal arithmetic — so `$round` of the double 0.35 at place 1 is
+/// exact decimal arithmetic, so `$round` of the double 0.35 at place 1 is
 /// 0.3, not 0.4. The `place` argument spans [-20, 100) and is validated
 /// before the value; `$floor`/`$ceil` take no place and yield Decimal NaN
 /// where quantize is invalid, while `$round`/`$trunc` return the value
@@ -2128,7 +2128,7 @@ fn round_family(
         Bson::Null => Ok(Bson::Null),
         // $floor/$ceil take no place argument and run plain f64 math:
         // floor of 1e300 is 1e300, and NaN/±Infinity flow through as
-        // doubles (probed 8.3.9 — mongod's decimal quantize NaNs only on
+        // doubles (probed 8.3.9, mongod's decimal quantize NaNs only on
         // the Decimal128 path).
         Bson::Double(d) if matches!(mode, RoundOp::Floor | RoundOp::Ceil) => {
             Ok(Bson::Double(if matches!(mode, RoundOp::Floor) {
@@ -2139,8 +2139,8 @@ fn round_family(
         }
         Bson::Double(d) => {
             // $round/$trunc go through the double's exact decimal expansion
-            // (0.35 — really 0.349999... — rounds to 0.3 at place 1, and
-            // 0.45 — really 0.4500000...0111 — rounds to 0.5).
+            // (0.35, really 0.349999..., rounds to 0.3 at place 1, and
+            // 0.45, really 0.4500000...0111, rounds to 0.5).
             let dv = crate::dec128::view_of_double(*d);
             let r = round_decimal_view(dv, place, mode)?;
             Ok(Bson::Double(crate::dec128::dec_to_f64(&r)))
@@ -2308,7 +2308,7 @@ fn fmt_num(v: f64) -> String {
     }
 }
 
-/// `$sigmoid` — mongod takes ONE argument: an array literal is the value
+/// `$sigmoid`, mongod takes ONE argument: an array literal is the value
 /// itself, so `{$sigmoid: [1,2]}` is a type error ("not array"), not an
 /// arity error (probed).
 fn eval_vector_similarity(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, String> {
@@ -2438,7 +2438,7 @@ fn glibc_atanh(x: f64) -> f64 {
     0.5 * ((1.0 + x) / (1.0 - x)).ln()
 }
 
-/// `1 / (1 + e^-x)` — mongod's `$sigmoid`.
+/// `1 / (1 + e^-x)`, mongod's `$sigmoid`.
 fn sigmoid_f64(x: f64) -> f64 {
     1.0 / (1.0 + (-x).exp())
 }
@@ -2811,7 +2811,7 @@ fn eval_filter(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     Ok(Bson::Array(out))
 }
 
-/// `$reduce: {input, initialValue, in}` — `$$value` accumulates, `$$this` is
+/// `$reduce: {input, initialValue, in}`, `$$value` accumulates, `$$this` is
 /// the element.
 fn eval_reduce(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Document(spec) = arg else {
@@ -2918,7 +2918,7 @@ fn eval_zip(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     Ok(Bson::Array(out))
 }
 
-/// `$sortArray: {input, sortBy}` — sortBy is `{field: 1|-1}` or `1|-1`.
+/// `$sortArray: {input, sortBy}`, sortBy is `{field: 1|-1}` or `1|-1`.
 fn eval_sort_array(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Document(spec) = arg else {
         return Err("$sortArray requires a document argument".into());
@@ -3017,7 +3017,7 @@ fn eval_n_elements(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, 
     Ok(Bson::Array(items))
 }
 
-/// `$getField: {field, input?}` — `field` may be a string expression or
+/// `$getField: {field, input?}`, `field` may be a string expression or
 /// `{k: expr}` (in a `$groupBy` context).
 fn eval_get_field(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let (field, input) = match arg {
@@ -3265,7 +3265,7 @@ fn convert_value_with_base(v: &Bson, to: &str, base: Option<u32>) -> Result<Bson
 }
 
 // ---------------------------------------------------------------------------
-// Date operators (UTC only — no timezone database)
+// Date operators (UTC only, no timezone database)
 //
 
 use chrono::{Datelike, Timelike};
@@ -3304,7 +3304,7 @@ fn parse_date_string(s: &str, tz: Option<&TzSpec>) -> Option<DateTime> {
 }
 
 // ---------------------------------------------------------------------------
-// Timezones — mongod accepts Olson identifiers ("America/New_York", DST-aware)
+// Timezones, mongod accepts Olson identifiers ("America/New_York", DST-aware)
 // and UTC offsets ("+04:45", "-0530", "+03").
 // ---------------------------------------------------------------------------
 
@@ -3348,7 +3348,7 @@ fn resolve_timezone(op: &str, v: &Bson) -> Result<TzSpec, String> {
     Err(format!("unrecognized time zone identifier: {}", s))
 }
 
-/// `timezone: expr` — evaluate when present, None when absent or null.
+/// `timezone: expr`, evaluate when present, None when absent or null.
 fn optional_timezone(
     ctx: &EvalContext<'_>,
     spec: &Document,
@@ -3668,7 +3668,7 @@ fn shift_days_local(date: chrono::NaiveDate, days: i64) -> Result<chrono::NaiveD
     .ok_or_else(|| "date out of range".to_string())
 }
 
-/// `$dateAdd` / `$dateSubtract: {startDate, unit, amount, timezone?}` — day
+/// `$dateAdd` / `$dateSubtract: {startDate, unit, amount, timezone?}`, day
 /// and larger shift in local time; hour and below are absolute durations.
 fn eval_date_shift(ctx: &EvalContext<'_>, arg: &Bson, sign: i64) -> Result<Bson, String> {
     let Bson::Document(spec) = arg else {
@@ -3695,7 +3695,7 @@ fn eval_date_shift(ctx: &EvalContext<'_>, arg: &Bson, sign: i64) -> Result<Bson,
     Ok(Bson::DateTime(shifted))
 }
 
-/// `$dateDiff: {startDate, endDate, unit, startOfWeek?, timezone?}` — local
+/// `$dateDiff: {startDate, endDate, unit, startOfWeek?, timezone?}`, local
 /// calendar boundaries crossed.
 fn eval_date_diff(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Document(spec) = arg else {
@@ -3754,7 +3754,7 @@ fn eval_date_diff(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     Ok(Bson::Int64(diff))
 }
 
-/// `$dateTrunc: {date, unit, binSize?, startOfWeek?, timezone?}` — local
+/// `$dateTrunc: {date, unit, binSize?, startOfWeek?, timezone?}`, local
 /// calendar truncation with mongod's reference points and null-on-missing
 /// behavior.
 fn eval_date_trunc(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
@@ -3843,7 +3843,7 @@ fn month_start(nd: chrono::NaiveDateTime) -> chrono::NaiveDateTime {
 }
 
 /// Floor an already-truncated local time onto the binSize grid. Calendar
-/// units (week and larger) bin exactly on the calendar — month bins are real
+/// units (week and larger) bin exactly on the calendar, month bins are real
 /// months, not 30-day approximations.
 fn bin_truncated(
     t: chrono::NaiveDateTime,
@@ -3906,7 +3906,7 @@ fn bin_truncated(
     Ok(binned)
 }
 
-/// `$dateToParts: {date, iso8601?, timezone?}` — parts of the local wall clock.
+/// `$dateToParts: {date, iso8601?, timezone?}`, parts of the local wall clock.
 fn eval_date_to_parts(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Document(spec) = arg else {
         return Err("$dateToParts requires a document argument".into());
@@ -3940,7 +3940,7 @@ fn eval_date_to_parts(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String>
     Ok(Bson::Document(out))
 }
 
-/// `$dateFromParts` — calendar or ISO fields, all optional with defaults,
+/// `$dateFromParts`, calendar or ISO fields, all optional with defaults,
 /// interpreted in `timezone` (default UTC).
 fn eval_date_from_parts(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Document(spec) = arg else {
@@ -4009,7 +4009,7 @@ fn compile_regex(pattern: &str, options: Option<&str>) -> Result<CompiledRegex, 
     // fancy-regex's builder case_insensitive flag only feeds the "fancy"
     // syntax options and does not reach the delegated plain regex (0.14), so
     // all flags are applied as inline groups, which apply to the whole
-    // pattern from the front — exactly how PCRE scopes them.
+    // pattern from the front, exactly how PCRE scopes them.
     let mut inline = String::new();
     if let Some(opts) = options {
         for c in opts.chars() {
@@ -4159,7 +4159,7 @@ fn eval_replace_all(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     Ok(Bson::String(s.replace(&f, &r)))
 }
 
-/// `$replaceOne: {input, find, replacement}` — replaces the FIRST match only
+/// `$replaceOne: {input, find, replacement}`, replaces the FIRST match only
 /// (probed on mongod 8.3.9):
 /// * `find` may be a string or a regular expression;
 /// * a null input/find/replacement yields null;
@@ -4211,7 +4211,7 @@ fn eval_replace_one(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     };
     match find {
         Bson::String(f) => {
-            // Rust's `replacen` with an empty pattern prepends — mongod's rule.
+            // Rust's `replacen` with an empty pattern prepends, mongod's rule.
             Ok(Bson::String(s.replacen(&f, &replacement, 1)))
         }
         Bson::RegularExpression(re) => {
@@ -4409,7 +4409,7 @@ fn eval_slice(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     Ok(Bson::Array(array[start as usize..end as usize].to_vec()))
 }
 
-/// `$indexOfArray: [array, needle, start?, end?]` — -1 when absent.
+/// `$indexOfArray: [array, needle, start?, end?]`, -1 when absent.
 fn eval_index_of_array(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Array(parts) = arg else {
         return Err("$indexOfArray requires an array argument".into());
@@ -4448,7 +4448,7 @@ fn eval_index_of_array(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String
     Ok(Bson::Int32(-1))
 }
 
-/// `$range: [start, end, step?]` — integers, step must not be zero.
+/// `$range: [start, end, step?]`, integers, step must not be zero.
 fn eval_range(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Array(parts) = arg else {
         return Err("$range requires an array argument".into());
@@ -4536,7 +4536,7 @@ fn type_name(v: &Bson) -> &'static str {
 }
 
 /// Render a value as a string for `$toString`.
-/// `$toDecimal` / `$convert to "decimal"` — mongod's exact conversions:
+/// `$toDecimal` / `$convert to "decimal"`, mongod's exact conversions:
 /// ints and strings exactly; doubles through `Decimal128(double)`'s default
 /// 15-digit quantization (probed: `$toDecimal` of 0.1 is 0.100000000000000,
 /// not the exact binary expansion).

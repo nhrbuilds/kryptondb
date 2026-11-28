@@ -1,9 +1,9 @@
 //! MongoDB conformance: a full application-shaped workload.
 //!
 //! This suite runs the kind of mixed workload an existing MongoDB
-//! application performs — schema-less inserts, compound-indexed queries,
+//! application performs, schema-less inserts, compound-indexed queries,
 //! $expr filters with let bindings, joins, facet dashboards, array updates
-//! with arrayFilters, cursor pagination and change-safe aggregation — and
+//! with arrayFilters, cursor pagination and change-safe aggregation, and
 //! audits every answer against values computed by the test. It is the
 //! end-to-end gate for "an existing MongoDB app must run unchanged".
 

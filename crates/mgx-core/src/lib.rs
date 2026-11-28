@@ -8,7 +8,7 @@
     clippy::collapsible_if,
     clippy::collapsible_match
 )]
-//! In-memory Copy-on-Write storage engine for `mgx` — a disposable document
+//! In-memory Copy-on-Write storage engine for `mgx`, a disposable document
 //! store for agents, compatible with the MongoDB wire protocol.
 //!
 //! # Design
@@ -17,7 +17,7 @@
 //!   Cloning is an `O(1)` refcount bump; writes are path-copying.
 //! * `DatabaseState` = `OrdMap<String, Arc<CollectionState>>`.
 //! * `Engine` = per-DB sharded `RwLock<HashMap<DB, Arc<RwLock<DatabaseState>>>>`.
-//!   `fork_database` clones the inner `DatabaseState` (pointer bump) and inserts a new handle — `~100µs` wire.
+//!   `fork_database` clones the inner `DatabaseState` (pointer bump) and inserts a new handle, `~100µs` wire.
 //!
 //! ```rust
 //! use mgx_core::Engine;

@@ -1,6 +1,6 @@
 //! mgx's durable storage: the write-ahead log.
 //!
-//! mgx's default mode is disposable — the whole database lives in the heap
+//! mgx's default mode is disposable, the whole database lives in the heap
 //! and a restart loses it. This crate is the durable half: the log that
 //! records what the store did, so a restart can replay it.
 //!

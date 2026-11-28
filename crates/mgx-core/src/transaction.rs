@@ -11,7 +11,7 @@
 //! Commit is optimistic and document-granular: for each collection a
 //! transaction touched, only the `_id`s it actually wrote (or read) are
 //! compared against the live state. Two transactions that touch disjoint
-//! documents in the same collection both commit — the normal case for many
+//! documents in the same collection both commit, the normal case for many
 //! concurrent agents sharing one collection. Overlapping documents, catalog
 //! changes (create/drop) and structural changes (index definitions) conflict.
 //! Reads are tracked per `_id` too (bounded; a collection read past the cap
@@ -19,10 +19,10 @@
 //! cannot commit blind over a document in it that another transaction changed
 //! after it read it. Reads of collections the transaction never writes stay
 //! snapshot-isolated, like mongod's default. Commit failures are
-//! [`EngineError::WriteConflict`] — code 112 with the driver-retryable
+//! [`EngineError::WriteConflict`], code 112 with the driver-retryable
 //! `TransientTransactionError` label. Read-only transactions never conflict.
 //!
-//! There is no durability — a committed transaction lives in memory like
+//! There is no durability, a committed transaction lives in memory like
 //! every other mgx write.
 
 use std::collections::HashMap as StdHashMap;
@@ -450,7 +450,7 @@ impl Engine {
         // must not commit blind over documents in THAT collection another
         // transaction changed after it read them. Reads of collections the
         // transaction never writes stay snapshot-isolated, like mongod's
-        // default. Read-only transactions (no writes) never get here — their
+        // default. Read-only transactions (no writes) never get here, their
         // diff is empty.
         {
             let reads = txn.reads.lock();
@@ -587,7 +587,7 @@ impl Engine {
                                     .and_then(|h| h.read().get_collection(coll));
                                 if let Some(arc) = arc {
                                     // The log records the documents the
-                                    // transaction created — the transaction's own
+                                    // transaction created, the transaction's own
                                     // writes never reached it.
                                     self.log_delta(name, coll, Some(&arc), None, docs);
                                     let mut arc = arc;
@@ -693,8 +693,8 @@ impl Engine {
 
     /// Record one collection's document delta in the durable log.
     ///
-    /// A transaction's own writes never reach the log — its private engine
-    /// has none, so an aborted transaction leaves nothing behind — so the
+    /// A transaction's own writes never reach the log, its private engine
+    /// has none, so an aborted transaction leaves nothing behind, so the
     /// log sees them exactly once, when the transaction commits.
     ///
     /// `live` is the collection as it stands AFTER the commit, `before` the
@@ -804,7 +804,7 @@ fn rollback_created(
 }
 
 /// Classify one collection's changes against its starting snapshot. `None`
-/// means only bookkeeping moved (counters, byte totals) — nothing to check,
+/// means only bookkeeping moved (counters, byte totals), nothing to check,
 /// nothing to install.
 ///
 /// The document delta is computed even when the collection's options or
@@ -825,7 +825,7 @@ fn classify_collection_write(base: &CollectionState, new: &CollectionState) -> O
 /// The document-level difference between two collection states: the
 /// documents that were added or changed, and the ones that went away.
 ///
-/// Keyed by the encoded `_id` — the document's identity, not its record id.
+/// Keyed by the encoded `_id`, the document's identity, not its record id.
 fn doc_delta(base: &CollectionState, new: &CollectionState) -> DocDelta {
     let mut docs: DocDelta = StdHashMap::new();
     for (dk, rid) in new.id_index.iter() {

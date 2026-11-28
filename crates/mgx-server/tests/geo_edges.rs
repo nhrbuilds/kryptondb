@@ -81,7 +81,7 @@ fn seed_sphere(router: &Router) {
 }
 
 // The 20° band across the antimeridian: BOTH windings of the ring select the
-// band — mongod normalizes every ring to the smaller region it bounds.
+// band, mongod normalizes every ring to the smaller region it bounds.
 #[test]
 fn antimeridian_band_both_windings() {
     let router = router();
@@ -196,7 +196,7 @@ fn boundary_touch_is_inclusive() {
     assert_eq!(ids(&r), vec![5, 6]);
 }
 
-// Point vs linestring: ONLY vertices match — a point strictly inside an edge
+// Point vs linestring: ONLY vertices match, a point strictly inside an edge
 // is a degenerate crossing mongod does not count (probes 19/19b).
 #[test]
 fn point_vs_line_is_vertex_only() {
@@ -240,7 +240,7 @@ fn point_vs_line_is_vertex_only() {
     );
     assert_eq!(ids(&r), vec![11], "{r:?}");
     // Interior points never match. (Probe 19 showed ONE interior point
-    // matching — the exact-symmetric midpoint of [100,5]-[100,-5] — but the
+    // matching, the exact-symmetric midpoint of [100,5]-[100,-5], but the
     // follow-up matrix proved that is an S2 floating-point fluke: the equally
     // interior [90,0] on [90,10]-[90,-10] and both equator midpoints were
     // rejected. Vertex-only is the rule.)

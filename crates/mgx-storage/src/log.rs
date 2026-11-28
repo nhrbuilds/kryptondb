@@ -7,7 +7,7 @@
 //! One file per DATABASE, not per collection: a group commit is then one
 //! write and one fsync for the whole database, not one per collection.
 //! The collection a record belongs to travels inside the record (as an id
-//! whose name is written once per log — see `format`).
+//! whose name is written once per log, see `format`).
 //!
 //! The files live under one root:
 //!
@@ -60,7 +60,7 @@ struct DbLog {
 
 /// One collection's handle: it knows its id, and its database's file.
 ///
-/// `db` is `None` when the database's file could not be opened — a disk
+/// `db` is `None` when the database's file could not be opened, a disk
 /// that filled up after the log started. The handle then records nothing,
 /// and the failure is counted, because a log that cannot be written must
 /// not pretend it wrote.
@@ -93,7 +93,7 @@ impl FileLog {
         });
         // The flusher: the 100 ms timer that takes the pending bytes to
         // the disk. It holds a WEAK reference, so it never keeps the log
-        // alive — the log's own drop stops it.
+        // alive, the log's own drop stops it.
         let weak = Arc::downgrade(&inner);
         std::thread::Builder::new()
             .name("mgx-wal-flush".into())
@@ -257,7 +257,7 @@ fn flusher(weak: Weak<Inner>) {
             // mongod's answer to a journal that cannot be flushed is to
             // DIE (probed: capping the journal's file size killed mongod
             // with SIGXFSZ, and the client saw a dropped connection, not
-            // an error reply). mgx answers the same way — there is no
+            // an error reply). mgx answers the same way, there is no
             // error shape to match, because there is no server left to
             // send one.
             eprintln!("FATAL: the durable log could not be flushed: {e}");
@@ -279,7 +279,7 @@ impl Log for FileLog {
         let db_log = match self.inner.db(db) {
             Ok(db_log) => db_log,
             Err(e) => {
-                // The database's file cannot be opened — the disk filled
+                // The database's file cannot be opened, the disk filled
                 // up, or the root went away. There is no handle that can
                 // record anything, so the handle records nothing and the
                 // failure is counted. The engine keeps working: a log

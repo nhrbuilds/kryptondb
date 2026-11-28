@@ -1,4 +1,4 @@
-//! OP_QUERY (opcode 2001) + OP_REPLY (opcode 1) — legacy handshake path.
+//! OP_QUERY (opcode 2001) + OP_REPLY (opcode 1), legacy handshake path.
 //! Official drivers still open with `isMaster` via OP_QUERY before switching to OP_MSG.
 
 use bson::Document;
@@ -35,7 +35,7 @@ pub enum OpQueryError {
 
 /// Parse an OP_QUERY payload (header already validated, opcode==2001).
 pub fn parse_op_query(raw: &[u8]) -> Result<OpQuery, OpQueryError> {
-    // Header for OP_QUERY has op_code 2001, not 2012 — don't use MsgHeader::parse which rejects.
+    // Header for OP_QUERY has op_code 2001, not 2012, don't use MsgHeader::parse which rejects.
     if raw.len() < 16 {
         return Err(OpQueryError::Msg("short header".into()));
     }

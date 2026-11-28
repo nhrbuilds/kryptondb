@@ -3,7 +3,7 @@
 //!
 //! The `bson` crate decodes through serde, and serde's generic dispatch
 //! costs ~7µs per document on a bulk-insert batch (measured: 14 ms for 2000
-//! documents) — more than the whole insert costs afterwards. mongod parses
+//! documents), more than the whole insert costs afterwards. mongod parses
 //! BSON with its own reader, straight from the wire bytes into its record
 //! layout; this is the same idea: read the bytes once, allocate only the
 //! values that are kept.
@@ -17,7 +17,7 @@
 use bson::{oid::ObjectId, Bson, DateTime, Document};
 
 /// How deep a document may nest before the decoder refuses it. The refusal
-/// is the depth limit the parse itself enforces — the same limit mongod
+/// is the depth limit the parse itself enforces, the same limit mongod
 /// applies (100 levels); the wire's depth scan runs only afterwards, to name
 /// the offending element.
 pub(crate) const MAX_DEPTH: usize = 100;
@@ -44,8 +44,8 @@ impl std::error::Error for DecodeError {}
 
 /// Container-nesting ceiling [`scan_bson_depth`] reports. mongod parses BSON
 /// iteratively and only applies semantic depth limits per command (199 for
-/// inserts, probed); mgx's recursive parser — and the recursive engine walks
-/// that follow the parse — need a hard ceiling that is comfortably above any
+/// inserts, probed); mgx's recursive parser, and the recursive engine walks
+/// that follow the parse, need a hard ceiling that is comfortably above any
 /// mongod-legal structure (a command wrapping a depth-199 insert nests ~204)
 /// and safely inside the depth the recursive paths have been proven to handle
 /// on a standard 2 MiB tokio worker stack (depth 1000 verified end-to-end on a
@@ -59,7 +59,7 @@ pub const MAX_SCAN_DEPTH: usize = 1000;
 
 /// Iteratively walk a raw BSON document, tracking container nesting with an
 /// explicit stack. Returns `Err(dotted path)` for the first element nested
-/// deeper than [`MAX_SCAN_DEPTH`] — the path matches mongod's depth-error
+/// deeper than [`MAX_SCAN_DEPTH`], the path matches mongod's depth-error
 /// format ("documents.0.v.n.n…", array positions as indices). Structurally
 /// inconsistent bytes return `Ok`: the authoritative parse error comes from
 /// the real parser, never from this pre-scan.
@@ -70,7 +70,7 @@ pub fn scan_bson_depth(buf: &[u8]) -> Result<(), String> {
     /// length/type walk with ZERO allocations, and the dotted path (mongod's
     /// depth-error format, "documents.0.v.n…") is only materialized when a
     /// violation is actually found. The earlier version built a formatted
-    /// String per element — measured 6.5µs/doc of pure garbage collection on
+    /// String per element, measured 6.5µs/doc of pure garbage collection on
     /// 500k-doc bulk inserts, i.e. more than the parse it guards.
     fn walk(buf: &[u8]) -> Option<Result<(), String>> {
         /// One open container: scan window, depth, and the byte range of the
@@ -229,7 +229,7 @@ fn decode_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result<B
                 return Err(DecodeError::Malformed("string length"));
             }
             let raw = read_slice(bytes, pos, len)?;
-            // The trailing NUL is not part of the string — and it must be
+            // The trailing NUL is not part of the string, and it must be
             // there: mongod's validator refuses a string whose length prefix
             // does not end in NUL, and this decoder is the definition of a
             // well-formed document that the record store validates against.
@@ -257,7 +257,7 @@ fn decode_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result<B
             let subtype = read_u8(bytes, pos)?;
             let raw = read_slice(bytes, pos, len)?;
             // The old binary subtype embeds its own length inside the
-            // payload; the parsed value is the bytes WITHOUT it — what
+            // payload; the parsed value is the bytes WITHOUT it, what
             // serde decodes and what re-encoding expects (keeping it would
             // grow the payload on every round-trip).
             let bytes = if subtype == 0x02 {
@@ -357,7 +357,7 @@ fn decode_document_at(
 
 /// Decode an array (BSON type 0x04) into a vector.
 ///
-/// The array's element keys are its indexes — the decoder reads past them
+/// The array's element keys are its indexes, the decoder reads past them
 /// without materializing them, the way mongod reads an array.
 pub(crate) fn decode_array(
     bytes: &[u8],

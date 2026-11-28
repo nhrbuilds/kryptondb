@@ -1,7 +1,7 @@
 //! The checkpoint: a flat, sorted snapshot of a database, on the disk.
 //!
-//! The file is a sequence of framed records — the same framing as the
-//! log's: `[u32 length][u32 CRC-32][payload]` — so a checkpoint that was
+//! The file is a sequence of framed records, the same framing as the
+//! log's: `[u32 length][u32 CRC-32][payload]`, so a checkpoint that was
 //! cut short by a crash is detected the same way a torn log is, and the
 //! checkpoint before it is still good.
 //!

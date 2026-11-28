@@ -4,7 +4,7 @@
 //! is acknowledged before it reaches the disk, and a crash inside that
 //! window may lose it. That is mongod's contract, and mgx keeps it.
 //!
-//! A CLEAN shutdown is a different promise — mongod's shutdown
+//! A CLEAN shutdown is a different promise, mongod's shutdown
 //! checkpoints its journal, so what the client was told about survives.
 //! mgx's flush has to happen on the shutdown path: the process does not
 //! wait for the log's timer, and a destructor the process may never reach

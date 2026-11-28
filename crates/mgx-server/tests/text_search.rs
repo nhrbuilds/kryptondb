@@ -756,7 +756,7 @@ fn router() -> mgx_server::Router {
 }
 // Probes 15/15b/15c against live mongod 8.3.9 (:27099). mongod registers
 // "none" plus 15 languages with 2-letter aliases (norwegian's alias is "nb";
-// "no" is V1-only). arabic/persian are NOT valid — the "17 languages" figure
+// "no" is V1-only). arabic/persian are NOT valid, the "17 languages" figure
 // was wrong; the surface is exactly these 15.
 
 // Snowball stems, pinned against live mongod. The NEGATIVE pins matter as
@@ -875,7 +875,7 @@ fn per_language_stop_words_are_dropped() {
         ("swedish", "och"),
         ("turkish", "ve"),
         // mongod's romanian list has no "și" (probe 15d: it matched),
-        // so nothing is dropped here — pinned as-is.
+        // so nothing is dropped here, pinned as-is.
     ];
     for (lang, stop) in cases {
         let router = seed_text_index(lang);
@@ -934,7 +934,7 @@ fn unsupported_languages_follow_mongod() {
         "{:?}",
         reply.body
     );
-    // The norwegian alias is "nb"; "no" is version-1 only (own collections —
+    // The norwegian alias is "nb"; "no" is version-1 only (own collections,
     // one text index per collection).
     router.handle(op(doc! { "create": "c_no", "$db": "t" }));
     let reply = router.handle(op(doc! {

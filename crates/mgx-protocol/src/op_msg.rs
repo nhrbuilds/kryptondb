@@ -36,14 +36,14 @@ pub struct OpMsg {
     pub flag_bits: u32,
     pub body: Document,
     /// extra document sequences (kind 1): (identifier, records). A record
-    /// is the document's own wire bytes, validated but never parsed — the
+    /// is the document's own wire bytes, validated but never parsed, the
     /// insert path stores them as-is, and a command that needs a parsed
     /// view of a sequence document (update/delete specs) reads it back off
     /// the record.
     pub sequences: Vec<(String, Vec<mgx_core::raw::StoredDoc>)>,
     /// A pre-encoded body (the find byte lane composes the reply from the
     /// record store's own bytes, as mongod's output builder does). When set,
-    /// the encoder writes these bytes verbatim and `body` is ignored —
+    /// the encoder writes these bytes verbatim and `body` is ignored,
     /// readers that must look inside a reply (the exhaust loop's cursor-id
     /// read) scan the composed bytes instead.
     pub raw_body: Option<Vec<u8>>,
@@ -103,7 +103,7 @@ pub enum OpMsgError {
     #[error("message too large")]
     TooLarge,
     /// The trailing CRC-32C does not match the payload (or is missing): a
-    /// wire-integrity failure. mongod closes the connection on one — it is
+    /// wire-integrity failure. mongod closes the connection on one, it is
     /// never answered with a command reply (probed 8.3.9).
     #[error("checksum mismatch")]
     ChecksumMismatch,
@@ -116,7 +116,7 @@ pub enum OpMsgError {
     BsonDepth(String),
 }
 
-/// Read one sequence record: the document's own bytes, validated and owned —
+/// Read one sequence record: the document's own bytes, validated and owned,
 /// no parse. A refused buffer gets mongod's dotted-path depth error when
 /// nesting is the problem (the scan runs on this error path only); anything
 /// else is the generic short/invalid shape the body reader reports.
@@ -136,7 +136,7 @@ fn read_bson_record(
         Some(stored) => Ok((stored, len)),
         None => {
             // The validator refused the bytes, but "legal depth between the
-            // parse ceiling and the scan ceiling" must still flow — the
+            // parse ceiling and the scan ceiling" must still flow, the
             // authoritative parse is serde's, and the depth scan only names
             // a nest past ITS ceiling (mongod's error shape).
             if let Err(path) = scan_bson_depth(slice) {
@@ -169,7 +169,7 @@ fn read_bson_doc(bytes: &[u8], offset: usize) -> Result<(Document, usize), OpMsg
     // The nesting ceiling is enforced BY THE PARSE, the way mongod does it:
     // the decoder carries the depth as it walks the document, so the hot
     // path needs no second pass over the bytes. The depth SCAN is still
-    // there, but it runs only when the parse refused the document — it
+    // there, but it runs only when the parse refused the document, it
     // turns the refusal into mongod's dotted-path depth error.
     let doc = match crate::decode::decode_document(&bytes[offset..offset + len]) {
         Ok(d) => d,
@@ -282,7 +282,7 @@ fn encode_op_msg(msg: &OpMsg, out: &mut Vec<u8>) -> Result<(), OpMsgError> {
     payload.extend_from_slice(&msg.flag_bits.to_le_bytes());
     payload.push(0u8);
     if let Some(raw) = &msg.raw_body {
-        // The composed body rides as-is — the batch's stored bytes are
+        // The composed body rides as-is, the batch's stored bytes are
         // already wire form, and no reply ever re-encodes them.
         payload.extend_from_slice(raw);
     } else {
@@ -297,7 +297,7 @@ fn encode_op_msg(msg: &OpMsg, out: &mut Vec<u8>) -> Result<(), OpMsgError> {
             return Err(OpMsgError::Io("identifier too long".into()));
         }
         for d in docs {
-            // A stored record IS its wire bytes — the encode appends them,
+            // A stored record IS its wire bytes, the encode appends them,
             // no serialization.
             seq_body.extend_from_slice(d.as_bytes());
             if seq_body.len() > MAX_MESSAGE_LEN {
@@ -392,7 +392,7 @@ mod depth_scan_tests {
     use mgx_core::decode::MAX_SCAN_DEPTH;
 
     /// {n:{n:{…{n:1}}}} nesting `levels` container levels, built bottom-up
-    /// (iteratively — the builder must not recurse either).
+    /// (iteratively, the builder must not recurse either).
     fn nested_bytes(levels: usize) -> Vec<u8> {
         let mut cur = {
             let body = [0x10u8, b'n', 0, 1, 0, 0, 0];
@@ -449,8 +449,8 @@ mod depth_scan_tests {
     #[test]
     fn scan_counts_arrays_as_levels_with_index_paths() {
         // {a: [ {b: nest(MAX-2)} ]}: a→L2, 0→L3, b's value nests from L4, so
-        // MAX-2 containers land at depth MAX+1 — one past the ceiling.
-        // {"a": [{"b": nest(MAX-2)}]} — a→L2, the array element→L3, b's
+        // MAX-2 containers land at depth MAX+1, one past the ceiling.
+        // {"a": [{"b": nest(MAX-2)}]}, a→L2, the array element→L3, b's
         // value nests from L4, so MAX-2 containers land at MAX+1.
         let inner = nested_bytes(MAX_SCAN_DEPTH - 2);
         let bdoc = wrap("b", &inner);

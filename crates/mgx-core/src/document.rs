@@ -63,7 +63,7 @@ pub fn get_nested<'a>(doc: &'a Document, path: &str) -> Option<&'a Bson> {
 
 /// Resolve a dot-path the way MongoDB queries do: after an array, a segment
 /// descends into every document element of the array, and a numeric segment
-/// indexes the array. One path may therefore resolve to several values —
+/// indexes the array. One path may therefore resolve to several values,
 /// `{a: [{b: 1}, {b: 2}]}` resolves `a.b` to `[1, 2]`.
 ///
 /// Unlike [`get_nested`] (documents-only), this is the query-semantics
@@ -132,7 +132,7 @@ pub fn bson_equal(a: &Bson, b: &Bson) -> bool {
     }
     // Null and undefined are equal values to MongoDB's matcher: {a: null}
     // matches {a: undefined} and {a: undefined} matches {a: null} (probed
-    // 8.3.9 — both queries return the same document set).
+    // 8.3.9, both queries return the same document set).
     if matches!(a, Bson::Null | Bson::Undefined) && matches!(b, Bson::Null | Bson::Undefined) {
         return true;
     }
@@ -316,7 +316,7 @@ pub fn bson_depth_doc(doc: &Document) -> usize {
 }
 
 /// mongod's user-storage nesting limit: the wire depth cap (200) minus the
-/// system-reserved headroom (20) — `BSONDepth::getMaxDepthForUserStorage()`.
+/// system-reserved headroom (20), `BSONDepth::getMaxDepthForUserStorage()`.
 /// An insert deeper than this fails per document ("cannot insert document
 /// because it exceeds 180 levels of nesting", probed 8.3.9); an update
 /// result deeper than this fails per statement ("Document exceeds maximum
@@ -326,12 +326,12 @@ pub const MAX_USER_DOC_DEPTH: usize = 180;
 /// mongod's PARSE-side nesting limit for documents carried in an insert
 /// command (probed 8.3.9): documents nested deeper than 199 fail the WHOLE
 /// command (ok:0, code 15 "BSONObj exceeds maximum nested object depth",
-/// nothing written — ordered or not). Documents between the storage limit
+/// nothing written, ordered or not). Documents between the storage limit
 /// (180) and this limit parse but fail per document in writeErrors.
 pub const MAX_INSERT_DOC_DEPTH: usize = 199;
 
 /// The dotted path (relative to the document) of the deepest container
-/// chain, when that chain nests deeper than `limit` — mongod's depth error
+/// chain, when that chain nests deeper than `limit`, mongod's depth error
 /// names this path element by element ("v.n.n.n…"). None when within limit.
 pub fn bson_depth_violation(doc: &Document, limit: usize) -> Option<String> {
     enum Frame<'a> {
@@ -552,7 +552,7 @@ pub fn is_numeric(v: &Bson) -> bool {
 /// Numeric types compare by value, not by representation, and the
 /// comparison is exact: `Int64(9007199254740993)` and
 /// `Double(9007199254740992.0)` are different numbers. This matters
-/// because the index encodes a value into a byte key — if the comparison
+/// because the index encodes a value into a byte key, if the comparison
 /// and the encoding disagreed, an index lookup could miss a document that
 /// a collection scan would have found.
 fn cmp_numeric_exact(a: &Bson, b: &Bson) -> Option<Ordering> {
@@ -610,7 +610,7 @@ fn cmp_double_against_integer(d: f64, i: i64) -> Option<Ordering> {
     (i as f64).partial_cmp(&d)
 }
 
-/// Total numeric ordering across Int32/Int64/Double/Decimal128 — mongod's
+/// Total numeric ordering across Int32/Int64/Double/Decimal128, mongod's
 /// model. Pure int/double pairs compare exactly (matching every mongod
 /// numeric comparison); pairs involving a decimal route the double side
 /// through its mongod decimal view (exact expansion rounded to 34 digits).
@@ -661,7 +661,7 @@ fn value_bytes(v: &Bson) -> Vec<u8> {
 /// that is one ELEMENT of a sorted sequence as an array (probed 8.3.9: the
 /// distinct of a field holding `[1, []]` reports the empty array after the
 /// string). An empty array that is the field's own VALUE sorts below
-/// undefined and null instead — that is the sort's rule, not the value
+/// undefined and null instead, that is the sort's rule, not the value
 /// order's, and it lives in [`crate::collection::apply_sort_collated`].
 pub fn cmp_values_total(a: &Bson, b: &Bson) -> Ordering {
     if let Some(o) = cmp_values(a, b) {
@@ -821,7 +821,7 @@ fn op_matches_collated(
     // $exists needs presence check, not element unwrap
     if op == "$exists" {
         // MongoDB coerces the operand to bool: any truthy value means
-        // "must exist" — not just literal 1.
+        // "must exist", not just literal 1.
         let want = match expected {
             Bson::Boolean(b) => *b,
             Bson::Int32(n) => *n != 0,
@@ -1021,7 +1021,7 @@ fn spec_matches_value(
 }
 
 /// mongod's PCRE has no inline `u`: UTF mode is set from `$options` at
-/// compile time only, so `(?u` — set or unset — is an unrecognized group
+/// compile time only, so `(?u`, set or unset, is an unrecognized group
 /// opening and fails the query (probed 8.3.9: 51091, "unrecognized
 /// character after (? or (?-"). PCRE's other named-group spelling,
 /// `(?'name'…`, IS accepted beside `(?P<name>…`. The scan skips character
@@ -1110,7 +1110,7 @@ pub fn compile_query_regex(pattern: &str, options: &str) -> Result<fancy_regex::
     // fancy-regex's builder case_insensitive flag only feeds the "fancy"
     // syntax options and does not reach the delegated plain regex (0.14), so
     // all flags are applied as inline groups, which apply to the whole
-    // pattern from the front — exactly how PCRE scopes them. `u` rides along:
+    // pattern from the front, exactly how PCRE scopes them. `u` rides along:
     // the engine is Unicode-native, so PCRE's UTF mode is already its default.
     let mut inline = String::new();
     for c in options.chars() {
@@ -1219,7 +1219,7 @@ fn type_codes(expected: &Bson) -> Option<Vec<i32>> {
 
 /// The BSON type codes mongod's `$type` accepts (probed 8.3.9): 1..=19,
 /// plus -1 (minKey) and 127 (maxKey). Every other number is an invalid
-/// code — including -2, which mongod's own "number" alias uses internally
+/// code, including -2, which mongod's own "number" alias uses internally
 /// but never accepts as an argument.
 fn is_valid_type_code(code: i32) -> bool {
     matches!(code, -1 | 1..=19 | 127)
@@ -1257,7 +1257,7 @@ pub fn type_error_code(message: &str) -> Option<(i32, &'static str)> {
 }
 
 /// The path mongod names in a `$type` failure. A path that is not bound to
-/// a field — an operator document with no field behind it — answers
+/// a field, an operator document with no field behind it, answers
 /// "(None)" (probed 8.3.9).
 pub(crate) const NO_FIELD_PATH: &str = "(None)";
 
@@ -1385,12 +1385,12 @@ pub fn matches_collated(doc: &Document, filter: &Document, coll: Option<&MongodC
 
 /// [`matches()`] over a stored document's raw bytes: the same filter walk,
 /// with the candidate's fields read off the record's bytes the way mongod
-/// matches against a `BSONObj` — no parsed copy of the document is built.
+/// matches against a `BSONObj`, no parsed copy of the document is built.
 /// Only the fields a predicate touches are materialized (numeric scalars
 /// are stack values), and every operator hands off to the same comparison
 /// helpers the parsed matcher uses, so the semantics are shared, not
-/// duplicated. Filters that need the whole document at once — a collation,
-/// `$expr`, `$where`, `$text`, `$jsonSchema`, `$sampleRate` — fall back to
+/// duplicated. Filters that need the whole document at once, a collation,
+/// `$expr`, `$where`, `$text`, `$jsonSchema`, `$sampleRate`, fall back to
 /// [`matches_collated`] over the parsed record.
 pub fn matches_raw(raw: &[u8], filter: &Document) -> bool {
     matches_raw_collated(raw, filter, None)
@@ -1468,7 +1468,7 @@ fn matches_raw_inner(raw: &[u8], filter: &Document, depth: usize) -> bool {
                 }
                 // MongoDB resolves each path through arrays: every value the
                 // path reaches must be tried, and a path that reaches
-                // nothing keeps missing-field semantics — the same resolver
+                // nothing keeps missing-field semantics, the same resolver
                 // shape as the parsed matcher's `get_path_values`.
                 let values = crate::raw::get_path_values_raw(raw, key);
                 let matched = if values.is_empty() {
@@ -1613,7 +1613,7 @@ fn matches_inner_collated(
             }
             "$jsonSchema" => {
                 // Top-level schema conformance, mongod-shaped: the whole
-                // document must satisfy the schema. Only reads — but the
+                // document must satisfy the schema. Only reads, but the
                 // evaluator's value is a Bson, so the candidate document is
                 // wrapped once (only $jsonSchema queries pay this).
                 if let Bson::Document(schema) = expected {
@@ -1639,7 +1639,7 @@ fn matches_inner_collated(
                 }
             }
             "$text" => return false,
-            // A top-level $comment is stripped before matching — it never
+            // A top-level $comment is stripped before matching, it never
             // names a field (that is the field-level `$comment`, which
             // validation already rejects as an unknown operator).
             "$comment" => {}
@@ -1678,7 +1678,7 @@ fn matches_inner_collated(
                 // MongoDB resolves each path through arrays: every value the
                 // path reaches must be tried, and a path that reaches nothing
                 // keeps missing-field semantics ($ne/$nin/null). Field-level
-                // predicates — plain equality AND operator documents — must
+                // predicates, plain equality AND operator documents, must
                 // carry the query collation: with None this is exactly the
                 // collation-less value_matches.
                 let values = get_path_values(doc, key);
@@ -1699,7 +1699,7 @@ fn matches_inner_collated(
 }
 
 /// Read a dot-path with UPDATE semantics: numeric segments index into arrays,
-/// but — unlike queries — there is no implicit traversal into the elements of
+/// but, unlike queries, there is no implicit traversal into the elements of
 /// an array of subdocuments. Updates address one concrete slot, which is what
 /// makes `$inc: {"items.0.qty": 1}` read the value it then writes back.
 pub fn get_update_path<'a>(doc: &'a Document, path: &str) -> Option<&'a Bson> {
@@ -1744,7 +1744,7 @@ fn ordered_f64_bits(v: f64) -> u64 {
     }
 }
 
-/// The mongod decimal view of any numeric BSON value — the shared model all
+/// The mongod decimal view of any numeric BSON value, the shared model all
 /// four numeric types compare and encode through (see `dec128`).
 fn numeric_view(v: &Bson) -> crate::dec128::Dec128 {
     use crate::dec128::{decode, view_of_double, view_of_int};
@@ -1757,7 +1757,7 @@ fn numeric_view(v: &Bson) -> crate::dec128::Dec128 {
     }
 }
 
-/// Index key type tags — mongod's KeyString type bytes.
+/// Index key type tags, mongod's KeyString type bytes.
 ///
 /// The tag byte IS the type's place in the canonical BSON order, so the byte
 /// order of two encoded keys IS the canonical order of the values they
@@ -1770,7 +1770,7 @@ fn numeric_view(v: &Bson) -> crate::dec128::Dec128 {
 ///
 /// That is mongod's `canonicalizeBSONType` order (probed 8.3.9), and it is
 /// what lets an index walk return mongod's order by reading the keys in
-/// byte order — no per-type ranking pass, and no key that can fall outside
+/// byte order, no per-type ranking pass, and no key that can fall outside
 /// the type groups (the previous scheme encoded documents, arrays, binary
 /// and min/max key as a raw BSON document, whose LENGTH byte collided with
 /// the type tags and put them in the wrong group).
@@ -1799,7 +1799,7 @@ pub const TAG_MAX_KEY: u8 = 0x0F;
 /// of `cmp_values` (the matcher/index agreement invariant).
 ///
 /// The f64 prefix places each value in its nearest-double window; the
-/// suffix orders exact values that share a window — a decimal like 4.7 and
+/// suffix orders exact values that share a window, a decimal like 4.7 and
 /// the double 4.7 (whose exact binary expansion is 4.70000000000000017...)
 /// share a prefix and the digit suffix orders them correctly, mongod's
 /// 0.1-vs-decimal-0.1 semantics included. Negative windows reverse the
@@ -1847,12 +1847,12 @@ pub fn id_key(id: &Bson) -> Vec<u8> {
 }
 
 /// The exact BSON byte length of `doc`, computed by walking the value tree
-/// — no serialization, no allocation. The per-element sizes are the BSON
+///, no serialization, no allocation. The per-element sizes are the BSON
 /// spec's, which `bson::to_vec` follows bit for bit (proven element-by-
 /// element by `tests/bson_size_parity.rs` over every type and nesting).
 /// mongod reads the size off the parsed record the same way: one pass, no
 /// encode. `None` when the total exceeds what a BSON document can carry
-/// (i32::MAX) — the same condition `bson::to_vec` fails on.
+/// (i32::MAX), the same condition `bson::to_vec` fails on.
 pub fn bson_encoded_len(doc: &Document) -> Option<u64> {
     fn value_len(v: &Bson) -> Option<u64> {
         Some(match v {
@@ -1891,7 +1891,7 @@ pub fn bson_encoded_len(doc: &Document) -> Option<u64> {
             Bson::DbPointer(_) => {
                 // DbPointer is deprecated and its fields are private, so its
                 // length cannot be walked. A client can still send one, so
-                // the size stays exact by serializing just this value — a
+                // the size stays exact by serializing just this value, a
                 // once-per-document cost on a type mgx never writes itself.
                 // (to_vec refuses bare non-document values, so the value
                 // rides in a one-element document; its 3 bytes of element
@@ -1944,7 +1944,7 @@ impl KeySink for Vec<u8> {
     }
 }
 
-/// The canonical encoded key of a value — mongod's KeyString shape, in
+/// The canonical encoded key of a value, mongod's KeyString shape, in
 /// mgx's own bytes.
 pub fn encoded_key(v: &Bson) -> Vec<u8> {
     let mut k = Vec::new();
@@ -2064,7 +2064,7 @@ fn array_as_document(items: &[Bson]) -> Document {
     d
 }
 
-/// The f64 window a numeric value encodes under — `numeric_key`'s leading
+/// The f64 window a numeric value encodes under, `numeric_key`'s leading
 /// bits (`ordered_f64_bits(dec_to_f64(view))`), exposed for scans that bucket
 /// by the cheap window before paying for the full canonical key. Equal
 /// numbers always share the window (all four numeric types convert through
@@ -2075,7 +2075,7 @@ fn array_as_document(items: &[Bson]) -> Document {
 pub fn numeric_window(v: &Bson) -> u64 {
     match v {
         // The three directly-representable types convert without the
-        // decimal detour — `dec_to_f64` of their exact decimal view rounds
+        // decimal detour, `dec_to_f64` of their exact decimal view rounds
         // identically, so the window matches `numeric_key`'s prefix bit
         // for bit.
         Bson::Int32(x) => ordered_f64_bits(*x as f64),
@@ -2302,7 +2302,7 @@ fn validate_filter_inner(filter: &Document, depth: usize) -> Result<(), String> 
                 }
                 "$not" => {
                     // A top-level $not is mongod's "unknown top level
-                    // operator" — $nor is the way to negate a whole
+                    // operator", $nor is the way to negate a whole
                     // expression (probed 8.3.9).
                     return Err(
                         "unknown top level operator: $not. If you are trying to negate an entire \
@@ -2365,7 +2365,7 @@ fn validate_filter_inner(filter: &Document, depth: usize) -> Result<(), String> 
         if key.contains('\0') {
             return Err("field name contains NUL".into());
         }
-        // A regex in the plain-value position is a regex match in MongoDB —
+        // A regex in the plain-value position is a regex match in MongoDB,
         // compile it eagerly like every other query regex (mongod: 51091).
         if let Bson::RegularExpression(r) = expected {
             compile_query_regex(&r.pattern, &r.options)?;
@@ -2400,7 +2400,7 @@ pub fn is_positional_path(path: &str) -> bool {
     saw_positional
 }
 
-/// The first index at which each array path satisfies the filter — the
+/// The first index at which each array path satisfies the filter, the
 /// element the positional `$` operator addresses. MongoDB resolves `$` from
 /// the first matching element of the outermost array on the query path.
 pub fn first_matched_indices(
@@ -2525,7 +2525,7 @@ pub fn array_filter_matches(element: &Bson, entry: &Document) -> bool {
 /// Validate a field-level operator document (also used for `$elemMatch`/
 /// `$not` operator forms).
 ///
-/// `path` names the field the operator document applies to — the path
+/// `path` names the field the operator document applies to, the path
 /// mongod writes into its own error messages (probed 8.3.9: an operator
 /// document with no field behind it answers "(None)").
 fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), String> {
@@ -2598,7 +2598,7 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
                     }
                 } else {
                     // Value mode: a document element is a plain value,
-                    // matched by exact equality — unless its first field
+                    // matched by exact equality, unless its first field
                     // is a query operator, which `$all` refuses.
                     for elem in arr {
                         let Some(d) = elem.as_document() else {
@@ -2790,7 +2790,7 @@ pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
                     // A non-numeric argument is mongod's per-document
                     // writeError (code 14, "Cannot increment with
                     // non-numeric argument: {v: \"x\"}"), not a whole
-                    // command failure — the engine reports it when the
+                    // command failure, the engine reports it when the
                     // modifier runs.
                 }
                 "$rename" => {
@@ -2892,7 +2892,7 @@ pub fn validate_projection(projection: &Document) -> Result<(), String> {
         if field.starts_with('$') {
             return Err(format!("unsupported projection field {field}"));
         }
-        // Positional projection: {"array.$": 1} — inclusion, value must be 1.
+        // Positional projection: {"array.$": 1}, inclusion, value must be 1.
         if field.ends_with(".$") {
             if !matches!(v, Bson::Int32(1) | Bson::Int64(1) | Bson::Boolean(true)) {
                 return Err(format!("positional projection on {field} must be 1"));

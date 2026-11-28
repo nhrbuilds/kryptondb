@@ -1,5 +1,5 @@
 //! `bson_encoded_len` must equal `bson::to_vec(..).len()` bit for bit over
-//! every BSON type and nesting shape — the walker replaced serialization on
+//! every BSON type and nesting shape, the walker replaced serialization on
 //! the insert/update hot paths, so any divergence would corrupt the
 //! mongod-probed size accounting (the 22-byte doc, the 16MB cap checks).
 

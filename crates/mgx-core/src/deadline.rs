@@ -9,7 +9,7 @@
 //! Checkpoints (see `exceeded()` call sites): the collection-scan loops in
 //! `collection.rs`, the matcher itself (a post-deadline match fails fast),
 //! the update/delete loops in `engine.rs`, and the aggregation stage,
-//! group and join loops. A checkpoint only stops the work — the router
+//! group and join loops. A checkpoint only stops the work, the router
 //! turns "deadline exceeded" into mongod's error reply.
 
 use std::cell::Cell;
@@ -20,7 +20,7 @@ thread_local! {
 }
 
 /// Arm (or clear) the deadline for the command about to run on this thread.
-/// `None` means no deadline (`maxTimeMS: 0` or absent — mongod's "no limit").
+/// `None` means no deadline (`maxTimeMS: 0` or absent, mongod's "no limit").
 pub fn set(deadline: Option<Instant>) {
     DEADLINE.with(|slot| slot.set(deadline));
 }
