@@ -7,7 +7,7 @@
 
 *Compiled 2026-11-12. MongoDB side grounded in the official 8.x docs (URLs cited per section, retrieved on that date); KryptonDB side was checked against the source and then-current README. "Probed" marks behavior additionally pinned against live mongod 8.3.9 reference instances during earlier phases. This is archived research material, not a current feature checklist.*
 
-Legend: **EXACT** — matches mongod semantics, backed by tests and/or probes · **PARTIAL** — implemented with a documented deviation · **ABSENT** — not implemented (KryptonDB errors loudly on the command name per its never-a-silent-wrong-answer rule, unless noted) · **EXCLUDED** — out of scope by design (disposable in-memory store).
+Legend: **EXACT**, matches mongod semantics, backed by tests and/or probes · **PARTIAL**, implemented with a documented deviation · **ABSENT**, not implemented (KryptonDB errors loudly on the command name per its never-a-silent-wrong-answer rule, unless noted) · **EXCLUDED**, out of scope by design (disposable in-memory store).
 
 ---
 
@@ -24,10 +24,10 @@ Source: <https://www.mongodb.com/docs/manual/reference/command/>
 | hello / isMaster, buildInfo, ping, connectionStatus, getParameter, clientMetadata, whatsmyuri | EXACT | `protocol/handshake.rs`, `router.rs:207-214`; `wire_handshake.rs` |
 | startSession, endSessions, refreshSessions, killSessions, killAllSessions, killAllSessionsByPattern | EXACT | `router.rs:252-331` |
 | startTransaction, commitTransaction, abortTransaction (transactions) | EXACT | `router.rs:140-207, 333`; `transaction.rs`, `transactions.rs` (both core+server) |
-| serverStatus | STUB — returns `{ok:1, kryptondb:true}` (`router.rs:358`). mongod returns a large telemetry document. Documented shape difference, not a silent wrong answer for CRUD clients. |
+| serverStatus | STUB, returns `{ok:1, kryptondb:true}` (`router.rs:358`). mongod returns a large telemetry document. Documented shape difference, not a silent wrong answer for CRUD clients. |
 
 ### ABSENT (mongod has, KryptonDB errors/rejects the name)
-- **CRUD-adjacent**: `bulkWrite` (the 8.0 dedicated command; KryptonDB supports bulk semantics via the insert/update/delete commands — `bulk_writes.rs` — but not the new command name), `mapReduce` (deprecated upstream since 5.0).
+- **CRUD-adjacent**: `bulkWrite` (the 8.0 dedicated command; KryptonDB supports bulk semantics via the insert/update/delete commands, `bulk_writes.rs`, but not the new command name), `mapReduce` (deprecated upstream since 5.0).
 - **Diagnostics**: `currentOp`, `killOp`, `listCommands`, `dataSize`, `dbHash`, `hostInfo`, `top`, `profile`, `lockInfo`, `connPoolStats`, `shardConnPoolStats`, `validateDBMetadata`, `getLog`, `getCmdLineOpts`, `serverInfo` (folded into buildInfo reply).
 - **Administration**: `setParameter`, `shutdown`, `fsync`/`fsyncUnlock`, `dropConnections`, `filemd5`, `logRotate`, `rotateCertificates`, `setFeatureCompatibilityVersion`, `setIndexCommitQuorum`, `get/setDefaultRWConcern`, `get/setClusterParameter`, `get/setAuditConfig`, `setUserWriteBlockMode`, `setQuerySettings`/`removeQuerySettings`, `autoCompact`, `convertToCapped`, `cloneCollectionAsCapped`.
 - **Query plan cache**: `planCacheClear/Filters/ListFilters/SetFilter` (KryptonDB has no plan cache; `explain` covers plan reporting).
@@ -43,13 +43,13 @@ Source: <https://www.mongodb.com/docs/manual/reference/command/>
 Source: <https://www.mongodb.com/docs/manual/reference/operator/query/>
 
 **Every documented query operator is implemented.**
-- Comparison: `$eq $gt $gte $lt $lte $ne $in $nin` — with mongod's type-bracketing (`document.rs`, `expression_parity.rs`, `mongodb_conformance.rs`).
+- Comparison: `$eq $gt $gte $lt $lte $ne $in $nin`, with mongod's type-bracketing (`document.rs`, `expression_parity.rs`, `mongodb_conformance.rs`).
 - Logical: `$and $or $not $nor`.
-- Element: `$exists`, `$type` (all aliases incl. `number`, numeric codes — `expression.rs:2019+`).
+- Element: `$exists`, `$type` (all aliases incl. `number`, numeric codes, `expression.rs:2019+`).
 - Evaluation: `$regex` (PCRE via fancy-regex, `$options i m s x`, invalid pattern = loud error), `$text`, `$expr`, `$mod`, `$jsonSchema`, `$where` (sandboxed boa JS, code 139 on script error).
 - Array: `$all` (incl. `$elemMatch` form), `$elemMatch`, `$size`.
 - Bitwise: `$bitsAllSet $bitsAnySet $bitsAllClear $bitsAnyClear`.
-- Geospatial: `$near`, `$nearSphere`, `$geoWithin` (`$box/$center/$centerSphere/$geometry/$polygon` — `geo.rs:527-602`), `$geoIntersects`. Spherical edge cases (antimeridian, both ring windings, radians caps, boundary inclusivity, ring validation messages) probed against live mongod — `geo_edges.rs`.
+- Geospatial: `$near`, `$nearSphere`, `$geoWithin` (`$box/$center/$centerSphere/$geometry/$polygon`, `geo.rs:527-602`), `$geoIntersects`. Spherical edge cases (antimeridian, both ring windings, radians caps, boundary inclusivity, ring validation messages) probed against live mongod, `geo_edges.rs`.
 
 ---
 
@@ -60,7 +60,7 @@ Source: <https://www.mongodb.com/docs/manual/reference/mql/projection/>
 | Operator | Status |
 |---|---|
 | `$` (positional), `$elemMatch`, `$slice` (skip/limit form), inclusion/exclusion rules, nested dot paths, aggregation-expression projections | EXACT (`document.rs`, `projection_power_features.rs`) |
-| `$meta` | PARTIAL — only `"textScore"` is supported (`document.rs:1863`, `expression.rs:989`). mongod also has `"indexKey"`, `"sortKey"`, `"searchScore"` (Atlas) etc. |
+| `$meta` | PARTIAL, only `"textScore"` is supported (`document.rs:1863`, `expression.rs:989`). mongod also has `"indexKey"`, `"sortKey"`, `"searchScore"` (Atlas) etc. |
 
 ---
 
@@ -68,8 +68,8 @@ Source: <https://www.mongodb.com/docs/manual/reference/mql/projection/>
 
 Source: <https://www.mongodb.com/docs/manual/reference/operator/update/>
 
-**All implemented**: field (`$inc $mul $rename $set $unset $setOnInsert $min $max $currentDate`), array (`$addToSet $pop $pull $pullAll $push` with `$each/$slice/$sort/$position`), bitwise `$bit`, positional `$` / `$[]` / `$[id]` + arrayFilters, upsert semantics — `document.rs` (operator names), `array_update_semantics.rs`, `pipeline_updates.rs`.
-Pipeline updates accept exactly mongod's six stage families (`$addFields/$set`, `$project`, `$unset`, `$replaceRoot/$replaceWith`) — verified in `pipeline_updates.rs`; disallowed stages error loudly.
+**All implemented**: field (`$inc $mul $rename $set $unset $setOnInsert $min $max $currentDate`), array (`$addToSet $pop $pull $pullAll $push` with `$each/$slice/$sort/$position`), bitwise `$bit`, positional `$` / `$[]` / `$[id]` + arrayFilters, upsert semantics, `document.rs` (operator names), `array_update_semantics.rs`, `pipeline_updates.rs`.
+Pipeline updates accept exactly mongod's six stage families (`$addFields/$set`, `$project`, `$unset`, `$replaceRoot/$replaceWith`), verified in `pipeline_updates.rs`; disallowed stages error loudly.
 
 ---
 
@@ -78,8 +78,8 @@ Pipeline updates accept exactly mongod's six stage families (`$addFields/$set`, 
 Source: <https://www.mongodb.com/docs/manual/reference/mql/aggregation-stages/>
 
 ### Implemented (EXACT unless noted)
-`$match $project $addFields/$set $unset $replaceRoot/$replaceWith $group $count $sort $skip $limit $unwind $lookup (both forms) $unionWith $graphLookup $facet $bucket $bucketAuto $sortByCount $sample $documents $fill $densify $redact $geoNear $out $merge` — `commands/aggregation.rs:232-1032`; gated by `joins_and_stages.rs`, `window_fill_densify.rs`, `group_accumulators.rs`. `$merge` supports all `whenMatched` keywords AND the pipeline form (`aggregation.rs:1700-1729`). `$out`/`$merge` once-only restrictions, `$geoNear` first-stage rule honored. `$changeStream` — see §12.
-- KryptonDB extension: `$hint` stage (validated against real indexes then no-op, `aggregation.rs:1026`) — **mongod does not have a `$hint` pipeline stage**; it is KryptonDB-specific. Harmless but a divergence in accepted surface.
+`$match $project $addFields/$set $unset $replaceRoot/$replaceWith $group $count $sort $skip $limit $unwind $lookup (both forms) $unionWith $graphLookup $facet $bucket $bucketAuto $sortByCount $sample $documents $fill $densify $redact $geoNear $out $merge`, `commands/aggregation.rs:232-1032`; gated by `joins_and_stages.rs`, `window_fill_densify.rs`, `group_accumulators.rs`. `$merge` supports all `whenMatched` keywords AND the pipeline form (`aggregation.rs:1700-1729`). `$out`/`$merge` once-only restrictions, `$geoNear` first-stage rule honored. `$changeStream`, see §12.
+- KryptonDB extension: `$hint` stage (validated against real indexes then no-op, `aggregation.rs:1026`), **mongod does not have a `$hint` pipeline stage**; it is KryptonDB-specific. Harmless but a divergence in accepted surface.
 
 ### ABSENT
 - Metadata/stats stages: `$collStats`, `$indexStats`, `$planCacheStats`, `$currentOp`, `$listSessions`, `$listLocalSessions`, `$listCatalog`, `$listClusterCatalog`, `$listSampledQueries`, `$querySettings`, `$queryStats`.
@@ -93,7 +93,7 @@ Source: <https://www.mongodb.com/docs/manual/reference/mql/aggregation-stages/>
 
 Source: <https://www.mongodb.com/docs/manual/reference/operator/aggregation/>
 
-### Implemented — complete categories
+### Implemented: complete categories
 - Arithmetic: `$abs $add $ceil $divide $exp $floor $ln $log $log10 $mod $multiply $pow $round $sqrt $subtract $trunc` (`expression.rs:442-580`).
 - Array: `$arrayElemAt $arrayToObject $concatArrays $filter $first $firstN $in $indexOfArray $isArray $last $lastN $map $maxN $minN $objectToArray $range $reduce $reverseArray $size $slice $sortArray $topN $zip`.
 - Bitwise: `$bitAnd $bitNot $bitOr $bitXor`. Boolean: `$and $not $or`. Comparison: `$cmp $eq $gt $gte $lt $lte $ne`. Conditional: `$cond $ifNull $switch`.
@@ -102,7 +102,7 @@ Source: <https://www.mongodb.com/docs/manual/reference/operator/aggregation/>
 - Object: `$mergeObjects $objectToArray $setField $getField $unsetField`.
 - Set: `$allElementsTrue $anyElementTrue $setDifference $setEquals $setIntersection $setIsSubset $setUnion`.
 - String: `$concat $ltrim $rtrim $trim $regexFind $regexFindAll $regexMatch $replaceAll $split $strLenBytes $strLenCP $strcasecmp $substr $substrBytes $substrCP $toLower $toString $toUpper`.
-- Conversion: `$convert` + `$toBool $toDate $toDecimal $toDouble $toInt $toLong $toObjectId $toString` — Decimal128 arithmetic is real (rust_decimal, `dec128.rs`, `expression.rs:3150`).
+- Conversion: `$convert` + `$toBool $toDate $toDecimal $toDouble $toInt $toLong $toObjectId $toString`, Decimal128 arithmetic is real (rust_decimal, `dec128.rs`, `expression.rs:3150`).
 - Types: `$isNumber $type`. Misc: `$rand $meta(textScore)`. Custom: `$function $accumulator` (JS, `js.rs`).
 - Group accumulators: `$sum $avg $min $max $push $addToSet $first $last $firstN $lastN $minN $maxN $median $percentile $stdDevPop $stdDevSamp $count $mergeObjects $top $bottom $topN $bottomN $accumulator` (`aggregation.rs:2866-4230`, `group_accumulators.rs`).
 
@@ -113,7 +113,7 @@ Source: <https://www.mongodb.com/docs/manual/reference/operator/aggregation/>
 - **Type conversions (8.x)**: `$toArray`, `$toObject`, `$toUUID`.
 - **Timestamp**: `$tsIncrement`, `$tsSecond`.
 - `$sampleRate` (random-match filter predicate).
-- QE (`$encStr*`) and vector (`$similarity*`) categories — EXCLUDED (Atlas/encryption features).
+- QE (`$encStr*`) and vector (`$similarity*`) categories, EXCLUDED (Atlas/encryption features).
 - Unknown operators already error loudly (`expression.rs:154,425,953`), so these are rejects, not silent wrongs.
 
 ---
@@ -122,7 +122,7 @@ Source: <https://www.mongodb.com/docs/manual/reference/operator/aggregation/>
 
 Source: <https://www.mongodb.com/docs/manual/reference/mql/window-functions/>
 
-Implemented: `$sum $avg $min $max $count $push $addToSet $first $firstN $last $lastN $minN $maxN $median $percentile $stdDevPop $stdDevSamp $mergeObjects $top $topN $bottom $bottomN` + window-only `$rank $denseRank $documentNumber $shift $locf $derivative $integral` — `aggregation.rs:929, 2726-2969`; `window_fill_densify.rs`.
+Implemented: `$sum $avg $min $max $count $push $addToSet $first $firstN $last $lastN $minN $maxN $median $percentile $stdDevPop $stdDevSamp $mergeObjects $top $topN $bottom $bottomN` + window-only `$rank $denseRank $documentNumber $shift $locf $derivative $integral`, `aggregation.rs:929, 2726-2969`; `window_fill_densify.rs`.
 **ABSENT**: `$expMovingAvg`, `$minMaxScaler` (8.1), `$linearFill` (window form; the `$fill` stage's linear fill exists), `$setUnion` as window accumulator (8.1).
 
 ---
@@ -134,7 +134,7 @@ Source: <https://www.mongodb.com/docs/manual/indexes/>
 | Feature | Status |
 |---|---|
 | Single, compound, multikey | EXACT (`collection.rs`, `compound_index.rs`) |
-| Text | EXACT — weights, default_language, language_override, all 15 mongod stemmers + per-language stop words (`text.rs`, `stop_words_data.rs`, `text_search.rs`, probed stems incl. negatives) |
+| Text | EXACT, weights, default_language, language_override, all 15 mongod stemmers + per-language stop words (`text.rs`, `stop_words_data.rs`, `text_search.rs`, probed stems incl. negatives) |
 | Wildcard `$**` / `prefix.$**` | EXACT (`collection.rs` wildcard component parsing, `index_features.rs`) |
 | 2d | EXACT flat-plane semantics, coordinate-unit distances (`geo_edges.rs`) |
 | 2dsphere | EXACT WGS84, mongod's Earth radius, probed edge behavior (§ known deviations for the one documented deviation) |
@@ -162,15 +162,15 @@ Source: <https://www.mongodb.com/docs/manual/mongodb-wire-protocol/>; `kryptondb
 | OP_MSG incl. sections, `flag_bits`, `checksumPresent` (stripped/validated) | EXACT (`op_msg.rs:80-93`) |
 | OP_COMPRESSED: snappy (raw blocks), zlib, zstd; negotiated via hello `compression` | EXACT (`compression.rs`; `wire_compression.rs`) |
 | OP_QUERY legacy handshake | EXACT (`op_query.rs`; `wire_handshake.rs`) |
-| `moreToCome` / exhaustAllowed (exhaust cursors) | **ABSENT** — no moreToCome flag handling found in `kryptondb-protocol/src` or `connection.rs`. Drivers only use it with explicitly opted-in ops (e.g. tailable awaitData streams); official Rust driver does not use exhaust by default. |
+| `moreToCome` / exhaustAllowed (exhaust cursors) | **ABSENT**, no moreToCome flag handling found in `kryptondb-protocol/src` or `connection.rs`. Drivers only use it with explicitly opted-in ops (e.g. tailable awaitData streams); official Rust driver does not use exhaust by default. |
 | hello handshake fields (maxWireVersion, topology, topologyVersion, connectionId, localTime, compression…) | EXACT (`handshake.rs`) |
 
 ---
 
 ## 11. Cursors / find options
 
-`batchSize`, `limit`, `singleBatch`, `skip`, `sort`, `projection`, `hint` (validated), `let`, `collation`, `min`/`max` bounds, `comment`, `maxTimeMS` (shape-validated; coarse — single-node in-memory), `tailable` + `awaitData` + `maxAwaitTimeMS` on capped (`cursors.rs:24-251`, `tailable.rs`), idle-TTL cursor store with `killCursors`, `kill_owned_by` on transaction end. mongod's 10-minute idle cursor timeout exists as the store's cursor TTL.
-**ABSENT/ignored**: `returnKey`, `showRecordId`, `noCursorTimeout`, `allowDiskUse` (meaningless in RAM; mongod accepts and uses it as a memory-limit escape — KryptonDB neither accepts-with-effect nor errors; low risk since it only changes spill behavior).
+`batchSize`, `limit`, `singleBatch`, `skip`, `sort`, `projection`, `hint` (validated), `let`, `collation`, `min`/`max` bounds, `comment`, `maxTimeMS` (shape-validated; coarse, single-node in-memory), `tailable` + `awaitData` + `maxAwaitTimeMS` on capped (`cursors.rs:24-251`, `tailable.rs`), idle-TTL cursor store with `killCursors`, `kill_owned_by` on transaction end. mongod's 10-minute idle cursor timeout exists as the store's cursor TTL.
+**ABSENT/ignored**: `returnKey`, `showRecordId`, `noCursorTimeout`, `allowDiskUse` (meaningless in RAM; mongod accepts and uses it as a memory-limit escape, KryptonDB neither accepts-with-effect nor errors; low risk since it only changes spill behavior).
 
 ---
 
@@ -199,14 +199,14 @@ Full mongod collation document (locale, strength 1–5, caseLevel, caseFirst, nu
 |---|---|
 | Views (pipeline, view-on-view to depth limit 165, codes 166/167) | EXACT (`views.rs`, `commands/views.rs`, `views.rs` tests) |
 | Capped collections (size/max, FIFO eviction, tailable, `$natural` order, `convertToCapped` ABSENT) | EXACT core (`collection.rs:1755+`) |
-| Time-series (`create {timeseries}`, buckets, granularity, metaField auto-index, `expireAfterSeconds`, direct-writes rejection, `collMod` granularity) | EXACT, probed (`timeseries.rs`, `timeseries_buckets.rs`); mongod's bucket *storage* layout is internal — KryptonDB stores what mongod *presents* |
+| Time-series (`create {timeseries}`, buckets, granularity, metaField auto-index, `expireAfterSeconds`, direct-writes rejection, `collMod` granularity) | EXACT, probed (`timeseries.rs`, `timeseries_buckets.rs`); mongod's bucket *storage* layout is internal, KryptonDB stores what mongod *presents* |
 | GridFS | EXACT server-side story: mongod has zero server commands for GridFS; KryptonDB supports the driver-managed `fs.files/fs.chunks` convention end-to-end with the official Rust driver (`gridfs_driver.rs`), including probed index names and doc shapes |
 
 ---
 
 ## 16. Schema validation & server-side JS
 
-`$jsonSchema`: every documented validator keyword implemented — `bsonType/type required properties patternProperties additionalProperties items additionalItems minimum maximum exclusiveMinimum exclusiveMaximum multipleOf minLength maxLength pattern minItems maxItems uniqueItems enum allOf anyOf oneOf not dependencies` (`json_schema.rs`, `json_schema.rs` tests); `validationLevel` (off/moderate/strict) + `validationAction` (error/warn) on `create`/`collMod`.
+`$jsonSchema`: every documented validator keyword implemented, `bsonType/type required properties patternProperties additionalProperties items additionalItems minimum maximum exclusiveMinimum exclusiveMaximum multipleOf minLength maxLength pattern minItems maxItems uniqueItems enum allOf anyOf oneOf not dependencies` (`json_schema.rs`, `json_schema.rs` tests); `validationLevel` (off/moderate/strict) + `validationAction` (error/warn) on `create`/`collMod`.
 JS: `$where`, `$function`, `$accumulator` via sandboxed boa (no host bindings), code 139 shapes (`js.rs`, `js_where.rs`).
 
 ---
@@ -218,17 +218,17 @@ JS: `$where`, `$function`, `$accumulator` via sandboxed boa (no host bindings), 
 3. **Text diacritics**: NFD mark-stripping is equivalent for precomposed chars but not for a lone combining mark (`text.rs:53-56`).
 4. **`$meta` values**: only `textScore` (§3).
 5. **`serverStatus`** is a stub (§1).
-6. **Stale doc comment** in `text.rs:45-56` claims only-English stop words and a 9-stemmer subset — the code actually has all 15 stemmers + full per-language stop word lists (Phase J). Comment should be updated (doc-only fix).
+6. **Stale doc comment** in `text.rs:45-56` claims only-English stop words and a 9-stemmer subset, the code actually has all 15 stemmers + full per-language stop word lists (Phase J). Comment should be updated (doc-only fix).
 
 ---
 
-## 18. Gap summary — what stands between KryptonDB and 100% mongod query-language parity
+## 18. Gap summary: what stands between KryptonDB and 100% mongod query-language parity
 
 **Cheap, high-value closes (pure query language):**
-1. Trigonometry operator family (15 ops) — mechanical, `expression.rs`.
-2. `$indexOfBytes`, `$indexOfCP`, `$replaceOne` — string ops, same file.
-3. `$sampleRate`, `$tsSecond`, `$tsIncrement`, `$createObjectId`, `$toHashedIndexKey`, `$hash`, `$hexHash`, `$toArray`, `$toObject`, `$toUUID`, `$sigmoid` — small, independent.
-4. Window-only `$expMovingAvg`, `$minMaxScaler`, `$linearFill`, `$setUnion` — `aggregation.rs` window dispatcher.
+1. Trigonometry operator family (15 ops), mechanical, `expression.rs`.
+2. `$indexOfBytes`, `$indexOfCP`, `$replaceOne`, string ops, same file.
+3. `$sampleRate`, `$tsSecond`, `$tsIncrement`, `$createObjectId`, `$toHashedIndexKey`, `$hash`, `$hexHash`, `$toArray`, `$toObject`, `$toUUID`, `$sigmoid`, small, independent.
+4. Window-only `$expMovingAvg`, `$minMaxScaler`, `$linearFill`, `$setUnion`, `aggregation.rs` window dispatcher.
 5. `$meta: "indexKey"` and `"sortKey"`.
 6. `bulkWrite` command (reuses existing bulk machinery), `mapReduce` (deprecated; could 411 it like mongod-on-new-versions or implement over aggregation).
 7. `returnKey`, `showRecordId`, `noCursorTimeout`, `allowDiskUse` acceptance in find/aggregate.

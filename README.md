@@ -1,48 +1,44 @@
 <div align="center">
 
-<h1><img src="assets/banner.png" alt="KryptonDB: local, disposable, copy-on-write document database branches for MongoDB driver workflows" width="100%" /></h1>
+<h1><img src="assets/banner.png" alt="KryptonDB: local, disposable document databases for MongoDB workflows" width="100%" /></h1>
 
 ![CI](https://github.com/nhrbuilds/kryptondb/actions/workflows/ci.yml/badge.svg)
 ![Version](https://img.shields.io/github/v/release/nhrbuilds/kryptondb)
 ![License AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)
-[![Readiness](https://img.shields.io/badge/docs-readiness-blue.svg)](docs/readiness.md)
 
-**A local document database for testing MongoDB apps.**
-Seed once, create isolated databases for tests and coding agents, then remove them when they finish.
+**Give every test, CI job, and AI coding agent its own temporary database.**
 
-[Install](#install) · [Quickstart](#quickstart) · [Architecture](ARCHITECTURE.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Readiness](docs/readiness.md)
+KryptonDB runs on your computer and accepts MongoDB-compatible clients. Start with one database, create isolated branches when you need them, and remove them when the work is done.
 
-<p><sub>AGPL-3.0-only · v1.0.0 · For disposable local workloads</sub></p>
+[Install](#install) · [Try it](#try-it) · [User guide](docs/using-kryptondb.md) · [What to know](#what-to-know-before-you-use-it)
+
+<p><sub>Open source · v1.0.0 · For disposable development data</sub></p>
 
 </div>
 
 ## What KryptonDB does
 
-KryptonDB runs a local document database that accepts supported MongoDB drivers. Tests, CI jobs, and coding agents can create separate writable database branches from one seeded database. Branches share unchanged data through copy-on-write and can expire after a period of inactivity.
+KryptonDB is a local document database for temporary work. Use it when several tests, CI jobs, or coding agents need separate MongoDB-compatible databases without sharing their changes.
+
+The template is your starting database. A branch is a separate temporary database made from it. Start KryptonDB once, then create a branch for each test, CI job, or AI coding agent. Each branch keeps its own changes and expires after its idle time limit.
 
 ```text
-seed database
-  ├── test database
-  ├── CI job database
-  └── agent database
+template database
+  ├── test branch
+  ├── CI branch
+  └── agent branch
 ```
 
-KryptonDB is for disposable development data. It implements part of the MongoDB wire protocol and behavior. Check the [readiness guide](docs/readiness.md) for current limits. Use MongoDB or Atlas when you need broad MongoDB compatibility or a managed database.
+You use KryptonDB from a terminal. You do not need Rust to install it. The quickstart uses `mongosh`; your app can connect with its existing MongoDB driver. There is no desktop application.
 
 ## Install
 
-Install the latest release binary. Each script downloads the platform archive from GitHub Releases and verifies its published checksum before installing.
+Install the latest release for your computer:
 
-Linux and macOS:
+Linux or macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.sh | bash
-```
-
-Any platform with Node 18 or newer (Windows included):
-
-```bash
-node install.mjs
 ```
 
 Windows PowerShell:
@@ -51,87 +47,56 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.ps1 | iex
 ```
 
-The npm package `@kryptondb/cli` runs the same installer as a `postinstall` step. To build from source instead, you need Rust 1.91 or newer.
+The installer downloads the matching release binary and checks its checksum. You do not need a Rust toolchain. See the [user guide](docs/using-kryptondb.md) for install options and troubleshooting.
 
-## Quickstart
+## Try it
 
-Build with Rust 1.91 or newer:
+The example uses `mongosh`. Install it separately if you do not already have it.
 
-```bash
-cargo build --release -p kryptondb-cli
-```
-
-Or, once installed, use the `kryptondb` binary directly. Start KryptonDB with a small seeded fixture:
+In one terminal, start KryptonDB:
 
 ```bash
-./target/release/kryptondb run --port 27017 --no-socket --seed examples/fixtures
+kryptondb run --port 27017 --no-socket
 ```
 
-In another terminal, create a branch and connect to it with `mongosh`:
+Keep that terminal open. In another terminal, add one document to a template database, make a branch, and read the copied document:
 
 ```bash
-URI="$(./target/release/kryptondb branch app test-1 --ttl 30m --uri mongodb://127.0.0.1:27017)"
-mongosh "$URI" --eval 'db.items.findOne()'
+mongosh "mongodb://127.0.0.1:27017/app" --eval \
+  'db.items.insertOne({_id: "welcome", message: "Hello from the template"})'
+
+BRANCH_URI="$(kryptondb branch app test-1 --ttl 30m)"
+mongosh "$BRANCH_URI" --eval 'db.items.findOne()'
 ```
 
-Create one branch for each worker. Each branch has its own writes. Remove it when the worker finishes:
+The branch command prints a MongoDB connection URI. Give that URI to `mongosh` or to your app's MongoDB driver. When you are finished, remove the branch:
 
 ```bash
-./target/release/kryptondb drop test-1 --uri mongodb://127.0.0.1:27017
+kryptondb drop test-1
 ```
 
-For a complete two-worker example with cleanup after success or failure, see [`examples/branch-fanout.sh`](examples/branch-fanout.sh). It expects a running server with the template database loaded.
+KryptonDB also removes an idle branch when its time limit expires. See the [user guide](docs/using-kryptondb.md) for loading your own data, using branches in tests and CI, and working in PowerShell.
 
-Branch TTL is an idle timeout. Database activity extends the deadline, so set it longer than the longest expected pause between operations. A restart clears all in-memory databases.
+## What to know before you use it
 
-The `--seed` option reads BSON and JSON documents from a directory tree. For example, `fixtures/app/users.bson` loads into the `app` database and `users` collection. It imports documents only. It does not restore indexes, validators, or collection settings. Add those to the template before creating branches.
+- KryptonDB is for temporary development and test data. It is not a replacement for MongoDB or Atlas.
+- It works with MongoDB drivers for supported commands, but it does not implement every MongoDB feature. Check the [current limits](docs/using-kryptondb.md#what-is-not-included) and test your application before adopting it.
+- The default mode keeps data in memory. Stopping or restarting KryptonDB clears databases and branches.
+- The optional `--data-dir` storage mode is experimental. Branch expiry and database removal are not restart-safe in that mode.
+- The server listens on your computer by default and has no authentication or TLS. Do not expose it to an untrusted network.
+- Seed files load documents. They do not restore indexes, validators, or collection settings.
 
-The branch workflow has been tested with `mongosh` 2.8.2. CI is configured to exercise it with `mongosh` 2.14.2. The integration tests drive the server with the MongoDB Rust driver 3.x. These versions describe tested clients. They do not guarantee compatibility with every driver release.
+## Documentation
 
-## Performance evidence
+Start with the [user guide](docs/using-kryptondb.md) for installation, seed files, database branches, app and CI use, and common problems. The [documentation index](docs/README.md) separates user help from contributor and maintainer material. For security reports, see [`SECURITY.md`](SECURITY.md).
 
-Copy-on-write branches share unchanged data. One local density run loaded 10,000 documents and created 1,000 branches. Process RSS was 28 MiB before the run inserted a batch of 10 documents into each branch and 58 MiB afterward. These figures describe one workload on one machine.
+## For contributors
 
-Reproduce the example with:
+If you want to change KryptonDB, start with [`CONTRIBUTING.md`](CONTRIBUTING.md). The [architecture](ARCHITECTURE.md), [roadmap](docs/roadmap.md), [readiness notes](docs/readiness.md), and [performance reports](docs/perf-campaign.md) are project references.
 
-```bash
-cargo run --release -p kryptondb-core --example density -- --branches 1000 --docs 10000
-```
+## License and name
 
-A separate comparison against MongoDB measured branch creation, one insert per branch, and cleanup. Across three runs at each of 1, 10, and 100 branches, KryptonDB had a lower median total time. MongoDB had a lower median cleanup time at 10 and 100 branches. The comparison used a generated fixture on one machine. See the [method and results](scripts/perf-campaign/results/2026-11-27/branch-fanout.md).
-
-## Operating limits
-
-- The default database is in memory. Data is lost when KryptonDB stops.
-- `--data-dir` enables an experimental write-ahead log. Dropped databases and branch expiry are not restart-safe in this mode. Do not use it for data that must be kept.
-- KryptonDB supports a subset of MongoDB behavior. Driver compatibility does not mean full MongoDB compatibility.
-- KryptonDB has no authentication or TLS. It listens on loopback by default. Use a trusted network if you change the bind address.
-- Memory limits are estimates. The Linux RSS limit is a write guard, not a hard limit on total process memory.
-- KryptonDB is a single process. It does not provide replication, failover, backups, or point-in-time recovery.
-
-See the [readiness guide](docs/readiness.md) for details and known gaps.
-
-## Roadmap
-
-- **1.0.0** is the first stable release for disposable local workloads on supported platforms.
-- **1.0.x** carries fixes for confirmed failures in the supported branch workflow without changing behavior.
-- **1.1.x** will follow the needs reported by developers using KryptonDB in tests, CI, and agent workflows.
-
-The [roadmap](docs/roadmap.md) lists maintainer work, contributor tasks, and completion checks for each milestone.
-
-## Contributing
-
-Small bug fixes, tests, examples, and documentation updates are welcome. For a larger change, open an issue first so maintainers and contributors can agree on the problem and approach.
-
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, project layout, checks, and pull request guidance. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing crate boundaries or request flow. This project follows the [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-
-## Security
-
-KryptonDB is designed for local disposable data and has no authentication or TLS. Keep it on loopback or a trusted network. See [`SECURITY.md`](SECURITY.md) for reporting a security issue.
-
-## License
-
-AGPL-3.0-only. See [`LICENSE`](LICENSE).
+KryptonDB is licensed under AGPL-3.0-only. See [`LICENSE`](LICENSE).
 
 MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
 

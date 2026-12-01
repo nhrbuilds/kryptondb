@@ -1,4 +1,4 @@
-// KryptonDB cross-platform installer — pure Node (no deps).
+// KryptonDB cross-platform installer written in Node.js with no dependencies.
 // Run with any runtime: node install.mjs | bun install.mjs | yarn node install.mjs
 // Usage: node install.mjs [--version v1.0.0] [--dir ~/.local/bin]
 // The version defaults to this package's own version; "latest" is explicit.

@@ -12,7 +12,7 @@ loopback or put KryptonDB behind an appropriately secured network boundary.
 | Version | Supported |
 | --- | --- |
 | 1.0.x (latest patch of the 1.0 line) | Yes |
-| 0.1.0-beta.1 and earlier | No — upgrade to 1.0.x |
+| 0.1.0-beta.1 and earlier | No, upgrade to 1.0.x |
 
 Only the latest patch of the current stable line receives fixes. There is no
 long-term-support branch.

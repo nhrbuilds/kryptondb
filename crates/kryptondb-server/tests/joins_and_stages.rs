@@ -808,7 +808,7 @@ fn bucket_boundaries_and_default_error() {
     assert_eq!(
         batch.len(),
         3,
-        "[0,10): ids 1,2; [10,100): 3,4; default: 5 — {:?}",
+        "[0,10): ids 1,2; [10,100): 3,4; default: 5. Actual: {:?}",
         batch
     );
     assert_eq!(batch[0].get("_id"), Some(&Bson::Int32(0)));

@@ -238,7 +238,7 @@ async fn main() {
 
     // 7) Concurrent mixed load: 50 parallel clients 30s
     println!(
-        "\n[7] 50 parallel mixed (find/count) 30s — flash only (real RS under load not hammered)"
+        "\n[7] 50 parallel mixed (find/count) 30s, flash only (real RS under load not hammered)"
     );
     let dur = Duration::from_secs(30);
     let t_start = Instant::now();

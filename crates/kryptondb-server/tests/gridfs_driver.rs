@@ -356,7 +356,7 @@ async fn custom_bucket_chunk_size() {
             doc! { "files_id": cid, "n": 0i32, "data": bson::Binary { subtype: bson::spec::BinarySubtype::Generic, bytes: vec![1] } }
         )
         .await
-        .expect("dup chunk accepted — index is not unique");
+        .expect("dup chunk accepted: index is not unique");
 }
 
 // rename = $set filename; delete removes the files doc AND all chunks; double

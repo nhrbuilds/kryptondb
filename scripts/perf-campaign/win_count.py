@@ -4,7 +4,7 @@
 The campaign's own rule (docs/perf-campaign.md): a row counts as WON when
 kryptondb was strictly faster in at least half of the runs. The median alone
 hides a row that is won 7 times out of 10 and lost 3 times badly, and it
-hides a row that is lost every single time by a hair — so both are shown.
+hides a row that is lost every single time by a hair, so both are shown.
 
 Usage: python3 win_count.py <tag> [runs]
 """

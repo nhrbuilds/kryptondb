@@ -13,25 +13,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # `smoke: true` runs the extracted binary (boot, TCP URI, SIGTERM
-          # shutdown) on the matching runner. `linkage: true` asserts the Linux
-          # archive has no ELF interpreter or dynamic library. Targets the
-          # runner cannot execute (ARM64 builds on x64 hosts) are built and
-          # shipped but verified on ARM64 hardware or CI, not here.
+          # Binary smoke checks run only when target_arch matches runner.arch.
+          # The Linux ARM64 binary is cross-built on x64 and never executed here.
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             ext: tar.gz
             asset_os: linux
             asset_arch: x86_64
-            smoke: true
+            target_arch: X64
             linkage: true
+            binary_dir: target/build/x86_64-unknown-linux-musl/x86_64-unknown-linux-musl/release
           - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
             ext: tar.gz
             asset_os: linux
             asset_arch: aarch64
-            smoke: false
+            target_arch: ARM64
             linkage: true
+            binary_dir: target/build/aarch64-unknown-linux-musl/aarch64-unknown-linux-musl/release
           # macos-13 was retired 2025-12-04. Build Intel natively on
           # macos-15-intel, not cross-built on an arm64 runner.
           - target: x86_64-apple-darwin
@@ -39,30 +38,34 @@ jobs:
             ext: tar.gz
             asset_os: darwin
             asset_arch: x86_64
-            smoke: true
+            target_arch: X64
             linkage: false
+            binary_dir: target/x86_64-apple-darwin/release
           - target: aarch64-apple-darwin
             os: macos-15
             ext: tar.gz
             asset_os: darwin
             asset_arch: aarch64
-            smoke: true
+            target_arch: ARM64
             linkage: false
+            binary_dir: target/aarch64-apple-darwin/release
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             ext: zip
             asset_os: windows
             asset_arch: x86_64
-            smoke: true
+            target_arch: X64
             linkage: false
+            binary_dir: target/x86_64-pc-windows-msvc/release
           # Build Windows ARM64 natively on the arm64 runner.
           - target: aarch64-pc-windows-msvc
             os: windows-11-arm
             ext: zip
             asset_os: windows
             asset_arch: aarch64
-            smoke: true
+            target_arch: ARM64
             linkage: false
+            binary_dir: target/aarch64-pc-windows-msvc/release
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -70,6 +73,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
       - name: Install cross for static Linux builds
         if: contains(matrix.target, 'unknown-linux-musl')
         run: cargo install cross --locked --version 0.2.5
@@ -77,6 +82,9 @@ jobs:
         if: contains(matrix.target, 'unknown-linux-musl')
         run: cross build --release --locked --target ${{ matrix.target }} -p kryptondb-cli
         env:
+          # Keep cross-build scripts isolated from native and other target artifacts.
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+          CARGO_TARGET_DIR: target/build/${{ matrix.target }}
           RUSTFLAGS: -C relocation-model=static -C target-feature=+crt-static -C link-arg=-static
       - name: Build release
         if: ${{ !contains(matrix.target, 'unknown-linux-musl') }}
@@ -86,7 +94,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          binary="target/${{ matrix.target }}/release/kryptondb"
+          binary="${{ matrix.binary_dir }}/kryptondb"
           file "$binary"
           if readelf -l "$binary" | grep -q ' INTERP '; then
             echo "unexpected ELF interpreter in static Linux binary" >&2
@@ -100,7 +108,7 @@ jobs:
         if: matrix.ext == 'tar.gz'
         run: |
           mkdir -p dist
-          cp target/${{ matrix.target }}/release/kryptondb dist/
+          cp ${{ matrix.binary_dir }}/kryptondb dist/
           VER="${GITHUB_REF_NAME#v}"
           ASSET="kryptondb-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
           tar -czf "$ASSET" -C dist kryptondb
@@ -114,7 +122,7 @@ jobs:
         if: matrix.ext == 'zip'
         run: |
           mkdir -p dist
-          cp target/${{ matrix.target }}/release/kryptondb.exe dist/
+          cp ${{ matrix.binary_dir }}/kryptondb.exe dist/
           $ver = $env:GITHUB_REF_NAME.TrimStart('v')
           $asset = "kryptondb-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
           Compress-Archive -Path dist/kryptondb.exe -DestinationPath $asset
@@ -135,11 +143,21 @@ jobs:
           tar -xzf "$ASSET" -C smoke
           test -x smoke/kryptondb
         shell: bash
+      - name: Verify Linux archive architecture
+        if: contains(matrix.target, 'unknown-linux-musl')
+        shell: bash
+        run: |
+          set -euo pipefail
+          machine="$(readelf -h smoke/kryptondb | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')"
+          case "${{ matrix.target_arch }}:$machine" in
+            X64:Advanced\ Micro\ Devices\ X86-64|ARM64:AArch64) ;;
+            *) echo "unexpected Linux archive architecture: $machine" >&2; exit 1 ;;
+          esac
       - name: Verify extracted binary version
-        if: matrix.ext == 'tar.gz' && matrix.smoke
+        if: matrix.ext == 'tar.gz' && matrix.target_arch == runner.arch
         run: ./smoke/kryptondb --version
       - name: Smoke test the tarball
-        if: matrix.ext == 'tar.gz' && matrix.smoke
+        if: matrix.ext == 'tar.gz' && matrix.target_arch == runner.arch
         run: |
           set -euo pipefail
           ./smoke/kryptondb run --port 0 --no-socket > smoke/server.log 2>&1 &
@@ -171,7 +189,7 @@ jobs:
           trap - EXIT
           grep -q 'KryptonDB: shut down' smoke/server.log
         shell: bash
-      - name: Verify Windows archive
+      - name: Verify Windows archive checksum and contents
         if: matrix.ext == 'zip'
         run: |
           $ver = $env:GITHUB_REF_NAME.TrimStart('v')
@@ -180,10 +198,14 @@ jobs:
           $actual = (Get-FileHash -Algorithm SHA256 -Path $asset).Hash.ToLower()
           if ($actual -ne $expected) { throw "Checksum mismatch for $asset" }
           Expand-Archive -Path $asset -DestinationPath smoke
-          & .\smoke\kryptondb.exe --version
+          if (-not (Test-Path ".\smoke\kryptondb.exe")) { throw "kryptondb.exe not found in archive" }
+        shell: pwsh
+      - name: Verify Windows binary version
+        if: matrix.ext == 'zip' && matrix.target_arch == runner.arch
+        run: '& .\smoke\kryptondb.exe --version'
         shell: pwsh
       - name: Smoke test the Windows archive
-        if: matrix.ext == 'zip' && matrix.smoke
+        if: matrix.ext == 'zip' && matrix.target_arch == runner.arch
         run: |
           $proc = Start-Process -FilePath ".\smoke\kryptondb.exe" `
             -ArgumentList "run","--port","0","--no-socket" `

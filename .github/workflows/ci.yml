@@ -43,13 +43,16 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cross build --release --locked --target x86_64-unknown-linux-musl -p kryptondb-cli
         env:
+          # Keep cross-build scripts isolated from the native Linux build cache.
+          CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+          CARGO_TARGET_DIR: target/build/x86_64-unknown-linux-musl
           RUSTFLAGS: -C relocation-model=static -C target-feature=+crt-static -C link-arg=-static
       - name: Verify static Linux binary has no dynamic dependencies
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           set -euo pipefail
-          binary=target/x86_64-unknown-linux-musl/release/kryptondb
+          binary=target/build/x86_64-unknown-linux-musl/x86_64-unknown-linux-musl/release/kryptondb
           file "$binary"
           if readelf -l "$binary" | grep -q ' INTERP '; then
             echo "unexpected ELF interpreter in static Linux binary" >&2
@@ -84,7 +87,7 @@ jobs:
           set -euo pipefail
           smoke_dir="$(mktemp -d)"
           server_log="$smoke_dir/kryptondb.log"
-          ./target/x86_64-unknown-linux-musl/release/kryptondb run --port 0 --no-socket --seed examples/fixtures > "$server_log" 2>&1 &
+          ./target/build/x86_64-unknown-linux-musl/x86_64-unknown-linux-musl/release/kryptondb run --port 0 --no-socket --seed examples/fixtures > "$server_log" 2>&1 &
           server_pid=$!
           cleanup() {
             if [ -n "${server_pid:-}" ]; then
@@ -112,10 +115,10 @@ jobs:
           uri="$(sed -n 's/^  TCP  \([^ ]*\).*/\1/p' "$server_log" | head -n 1)"
           test -n "$uri"
           suffix="ci${GITHUB_RUN_ID:-local}${GITHUB_RUN_ATTEMPT:-1}"
-          KRYPTONDB_BIN=./target/x86_64-unknown-linux-musl/release/kryptondb \
+          KRYPTONDB_BIN=./target/build/x86_64-unknown-linux-musl/x86_64-unknown-linux-musl/release/kryptondb \
             KRYPTONDB_URI="$uri" KRYPTONDB_TEMPLATE=app KRYPTONDB_BRANCH_SUFFIX="$suffix" \
             bash examples/branch-fanout.sh
-          listing="$(./target/x86_64-unknown-linux-musl/release/kryptondb ls --uri "$uri")"
+          listing="$(./target/build/x86_64-unknown-linux-musl/x86_64-unknown-linux-musl/release/kryptondb ls --uri "$uri")"
           if printf '%s' "$listing" | grep -Fq "kryptondb_ci_${suffix}"; then
             printf '%s\n' "$listing"
             exit 1

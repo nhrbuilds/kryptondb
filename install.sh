@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KryptonDB single-script installer (bash fallback — for systems without Node).
+# KryptonDB single-script installer for systems without Node.
 # Usage: curl -fsSL https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.sh | bash
 # Prefer install.mjs if you have node/bun/yarn (cross-platform, no bash dependency).
 set -euo pipefail

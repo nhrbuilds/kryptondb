@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start the campaign's servers on the cpu budget.
 #
-# The desktop has 4 physical cores (8 SMT threads — cpu0/cpu4 and cpu1/cpu5
+# The desktop has 4 physical cores (8 SMT threads, cpu0/cpu4 and cpu1/cpu5
 # are SMT siblings, so the sibling pairs are left alone). The campaign's own
 # work is confined to those physical cores; the rest of the machine stays
 # free for the desktop, which keeps the measurements on a normal CPU state
@@ -10,7 +10,7 @@
 # Each server gets its OWN core: mongod on cpu0, kryptondb on cpu1, the bench
 # client on cpus 2-3. Sharing one core set between the two servers would let
 # mongod's background threads (checkpointer, TTL monitor) steal CPU from
-# the window kryptondb is measured in — that would be unfair in mongod's favour.
+# the window kryptondb is measured in. That would be unfair in mongod's favour.
 # One core each is the same deal for both servers.
 set -euo pipefail
 

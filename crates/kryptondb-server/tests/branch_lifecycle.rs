@@ -1,5 +1,5 @@
 //! Branch lifecycle: mint on connect, per-branch memory ceilings, pinning, and
-//! activity-extended TTL — the behaviors that make a branch usable for a
+//! activity-extended TTL, the behaviors that make a branch usable for a
 //! disposable test, CI, or agent session.
 
 use bson::{doc, Bson, Document};

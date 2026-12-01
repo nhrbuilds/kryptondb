@@ -90,7 +90,7 @@ def main():
         "|---|---:|---:|",
         f"| kryptondb | {kryptondb[0]:.3f} | {kryptondb[1]:.0f} |",
         f"| MongoDB | {mongo[0]:.3f} | {mongo[1]:.0f} |",
-        f"| kryptondb / MongoDB throughput | — | {kryptondb[1] / mongo[1]:.3f}× |", "",
+        f"| kryptondb / MongoDB throughput | n/a | {kryptondb[1] / mongo[1]:.3f}× |", "",
     ])
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

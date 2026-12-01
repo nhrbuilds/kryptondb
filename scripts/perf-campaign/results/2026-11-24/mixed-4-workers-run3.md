@@ -8,7 +8,7 @@ Both servers passed the post-run count and sample-document checks.
 |---|---:|---:|---:|
 | KryptonDB | 1.857 | 8000 | 4308 |
 | MongoDB | 1.387 | 8000 | 5766 |
-| KryptonDB / MongoDB throughput | — | — | 0.747× |
+| KryptonDB / MongoDB throughput | n/a | n/a | 0.747× |
 
 Mean client-observed command latency across workers:
 

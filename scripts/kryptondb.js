@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cross-platform shim — delegates to the Rust binary if present, else `cargo run`.
+// Cross-platform shim. It uses the binary when present, otherwise `cargo run`.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";

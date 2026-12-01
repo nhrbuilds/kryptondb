@@ -7,4 +7,4 @@ Both servers passed the final document-count check.
 |---|---:|---:|
 | KryptonDB | 0.266 | 187768 |
 | MongoDB | 0.324 | 154136 |
-| KryptonDB / MongoDB throughput | — | 1.218× |
+| KryptonDB / MongoDB throughput | n/a | 1.218× |

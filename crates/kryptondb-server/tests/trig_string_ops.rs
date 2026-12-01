@@ -170,8 +170,8 @@ fn trig_domain_errors_use_mongod_message() {
     let (code, msg) = eval(doc! { "$asin": 2.0 }).unwrap_err();
     assert_eq!(
         msg,
-        "cannot apply $asin to 2, value must be in [-1,1] — Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]"
-            .split(" — ")
+        "cannot apply $asin to 2, value must be in [-1,1] \u{2014} Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]"
+            .split(" \u{2014} ")
             .next()
             .unwrap()
     );

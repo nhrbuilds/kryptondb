@@ -174,13 +174,13 @@ pub(super) async fn run(args: RunArgs) {
     }
     if args.bind == "0.0.0.0" {
         eprintln!(
-            "WARNING: no auth — 0.0.0.0 exposes kryptondb to LAN. Use 127.0.0.1 for local dev."
+            "WARNING: no auth. 0.0.0.0 exposes kryptondb to the LAN. Use 127.0.0.1 for local development."
         );
     }
     #[cfg(windows)]
-    println!("ready — Ctrl-C to exit");
+    println!("ready. Press Ctrl-C to exit.");
     #[cfg(not(windows))]
-    println!("ready — Ctrl-C or SIGTERM to exit");
+    println!("ready. Press Ctrl-C or send SIGTERM to exit.");
     server.serve(signals.recv()).await;
     println!("KryptonDB: shut down");
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The commit gates, under the campaign's CPU budget.
 #
-# The test suite runs with four test threads (the default is one per CPU —
-# eight threads on four cores — which saturates the box and makes the run
+# The test suite runs with four test threads. The default is one per CPU,
+# which means eight threads on four cores and saturates the box, making the run
 # slower, not faster). The gates are pinned to the four physical cores, so
 # the desktop's own load is not the thing being measured.
 #

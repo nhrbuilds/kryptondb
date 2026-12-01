@@ -1,4 +1,4 @@
-# KryptonDB vs mongod 8.3.9 — historical performance campaign
+# KryptonDB vs mongod 8.3.9: historical performance campaign
 
 Updated: 2026-11-27. Historical parity runs used the standalone mongod 8.3.9 at
 `127.0.0.1:27099`; the latest certification used an isolated mongod on
@@ -87,7 +87,7 @@ actual MongoDB behavior those workflows depend on.
 ### 1. Fidelity baseline (closed)
 
 The 17-finding NF audit is fully fixed and committed (`3528c16…7ef3664`,
-plus fix 18 `c8e60ab`) — each finding one commit, verified against the live
+plus fix 18 `c8e60ab`), each finding one commit, verified against the live
 server.
 
 ### 2. The mechanism campaign (committed, `28502c3…918f945`)
@@ -99,14 +99,14 @@ Each commit is one mongod mechanism:
 | `28502c3` | Update key-diff; the wire insert path stops paying copy-on-write |
 | `6a3f6da` | `$group` streams documents through SBE-style hash accumulators |
 | `81fa2d5` | `dropDatabase` hands the state to a background reaper (lazy drop) |
-| `dd9d46b` | `$group` pipelines stream the collection scan — no source materialization |
+| `dd9d46b` | `$group` pipelines stream the collection scan, no source materialization |
 | `ba1f7ac` | Record store keys by 8-byte RecordIds, not 45-byte encoded `_id`s |
 | `72dfe57` | Insert path: one size check, one encode, events borrow the record |
 | `29423f6` | Wire path: the parsed command moves, nothing copies it twice |
 | `c647481` | Index build: Sorter-ordered bulk load into inline leaf pages |
-| `577e7e7` | Single-field indexes store flat — one key level, leaf pages of record ids |
+| `577e7e7` | Single-field indexes store flat, one key level, leaf pages of record ids |
 | `a7deb46` | Backward index scan reverses equal-key leaves (descending sorts) |
-| `78c5958` | `bson_encoded_len` — the BSON length is computed, not encoded |
+| `78c5958` | `bson_encoded_len`, the BSON length is computed, not encoded |
 | `c1e20dc` | Update executor plans record ids, replaces the record in place |
 | `260b65d` | Bulk write: the fresh batch takes the next record ids directly |
 | `8d756df` | `$group` compiles its key and accumulator args before the loop |
@@ -123,17 +123,17 @@ Each commit is one mongod mechanism:
 
 Measured after these (vs mongod `:27099`):
 
-- Index build `{i:1}` **0.93s vs 1.49s — win**; `{g:1}` and `{x:1}` builds win.
+- Index build `{i:1}` **0.93s vs 1.49s, win**; `{g:1}` and `{x:1}` builds win.
 - Bulk-insert wire gap cut from **3.9× behind to 2.08×**.
 - `update_many` 6.25/4.1/5.7s vs mongod 6.43/4.0/5.5s (parity).
-- `$group` avg/min/max **376ms vs 609ms — win**; first/last/stdDev 373 vs 638ms win.
+- `$group` avg/min/max **376ms vs 609ms, win**; first/last/stdDev 373 vs 638ms win.
 
-### 3. The storage flip (this commit) — mongod's BSONObj mechanism
+### 3. The storage flip (this commit): mongod's BSONObj mechanism
 
 The structural change the mandate asked for: **the record store keeps the
 record's bytes**. `StoredDoc` is `{ bytes: Vec<u8>, parsed: OnceLock<Document> }`:
 
-- The wire's document sequences arrive as validated raw records — the hot
+- The wire's document sequences arrive as validated raw records, the hot
   write path never parses.
 - Inserts never parse: index keys, unique checks, the validator, the depth
   guard and size accounting all read the bytes. A generated `_id` is
@@ -144,16 +144,16 @@ record's bytes**. `StoredDoc` is `{ bytes: Vec<u8>, parsed: OnceLock<Document> }
   so no event clones document content.
 - The update path parses once, applies, re-encodes once.
 - Records deeper than the fast decoder's ceiling (100) but inside the scan
-  ceiling (1000) — mongod's own insert parse limit is 199 — store through a
+  ceiling (1000), mongod's own insert parse limit is 199, store through a
   pre-computed authoritative parse (`from_wire_parse`); the generated-`_id`
   prepend path shares that contract, so no legal depth regresses.
 
 The flip stands on two differential contracts:
 
-- `raw_equiv.rs` — the byte view and the parsed view agree on acceptance,
+- `raw_equiv.rs`, the byte view and the parsed view agree on acceptance,
   every element value, canonical keys, path resolution and size, across the
   full type matrix, 600 random documents and 3000 byte mutations.
-- `raw_match.rs` — the byte matcher answers every filter exactly as the
+- `raw_match.rs`, the byte matcher answers every filter exactly as the
   parsed matcher, over 4000 random doc×filter pairs, collated fallbacks and
   deterministic corner cases.
 
@@ -166,13 +166,13 @@ code-with-scope decode in the exact shapes serde uses.
 
 ## What was remaining, and what is left
 
-The approved plan's order. Items 1–3, 6 and 7 are done — see "Desktop
+The approved plan's order. Items 1–3, 6 and 7 are done, see "Desktop
 transition" and the sections below:
 
-1. ~~**Re-measure the flip**~~ — done on the desktop; see below.
-2. ~~**Raw reply batches**~~ — done: the find reply carries the stored
+1. ~~**Re-measure the flip**~~, done on the desktop; see below.
+2. ~~**Raw reply batches**~~, done: the find reply carries the stored
    bytes and the cursor holds the records (`e3a7bfb`, `c57a122`).
-3. ~~**Byte-mode field resolution**~~ — done for the `$group` head
+3. ~~**Byte-mode field resolution**~~, done for the `$group` head
    (`c6832cc`), the `distinct` stage (`71e0e60`), the group's one-pass
    field read (`4b37f2c`) and the matcher itself, which now reads the
    stored record in the scan, the update and the delete (`fc7da9b`,
@@ -181,23 +181,23 @@ transition" and the sections below:
    (`b76c3ad`), the group's field walk (`8458eb5`) and a `$match` in
    front of a `$count` (`2c1eabe`). The `$sort`/`$project` stages still
    read the parsed document.
-4. **Compact `_id` index keys** — mongod's `_id` index is keyed by the
+4. **Compact `_id` index keys**, mongod's `_id` index is keyed by the
    value itself, compared with the BSON comparison. Probe first: a
    fixed-size key measured 0.355 µs per insert against 0.548 µs for the
-   `Vec<u8>` key KryptonDB uses today. The key's bytes cannot change — the
+   `Vec<u8>` key KryptonDB uses today. The key's bytes cannot change, the
    tagged encoding is what gives KryptonDB mongod's cross-type numeric
-   equality — so only an allocation-free representation of the same bytes
+   equality, so only an allocation-free representation of the same bytes
    is on the table.
-5. **Per-command floor** — on this host KryptonDB's warmed floor already wins
+5. **Per-command floor**, on this host KryptonDB's warmed floor already wins
    (ping p50 56–59µs; insert_one 78–90µs on a 200k collection); the work
    now is variance reduction: per-request allocation trimming (read
    reassembly buffer, `$db` to_string, 3× command-key Strings, per-message
    timer arms), which shrinks the tail spikes that flip point-op rows.
-6. ~~**Multi-write residuals**~~ — done: the bulk insert and the
+6. ~~**Multi-write residuals**~~, done: the bulk insert and the
    small-scale `update_many` were the last two rows, and both are won at
-   every scale now — see "The write path, adopted" and "The update edits
+   every scale now, see "The write path, adopted" and "The update edits
    the record in place".
-7. ~~**Close-out**~~ — done: the full `bench_parity` against `:27099`,
+7. ~~**Close-out**~~, done: the full `bench_parity` against `:27099`,
    the README perf table refreshed behind that run, and this file with
    the final numbers.
 
@@ -217,7 +217,7 @@ retired from heavy runs). Reference environment rebuilt here:
 
 Run-to-run variance is large (one early run showed bulk 39k docs/s and
 insert_one 424µs at 500k; warmed runs show 70–82k docs/s and 90–130µs for
-the same workloads — engine-level attribution confirms the engine costs
+the same workloads, engine-level attribution confirms the engine costs
 8.5µs/op insert at 500k, so the wild rows were environmental). Rules:
 
 - **Every row is the median of ≥3 `bench_parity` runs**, both servers
@@ -227,8 +227,8 @@ the same workloads — engine-level attribution confirms the engine costs
   reported beside the median (`<probe-workspace>/win_count.py`): a row
   is won when KryptonDB was strictly faster in at least half of the runs, and
   the median alone hides a row that is lost every time by a hair.
-- The durable mode's probe owns its own ports (mongod 27101, KryptonDB 27102) —
-  the campaign's in-memory servers live on 27099 and 28017 — and it reads
+- The durable mode's probe owns its own ports (mongod 27101, KryptonDB 27102) ,
+  the campaign's in-memory servers live on 27099 and 28017, and it reads
   the server's own "restored N documents" line to be sure the recovery it
   is measuring actually ran. (It did not, once: the probe's readiness
   marker was the substring "ready", which the bind error "Address
@@ -241,21 +241,21 @@ the same workloads — engine-level attribution confirms the engine costs
 
 The box has **4 physical cores (8 SMT threads)**, and the desktop is in
 interactive use. A full `cargo test` run spawns one test thread per CPU
-and the bench runs a client against two servers — together they saturate
+and the bench runs a client against two servers, together they saturate
 every core, and a saturated box measures contention, not the code.
 
 The campaign's own work is therefore capped:
 
-- **The bench runs on CPUs 0–3** — two distinct physical cores (cpu0/cpu4
+- **The bench runs on CPUs 0–3**, two distinct physical cores (cpu0/cpu4
   and cpu1/cpu5 are SMT siblings, so the siblings are left alone). The
   rest of the machine belongs to the desktop.
 - **Each server gets its own core**: mongod on CPU 0, KryptonDB on CPU 1, the
   bench client on CPUs 2–3. Sharing one core set between the two servers
   let mongod's background threads (checkpointer, TTL monitor) steal CPU
-  from the window KryptonDB was measured in — that is unfair in mongod's
+  from the window KryptonDB was measured in, that is unfair in mongod's
   favour, and it showed: the read rows regressed when the two servers
   shared cores. One core each is the same deal for both servers.
-- **The gates run on CPUs 0–3 with `RUST_TEST_THREADS=4`** — four test
+- **The gates run on CPUs 0–3 with `RUST_TEST_THREADS=4`**, four test
   threads, not eight.
 - **Never both at once**: the gates and the bench share the CPUs the bench
   measures on, so they never overlap.
@@ -281,8 +281,8 @@ The 9 real losses (KryptonDB ÷ mongod > 1.05):
 | Scale | Workload | ratio | KryptonDB | mongod |
 |---|---|---|---|---|
 | huge | update_many 10% (p50) | 1.49× | 1.04s | 697ms |
-| huge | update_one by _id (p50) | 1.75× | 221µs | 126µs (KryptonDB best 98µs — variance) |
-| huge | delete_one by _id (p50) | 1.44× | 173µs | 120µs (KryptonDB best 75µs — variance) |
+| huge | update_one by _id (p50) | 1.75× | 221µs | 126µs (KryptonDB best 98µs, variance) |
+| huge | delete_one by _id (p50) | 1.44× | 173µs | 120µs (KryptonDB best 75µs, variance) |
 | huge | bulk insert | 1.31× | 87k docs/s | 114k docs/s |
 | huge | delete_many 10% | 1.23× | 791ms | 643ms |
 | huge | range sort i:1 limit 100 (p50) | 1.71× | 1.1ms | 644µs |
@@ -292,24 +292,24 @@ The 9 real losses (KryptonDB ÷ mongod > 1.05):
 
 Reading: the sustained code gaps are the multi-write paths
 (`update_many`/`delete_many`), bulk insert, and the range-top-N read (all
-three scales — the only read row KryptonDB loses, and `raw.rs` machinery says the
+three scales, the only read row KryptonDB loses, and `raw.rs` machinery says the
 fix is item 2's byte-composed replies). The point-op rows flip between
 runs (KryptonDB's bests beat mongod: insert_one 122 vs 134µs, update_one 98 vs
-126µs, delete_one 75 vs 120µs) — they need the variance-reduction work
+126µs, delete_one 75 vs 120µs), they need the variance-reduction work
 (item 5) more than raw speed.
 
 ### The change description belongs to the reader (2026-11-16)
 
 mongod's writer records the write; its change stream builds the change
-description — the dotted-path diff between the document before the change
-and the document after it — when a reader asks for one. The writer never
+description, the dotted-path diff between the document before the change
+and the document after it, when a reader asks for one. The writer never
 builds a diff.
 
 **Probe.** A standalone mongod refuses change streams (`$changeStream` is
 only supported on replica sets), so the probe runs a single-node replica
 set of the same 8.3.9 on port 27100, with the reader on its own core (the
 reader competes for CPU with the writer on a shared core, and that
-competition — not the writer's work — is what made the first probe read
+competition, not the writer's work, is what made the first probe read
 1.65×). The probe times the same `updateMany` three ways: with no reader,
 with a change stream open and not consumed, and with a change stream open
 and consuming.
@@ -320,7 +320,7 @@ and consuming.
 | 2 | 578 ms | 628 ms | 715 ms | 74 088 | 1.24× |
 | 3 | 665 ms | 727 ms | 724 ms | 73 856 | 1.09× |
 
-Median **1.09×** — the writer pays nothing for the reader. mongod's own
+Median **1.09×**, the writer pays nothing for the reader. mongod's own
 log shows where the description is built: the `getMore` of the change
 stream carries the CPU (`cpuNanos` on the `$changeStream` aggregation over
 the oplog), not the `update`.
@@ -329,22 +329,22 @@ KryptonDB built the diff in the write path: every updated document was parsed
 twice and compared field by field, on every update, whether or not
 anything was watching. The writer now records the images (the Arcs the
 store already holds) and the description is built when the change stream
-renders the event — the wire output is byte-identical.
+renders the event, the wire output is byte-identical.
 
 ### Measurement after the writer-side fixes (median of 3 runs, 2026-11-16)
 
 `bench-p13`, under the CPU budget (one core per server, client on CPUs
-2–3). KryptonDB wins **44 of 52** rows — up from 41.
+2–3). KryptonDB wins **44 of 52** rows, up from 41.
 
 The rows the writer-side fixes moved (KryptonDB's own median):
 
 | Workload | before | after |
 |---|---|---|
-| update_many 10% — medium | 118.5 ms | **51.4 ms** |
-| update_many 10% — huge | 816 ms | **522 ms** |
-| delete_many 10% — medium | 62.6 ms | 52.2 ms |
-| insert_one — medium | 128 µs | 98 µs |
-| bulk insert — medium | 85k docs/s | 93k docs/s |
+| update_many 10%, medium | 118.5 ms | **51.4 ms** |
+| update_many 10%, huge | 816 ms | **522 ms** |
+| delete_many 10%, medium | 62.6 ms | 52.2 ms |
+| insert_one, medium | 128 µs | 98 µs |
+| bulk insert, medium | 85k docs/s | 93k docs/s |
 
 `update_many` is a win at the medium and huge scales now (0.87× and
 0.78×); it is still a loss at the small scale (1.19×), where the whole
@@ -365,7 +365,7 @@ The 8 remaining losses (KryptonDB ÷ mongod > 1.05):
 
 The `dropDatabase` row is the biggest one left. KryptonDB's own time is stable
 across runs (3.0 ms at the huge scale, in every measurement taken), so the
-ratio moves with mongod's row (0.27–0.79 ms across runs) — but 3 ms is
+ratio moves with mongod's row (0.27–0.79 ms across runs), but 3 ms is
 still 9× mongod's, so the gap is real: mongod's drop is a catalog
 operation plus a file unlink, and the file is reclaimed by the OS off the
 command path, while KryptonDB's drop hands the state to a reaper and still pays
@@ -376,7 +376,7 @@ for the retire queue.
 `38484f1`.
 
 mongod's storage engine reclaims the freed pages in bounded batches and
-yields between them — the eviction thread's own rule. KryptonDB's records are
+yields between them, the eviction thread's own rule. KryptonDB's records are
 heap objects, and a record's *parsed* copy is the expensive part of the
 release: a record that holds only its bytes costs ~0.15 µs to drop, one
 whose parsed form is cached costs ~1.4 µs (measured over 500k records:
@@ -386,13 +386,13 @@ batches of 64, with a yield between them, and the store's own nodes go
 first (they are cheap).
 
 **Probe.** `probes/drop_cpu_cost.js` + `probes/cpu_sampler.py`: mongod
-burns ~0 process CPU at a drop (a catalog operation plus a file unlink —
+burns ~0 process CPU at a drop (a catalog operation plus a file unlink ,
 the OS reclaims the pages off the command path). KryptonDB's CPU timeline
 during the same drop showed the reaper holding the core at 100% for
 ~600 ms after the reply.
 
 With the batched free, the `dropDatabase` row is a **win at all three
-scales** — and the gap to mongod's floor (the drop with the reclamation
+scales**, and the gap to mongod's floor (the drop with the reclamation
 leaked: 276 µs) closed:
 
 | Scale | KryptonDB | mongod | ratio |
@@ -408,7 +408,7 @@ leaked: 276 µs) closed:
 `c6832cc`.
 
 mongod's SBE group compiles the `_id` expression and the accumulator
-arguments into slot accessors, and the scan feeds them the raw document —
+arguments into slot accessors, and the scan feeds them the raw document ,
 a view over the stored bytes. The stage never materializes a document
 object graph to read one field out of it.
 
@@ -419,13 +419,13 @@ input from a source that is either a parsed document or a stored
 record; on the record source the compiled field paths (`_id: "$g"`,
 `$sum: "$i"`) resolve straight out of the bytes, and the document is
 materialized only for the expression shapes that need the whole thing
-(dotted paths, operator expressions, the `$first`/`$top` families) —
+(dotted paths, operator expressions, the `$first`/`$top` families) ,
 the same fallback mongod's own expression evaluator takes.
 
 | Workload | before | after | mongod |
 |---|---|---|---|
-| $group 100 buckets — huge | 340.8 ms | **250.8 ms** | 237.8 ms |
-| $group 100 buckets — medium | 33.1 ms | **29.9 ms** | 27.9 ms |
+| $group 100 buckets, huge | 340.8 ms | **250.8 ms** | 237.8 ms |
+| $group 100 buckets, medium | 33.1 ms | **29.9 ms** | 27.9 ms |
 
 (`bench-p17`, median of 3.) The row went from 1.34× behind to 1.05×.
 
@@ -440,7 +440,7 @@ so a group over three fields walked the record three times.
 The byte view now collects every field the statement names in one walk
 (`raw::find_elements_into`), and the group reads the slots it filled.
 The fields the statement reads, and the slot each one lands in, are
-worked out once when the shape is compiled — a field named twice is
+worked out once when the shape is compiled, a field named twice is
 read once.
 
 The `$group 100 buckets` row at the huge scale: **250.8 ms → 175.9 ms**
@@ -451,8 +451,8 @@ against mongod's 232.5 ms (0.54×). (`bench-p20`, median of 3.)
 
 `fc7da9b` (the delete), `16ad638` (the update), `e8d4e75` (the scan).
 
-mongod's matcher reads the stored record — the `BSONObj` the scan hands
-it — and never builds a document object graph to answer a predicate. The
+mongod's matcher reads the stored record, the `BSONObj` the scan hands
+it, and never builds a document object graph to answer a predicate. The
 byte matcher (`document::matches_raw`) answers the same predicates over
 the same bytes, and falls back to the parsed matcher for the few that
 need the whole document at once (`$expr`, `$where`, `$text`,
@@ -463,7 +463,7 @@ candidate was parsed into a `Document` so the filter could be matched.
 
 | Path | What it paid | What it pays now |
 |---|---|---|
-| delete | a parse per candidate, plus the materialized copy freed with the record | nothing — the record is read and freed |
+| delete | a parse per candidate, plus the materialized copy freed with the record | nothing, the record is read and freed |
 | update | a parse per candidate, including the ones the filter rejects | the parse the update itself needs, for the documents it writes |
 | scan | a parse per record walked, including the ones the filter rejects | the parse the result needs, for the documents it returns |
 
@@ -480,7 +480,7 @@ random documents crossed with random filters: `tests/delete_bytes_match.rs`,
 `tests/update_bytes_match.rs` and `tests/scan_bytes_match.rs` pin the
 deleted count and the survivors, the matched and modified counts and the
 documents that changed, and the documents a filtered find returns and the
-number a filtered count reports — each exactly the parsed matcher's
+number a filtered count reports, each exactly the parsed matcher's
 answer.
 
 ### The write path, adopted (2026-11-16)
@@ -490,7 +490,7 @@ path. Four mongod mechanisms were adopted, one commit each.
 
 **The `_id` index does one operation per document** (`886abf6`). mongod's
 unique index IS the duplicate check: one index operation per document, and
-the operation reports the conflict. KryptonDB did three — the in-batch duplicate
+the operation reports the conflict. KryptonDB did three, the in-batch duplicate
 set, a pre-insert lookup in the live index, and the index write. The
 batch set and the lookup go away; the insert into the `_id` index reports
 the conflict (im's `OrdMap::insert` returns the value the key already had),
@@ -503,14 +503,14 @@ document, and the errors come back in batch order.
 The error is now mongod's shape too. A duplicate `_id` used to be
 reported as `E11000 duplicate key error: 1`; mongod reports it as
 `E11000 duplicate key error collection: <ns> index: _id_ dup key: { _id:
-1 }`, with the key pattern and the key value alongside — and the key value
+1 }`, with the key pattern and the key value alongside, and the key value
 is the STORED document's `_id` (probed 8.3.9: inserting 1.0 against a
 stored 1 prints `{ _id: 1 }`). The whole reply is now byte-identical to
 mongod's, `writeErrors` and all.
 
 **The change event costs no allocation per document** (`05efc33`). A write
 event was built for every document written: the verb was copied into a
-String, the namespace into a String, and the collection's uuid cloned —
+String, the namespace into a String, and the collection's uuid cloned ,
 three allocations per document for values that are the same for every
 document of a statement. The verb is one of mongod's five write verbs, so
 it is a static string; the namespace and the uuid are shared by the whole
@@ -518,7 +518,7 @@ statement, one Arc each.
 
 **The insert does not re-read the record store** (`303a874`). mongod
 appends the record and moves on. KryptonDB looked every written document up in
-the store again, to notice a capped collection's eviction — but
+the store again, to notice a capped collection's eviction, but
 `enforce_capped` returns at once when the collection has no capped
 option, so the lookup was a wasted B-tree descent on every insert.
 
@@ -530,7 +530,7 @@ same element a second time and decoded it a second time.
 ### The update edits the record in place (2026-11-16)
 
 mongod's update works on a mutable BSON buffer: the record's bytes are
-copied and only the element that changed is re-encoded — the rest of the
+copied and only the element that changed is re-encoded, the rest of the
 record is copied verbatim. KryptonDB parsed the record, deep-cloned the parsed
 document, mutated the clone and re-encoded the whole document: 9.8 µs per
 updated document.
@@ -540,7 +540,7 @@ element knows where it sits in the record, a value can be encoded as the
 element's bytes, and a top-level field can be rewritten in place or
 removed. A field that is not in the record is appended at the end, in the
 order a `bson::Document` appends a new key; a field that is in the record
-keeps its place. A record that holds the same field twice is not patched —
+keeps its place. A record that holds the same field twice is not patched ,
 it has no single place to rewrite, and the parsed path collapses it.
 
 The update's write checks read the bytes too (`a777844`): the depth limit
@@ -550,13 +550,13 @@ and the unique-index check with the key paths read off the record. The
 against the validator, is answered off the original's bytes.
 
 And the update itself is a patch (`9dd8658`). An update that is a plain
-operator document over top-level fields — `$set`, `$unset` or `$inc` — is
+operator document over top-level fields, `$set`, `$unset` or `$inc`, is
 now a patch of the record's bytes: the element is read off the record,
 the new value is computed by the same rules the parsed path uses (the
 same `$inc` helper, so the same promotion, overflow and type rules), and
-the element's bytes are rewritten in place. Everything else — a
+the element's bytes are rewritten in place. Everything else, a
 replacement document, a pipeline, a dotted path, an array operator, a
-positional operator, the immutable `_id` — is the parsed path's,
+positional operator, the immutable `_id`, is the parsed path's,
 unchanged. The patch stands down for a path with a `$` in it at any
 position: the parsed path reads `a.$`, `a.$[]` and `a$[e]` as operators
 and `a[]` as a plain name, and the patch has to agree with it.
@@ -566,13 +566,13 @@ crosses 200 random documents with random updates and asserts the patched
 record is the parsed record, value for value and field for field;
 `tests/update_bytes_checks.rs` asserts the byte validator's verdict is the
 parsed validator's verdict, at every validation level and action, and
-that the unique check excludes the record being rewritten — while still
+that the unique check excludes the record being rewritten, while still
 conflicting with another record's key.
 
 ### The sorted find is the index walk (2026-11-16)
 
 The campaign's last losing row was the medium-scale `sort i:-1 limit 100`,
-and the probe behind it found that the row was not slow — it was
+and the probe behind it found that the row was not slow, it was
 *described* wrong, and the walk behind it stopped early.
 
 **The plan.** mongod's plan for a sorted find an index can serve IS that
@@ -584,7 +584,7 @@ LIMIT <- FETCH <- IXSCAN {i: 1} i_1 backward [MaxKey, MinKey]
 ```
 
 KryptonDB's `explain` described every sorted find as a SORT over a scan, even
-though its engine rode the index for exactly that query — the plan said
+though its engine rode the index for exactly that query, the plan said
 something the engine never did. The plan now names the walk the engine
 takes (`68a806f`), and the stages carry mongod's namespace, the index's
 flags and the bounds an index answers a filter with (`ef5b7bd`): the
@@ -592,7 +592,7 @@ explain of a sorted find is now byte-identical to mongod's, field for
 field, for the sorted, the skipped, the filtered and the unservable sort.
 
 **The walk.** mongod's walk reads the index until the PAGE is full: the
-limit caps the documents it returns, not the entries it reads — a find
+limit caps the documents it returns, not the entries it reads, a find
 with a filter on another field reads 9997 index entries to return 100
 documents, and its executionStats say so. KryptonDB's walk stopped after
 `skip + limit` *entries* and, when the filter rejected them, gave up on
@@ -607,17 +607,17 @@ now reads on until the page is full or the index ends (`616e939`):
 | KryptonDB, now | LIMIT ← FETCH ← IXSCAN backward | 10 033 | 17.5 ms |
 
 The tie order is the walk's too: an equal-key leaf's records come back
-reversed in a backward scan, which no stable in-memory sort reproduces —
+reversed in a backward scan, which no stable in-memory sort reproduces ,
 KryptonDB now returns `[19, 17, …, 1]` for a descending sort over an index
 with duplicate keys, exactly as mongod does.
 
 ### Where the campaign stands (median of 14 runs, 2026-11-16)
 
-`bench-final` — 14 runs of the same build, under the CPU budget, on a
+`bench-final`, 14 runs of the same build, under the CPU budget, on a
 loaded desktop (the load average sat at 9–15 through the run). KryptonDB wins
 **52 of 52** rows.
 
-The row that was the campaign's last loss is now won with a margin —
+The row that was the campaign's last loss is now won with a margin ,
 the ratio is KryptonDB ÷ mongod, so below 1 means KryptonDB is faster:
 
 | Scale | Workload | wins | median ratio | KryptonDB | mongod |
@@ -626,7 +626,7 @@ the ratio is KryptonDB ÷ mongod, so below 1 means KryptonDB is faster:
 
 It was not a slow path: KryptonDB's server spends 107 µs of CPU on that query
 against mongod's 290 µs, and the engine's own share of it is 21 µs. What
-was wrong was the plan behind it — see the section above.
+was wrong was the plan behind it, see the section above.
 
 Two rows are worth naming for how thin the margin is: the small-scale
 `update_many` is won 8 of 14 times (1.04 ms against 1.25 ms) and the
@@ -639,14 +639,14 @@ now:
 
 | Scale | Workload | before | now (`bench-final`) |
 |---|---|---|---|
-| small | update_many 10% (p50) | 1/14 — 2.45 ms vs 1.55 ms | 8/14 — 1.04 ms vs 1.25 ms |
-| medium | bulk insert | 2/14 — 109k vs 126k docs/s | 11/14 — 138k vs 108k docs/s |
-| medium | delete_many 10% of docs | 4/14 — 60.5 ms vs 54 ms | 14/14 — 41.8 ms vs 50.8 ms |
-| huge | update_many 10% (p50) | 5/14 — 590 ms vs 599 ms | 14/14 — 341 ms vs 624 ms |
-| huge | bulk insert | 6/14 — 132k vs 120k docs/s | 12/14 — 150k vs 123k docs/s |
+| small | update_many 10% (p50) | 1/14, 2.45 ms vs 1.55 ms | 8/14, 1.04 ms vs 1.25 ms |
+| medium | bulk insert | 2/14, 109k vs 126k docs/s | 11/14, 138k vs 108k docs/s |
+| medium | delete_many 10% of docs | 4/14, 60.5 ms vs 54 ms | 14/14, 41.8 ms vs 50.8 ms |
+| huge | update_many 10% (p50) | 5/14, 590 ms vs 599 ms | 14/14, 341 ms vs 624 ms |
+| huge | bulk insert | 6/14, 132k vs 120k docs/s | 12/14, 150k vs 123k docs/s |
 
 The absolute numbers are lower than the previous round's (the desktop was
-busier then — the load average sat at 12–13 against 9–15 now), and the
+busier then, the load average sat at 12–13 against 9–15 now), and the
 comparison is what counts: both servers are measured in the same runs, on
 their own cores, with the client on the other two.
 
@@ -656,9 +656,9 @@ share of it was:
 
 | Phase | before | now |
 |---|---|---|
-| prepare | 1.1–1.8 µs | the `_id` key encoding, the size/depth validation, and the unique-index check — one `_id` index operation instead of three |
+| prepare | 1.1–1.8 µs | the `_id` key encoding, the size/depth validation, and the unique-index check, one `_id` index operation instead of three |
 | write | 0.5–0.9 µs | the record-store insert, the `_id` index insert, the size accounting |
-| change event | 0.2–0.3 µs | the event and its clock read — no allocation |
+| change event | 0.2–0.3 µs | the event and its clock read, no allocation |
 | wire decode | ~0.4 µs | the BSON decode of the record |
 
 ## WAL experiment notes (historical probes from 2026-11-16 onward)
@@ -673,10 +673,10 @@ against the live 8.3.9 binary. The probes live in `<probe-workspace>/probes/`
 ### The journal flushes on a 100 ms timer, not on the write
 
 `getParameter journalCommitInterval` → **100** (ms). The parameter is
-named `journalCommitInterval` in 8.3.9 — `storage.journal.commitIntervalMs`
+named `journalCommitInterval` in 8.3.9, `storage.journal.commitIntervalMs`
 no longer exists and returns code 72 `InvalidOptions`. The server's own
 counters confirm the timer: `wiredTiger.log["log flush operations"]`
-advanced by **200 over 20 s** — one flush per 100 ms, exactly.
+advanced by **200 over 20 s**, one flush per 100 ms, exactly.
 
 So mongod's default acknowledgement is **not** "on disk". A write is
 acknowledged once it is in the journal's memory; the journal reaches the
@@ -696,16 +696,16 @@ A dedicated mongod (own dbpath, own port), `kill -9`, restart, count:
 
 **This is the contract KryptonDB must offer, and it is weaker than it looks.**
 mongod's default (`w:1`, no `j`) can lose an *acknowledged* write if the
-process dies inside the 100 ms window. Only `j:true` — the journal
-synced before the ack — is safe unconditionally.
+process dies inside the 100 ms window. Only `j:true`, the journal
+synced before the ack, is safe unconditionally.
 
 KryptonDB's durable mode therefore has two levels, and they are named after
 mongod's:
 
-- `buffered` (the default) — the write reaches the log before the ack,
+- `buffered` (the default), the write reaches the log before the ack,
   and the log is flushed on mongod's 100 ms timer. **The same 100 ms
   window exists, and it must be documented, not hidden.**
-- `fsync` — the log is synced before the ack. mongod's `j:true`.
+- `fsync`, the log is synced before the ack. mongod's `j:true`.
 
 ### `fsync` is a real barrier, and KryptonDB's is not
 
@@ -716,7 +716,7 @@ mongod's:
 | C. no `fsync` (control again) | 100 | 0 | **100** |
 | D. `fsync` before the crash (again) | 100 | 100 | 0 |
 
-mongod's `fsync` makes the write survive a crash **immediately** — it is
+mongod's `fsync` makes the write survive a crash **immediately**, it is
 not a no-op. KryptonDB's `fsync` is currently a documented no-op ("nothing to
 flush in RAM"), which is honest for the in-memory mode but would be a
 **lie** in a durable mode: a client that calls `fsync` and then crashes
@@ -738,7 +738,7 @@ mongod: File size limit exceeded (core dumped)   exit code 153 (128 + SIGXFSZ)
 ```
 
 **mongod dies.** The client sees a dropped connection, not an error
-reply — there is no failure shape to match, because there is no server
+reply, there is no failure shape to match, because there is no server
 left to send one. KryptonDB's durable mode therefore answers the same way: a
 log that cannot be written prints `FATAL:` and takes the process down,
 rather than acknowledging writes it cannot keep.
@@ -759,8 +759,8 @@ before crash: [1, 2]
 after  crash: [1, 2]
 ```
 
-That result is consistent with BOTH hypotheses — a per-batch record would
-also hold exactly the two documents that were written — so it does not
+That result is consistent with BOTH hypotheses, a per-batch record would
+also hold exactly the two documents that were written, so it does not
 decide anything. The decisive probe writes a batch large enough to span
 the journal's flush window and kills the server **while the batch is
 still going**:
@@ -779,7 +779,7 @@ reached the disk. A per-batch record could not produce a prefix.
 
 So mongod's journal is **per-document**, and a bulk insert is **not**
 atomic across a crash: a crash mid-batch leaves the documents that were
-flushed and loses the rest. KryptonDB's log must be per-document too — a
+flushed and loses the rest. KryptonDB's log must be per-document too, a
 per-batch record would make KryptonDB's crash behaviour *stronger* than
 mongod's, which is a divergence, not an improvement. The first version
 of the plan assumed a per-batch record; the probe corrected it.
@@ -790,10 +790,10 @@ of the plan assumed a per-batch record; the probe corrected it.
   (100 MB). The on-disk journal file confirms it:
   `WiredTigerLog.0000000113` is exactly 104857600 bytes, preallocated.
 - Checkpoint cadence, sampled every 20 s for 140 s: `checkpoint.generation`
-  advanced **3 times in 140 s** — roughly one per 60 s. mongod's
+  advanced **3 times in 140 s**, roughly one per 60 s. mongod's
   documented cadence, measured rather than quoted.
 - `checkpoint["total succeed number of checkpoints"]` = 64 and
-  `["total failed number of checkpoints"]` = 0 — mongod's checkpoints do
+  `["total failed number of checkpoints"]` = 0, mongod's checkpoints do
   not fail.
 
 ### The checkpoint's own numbers
@@ -801,7 +801,7 @@ of the plan assumed a per-batch record; the probe corrected it.
 `checkpoint` reports `generation`, `most recent time (msecs)`,
 `max time (msecs)`, `number of files synced`, and the per-phase
 durations (gathering handles, locking handles, metadata). KryptonDB's
-checkpoint will not have these phases — it has no handles to gather —
+checkpoint will not have these phases, it has no handles to gather ,
 but it should report the generation and the duration, so the two servers'
 `serverStatus` stay comparable.
 
@@ -843,13 +843,13 @@ The layout, one file per database:
 One file per DATABASE rather than per collection, so a group commit is
 one write and one fsync for the whole database. The collection a record
 belongs to travels inside the record, as an id whose name is written once
-per log — so a write does not carry the name.
+per log, so a write does not carry the name.
 
 The record format is `[u32 length][u32 CRC-32][payload]`. The length
 comes first so a reader knows how far to look; the CRC next so a reader
 can tell a whole record from a torn one. A crash leaves the file ending
 in the middle of a record, or with a record whose bytes did not all land
-— both are caught the same way, and the recovery truncates the file at
+, both are caught the same way, and the recovery truncates the file at
 that point: the records before it are intact, the ones after it never
 existed.
 
@@ -861,7 +861,7 @@ Measured against the real binary over the wire
 | write, restart, read back | 100 of 100 documents, in order |
 | update + delete, restart | the update and the delete both survived |
 | `fsync`, then `kill -9`, restart | 1000 of 1000 documents |
-| `kill -9` with no `fsync`, restart | 19905 of 20000 — the last ~100 ms |
+| `kill -9` with no `fsync`, restart | 19905 of 20000, the last ~100 ms |
 | no `--data-dir`, restart | 0 documents: the disposable mode is disposable |
 
 The fourth row is the durability contract, measured: the loss is the
@@ -869,8 +869,8 @@ window, not the log. mongod's default ack loses the same window (probed:
 100 of 200), and `j:true` / `--durability fsync` loses nothing.
 
 What the recovery restores is the DOCUMENTS: the same records, at the
-same record ids, in the same order. The catalog — a collection's
-existence, its options, its index definitions — is carried by the
+same record ids, in the same order. The catalog, a collection's
+existence, its options, its index definitions, is carried by the
 checkpoint and by the catalog files, which is the next mechanism.
 
 ### The checkpoint, and the catalog (2026-11-17)
@@ -889,8 +889,8 @@ The catalog file holds the collection's uuid, its options, its default
 collation and its index definitions, in mongod's own vocabulary (the
 shapes `listCollections` and `listIndexes` return). It is written whole
 and renamed into place, so a crash leaves either the old catalog or the
-new one. It is written the moment the catalog changes — an index
-created, an index dropped, the options changed — so an index created a
+new one. It is written the moment the catalog changes, an index
+created, an index dropped, the options changed, so an index created a
 moment before a restart survives it.
 
 **The checkpoint.** A flat, sorted snapshot of the whole database, taken
@@ -902,7 +902,7 @@ every 60 s (mongod's checkpoint cadence, probed):
 
 Flat and sorted is the point: the collections in name order, the
 documents in record order. A checkpoint is a sequence, not a tree, so it
-is written in one pass and read back in one pass — with no sorting and
+is written in one pass and read back in one pass, with no sorting and
 no rebuilding of an `im` structure. Rebuilding an `im::OrdMap` from it
 costs about 2 µs per entry, which is slower than rebuilding the
 secondary indexes from the documents themselves.
@@ -925,14 +925,14 @@ Measured against the real binary over the wire
 |---|---|
 | an index, then a restart | the index is there (`n_1`) |
 | a checkpoint | the log goes from 19022 bytes to 0 |
-| a write after the checkpoint, then a restart | 201 documents — the checkpoint's 200 and the one after it |
-| the plan after the restart | `IXSCAN` on `n_1` — the restored index is USED |
+| a write after the checkpoint, then a restart | 201 documents, the checkpoint's 200 and the one after it |
+| the plan after the restart | `IXSCAN` on `n_1`, the restored index is USED |
 
 The last row is the one that matters: the index's ENTRIES are rebuilt
 from the documents, in bulk, the way `createIndex` builds them (one walk
 per distinct key, not the incremental path's lookup-then-insert double
 walk). A catalog without its entries would answer every query with
-nothing, so the entries are built — and the recovery applies the
+nothing, so the entries are built, and the recovery applies the
 catalogs LAST, after the documents are in the store.
 
 ### The in-memory mode, after the durable work (2026-11-17)
@@ -940,7 +940,7 @@ catalogs LAST, after the documents are in the store.
 The durable mode's work touched the write path: every write site now
 attaches the collection's log handle, and the collection state carries
 one more field. The 52/52 table is the in-memory mode, so it was
-re-checked — three runs of the same build, on a heavier desktop than the
+re-checked, three runs of the same build, on a heavier desktop than the
 campaign's (the load sat at 16–20 against the campaign's 9–15):
 
 ```
@@ -953,7 +953,7 @@ The two losses are mongod being FASTER than it was in the campaign run,
 not KryptonDB being slower: mongod's medium sort took 12.2 ms in
 `bench-final` and takes 1.4 ms here, while KryptonDB's took 4.1 ms then and
 takes 1.8 ms now. KryptonDB's own numbers are the same or better on every
-row, so the durable work cost the in-memory mode nothing measurable —
+row, so the durable work cost the in-memory mode nothing measurable ,
 which is what one `Option` test per write statement should cost.
 
 ### The win ledger: every row, re-checked (2026-11-17)
@@ -961,7 +961,7 @@ which is what one `Option` test per write statement should cost.
 A three-run sample is too small to settle the small scale, where the
 numbers sit on the round-trip floor: the same build measured "sort i:-1"
 at 609 µs, 306 µs and 1.0 ms in three consecutive runs. So the ledger
-was run properly — **11 runs** of the same build on the same servers,
+was run properly, **11 runs** of the same build on the same servers,
 both sides measured in every run (`<probe-workspace>/win_count.py`
 counts the wins; `compare.py` takes the median):
 
@@ -980,8 +980,8 @@ Every row won. The thin ones, and how thin:
 | small insert_one (p50) | 8/11 | 0.68 |
 | medium range sort limit 100 (p50) | 8/11 | 0.59 |
 
-The durable mode's work — the write path's log handle, the collection
-state's extra field, and the replay's two commits — cost the in-memory
+The durable mode's work, the write path's log handle, the collection
+state's extra field, and the replay's two commits, cost the in-memory
 mode nothing: no row moved from won to lost, and the margins are the
 campaign's.
 
@@ -997,7 +997,7 @@ workload, with both servers keeping their data on the disk.
 The protocol is the campaign's: mongod on cpu 0, KryptonDB on cpu 1, the client
 on cpus 2-3, one core each so neither server's background threads can
 steal CPU from the other's window. The recovery is measured from the
-process start to the moment the server says it is ready — mongod's
+process start to the moment the server says it is ready, mongod's
 "Waiting for connections", KryptonDB's "ready", which comes after the log is
 replayed. Polling the port would measure the poll, not the server.
 
@@ -1006,24 +1006,24 @@ Median of 8 runs at 500k and 7 runs at 50k
 
 | | mongod (journal on) | KryptonDB (durable) | KryptonDB's row |
 |---|---:|---:|---|
-| 50k documents — the write cost | 0.419 s | 0.403 s | KryptonDB (5 of 7 runs) |
-| 50k documents — the recovery | 0.628 s | **0.068 s** | **KryptonDB** (6 of 6) |
-| 500k documents — the write cost | 3.65 s | 3.75 s | mongod (3 of 8 runs) |
-| 500k documents — the recovery | 0.672 s | 0.695 s | mongod (3 of 8 runs) |
+| 50k documents, the write cost | 0.419 s | 0.403 s | KryptonDB (5 of 7 runs) |
+| 50k documents, the recovery | 0.628 s | **0.068 s** | **KryptonDB** (6 of 6) |
+| 500k documents, the write cost | 3.65 s | 3.75 s | mongod (3 of 8 runs) |
+| 500k documents, the recovery | 0.672 s | 0.695 s | mongod (3 of 8 runs) |
 
 Read it honestly:
 
 * **The write cost is a tie.** Both servers buffer their writes and flush
   them on a timer (mongod's journal on its 100 ms interval, KryptonDB's log on
-  the same one), so the cost lands in the same place — and the desktop's
+  the same one), so the cost lands in the same place, and the desktop's
   load decides the rest. KryptonDB took 5 of the 7 runs at 50k and 3 of the 8
   at 500k: noise, not a difference.
 * **The recovery at 50k is KryptonDB's by 9×.** mongod's startup has a fixed
-  cost of about 0.6 s — the WiredTiger open, the checkpoint, the rest of
-  the boot — and KryptonDB's boot is milliseconds. At 50k that fixed cost is
+  cost of about 0.6 s, the WiredTiger open, the checkpoint, the rest of
+  the boot, and KryptonDB's boot is milliseconds. At 50k that fixed cost is
   the whole story.
 * **The recovery at 500k is a tie.** The median is 0.672 s against
-  0.695 s — 3%, inside the noise, and mongod took 5 of the 8 runs. This
+  0.695 s, 3%, inside the noise, and mongod took 5 of the 8 runs. This
   is the row the copy removal was aimed at, and it was **mongod's by
   1.4×** before it (0.806 s against 1.20 s). What the recovery costs is
   now measured below.
@@ -1041,7 +1041,7 @@ over, and the count came out of the code:
 
 | # | where | what it copied |
 |---|---|---|
-| 1 | `wal::recover` | the file's bytes, off the disk — the one copy that has to happen |
+| 1 | `wal::recover` | the file's bytes, off the disk, the one copy that has to happen |
 | 2 | `format::decode` | every record's document, out of the file's buffer |
 | 3 | `recovery::replay_log` | every record's document, into the batch the replay keeps |
 | 4 | `engine::replay_documents` | every record's document, into the record the store holds |
@@ -1049,7 +1049,7 @@ over, and the count came out of the code:
 Copies 2, 3 and 4 are gone. The records are decoded out of the log's
 own bytes and **borrowed** from them; the replay moves those bytes
 through the batch and into the store. The copy that is left is the
-store's own — and it is not waste: KryptonDB's store owns each document's
+store's own, and it is not waste: KryptonDB's store owns each document's
 bytes, because an update patches a record in place and hands the store a
 new buffer. mongod's store does not own them; WiredTiger's tree holds
 them on the disk.
@@ -1080,15 +1080,15 @@ Where the 0.695 s goes, measured inside the recovery (500k documents,
 The `_id` index is the biggest item, and it is the same item the
 in-memory table's thinnest row wants: KryptonDB's `_id` index key is a
 variable-length `Vec<u8>` in a copy-on-write `im::OrdMap`, where every
-insert copies the path. That was the named open item — "the `_id`
-index key" — worth about 240 ms of every 500k recovery. It is done
+insert copies the path. That was the named open item, "the `_id`
+index key", worth about 240 ms of every 500k recovery. It is done
 now: the key is an inline buffer (Phase 3, `be7158b`), and the
 recovery's store phase dropped with the record's pointer (`2faa316`)
 on top of it.
 
 ### The seam: what a write records (2026-11-17)
 
-The durable mode's first commit is the seam — the boundary between the
+The durable mode's first commit is the seam, the boundary between the
 store and the log. The store says WHAT happened to a record; the log
 decides how that is written down.
 
@@ -1102,7 +1102,7 @@ Three decisions in that table, and why each one is the way it is:
 
 * **Per document, not per batch.** mongod's journal is per document
   (probed: a batch large enough to span the journal's flush window, killed
-  mid-batch, left a contiguous *prefix* of the batch on disk — 100 500 of
+  mid-batch, left a contiguous *prefix* of the batch on disk, 100 500 of
   200 000 documents, ids 0..100 499). A per-batch record could not produce
   a prefix. So a batch that fails half way leaves the documents before the
   failure in the log, exactly as mongod leaves them on disk.
@@ -1123,7 +1123,7 @@ byte-identical.
 A transaction is the interesting case, and it is why the log handle is
 attached at each write site rather than when a collection is created: a
 transaction runs against a private engine that has **no** log, so its
-writes cannot reach the log until it commits — an aborted transaction
+writes cannot reach the log until it commits, an aborted transaction
 leaves nothing behind. The commit path records the transaction's document
 delta once, at the moment the writes become real. That means the commit
 path computes the delta for the catalog and structural cases too (a
@@ -1146,8 +1146,8 @@ measured on its own, each with its answers pinned.
 
 The group's head filter ran on the parsed document: every document that
 reached the group was materialized into a `Document` and matched field
-by field. The head filter now runs in the byte lane — the same matcher
-the find path uses — so a document that the filter rejects is never
+by field. The head filter now runs in the byte lane, the same matcher
+the find path uses, so a document that the filter rejects is never
 parsed at all. The fallback is the parsed matcher for the shapes the
 byte lane does not answer (a collation, `$text`, geo, `$expr`,
 `$jsonSchema`, `$where`, `$sampleRate`).
@@ -1157,7 +1157,7 @@ byte lane does not answer (a collation, `$text`, geo, `$expr`,
 The join built a canonical decimal key per document on both sides: the
 foreign side once per document, the local side once per document. A
 number's key is 45 bytes, and the decimal conversion behind it is the
-expensive part. The join now compares the VALUES — a number buckets by
+expensive part. The join now compares the VALUES, a number buckets by
 the cheap f64 window (the one the `$group` key already uses) and the
 window hit is resolved by the exact numeric comparison against the
 bucket's representatives. Every other value keeps the encoded key, so
@@ -1175,8 +1175,8 @@ The huge `$lookup` row: 381 ms → 242 ms (mongod 554 ms).
 
 ### The join allocates its scratch once, not once per document (`f763e15`)
 
-The join built two vectors per document on both sides — the values a key
-resolves to, and the candidate positions — and threw them away with the
+The join built two vectors per document on both sides, the values a key
+resolves to, and the candidate positions, and threw them away with the
 document. They are reused from one document to the next.
 
 ### The field walk stops when it has every field (`8458eb5`)
@@ -1184,7 +1184,7 @@ document. They are reused from one document to the next.
 The group reads its fields out of the stored bytes in one pass, and the
 pass read the record to its end even when every field it wanted was
 found in the first three elements. The walk now stops as soon as the
-last field is in hand — a stored record's fields are unique (an insert
+last field is in hand, a stored record's fields are unique (an insert
 collapses a duplicate in place, the parsed way), so the first match is
 the only match, and the answer does not move.
 
@@ -1197,7 +1197,7 @@ the only match, and the answer does not move.
 
 The count fast path already served the driver's `count_documents` shape
 (a `$group` with a unit `$sum`). A `$match` in front of a `$count` is the
-same question — how many documents match — and it went through the
+same question, how many documents match, and it went through the
 pipeline, which clones every matching document only to count it: 500k
 documents took **1.39 s**. The fast path now takes that shape too, so
 the count runs the collection's own planner and stays O(index).
@@ -1207,7 +1207,7 @@ filter (mongod's BadValue), a text or geo filter, a collation (which
 changes what a string matches), a `$count` that is not the last stage,
 and a field name mongod rejects. All thirteen shapes were probed against
 mongod 8.3.9 (`probes/count_stage_probe.py`) and KryptonDB answers them the
-same way — including the two that are easy to get wrong: an empty match
+same way, including the two that are easy to get wrong: an empty match
 answers with **no document at all** (not `{n: 0}`), and a `$count` writes
 **no `_id`** beside the count.
 
@@ -1222,7 +1222,7 @@ The new row, `$match+$count over a scan` (median of 11 runs):
 ### The win ledger, re-checked after the aggregation lane (2026-11-17)
 
 The rule is unchanged: a row is WON when KryptonDB was strictly faster in at
-least half the runs. The ledger was run again on the final build —
+least half the runs. The ledger was run again on the final build ,
 **11 runs**, both sides measured in every run:
 
 ```
@@ -1255,24 +1255,24 @@ ledgers, so the ratios are what the ledger holds: the huge `$group` row
 0.68 → 0.53, the medium `$group` row 0.75 → 0.62, and the new
 `$match+$count` row at 0.15.
 
-## Phase 3 — the compact `_id` key, and the record's pointer (2026-11-17)
+## Phase 3: the compact `_id` key, and the record's pointer (2026-11-17)
 
 ### The `_id` index key is an inline buffer (`be7158b`)
 
 mongod's `_id` index is keyed by a `KeyString`: a fixed inline buffer
 with a heap spill for the values that do not fit. KryptonDB's key BYTES
-cannot change — the tagged encoding is what gives KryptonDB mongod's
+cannot change, the tagged encoding is what gives KryptonDB mongod's
 cross-type numeric equality (`_id: 1` and `_id: 1.0` are one key), and
-the log and the checkpoint store those bytes — so KryptonDB adopts mongod's
+the log and the checkpoint store those bytes, so KryptonDB adopts mongod's
 CONTAINER and keeps its own bytes. The new `IdKey` (`kryptondb-core/src/idkey.rs`)
-holds 45 bytes inline — the numeric key's exact length (1 type tag +
+holds 45 bytes inline, the numeric key's exact length (1 type tag +
 8-byte ordered f64 window + 2-byte biased exponent + 34 ASCII digits),
-the longest fixed-size key KryptonDB encodes — and spills to the heap past
+the longest fixed-size key KryptonDB encodes, and spills to the heap past
 that, the way mongod's `KeyString` spills to its `StringBuffer`.
 
 The win is the copy-on-write path: `im`'s B-tree clones the key at
 every level it descends (`nodes/btree.rs:593`), so a `Vec<u8>` key pays
-a heap allocation per level — four at 500k documents. The probe
+a heap allocation per level, four at 500k documents. The probe
 (`<probe-workspace>/probes/idkey`, 500k-document map, 20k measured inserts):
 
 | | build µs/insert | steady µs/insert | lookup µs |
@@ -1284,7 +1284,7 @@ a heap allocation per level — four at 500k documents. The probe
 The key's BUILD also stopped allocating: the encoder was refactored to
 write through one `KeySink` (so the inline key and the `Vec<u8>` keys
 cannot drift apart), and the numeric suffix is composed in a stack
-array — 0.125 → 0.054 µs per key, no allocation in the common case.
+array, 0.125 → 0.054 µs per key, no allocation in the common case.
 
 The bytes are pinned by the new `kryptondb-core/tests/id_key.rs` (11 tests):
 the bytes are the encoded bytes for every BSON type and a thousand
@@ -1305,11 +1305,11 @@ they descend. The probe (`<probe-workspace>/probes/storedoc`): the store build
 
 Measured on the real server, alternating builds: the RSS growth per
 inserted document is 515.6 → 430.0 bytes (median of 3 rounds each side,
-`<probe-workspace>/probes/record_mem_probe.py` — the documents' own bytes are the
+`<probe-workspace>/probes/record_mem_probe.py`, the documents' own bytes are the
 same, so the difference IS the record overhead); the durable
 recovery's store phase went 499 → 414 ms (median of 3,
 phase-instrumented builds); end to end the recovery moved with it
-(median 0.451 → 0.429 s over eight valid alternating rounds) — inside
+(median 0.451 → 0.429 s over eight valid alternating rounds), inside
 this desktop's noise, in the direction the phase numbers predict. The
 laziness is unchanged: bytes are still validated without parsing, the
 wire's pre-parsed document still rides in pre-computed, and `parse()`
@@ -1319,10 +1319,10 @@ materializes on first use exactly as before.
 
 The durable probe caught it while measuring the pointer change: a
 clean SIGTERM after 500k acknowledged writes sometimes left the log
-short — 496000 of 500000 records on the disk, and the next start
+short, 496000 of 500000 records on the disk, and the next start
 restored exactly what was missing. The records were never written: the
 log's pending buffer still held them. The flush-on-shutdown lived in
-`Drop for Inner` — but the log's own flusher thread holds an upgraded
+`Drop for Inner`, but the log's own flusher thread holds an upgraded
 `Arc<Inner>` across its sleep, so the drop lands only when the flusher
 happens to wake between the stop flag and process exit. A destructor
 the process may never reach is not a promise.
@@ -1331,7 +1331,7 @@ mongod's own shutdown checkpoints its journal, so the flush belongs on
 the shutdown path, explicitly: the server's `serve` flushes the log
 after the listeners are down, through a new `Engine::flush_log` (the
 `fsync` barrier; a no-log engine has nothing to flush and no error).
-The log's timer, its window and its crash contract are unchanged —
+The log's timer, its window and its crash contract are unchanged ,
 only a CLEAN shutdown now keeps everything the client was told about,
 which is what mongod promises too. Verified 8 of 8 clean SIGTERMs at
 500k (`<probe-workspace>/probes/clean_shutdown_probe2.py`); pinned by the
@@ -1340,7 +1340,7 @@ which is what mongod promises too. Verified 8 of 8 clean SIGTERMs at
 ### The win ledger, re-checked after Phase 3 (2026-11-17)
 
 The rule is unchanged: a row is WON when KryptonDB was strictly faster in at
-least half the runs. The ledger was run again on the final build —
+least half the runs. The ledger was run again on the final build ,
 **11 runs**, both sides measured in every run:
 
 ```
@@ -1357,8 +1357,8 @@ are the campaign's:
 | small range sort limit 100 (p50) | 8/11 | 0.77 |
 | huge create index {i:1} | 10/11 | 0.65 |
 
-The two bulk-insert rows — the rows the inline key and the record
-pointer target most directly — hold their win counts (7/11 and 9/11,
+The two bulk-insert rows, the rows the inline key and the record
+pointer target most directly, hold their win counts (7/11 and 9/11,
 the same as the previous ledger) and the medium row's median improved
 (0.94 → 0.87). Mongod's own numbers moved with the machine's load
 between the ledgers (both sides sat 4–8 of load through this one), so
@@ -1366,12 +1366,12 @@ the ledger-to-ledger KryptonDB column is era-confounded; the trusted
 comparison is the same-era A/B, where the bulk insert improved at all
 three scales with the pointer in place.
 
-## Phase 4 — fidelity close-out, then the sort and projection read the bytes (2026-11-18/19)
+## Phase 4: fidelity close-out, then the sort and projection read the bytes (2026-11-18/19)
 
 ### The validation writeError carries errInfo (`40affa0`)
 
 The last documented fidelity gap: a rejected insert's `writeErrors` entry
-carried mongod's `errmsg` and `code` but not `errInfo` — the
+carried mongod's `errmsg` and `code` but not `errInfo`, the
 `{failingDocumentId, details}` report tree whose `details` is a
 `operatorName`/`specifiedAs`/`reason`/`consideredValue` report built from
 the failing schema, in mongod's exact keyword order, with the match-
@@ -1381,17 +1381,17 @@ update prefixed `Plan executor error during update :: caused by :: …`,
 findAndModify failing as a TOP-LEVEL `ok:0` (not a writeError), and
 `codeName` never on a writeError entry. Probed case-by-case (three probe
 rounds, 29 cases); 27 byte-identical after the fix. The exclusive-bounds
-semantics the probes surfaced — mongod 8.3.9 is **draft-04**: the
+semantics the probes surfaced, mongod 8.3.9 is **draft-04**: the
 `exclusiveMinimum`/`exclusiveMaximum` are booleans that REQUIRE their base
 keyword, numeric forms rejected at create and query with mongod's exact
-codes (14/9) — landed as its own commit (`4ec680e`), replacing KryptonDB's
+codes (14/9), landed as its own commit (`4ec680e`), replacing KryptonDB's
 draft-wright reading.
 
 ### The explain FETCH carries the residual filter (`3e9ef85`)
 
 The second open item: mongod's FETCH names the part of the filter the
 index bounds leave to the matcher, in the parsed matcher's NORMALIZED
-form — a form worth its own module (`explain_filter.rs`): equality
+form, a form worth its own module (`explain_filter.rs`): equality
 shorthand as `$eq`, `$ne`/`$nin`/`$exists:false` as negations, `$and`
 children sorted by match type then path (an equality on `z` sorts before
 a `$ne` on `a`), `$in` deduped and value-sorted, `$all` expanded, `$type`
@@ -1413,22 +1413,22 @@ compound equality renders bounds KryptonDB omits).
 
 ### The sort rides the stored bytes (`10ab787`)
 
-The bench gained the rows this commit targets — sort {g:-1} limit 100
-and sort {g:1} with no limit, `g` unindexed — and the baseline was
+The bench gained the rows this commit targets, sort {g:-1} limit 100
+and sort {g:1} with no limit, `g` unindexed, and the baseline was
 ugly: the top-k was **6.2× behind mongod** at 500k. Three mechanisms:
 
 1. **Sort keys encode once, from the bytes.** A collection scan that
    sorts no longer parses a document to compare it: each candidate's
    sort keys encode from the record's bytes (the canonical byte order
    the indexes sort by), with the probed rules the value encoding cannot
-   express — undefined TIES null in the value order (the index encoding
+   express, undefined TIES null in the value order (the index encoding
    keeps them apart, so the sort encodes undefined as null), nothing
    resolved sorts as null, and the field's OWN empty array rides a
    marker between MinKey and undefined (an empty array as an ELEMENT
    encodes in the array group, where it belongs). Descending reverses
    per field at compare time; the extreme picks per direction.
 2. **The top-k is a heap.** The linear worst-scan (up to 4096 entries ×
-   every candidate) was the hog — mongod keeps a heap and so does KryptonDB
+   every candidate) was the hog, mongod keeps a heap and so does KryptonDB
    now, with the root exactly the entry a stable sort would place last
    (`(keys, seq)` ordering), so ties keep the earlier document and the
    survivor set is identical. The A/B: 1.16 s → 211 ms; the row moved
@@ -1436,8 +1436,8 @@ ugly: the top-k was **6.2× behind mongod** at 500k. Three mechanisms:
 3. **Only the page materializes.** A document the sort drops never
    becomes a `Document` at all; keeping a candidate is an `Arc` bump.
 
-The differential tests hold the lane to the parsed lane's order — the
-same queries with a `simple` collation take the parsed path — across
+The differential tests hold the lane to the parsed lane's order, the
+same queries with a `simple` collation take the parsed path, across
 every probed edge shape and across getMore batches, lane for lane. The
 full no-limit sort stays behind (0.4–0.5×): mongod streams its sorted
 output, KryptonDB materializes the whole result set before paging. It is
@@ -1446,17 +1446,17 @@ reported as the gap it is.
 ### The projected range read lifts fields off the bytes (`a5002d5`)
 
 The projection lane: a pure include/exclude projection projects WHILE
-the find materializes — each kept path lifts off the record's bytes (only
+the find materializes, each kept path lifts off the record's bytes (only
 the subtree it names parses), across every lane. A `$slice`/`$elemMatch`/
 positional/`$meta` term, a `$natural` sort and text/geo queries keep the
 parsed projector; a shape the byte reader cannot lift (a dotted
 exclusion pruning inside a subtree) materializes whole and runs the
-parsed projector — the caller skips its own projection pass for a pure
+parsed projector, the caller skips its own projection pass for a pure
 one, so the fallback must not lose it.
 
 And the lane exposed an enumeration cliff the row had been paying all
 along: the candidate planner generated EVERY candidate id before the
-first document materialized — a range over 250k keys wanting 10k paid
+first document materialized, a range over 250k keys wanting 10k paid
 for the whole index, and the new bench row measured **100× behind
 mongod**. The planner's choice needs only the constrained depth
 (`plan_depth`), not the enumeration (now the byproduct `plan_for_spec`
@@ -1469,55 +1469,55 @@ re-checks as it goes, and stops once the page is full. The row went
 
 The ledger rule is unchanged: a row is WON when KryptonDB was strictly faster
 in at least half the runs. The first certification run flagged the huge
-`create index {g:1}` row as LOST — an EXISTING win, flipped 11/11 → 3/11.
+`create index {g:1}` row as LOST, an EXISTING win, flipped 11/11 → 3/11.
 The build's code had not changed; its MEASUREMENT CONTEXT had: the new
 in-memory sort rows sat right before it, and the no-limit sort
 materializes 500k documents on KryptonDB's side, leaving allocator and parse
 pressure the mongod side never sees. Row order is part of the
-measurement protocol — the three new rows moved after the `$lookup` row,
+measurement protocol, the three new rows moved after the `$lookup` row,
 sorting the never-indexed string field (after the move they would have
 ridden the new `{g:1}` index and stopped measuring the in-memory sort
 at all), and the flip vanished: the row came back at 11/11 (0.74).
 
 **win-fid4, 11 runs, both sides every run: KryptonDB wins 58 of 64; every one
 of the 55 original rows held.** The three new rows: the top-k sort won
-at all three scales (huge 10/11, median 0.76× — against the 0.17× the
+at all three scales (huge 10/11, median 0.76×, against the 0.17× the
 row measured before the byte lane), the full no-limit sort lost at all
 three (median 1.6–1.8×; the streaming gap), and the projected range won
-small, tied 1k at exact parity, and lost medium/huge — with a caveat:
+small, tied 1k at exact parity, and lost medium/huge, with a caveat:
 the ledger's tail ran under a desktop load spike (load 39 at run 11;
 the earlier ledgers ran at 4–8), and the point probes put that row AT
 parity (21 ms against mongod's 23). A quiet-machine re-run is one
 command; the losses and the tie are reported as they measured.
 
-## Phase 5 — the no-limit sort streams through the cursor (2026-11-19)
+## Phase 5: the no-limit sort streams through the cursor (2026-11-19)
 
 ### The gap was one dead branch, not an architecture (`95c7a51`)
 
 The doc said closing the full no-limit sort needed "the streaming
 architecture". It was wrong, and the win-fid4 ledger's own honest loss
-row is what proved it: every piece of the stream already existed — the
+row is what proved it: every piece of the stream already existed, the
 cursor held record handles (`Cursor::Arcs`), the getMore composed each
 batch from the records' bytes, the wire lane shipped the composed reply
-out-of-band — and the UNsorted find already rode all of it. Only the
+out-of-band, and the UNsorted find already rode all of it. Only the
 sorted path declined: `Collection::find_arcs` returned `None` for any
 sort no index serves, the wire lane gave up, and `handle_find`'s sorted
-arm pre-parsed EVERY matched document before paging — a parse and a
+arm pre-parsed EVERY matched document before paging, a parse and a
 re-serialize per record, on mongod's side a stream.
 
 The fix is one branch: the sort already orders record handles (the
 byte-lane sort's encoded keys, the top-k heap when the page is small)
-— `page_sorted_handles` hands those handles back instead of `None`,
+, `page_sorted_handles` hands those handles back instead of `None`,
 and `find_batch`'s existing machinery pages them exactly like an
 unsorted find. A no-limit sort over 500k documents stopped
 materializing the result set before its first batch; a document behind
 the cursor never parses at all. `scan_sorted_bytes`' dead `$meta` guard
-(a length check that could never fire) became a real direction check —
+(a length check that could never fire) became a real direction check ,
 the new lane's caller needs it. The guards were already mirrored in
 `find_batch`: a query-level collation, a `$meta` sort term, a
 projection, `$natural`, text and geo all still route to the parsed
 lane; the differential (`sort_stream.rs`) holds the stream to the
-parsed lane's output — document for document across tie-heavy page
+parsed lane's output, document for document across tie-heavy page
 boundaries, on the probed edge corpus, with skip and limit riding the
 handles, plus a killed-cursor smoke.
 
@@ -1525,26 +1525,26 @@ handles, plus a killed-cursor smoke.
 
 **win-fid5, 11 runs, load stable at 5–10 the whole way: KryptonDB wins 62 of
 64; every row that was WON in win-fid4 held.** The no-limit sort flipped
-at all three scales — huge 11/11 (0.82×), medium 11/11 (0.80×), small
-9/11 (0.62×) — and the projected range at 1k moved from its exact-parity
+at all three scales, huge 11/11 (0.82×), medium 11/11 (0.80×), small
+9/11 (0.62×), and the projected range at 1k moved from its exact-parity
 tie to a win (8/11, 0.83×).
 
 The stable load also settled what win-fid4's caveat left open, and the
 answer is against the earlier hope: the projected range at medium/huge
 lost again (2/11 and 1/11, medians 1.26×/1.39×) WITHOUT any load spike,
-so the "load-39 tail" explanation is withdrawn — that row is a real,
+so the "load-39 tail" explanation is withdrawn, that row is a real,
 repeatable ~1.3× gap at 50k/500k, not noise. mongod streams its
 projected pages too, and KryptonDB's projected range still materializes its
 page's documents before the cursor drains them. Feeding the projected
 range through the same handle-streaming cursor is the natural next
 mechanism.
 
-## Phase 6 — the projected range writes its own bytes (2026-11-19)
+## Phase 6: the projected range writes its own bytes (2026-11-19)
 
 ### The row, and the context it was measured in (`910329a`)
 
 The last two losses in the ledger were one workload at two scales:
-`project {g,s} i:>=half limit 10000` — a range find over the index
+`project {g,s} i:>=half limit 10000`, a range find over the index
 keeping two of seven fields. win-fid5 measured it at 1.26× (50k) and
 1.39× (500k) against mongod, with the load steady at 5–10 the whole
 way, so the row was a real ~1.3× gap rather than noise.
@@ -1552,7 +1552,7 @@ way, so the row was a real ~1.3× gap rather than noise.
 Two things stood in its way. The first was the MEASUREMENT CONTEXT: the
 projected-range row had been appended to the bench AFTER the two
 in-memory sorts, so it inherited their 500k-document materialization
-pressure — the effect that once flipped `create index {g:1}` from 11/11
+pressure, the effect that once flipped `create index {g:1}` from 11/11
 to 3/11, and that was fixed then by reordering rather than by code.
 The bench's own comment still said the sorts sit last; the row order
 now agrees with it.
@@ -1562,7 +1562,7 @@ document and re-encoded it: the byte projector lifted the kept fields
 into a `Document`, the reply held ten thousand of them, and the
 serializer wrote them out again. mongod projects in place and writes
 the bytes once. And the projected find enumerated every candidate
-before the first document materialized — the streaming range lane (the
+before the first document materialized, the streaming range lane (the
 index walk that fetches and re-checks as it goes) had landed in the
 parsed path only, so the wire lane's handle path still paid for the
 whole index.
@@ -1572,9 +1572,9 @@ whole index.
 The record's bytes already hold the answer: an element's type byte, its
 name and its value are copied straight out of the record, so the
 projected document never becomes a tree and the reply never re-encodes
-it — the batch is composed from those bytes, the way mongod's output
-builder writes a batch it already holds. `find_arcs` — the handle path
-the wire lane uses — got the streaming range lane too, so a range over
+it, the batch is composed from those bytes, the way mongod's output
+builder writes a batch it already holds. `find_arcs`, the handle path
+the wire lane uses, got the streaming range lane too, so a range over
 225k keys wanting 10k documents reads 10k entries.
 
 The projection rides the cursor, so a getMore projects the batch it
@@ -1582,32 +1582,32 @@ drains; the parsed drain of the same cursor projects as well, so both
 lanes answer the same documents. A projection the byte projector cannot
 answer alone (`$slice`, `$elemMatch`, positional, `$meta`) stays
 parsed, and an INVALID one (a mixed inclusion and exclusion) falls
-through to the parsed lane, which answers with mongod's error — the
+through to the parsed lane, which answers with mongod's error, the
 regression audit caught that one, and it is now covered by a test.
 
 ### A bug the mechanism exposed (`6211da2`)
 
-The byte projector answers the RECORD's fields in the record's order —
+The byte projector answers the RECORD's fields in the record's order ,
 and while building it, the campaign probed what mongod does
 (`probes/projection_field_order.py`): a document `{_id, z, a, m}`
-projected with `{m:1, z:1, a:1}` answers `_id, z, a, m` — the record's
+projected with `{m:1, z:1, a:1}` answers `_id, z, a, m`, the record's
 order, whatever order the projection names its fields in, and the
 projection spec's own order never shows up in the answer.
 
 KryptonDB answered in SORTED order: the projection tree is a `BTreeMap`, and
 both lanes walked the tree instead of the record. Every fixture in the
 projection tests has alphabetical field order, so the two orders never
-differed — the differential compared KryptonDB against KryptonDB, and the
+differed, the differential compared KryptonDB against KryptonDB, and the
 divergence went unnoticed. Both the find lane and the aggregation
 `$project` lane now walk the record's own fields (the byte lane over
 the record's elements, the parsed lane over the document, the nested
 document and the array elements likewise), and the test that would have
-caught it — a document whose field order is not alphabetical — is in
+caught it, a document whose field order is not alphabetical, is in
 `projection_byte_lane.rs`.
 
 ### The certification (`win-fid10`)
 
-**win-fid10, 11 runs, the final build: KryptonDB wins 64 of 64 — every row, at
+**win-fid10, 11 runs, the final build: KryptonDB wins 64 of 64, every row, at
 every scale.** The nine explain-and-query gaps this round closed (the
 EOF stage, the SUBPLAN union, the express `_id_` plan, the wildcard
 plan's per-path bounds, the explain document's own fields, and the
@@ -1618,14 +1618,14 @@ Two ledgers were run over the same build, because one row is marginal by
 nature: `small · sort s:1 no limit` sorts 1 000 documents with no limit,
 and its 2–3 ms measurement flips with the machine's state. win-fid9 read
 it 4/11 (median 1.07×, a loss) while every row it did not cover moved
-for both servers — `create index {g:1}` moved +19 % for mongod and +75 %
+for both servers, `create index {g:1}` moved +19 % for mongod and +75 %
 for KryptonDB, rows no commit of this round touches. win-fid10, run in full on
-the same binaries, read the row 7/11 (median 0.87×) — the same standing
-win-fid7 had it — and the ledger as a whole reads 64/64.
+the same binaries, read the row 7/11 (median 0.87×), the same standing
+win-fid7 had it, and the ledger as a whole reads 64/64.
 
 ### The certification (`win-fid7`)
 
-**win-fid7, 11 runs, the final build: KryptonDB wins 64 of 64 — every row, at
+**win-fid7, 11 runs, the final build: KryptonDB wins 64 of 64, every row, at
 every scale.** Every row that was WON in win-fid5 held, and the two
 projected-range rows flipped: medium 8/11 (0.90×) and huge 10/11
 (0.88×), from 2/11 and 1/11 losses in win-fid5. The no-limit sort held
@@ -1633,12 +1633,12 @@ projected-range rows flipped: medium 8/11 (0.90×) and huge 10/11
 
 The ledger ran on a quiet machine (load 5–6, against the 8–39 of the
 earlier ones), which is why the absolute numbers moved up across the
-board — the README's table is win-fid7's medians.
+board, the README's table is win-fid7's medians.
 
 The interrupted run is worth naming: win-fid6 measured 10 of its 11 runs
 before the host rebooted mid-ledger, and those ten runs already read
 64/64. The campaign does not count a partial ledger, so win-fid7 was run
-in full on the rebuilt binaries — the tree the ledger measures is the
+in full on the rebuilt binaries, the tree the ledger measures is the
 tree that was committed.
 
 ## What's still open
@@ -1698,7 +1698,7 @@ are saved with the mixed workload results under
 ## Standing constraints
 
 - im::OrdMap architecture and O(1) `forkDatabase` stay; the default mode
-  never spills to disk. A durable mode (`--data-dir`) may write to disk —
+  never spills to disk. A durable mode (`--data-dir`) may write to disk ,
   it is opt-in, and the in-memory default must stay byte-identical.
 - Probe-first: error codes and orderings from live mongod only.
 - Gates before every commit: `cargo test --all --no-fail-fast`,

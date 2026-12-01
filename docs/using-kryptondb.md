@@ -1,0 +1,183 @@
+# Use KryptonDB
+
+This guide shows how to start KryptonDB, prepare a database, and give a test or app its own temporary copy.
+
+KryptonDB is a command-line tool for local development. You need a terminal to run it and a MongoDB-compatible client or driver to use the database. You do not need Rust unless you are building KryptonDB from source.
+
+## The basic idea
+
+- A **template** is the starting database, with the data your work needs.
+- A **branch** is a separate database made from that template. It has its own changes.
+- A **time limit** removes a branch after it has been idle for the chosen period. Activity extends the idle timer.
+
+One local server can hold multiple branches. They share unchanged data and keep writes separate.
+
+## Install
+
+Choose one method. The install scripts download the matching release binary and check its checksum.
+
+Linux or macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.sh | bash
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.ps1 | iex
+```
+
+Open a new terminal after installing if it cannot find the `kryptondb` command. You can also [download a release](https://github.com/nhrbuilds/kryptondb/releases/latest) directly.
+
+## Start a server
+
+Run this in a terminal and leave it open while you use the database:
+
+```bash
+kryptondb run --port 27017 --no-socket
+```
+
+KryptonDB listens on `127.0.0.1:27017`. The `--no-socket` option starts TCP only, which is useful when you run more than one KryptonDB process on the same computer.
+
+If port `27017` is already in use, choose another port:
+
+```bash
+kryptondb run --port 27018 --no-socket
+```
+
+When you choose a different port, pass the matching server URI to branch, list, and drop commands. For example: `--uri mongodb://127.0.0.1:27018`.
+
+## Create a template
+
+You can add starter data through a MongoDB-compatible client. This example uses `mongosh`, which is installed separately:
+
+```bash
+mongosh "mongodb://127.0.0.1:27017/app" --eval \
+  'db.items.insertOne({_id: "welcome", message: "Hello from the template"})'
+```
+
+This creates the `app` database and adds one document to its `items` collection. Your application can also create and fill the template using its existing MongoDB driver.
+
+### Load your data
+
+Use `--seed` to load BSON or Extended JSON documents when the server starts. Put each collection file under a directory named after its database:
+
+```text
+fixtures/
+└── app/
+    ├── items.json
+    └── users.bson
+```
+
+The paths above load the documents into `app.items` and `app.users`:
+
+```bash
+kryptondb run --port 27017 --no-socket --seed ./fixtures
+```
+
+Each `.json` file can contain one Extended JSON document per line or one pretty-printed document. A `.bson` file can contain multiple BSON documents. Seed files load documents only. They do not load indexes, validators, or collection settings. Add any required indexes or settings to the template before creating branches.
+
+## Create and use a branch
+
+Create a branch from the template. The command prints a connection URI for the new database:
+
+```bash
+BRANCH_URI="$(kryptondb branch app test-1 --ttl 30m)"
+```
+
+Connect with `mongosh`:
+
+```bash
+mongosh "$BRANCH_URI" --eval 'db.items.findOne()'
+```
+
+Give the same URI to your application or test. For example, if your app reads `MONGODB_URI`:
+
+```bash
+MONGODB_URI="$BRANCH_URI" npm test
+```
+
+This example is for a Node.js project. Replace `npm test` with your test command and use the connection variable your app already reads. Use a different branch name for every test worker that runs at the same time. Each branch starts with the template's data. Writes in one branch do not appear in another branch or in the template.
+
+The default branch time limit is two hours. You can set seconds, minutes, or hours, such as `--ttl 90s`, `--ttl 30m`, or `--ttl 2h`. Normal database activity extends the idle timer.
+
+## Use it in tests and CI
+
+Create a unique branch for each job, pass its URI to the test command, and remove it when the job ends. This Bash example also tries to clean up after a failed test:
+
+```bash
+set -euo pipefail
+
+branch="ci-${CI_JOB_ID:-local}"
+uri="$(kryptondb branch app "$branch" --ttl 1h)"
+cleanup() {
+  kryptondb drop "$branch" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+MONGODB_URI="$uri" npm test
+```
+
+Replace `npm test` with your project's test command.
+
+The time limit is a backup cleanup path if the job stops before its cleanup command runs.
+
+## List, reconnect, and remove branches
+
+List the databases currently on the server:
+
+```bash
+kryptondb ls
+```
+
+Print a connection URI for a database:
+
+```bash
+kryptondb url test-1
+```
+
+Remove a branch when you no longer need it:
+
+```bash
+kryptondb drop test-1
+```
+
+These commands use `mongodb://127.0.0.1:27017` by default. Add `--uri mongodb://127.0.0.1:27018` if you started the server on another port.
+
+## Windows PowerShell
+
+The same workflow works in PowerShell:
+
+```powershell
+$branchUri = kryptondb branch app test-1 --ttl 30m
+mongosh $branchUri --eval 'db.items.findOne()'
+kryptondb drop test-1
+```
+
+Your app can use `$branchUri` as its MongoDB connection string. The installer provides a Windows executable; you do not need to build it from source.
+
+## What is not included
+
+- KryptonDB implements a subset of MongoDB commands and behavior. It does not promise full MongoDB compatibility. Check the [readiness notes](readiness.md) and test the features your app uses.
+- The default mode keeps data in memory. Stopping or restarting the server removes all databases and branches.
+- `--data-dir` enables an experimental write-ahead log. Database deletion and branch expiry are not restart-safe in that mode. Do not use it for data you need to keep.
+- The server has no authentication or TLS. It listens on loopback by default. Do not bind it to an untrusted network.
+- KryptonDB is for disposable development data. Do not use it as your production database.
+- KryptonDB has no desktop interface. You manage it from the terminal and connect through a MongoDB-compatible client or driver.
+
+## Troubleshooting
+
+**The `kryptondb` command is not found.** Open a new terminal after installing. If it still fails, follow the installer's message about adding its install directory to your `PATH`.
+
+**The client cannot connect.** Make sure the server is still running. Check the port in the server command and use the same port in the MongoDB URI and any `--uri` option.
+
+**Branch creation says the template database is missing.** Start the server with the right `--seed` directory, or connect to the server and add data to the template database first.
+
+**The branch has disappeared.** Its idle time limit may have expired. Create a new branch from the template. Data written only to an expired branch cannot be recovered.
+
+**A MongoDB command fails.** KryptonDB supports a subset of MongoDB behavior. Check the [readiness notes](readiness.md) and report a reproducible example if the behavior should be supported.
+
+## More help
+
+See the [documentation index](README.md) for user help, project status, and contributor pages. Use `kryptondb --help` or `kryptondb <command> --help` to see the options available in your installed version.

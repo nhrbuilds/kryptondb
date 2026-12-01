@@ -9,7 +9,7 @@ use clap::{Args, Parser, Subcommand};
     name = "kryptondb",
     display_name = "KryptonDB",
     version,
-    about = "KryptonDB — disposable document store for agents (MongoDB wire-protocol compatible)"
+    about = "KryptonDB, a disposable document store for agents (MongoDB wire protocol compatible)"
 )]
 pub(super) struct Cli {
     #[command(subcommand)]

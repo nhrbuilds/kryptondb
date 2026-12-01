@@ -95,7 +95,7 @@ def main():
         "|---|---:|---:|---:|",
         f"| kryptondb | {kryptondb[0]:.3f} | {kryptondb[1]} | {kryptondb[2]:.0f} |",
         f"| MongoDB | {mongo[0]:.3f} | {mongo[1]} | {mongo[2]:.0f} |",
-        f"| kryptondb / MongoDB throughput | — | — | {kryptondb[2] / mongo[2]:.3f}× |",
+        f"| kryptondb / MongoDB throughput | n/a | n/a | {kryptondb[2] / mongo[2]:.3f}× |",
         "",
         "Mean client-observed command latency across workers:",
         "",

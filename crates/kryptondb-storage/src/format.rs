@@ -475,7 +475,7 @@ mod tests {
         };
         assert!(
             payload.as_ptr_range().contains(&bytes.as_ptr()),
-            "the record borrows the payload — it does not copy it"
+            "the record borrows the payload; it does not copy it"
         );
     }
 

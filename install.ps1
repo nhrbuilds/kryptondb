@@ -1,4 +1,4 @@
-# KryptonDB Windows installer — downloads from GitHub Releases (no self-hosted files).
+# KryptonDB Windows installer. It downloads files from GitHub Releases.
 # Usage: irm https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.ps1 | iex
 # Prefer install.mjs if you have node/bun/yarn (cross-platform, no PowerShell dependency).
 $ErrorActionPreference = "Stop"
