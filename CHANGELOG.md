@@ -1,10 +1,10 @@
 # Changelog
 
-All notable changes to mgx are documented here.
+All notable changes to KryptonDB are documented here.
 
 ## [1.0.0] - 2026-11-30
 
-First stable release of mgx for disposable local test, CI, and agent workflows. It
+First stable release of KryptonDB for disposable local test, CI, and agent workflows. It
 implements part of the MongoDB wire protocol and behavior for supported commands;
 compatibility is limited to implemented behavior. See the
 [readiness guide](docs/readiness.md) for scope and known limits.
@@ -30,7 +30,7 @@ This release consolidates the beta work into a versioned stable line and adds:
 
 ## [0.1.0-beta.1] - 2026-11-27
 
-First public beta of mgx for disposable local test, CI, and agent workflows. It is an early release: compatibility is limited to implemented behavior, and the documented launch gates remain open.
+First public beta of KryptonDB for disposable local test, CI, and agent workflows. It is an early release: compatibility is limited to implemented behavior, and the documented launch gates remain open.
 
 ### Added
 - Expression operators: `$toArray`, `$toObject`, `$toUUID`, `$tsSecond`, `$tsIncrement`, `$createObjectId`, `$hash`, `$hexHash` and `$toHashedIndexKey`, with mongod 8.3.9's probed values, null rules and error messages. Query predicate `$sampleRate` completes the P2 operator set.
@@ -38,7 +38,7 @@ First public beta of mgx for disposable local test, CI, and agent workflows. It 
 - `$text` tokenization is mongod's own: the Unicode 8.0.0 delimiter property set (`White_Space`, `Dash`, `Hyphen`, `Quotation_Mark`, `Terminal_Punctuation`, `Pattern_Syntax`, `STerm`, apostrophe except English) and the generated diacritic map, including pure combining marks and non-`Diacritic` `Mn` code points.
 - `$setWindowFields` operators `$expMovingAvg` (N and alpha forms), `$linearFill`, `$minMaxScaler` and window `$setUnion`, plus `$meta: "sortKey"` / `"indexKey"` projections with mongod's shapes and errors.
 - OP_MSG wire behavior: `moreToCome` requests suppress the reply, `exhaustAllowed` (bit 16) streams tailable `getMore` batches flagged `moreToCome`, and `checksumPresent` is echoed only when requested and verified on input (CRC-32C).
-- Metadata and introspection stages: `$collStats`, `$indexStats`, `$planCacheStats`, `$listSessions`, `$listLocalSessions`, `$listCatalog`, `$listClusterCatalog`, `$listSampledQueries`, `$querySettings`, `$queryStats`, `$currentOp`, with mongod's namespace rules and honest empty shapes where mgx keeps no such state.
+- Metadata and introspection stages: `$collStats`, `$indexStats`, `$planCacheStats`, `$listSessions`, `$listLocalSessions`, `$listCatalog`, `$listClusterCatalog`, `$listSampledQueries`, `$querySettings`, `$queryStats`, `$currentOp`, with mongod's namespace rules and honest empty shapes where KryptonDB keeps no such state.
 - 8.x fusion stages `$rankFusion` (weighted RRF over subpipelines), `$score`/`$scoreFusion` metadata handling, and `$changeStreamSplitLargeEvent`: events over 16 MiB fragment into metadata/`fullDocument`, `fullDocumentBeforeChange` and `updateDescription` parts with distinct resume tokens, and the stage must be last (7182802).
 - Command surface: `bulkWrite`, `mapReduce` (boa-backed map/reduce/finalize), `listCommands`, `convertToCapped`, `cloneCollectionAsCapped`, `filemd5`, `dataSize`, `dbHash`, `hostInfo`, `getLog`, `getCmdLineOpts`, `validateDBMetadata`, `top`, `profile`, `lockInfo`, `connPoolStats`, `currentOp`, `killOp`, `setParameter`, `get/setDefaultRWConcern`, `setFeatureCompatibilityVersion`, `setIndexCommitQuorum` and `shutdown`. `serverStatus` reports real process uptime (`uptime`/`uptimeMillis` since start, MiB memory) and `collStats` carries capped options, `indexSizes`, `totalIndexSize`, `totalSize`, `scaleFactor`, `numOrphanDocs` and `freeStorageSize`.
 - `find` options `returnKey`, `showRecordId` (`$recordId`), `noCursorTimeout`, `allowDiskUse` and the deprecated `oplogReplay`, matching mongod 8.3.9's probed shapes.
@@ -49,14 +49,14 @@ First public beta of mgx for disposable local test, CI, and agent workflows. It 
 The project baseline in this beta is a disposable local document store with a MongoDB wire-protocol
 surface for agents and tests. Compatibility is limited to implemented behavior.
 Previously developed as `mongoflash`; the repository, crates, binary, npm
-package, socket paths, installers, release assets and docs all ship as `mgx` with
+package, socket paths, installers, release assets and docs all ship as `kryptondb` with
 no aliases.
 
 #### Added
 - Expression parity: the full trigonometry family (`$sin` … `$radiansToDegrees`), `$sigmoid`, `$indexOfBytes`/`$indexOfCP`, `$replaceOne`, with mongod 8.3.9's probed values, null rules, error codes and messages.
 - Decimal128 arithmetic matches mongod's BID128 rounding, double-to-decimal 15-digit view, large-coefficient exponent range and compensated `$sum`/`$avg` lanes.
 - MongoDB `OP_MSG 2013` server (`OP_QUERY` handshake, `hello/isMaster/buildInfo/ping`).
-- In-memory CoW storage engine (`im::OrdMap` + `HashMap` in `crates/mgx-core`), `forkDatabase` O(1) branching, per-DB sharding.
+- In-memory CoW storage engine (`im::OrdMap` + `HashMap` in `crates/kryptondb-core`), `forkDatabase` O(1) branching, per-DB sharding.
 - CRUD: `insert/find/update/delete/count/distinct/aggregate/getMore/killCursors` with sort/projection/cursor pagination and single-field secondary indexes (`createIndexes/listIndexes`).
 - `findAndModify` with `new`, `upsert`, `remove`, sort, projection and driver-shaped reply.
 - Shared `Router`: TCP, UDS and the dashboard now use one process-wide engine, cursor store and watch registry.

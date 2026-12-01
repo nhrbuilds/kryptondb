@@ -1,14 +1,14 @@
-# mgx readiness
+# KryptonDB readiness
 
 Reviewed 2026-11-30 against the current workspace and local verification record.
 
 ## Intended use
 
-mgx is a local runtime for loading a reusable document fixture and creating disposable MongoDB-driver-compatible database branches for tests, CI jobs, and coding agents. It is not intended to replace MongoDB as a production database.
+KryptonDB is a local runtime for loading a reusable document fixture and creating disposable MongoDB-driver-compatible database branches for tests, CI jobs, and coding agents. It is not intended to replace MongoDB as a production database.
 
 ## Current assessment
 
-**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.0.0`. On Linux the full workspace suite passes (830 tests across 101 targets, no failures), as do `cargo fmt`, `clippy -D warnings`, and `cargo doc`. The documented workflow was re-run end to end on this release: seeding `examples/fixtures`, `mgx branch`, a `mongosh` read, an isolated write that the template does not see, `mgx drop`, and `examples/branch-fanout.sh` with `mongosh` 2.8.2, plus graceful SIGTERM shutdown. The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
+**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.0.0`. On Linux the full workspace suite passes (830 tests across 101 targets, no failures), as do `cargo fmt`, `clippy -D warnings`, and `cargo doc`. The documented workflow was re-run end to end on this release: seeding `examples/fixtures`, `kryptondb branch`, a `mongosh` read, an isolated write that the template does not see, `kryptondb drop`, and `examples/branch-fanout.sh` with `mongosh` 2.8.2, plus graceful SIGTERM shutdown. The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
 
 The hosted CI run of the branch example, the static Linux ARM64 and the macOS/Windows release artifacts, and representative team workloads are still pending. Treat this as verified on Linux and pending on the other advertised platforms; see the remaining gates below.
 
@@ -31,7 +31,7 @@ corresponding claims are fully verified:
 
 1. **Hosted CI run of the documented workflow.** The Linux CI job runs the seeded two-branch example with `mongosh` 2.14.2 and asserts cleanup; the job has not yet run on a hosted runner. Local success, simulated-failure cleanup, and live TTL reaping are covered.
 2. **Release artifacts on every advertised platform.** Build and install static musl Linux x64/ARM64, macOS x64/ARM64, and Windows x64 artifacts; verify checksums, startup, client connection, graceful shutdown, and every mode advertised in release notes on the actual runners. The Linux x64 musl binary passed local startup, seeded branch fan-out, and cleanup; ARM64, macOS, Windows, and hosted release runs remain open.
-3. **Representative-workload evidence.** A local three-run comparison measures branch creation, one worker write per branch, cleanup, and process RSS for 1/10/100 branches against MongoDB's `$out` plus index-copy workflow (mgx lifecycle medians 5, 39, 379 ms; MongoDB's 41, 139, 1,537 ms). Treat this as one-host evidence only: MongoDB cache retention made RSS deltas noisy, and the generated fixture is not a real team workload. Repeat with representative fixtures before relying on a performance claim ([method and raw data](perf-campaign.md)).
+3. **Representative-workload evidence.** A local three-run comparison measures branch creation, one worker write per branch, cleanup, and process RSS for 1/10/100 branches against MongoDB's `$out` plus index-copy workflow (KryptonDB lifecycle medians 5, 39, 379 ms; MongoDB's 41, 139, 1,537 ms). Treat this as one-host evidence only: MongoDB cache retention made RSS deltas noisy, and the generated fixture is not a real team workload. Repeat with representative fixtures before relying on a performance claim ([method and raw data](perf-campaign.md)).
 4. **Confirm fit with teams.** Verify that local/offline branch fan-out solves a recurring problem even when hosted ephemeral MongoDB is available. Compatibility or import work should follow observed workflow blockers.
 
 ## Dependencies and advisories
@@ -41,7 +41,7 @@ links the patched `rustls` 0.23 line. `cargo audit` reports no vulnerabilities.
 
 It still lists unmaintained crates with no fixed upgrade (`im`, `chrono`,
 `chrono-tz`, `bitmaps`, `sized-chunks`, `derivative`). `im` carries an `OrdSet`
-aliasing advisory; mgx uses `im::OrdMap` and `im::HashMap` only, not `OrdSet`.
+aliasing advisory; KryptonDB uses `im::OrdMap` and `im::HashMap` only, not `OrdSet`.
 The remaining unmaintained crates continue to work and are reviewed at each
 release; these are recorded as exceptions in `deny.toml` and `cargo audit`
 exits clean apart from the unmaintained warnings.
@@ -52,6 +52,6 @@ The experimental WAL is outside the supported disposable-mode launch contract. P
 
 ## Operating boundary
 
-Use mgx only for disposable data on a machine or network you trust. The default listener is loopback, but `--bind` can expose it; the server has no authentication or TLS. The process is single-node. The default in-memory mode loses data on restart, and the opt-in WAL currently has the lifecycle limitations above. Neither mode is a substitute for a managed or replicated database.
+Use KryptonDB only for disposable data on a machine or network you trust. The default listener is loopback, but `--bind` can expose it; the server has no authentication or TLS. The process is single-node. The default in-memory mode loses data on restart, and the opt-in WAL currently has the lifecycle limitations above. Neither mode is a substitute for a managed or replicated database.
 
 The product position, gates, and sequencing live in the [roadmap](roadmap.md). Atlas comparison context is in [positioning research](agent-db-positioning.md); benchmark methods and historical results are in [performance notes](perf-campaign.md).

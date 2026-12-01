@@ -7,19 +7,19 @@
 # free for the desktop, which keeps the measurements on a normal CPU state
 # instead of a saturated one.
 #
-# Each server gets its OWN core: mongod on cpu0, mgx on cpu1, the bench
+# Each server gets its OWN core: mongod on cpu0, kryptondb on cpu1, the bench
 # client on cpus 2-3. Sharing one core set between the two servers would let
 # mongod's background threads (checkpointer, TTL monitor) steal CPU from
-# the window mgx is measured in — that would be unfair in mongod's favour.
+# the window kryptondb is measured in — that would be unfair in mongod's favour.
 # One core each is the same deal for both servers.
 set -euo pipefail
 
 MONGOD_CPUS="${MONGOD_CPUS:-0}"
-MGX_CPUS="${MGX_CPUS:-1}"
-REF_DIR="${MGX_REF_DIR:-${MGX_DIR:-$(git rev-parse --show-toplevel)}/perf-results}"
-MGX_DIR="${MGX_DIR:-$(git rev-parse --show-toplevel)}"
+KRYPTONDB_CPUS="${KRYPTONDB_CPUS:-1}"
+REF_DIR="${KRYPTONDB_REF_DIR:-${KRYPTONDB_DIR:-$(git rev-parse --show-toplevel)}/perf-results}"
+KRYPTONDB_DIR="${KRYPTONDB_DIR:-$(git rev-parse --show-toplevel)}"
 
-pkill -f "target/release/mgx run" 2>/dev/null || true
+pkill -f "target/release/kryptondb run" 2>/dev/null || true
 pkill -f "dbpath ${REF_DIR}/db" 2>/dev/null || true
 sleep 1
 
@@ -30,11 +30,11 @@ taskset -c "${MONGOD_CPUS}" /usr/bin/mongod \
     --setParameter diagnosticDataCollectionEnabled=false \
     > "${REF_DIR}/mongod.log" 2>&1 &
 
-cd "${MGX_DIR}"
-taskset -c "${MGX_CPUS}" ./target/release/mgx run --port 28017 \
-    > "${REF_DIR}/mgx.log" 2>&1 &
+cd "${KRYPTONDB_DIR}"
+taskset -c "${KRYPTONDB_CPUS}" ./target/release/kryptondb run --port 28017 \
+    > "${REF_DIR}/kryptondb.log" 2>&1 &
 
 sleep 4
 echo "mongod: $(taskset -pc "$(pgrep -f 'dbpath ${REF_DIR}/db' | head -1)" 2>/dev/null | sed 's/.*: //')"
-echo "mgx   : $(taskset -pc "$(pgrep -f 'target/release/mgx run' | head -1)" 2>/dev/null | sed 's/.*: //')"
+echo "kryptondb   : $(taskset -pc "$(pgrep -f 'target/release/kryptondb run' | head -1)" 2>/dev/null | sed 's/.*: //')"
 echo "load  : $(cat /proc/loadavg)"

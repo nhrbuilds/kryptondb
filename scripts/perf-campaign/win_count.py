@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The win ledger: how many runs mgx won, row by row.
+"""The win ledger: how many runs kryptondb won, row by row.
 
 The campaign's own rule (docs/perf-campaign.md): a row counts as WON when
-mgx was strictly faster in at least half of the runs. The median alone
+kryptondb was strictly faster in at least half of the runs. The median alone
 hides a row that is won 7 times out of 10 and lost 3 times badly, and it
 hides a row that is lost every single time by a hair — so both are shown.
 
@@ -53,11 +53,11 @@ def load(path):
 def main():
     tag = sys.argv[1]
     runs = int(sys.argv[2]) if len(sys.argv) > 2 else 3
-    tables = [load(os.path.join(os.environ.get("MGX_REF_DIR", "perf-results"), f"bench-{tag}-run{i}.md")) for i in range(1, runs + 1)]
+    tables = [load(os.path.join(os.environ.get("KRYPTONDB_REF_DIR", "perf-results"), f"bench-{tag}-run{i}.md")) for i in range(1, runs + 1)]
 
     won = lost = tied = 0
     problems = []
-    print(f"{'scale':7} {'workload':44} {'won':>7}  {'median mgx/mongod':>18}")
+    print(f"{'scale':7} {'workload':44} {'won':>7}  {'median kryptondb/mongod':>18}")
     for key in tables[0]:
         unit = (tables[0][key][0] or tables[0][key][1])[0]
         ratios = []
@@ -84,7 +84,7 @@ def main():
             tied += 1
             mark = "tie"
         print(f"{key[0]:7} {key[1]:44} {w:>3}/{len(ratios):<3} {mark:>5}  {med:18.2f}")
-    print(f"\nmgx wins {won}/{won + lost + tied} by the campaign's rule "
+    print(f"\nkryptondb wins {won}/{won + lost + tied} by the campaign's rule "
           f"(strictly faster in at least half the runs); {lost} lost, {tied} tied")
     if problems:
         print("\nLOST ROWS:")

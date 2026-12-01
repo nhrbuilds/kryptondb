@@ -1,12 +1,12 @@
 # Contributing
 
-Thank you for helping improve mgx. Changes can include bug fixes, compatibility work, tests, examples, documentation, and tools for local testing.
+Thank you for helping improve KryptonDB. Changes can include bug fixes, compatibility work, tests, examples, documentation, and tools for local testing.
 
 ## Before starting
 
-For a small fix, open an issue when the expected behavior is unclear. For a larger feature or a change to public behavior, open an issue first. Describe the user problem and the behavior you want mgx to support. This helps avoid work on a change that does not fit the project.
+For a small fix, open an issue when the expected behavior is unclear. For a larger feature or a change to public behavior, open an issue first. Describe the user problem and the behavior you want KryptonDB to support. This helps avoid work on a change that does not fit the project.
 
-Check the [readiness guide](docs/readiness.md) and [roadmap](docs/roadmap.md) for current limits and priorities. mgx is a local disposable document database. Broad MongoDB parity and production data durability are outside the current scope.
+Check the [readiness guide](docs/readiness.md) and [roadmap](docs/roadmap.md) for current limits and priorities. KryptonDB is a local disposable document database. Broad MongoDB parity and production data durability are outside the current scope.
 
 ## Set up the project
 
@@ -20,14 +20,14 @@ cargo test --workspace --locked
 Install `mongosh` if you want to run the end-to-end example. Start a server with the fixture and run the example from the repository root:
 
 ```bash
-cargo build --release -p mgx-cli
-./target/release/mgx run --port 27017 --no-socket --seed examples/fixtures
+cargo build --release -p kryptondb-cli
+./target/release/kryptondb run --port 27017 --no-socket --seed examples/fixtures
 ```
 
 In another terminal:
 
 ```bash
-MGX_BIN=./target/release/mgx MGX_TEMPLATE=app bash examples/branch-fanout.sh
+KRYPTONDB_BIN=./target/release/kryptondb KRYPTONDB_TEMPLATE=app bash examples/branch-fanout.sh
 ```
 
 The example creates two worker branches, checks that their writes stay separate, and removes both branches when it exits.
@@ -36,11 +36,11 @@ The example creates two worker branches, checks that their writes stay separate,
 
 Read [the architecture guide](ARCHITECTURE.md) before changing request flow or crate boundaries. In brief:
 
-- CLI arguments and command handling live in `crates/mgx-cli/src/`.
-- Wire listeners and MongoDB command handlers live in `crates/mgx-server/src/`.
-- Wire message encoding lives in `crates/mgx-protocol/src/`.
-- Database and query behavior lives in `crates/mgx-core/src/`.
-- Optional log and recovery code lives in `crates/mgx-storage/src/`.
+- CLI arguments and command handling live in `crates/kryptondb-cli/src/`.
+- Wire listeners and MongoDB command handlers live in `crates/kryptondb-server/src/`.
+- Wire message encoding lives in `crates/kryptondb-protocol/src/`.
+- Database and query behavior lives in `crates/kryptondb-core/src/`.
+- Optional log and recovery code lives in `crates/kryptondb-storage/src/`.
 
 Keep changes near the code that owns the behavior. Add a shared helper only when more than one part of the code needs the same behavior. Avoid adding generic utility modules for one-off functions.
 
@@ -67,7 +67,7 @@ cargo doc --no-deps --workspace --locked
 cargo deny check
 ```
 
-`--workspace` matters: the default member is `mgx-cli`, so a bare
+`--workspace` matters: the default member is `kryptondb-cli`, so a bare
 `--all-targets` misses the other crates' examples and tests.
 
 The CI workflow also checks Rust 1.91 and builds on Linux, macOS, and Windows. The Linux job builds the static musl binary and runs the branch example. Fix failures caused by your change and include the output when a check cannot run on your machine.

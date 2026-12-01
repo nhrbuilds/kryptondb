@@ -2,7 +2,7 @@
 """Fixed-work concurrency probe with the same four operations on each server.
 
 Example:
-  python3 mixed_workload.py --mgx-uri mongodb://127.0.0.1:38217 \
+  python3 mixed_workload.py --kryptondb-uri mongodb://127.0.0.1:38217 \
     --mongo-uri mongodb://127.0.0.1:37217 --workers 4 --iterations 500
 """
 import argparse
@@ -71,7 +71,7 @@ def run(uri, label, workers, iterations, seed_count):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mgx-uri", default="mongodb://127.0.0.1:28017")
+    parser.add_argument("--kryptondb-uri", default="mongodb://127.0.0.1:28017")
     parser.add_argument("--mongo-uri", default="mongodb://127.0.0.1:27099")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=500)
@@ -81,7 +81,7 @@ def main():
     if min(args.workers, args.iterations, args.seed_count) < 1:
         parser.error("workers, iterations, and seed-count must be positive")
 
-    mgx = run(args.mgx_uri, "mgx", args.workers, args.iterations, args.seed_count)
+    kryptondb = run(args.kryptondb_uri, "kryptondb", args.workers, args.iterations, args.seed_count)
     mongo = run(args.mongo_uri, "MongoDB", args.workers, args.iterations, args.seed_count)
     body = [
         "# Concurrent mixed workload",
@@ -93,15 +93,15 @@ def main():
         "",
         "| Server | Elapsed (s) | Commands | Commands/s |",
         "|---|---:|---:|---:|",
-        f"| mgx | {mgx[0]:.3f} | {mgx[1]} | {mgx[2]:.0f} |",
+        f"| kryptondb | {kryptondb[0]:.3f} | {kryptondb[1]} | {kryptondb[2]:.0f} |",
         f"| MongoDB | {mongo[0]:.3f} | {mongo[1]} | {mongo[2]:.0f} |",
-        f"| mgx / MongoDB throughput | — | — | {mgx[2] / mongo[2]:.3f}× |",
+        f"| kryptondb / MongoDB throughput | — | — | {kryptondb[2] / mongo[2]:.3f}× |",
         "",
         "Mean client-observed command latency across workers:",
         "",
-        "| Operation | mgx (ms) | MongoDB (ms) |",
+        "| Operation | kryptondb (ms) | MongoDB (ms) |",
         "|---|---:|---:|",
-        *[f"| {op} | {mgx[3][op]:.3f} | {mongo[3][op]:.3f} |" for op in ("read", "insert", "update", "delete")],
+        *[f"| {op} | {kryptondb[3][op]:.3f} | {mongo[3][op]:.3f} |" for op in ("read", "insert", "update", "delete")],
         "",
     ]
     report = "\n".join(body)

@@ -6,22 +6,22 @@ body:
     attributes:
       value: |
         Thanks for the report. Before filing, check the
-        [readiness guide](https://github.com/nhrbuilds/mgx/blob/main/docs/readiness.md)
-        and [operating limits](https://github.com/nhrbuilds/mgx/blob/main/README.md#operating-limits):
+        [readiness guide](https://github.com/nhrbuilds/kryptondb/blob/main/docs/readiness.md)
+        and [operating limits](https://github.com/nhrbuilds/kryptondb/blob/main/README.md#operating-limits):
         some behavior is documented and intentional.
   - type: input
     id: version
     attributes:
-      label: mgx version
-      description: Output of `mgx --version`.
-      placeholder: "mgx 1.0.0"
+      label: KryptonDB version
+      description: Output of `kryptondb --version`.
+      placeholder: "KryptonDB 1.0.0"
     validations:
       required: true
   - type: input
     id: platform
     attributes:
       label: Platform
-      description: OS, architecture, and how you installed mgx.
+      description: OS, architecture, and how you installed KryptonDB.
       placeholder: "Ubuntu 24.04 x86_64, install.sh"
     validations:
       required: true
@@ -39,8 +39,8 @@ body:
       label: Steps to reproduce
       description: The exact commands or driver calls, in order.
       placeholder: |
-        1. mgx run --port 27017 --no-socket --seed examples/fixtures
-        2. mgx branch app test-1
+        1. kryptondb run --port 27017 --no-socket --seed examples/fixtures
+        2. kryptondb branch app test-1
         3. mongosh <uri> --eval '...'
     validations:
       required: true

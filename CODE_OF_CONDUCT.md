@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We want mgx to be a place where anyone can contribute, regardless of experience
+We want KryptonDB to be a place where anyone can contribute, regardless of experience
 level, background, or identity. We pledge to make participation in this project a
 harassment-free experience for everyone.
 
@@ -11,7 +11,7 @@ harassment-free experience for everyone.
 - Be kind and specific. Critique the work, not the person.
 - Assume good faith. Ask a question before assuming a motive.
 - Keep discussion focused on the problem the project is trying to solve.
-- Respect differing views on scope: mgx is deliberately a local, disposable
+- Respect differing views on scope: KryptonDB is deliberately a local, disposable
   database, and not every MongoDB feature belongs in it.
 
 ## Unacceptable behavior

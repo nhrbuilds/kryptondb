@@ -75,18 +75,18 @@ jobs:
         run: cargo install cross --locked --version 0.2.5
       - name: Build static Linux release
         if: contains(matrix.target, 'unknown-linux-musl')
-        run: cross build --release --locked --target ${{ matrix.target }} -p mgx-cli
+        run: cross build --release --locked --target ${{ matrix.target }} -p kryptondb-cli
         env:
           RUSTFLAGS: -C relocation-model=static -C target-feature=+crt-static -C link-arg=-static
       - name: Build release
         if: ${{ !contains(matrix.target, 'unknown-linux-musl') }}
-        run: cargo build --release --locked --target ${{ matrix.target }} -p mgx-cli
+        run: cargo build --release --locked --target ${{ matrix.target }} -p kryptondb-cli
       - name: Verify Linux binary has no dynamic dependencies
         if: matrix.linkage
         shell: bash
         run: |
           set -euo pipefail
-          binary="target/${{ matrix.target }}/release/mgx"
+          binary="target/${{ matrix.target }}/release/kryptondb"
           file "$binary"
           if readelf -l "$binary" | grep -q ' INTERP '; then
             echo "unexpected ELF interpreter in static Linux binary" >&2
@@ -100,10 +100,10 @@ jobs:
         if: matrix.ext == 'tar.gz'
         run: |
           mkdir -p dist
-          cp target/${{ matrix.target }}/release/mgx dist/
+          cp target/${{ matrix.target }}/release/kryptondb dist/
           VER="${GITHUB_REF_NAME#v}"
-          ASSET="mgx-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
-          tar -czf "$ASSET" -C dist mgx
+          ASSET="kryptondb-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
+          tar -czf "$ASSET" -C dist kryptondb
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "$ASSET" > "$ASSET.sha256"
           else
@@ -114,18 +114,18 @@ jobs:
         if: matrix.ext == 'zip'
         run: |
           mkdir -p dist
-          cp target/${{ matrix.target }}/release/mgx.exe dist/
+          cp target/${{ matrix.target }}/release/kryptondb.exe dist/
           $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          $asset = "mgx-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
-          Compress-Archive -Path dist/mgx.exe -DestinationPath $asset
+          $asset = "kryptondb-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
+          Compress-Archive -Path dist/kryptondb.exe -DestinationPath $asset
           $hash = (Get-FileHash -Algorithm SHA256 -Path $asset).Hash.ToLower()
           "$hash  $asset" | Out-File -Encoding ascii "$asset.sha256"
         shell: pwsh
-      - name: Verify tarball
+      - name: Verify tarball checksum and contents
         if: matrix.ext == 'tar.gz'
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          ASSET="mgx-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
+          ASSET="kryptondb-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum -c "$ASSET.sha256"
           else
@@ -133,14 +133,16 @@ jobs:
           fi
           mkdir -p smoke
           tar -xzf "$ASSET" -C smoke
-          test -x smoke/mgx
-          ./smoke/mgx --version
+          test -x smoke/kryptondb
         shell: bash
+      - name: Verify extracted binary version
+        if: matrix.ext == 'tar.gz' && matrix.smoke
+        run: ./smoke/kryptondb --version
       - name: Smoke test the tarball
         if: matrix.ext == 'tar.gz' && matrix.smoke
         run: |
           set -euo pipefail
-          ./smoke/mgx run --port 0 --no-socket > smoke/server.log 2>&1 &
+          ./smoke/kryptondb run --port 0 --no-socket > smoke/server.log 2>&1 &
           server_pid=$!
           cleanup() {
             kill -TERM "$server_pid" 2>/dev/null || true
@@ -167,23 +169,23 @@ jobs:
           kill -TERM "$server_pid"
           wait "$server_pid"
           trap - EXIT
-          grep -q 'mgx: shut down' smoke/server.log
+          grep -q 'KryptonDB: shut down' smoke/server.log
         shell: bash
       - name: Verify Windows archive
         if: matrix.ext == 'zip'
         run: |
           $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          $asset = "mgx-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
+          $asset = "kryptondb-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
           $expected = ((Get-Content "$asset.sha256") -split '\s+')[0]
           $actual = (Get-FileHash -Algorithm SHA256 -Path $asset).Hash.ToLower()
           if ($actual -ne $expected) { throw "Checksum mismatch for $asset" }
           Expand-Archive -Path $asset -DestinationPath smoke
-          & .\smoke\mgx.exe --version
+          & .\smoke\kryptondb.exe --version
         shell: pwsh
       - name: Smoke test the Windows archive
         if: matrix.ext == 'zip' && matrix.smoke
         run: |
-          $proc = Start-Process -FilePath ".\smoke\mgx.exe" `
+          $proc = Start-Process -FilePath ".\smoke\kryptondb.exe" `
             -ArgumentList "run","--port","0","--no-socket" `
             -RedirectStandardOutput "smoke\server.log" -PassThru -NoNewWindow
           $ready = $false
@@ -198,12 +200,12 @@ jobs:
           if (-not $ready) {
             if (Test-Path "smoke\server.log") { Get-Content "smoke\server.log" }
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
-            throw "mgx did not report ready"
+            throw "KryptonDB did not report ready"
           }
           if (-not (Select-String -Path "smoke\server.log" -Pattern 'TCP  mongodb://127.0.0.1:' -Quiet)) {
             Get-Content "smoke\server.log"
             Stop-Process -Id $proc.Id -Force
-            throw "mgx did not report a TCP URI"
+            throw "KryptonDB did not report a TCP URI"
           }
           $proc.CloseMainWindow() | Out-Null
           if (-not $proc.WaitForExit(10000)) { Stop-Process -Id $proc.Id -Force }
@@ -212,5 +214,5 @@ jobs:
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
-            mgx-*.${{ matrix.ext }}
-            mgx-*.${{ matrix.ext }}.sha256
+            kryptondb-*.${{ matrix.ext }}
+            kryptondb-*.${{ matrix.ext }}.sha256

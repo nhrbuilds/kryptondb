@@ -1,0 +1,24 @@
+[package]
+name = "kryptondb-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "MongoDB Wire Protocol (OP_MSG) parser/serializer for KryptonDB"
+license.workspace = true
+publish.workspace = true
+homepage.workspace = true
+repository.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+bson.workspace = true
+bytes.workspace = true
+kryptondb-core = { version = "1.0.0", path = "../kryptondb-core" }
+tokio-util.workspace = true
+thiserror.workspace = true
+snap.workspace = true
+flate2.workspace = true
+zstd.workspace = true

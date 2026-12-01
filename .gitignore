@@ -5,7 +5,7 @@ node_modules/
 *.log
 .DS_Store
 
-# Launch and social media material: not part of the mgx source distribution.
+# Launch and social media material: not part of the kryptondb source distribution.
 # The render scripts and demo fixture live here too, but the videos and any
 # generated frame dumps stay untracked.
 assets/launch/

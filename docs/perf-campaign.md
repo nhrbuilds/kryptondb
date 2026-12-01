@@ -1,8 +1,8 @@
-# mgx vs mongod 8.3.9 — historical performance campaign
+# KryptonDB vs mongod 8.3.9 — historical performance campaign
 
 Updated: 2026-11-27. Historical parity runs used the standalone mongod 8.3.9 at
 `127.0.0.1:27099`; the latest certification used an isolated mongod on
-`127.0.0.1:27117` and mgx on `127.0.0.1:28117`. Every semantic came from a
+`127.0.0.1:27117` and KryptonDB on `127.0.0.1:28117`. Every semantic came from a
 live probe first, never from docs or guesses.
 
 This file preserves compatibility and performance investigation history. Its
@@ -23,9 +23,9 @@ trials; three trials favored MongoDB. Its three-run parity follow-up recorded
 
 A new local comparison measured concurrent branch creation, one insert per
 branch, and cleanup for 1, 10, and 100 branches from the same 10,000-document
-fixture. The medians of three runs favored mgx's full measured lifecycle at
-each count; at 100 branches the median was 379 ms for mgx and 1,537 ms for
-MongoDB's `$out` plus secondary-index copy workflow. mgx cleanup was slower at
+fixture. The medians of three runs favored KryptonDB's full measured lifecycle at
+each count; at 100 branches the median was 379 ms for KryptonDB and 1,537 ms for
+MongoDB's `$out` plus secondary-index copy workflow. KryptonDB cleanup was slower at
 10 and 100 branches, and MongoDB RSS deltas were affected by cache retention.
 This is host-specific evidence for the local fan-out workflow, not a broad
 performance claim. Full conditions and limitations are in the
@@ -37,9 +37,9 @@ reproducible runner: `scripts/perf-campaign/branch_fanout.py`.
 The campaign artifacts survived outside the original coding session in
 `<probe-workspace>`. The latest committed ledger (`win-fid10`) measured
 64/64 rows won across 11 runs, with zero result-count mismatches. Its source
-files are retained in `scripts/perf-campaign/`; set `MGX_REF_DIR` to choose
+files are retained in `scripts/perf-campaign/`; set `KRYPTONDB_REF_DIR` to choose
 the result directory. `run-bench.sh` defaults to `perf-results/`, while the
-reference servers are expected on ports 27099 (mongod) and 28017 (mgx).
+reference servers are expected on ports 27099 (mongod) and 28017 (KryptonDB).
 
 The resumed `_id` range work is now implemented and verified against the
 isolated MongoDB 8.3.9 server: ranges stream from the primary index, and
@@ -65,11 +65,11 @@ Final verification on 2026-11-24:
 - `final-a` and `final-b`: 64/64 rows won in each independent 11-run
   ledger; no row was tied or lost.
 - The narrowest result was medium bulk insert: 6/11 wins in each ledger,
-  with MongoDB/mgx rate ratios of 0.97 and 1.00. Huge bulk insert won
-  11/11 and 10/11 (MongoDB/mgx rate ratios 0.89 and 0.92). Small full
+  with MongoDB/KryptonDB rate ratios of 0.97 and 1.00. Huge bulk insert won
+  11/11 and 10/11 (MongoDB/KryptonDB rate ratios 0.89 and 0.92). Small full
   sort won 8/11 and 10/11.
 - A follow-up 50k-only diagnostic on isolated servers won the bulk-insert
-  comparison in all five runs (median 193k docs/s for mgx, 163k for MongoDB).
+  comparison in all five runs (median 193k docs/s for KryptonDB, 163k for MongoDB).
   Its per-run reports are in
   `scripts/perf-campaign/results/2026-11-24/medium-diagnostic/`; it is a
   focused follow-up, not a replacement for either full certification ledger.
@@ -138,7 +138,7 @@ record's bytes**. `StoredDoc` is `{ bytes: Vec<u8>, parsed: OnceLock<Document> }
 - Inserts never parse: index keys, unique checks, the validator, the depth
   guard and size accounting all read the bytes. A generated `_id` is
   **prepended** exactly as mongod stores it (this also fixes a fidelity gap:
-  mgx used to append generated `_id`s).
+  KryptonDB used to append generated `_id`s).
 - Every reader sees a lazy parse, materialized once per record and shared
   after that (`Arc<StoredDoc>`); update/change-stream images ride the Arc,
   so no event clones document content.
@@ -184,11 +184,11 @@ transition" and the sections below:
 4. **Compact `_id` index keys** — mongod's `_id` index is keyed by the
    value itself, compared with the BSON comparison. Probe first: a
    fixed-size key measured 0.355 µs per insert against 0.548 µs for the
-   `Vec<u8>` key mgx uses today. The key's bytes cannot change — the
-   tagged encoding is what gives mgx mongod's cross-type numeric
+   `Vec<u8>` key KryptonDB uses today. The key's bytes cannot change — the
+   tagged encoding is what gives KryptonDB mongod's cross-type numeric
    equality — so only an allocation-free representation of the same bytes
    is on the table.
-5. **Per-command floor** — on this host mgx's warmed floor already wins
+5. **Per-command floor** — on this host KryptonDB's warmed floor already wins
    (ping p50 56–59µs; insert_one 78–90µs on a 200k collection); the work
    now is variance reduction: per-request allocation trimming (read
    reassembly buffer, `$db` to_string, 3× command-key Strings, per-message
@@ -208,7 +208,7 @@ retired from heavy runs). Reference environment rebuilt here:
 
 - mongod **8.3.9** standalone at `127.0.0.1:27099`,
   dbpath `<probe-workspace>/db` (recreated empty).
-- mgx release at `127.0.0.1:28017` (`bench_parity` default) and
+- KryptonDB release at `127.0.0.1:28017` (`bench_parity` default) and
   `:27019` (micro-benches).
 - Host: i7-7700K (4C/8T), 32GB, `powersave` governor, desktop otherwise in
   interactive use.
@@ -225,9 +225,9 @@ the same workloads — engine-level attribution confirms the engine costs
 - A "win" is only claimed when it reproduces across runs; single-run
   medians inside `bench_parity` are not sufficient here. The win count is
   reported beside the median (`<probe-workspace>/win_count.py`): a row
-  is won when mgx was strictly faster in at least half of the runs, and
+  is won when KryptonDB was strictly faster in at least half of the runs, and
   the median alone hides a row that is lost every time by a hair.
-- The durable mode's probe owns its own ports (mongod 27101, mgx 27102) —
+- The durable mode's probe owns its own ports (mongod 27101, KryptonDB 27102) —
   the campaign's in-memory servers live on 27099 and 28017 — and it reads
   the server's own "restored N documents" line to be sure the recovery it
   is measuring actually ran. (It did not, once: the probe's readiness
@@ -249,10 +249,10 @@ The campaign's own work is therefore capped:
 - **The bench runs on CPUs 0–3** — two distinct physical cores (cpu0/cpu4
   and cpu1/cpu5 are SMT siblings, so the siblings are left alone). The
   rest of the machine belongs to the desktop.
-- **Each server gets its own core**: mongod on CPU 0, mgx on CPU 1, the
+- **Each server gets its own core**: mongod on CPU 0, KryptonDB on CPU 1, the
   bench client on CPUs 2–3. Sharing one core set between the two servers
   let mongod's background threads (checkpointer, TTL monitor) steal CPU
-  from the window mgx was measured in — that is unfair in mongod's
+  from the window KryptonDB was measured in — that is unfair in mongod's
   favour, and it showed: the read rows regressed when the two servers
   shared cores. One core each is the same deal for both servers.
 - **The gates run on CPUs 0–3 with `RUST_TEST_THREADS=4`** — four test
@@ -272,17 +272,17 @@ numbers are taken under the budget.
 
 ### Baseline after the flip (median of 3 runs, 2026-11-15)
 
-mgx wins 43 of 52 rows (count 7–9×, fork 1700×, find_one 1.9–2.8×,
+KryptonDB wins 43 of 52 rows (count 7–9×, fork 1700×, find_one 1.9–2.8×,
 $lookup 1.9–3.5×, index builds 1.2–1.7×, $group/distinct/sort/count all
-ahead; at small/medium scales mgx wins nearly everything).
+ahead; at small/medium scales KryptonDB wins nearly everything).
 
-The 9 real losses (mgx ÷ mongod > 1.05):
+The 9 real losses (KryptonDB ÷ mongod > 1.05):
 
-| Scale | Workload | ratio | mgx | mongod |
+| Scale | Workload | ratio | KryptonDB | mongod |
 |---|---|---|---|---|
 | huge | update_many 10% (p50) | 1.49× | 1.04s | 697ms |
-| huge | update_one by _id (p50) | 1.75× | 221µs | 126µs (mgx best 98µs — variance) |
-| huge | delete_one by _id (p50) | 1.44× | 173µs | 120µs (mgx best 75µs — variance) |
+| huge | update_one by _id (p50) | 1.75× | 221µs | 126µs (KryptonDB best 98µs — variance) |
+| huge | delete_one by _id (p50) | 1.44× | 173µs | 120µs (KryptonDB best 75µs — variance) |
 | huge | bulk insert | 1.31× | 87k docs/s | 114k docs/s |
 | huge | delete_many 10% | 1.23× | 791ms | 643ms |
 | huge | range sort i:1 limit 100 (p50) | 1.71× | 1.1ms | 644µs |
@@ -292,9 +292,9 @@ The 9 real losses (mgx ÷ mongod > 1.05):
 
 Reading: the sustained code gaps are the multi-write paths
 (`update_many`/`delete_many`), bulk insert, and the range-top-N read (all
-three scales — the only read row mgx loses, and `raw.rs` machinery says the
+three scales — the only read row KryptonDB loses, and `raw.rs` machinery says the
 fix is item 2's byte-composed replies). The point-op rows flip between
-runs (mgx's bests beat mongod: insert_one 122 vs 134µs, update_one 98 vs
+runs (KryptonDB's bests beat mongod: insert_one 122 vs 134µs, update_one 98 vs
 126µs, delete_one 75 vs 120µs) — they need the variance-reduction work
 (item 5) more than raw speed.
 
@@ -325,7 +325,7 @@ log shows where the description is built: the `getMore` of the change
 stream carries the CPU (`cpuNanos` on the `$changeStream` aggregation over
 the oplog), not the `update`.
 
-mgx built the diff in the write path: every updated document was parsed
+KryptonDB built the diff in the write path: every updated document was parsed
 twice and compared field by field, on every update, whether or not
 anything was watching. The writer now records the images (the Arcs the
 store already holds) and the description is built when the change stream
@@ -334,9 +334,9 @@ renders the event — the wire output is byte-identical.
 ### Measurement after the writer-side fixes (median of 3 runs, 2026-11-16)
 
 `bench-p13`, under the CPU budget (one core per server, client on CPUs
-2–3). mgx wins **44 of 52** rows — up from 41.
+2–3). KryptonDB wins **44 of 52** rows — up from 41.
 
-The rows the writer-side fixes moved (mgx's own median):
+The rows the writer-side fixes moved (KryptonDB's own median):
 
 | Workload | before | after |
 |---|---|---|
@@ -350,9 +350,9 @@ The rows the writer-side fixes moved (mgx's own median):
 0.78×); it is still a loss at the small scale (1.19×), where the whole
 statement is 2.5 ms.
 
-The 8 remaining losses (mgx ÷ mongod > 1.05):
+The 8 remaining losses (KryptonDB ÷ mongod > 1.05):
 
-| Scale | Workload | ratio | mgx | mongod |
+| Scale | Workload | ratio | KryptonDB | mongod |
 |---|---|---|---|---|
 | huge | dropDatabase | 8.90× | 3.0 ms | 337 µs |
 | medium | dropDatabase | 3.73× | 2.7 ms | 724 µs |
@@ -363,12 +363,12 @@ The 8 remaining losses (mgx ÷ mongod > 1.05):
 | huge | $group 100 buckets (p50) | 1.12× | 232 ms | 207 ms |
 | medium | distinct g (p50) | 1.10× | 21.5 ms | 19.6 ms |
 
-The `dropDatabase` row is the biggest one left. mgx's own time is stable
+The `dropDatabase` row is the biggest one left. KryptonDB's own time is stable
 across runs (3.0 ms at the huge scale, in every measurement taken), so the
 ratio moves with mongod's row (0.27–0.79 ms across runs) — but 3 ms is
 still 9× mongod's, so the gap is real: mongod's drop is a catalog
 operation plus a file unlink, and the file is reclaimed by the OS off the
-command path, while mgx's drop hands the state to a reaper and still pays
+command path, while KryptonDB's drop hands the state to a reaper and still pays
 for the retire queue.
 
 ### The reclamation is released in bounded batches (2026-11-16)
@@ -376,7 +376,7 @@ for the retire queue.
 `38484f1`.
 
 mongod's storage engine reclaims the freed pages in bounded batches and
-yields between them — the eviction thread's own rule. mgx's records are
+yields between them — the eviction thread's own rule. KryptonDB's records are
 heap objects, and a record's *parsed* copy is the expensive part of the
 release: a record that holds only its bytes costs ~0.15 µs to drop, one
 whose parsed form is cached costs ~1.4 µs (measured over 500k records:
@@ -387,7 +387,7 @@ first (they are cheap).
 
 **Probe.** `probes/drop_cpu_cost.js` + `probes/cpu_sampler.py`: mongod
 burns ~0 process CPU at a drop (a catalog operation plus a file unlink —
-the OS reclaims the pages off the command path). mgx's CPU timeline
+the OS reclaims the pages off the command path). KryptonDB's CPU timeline
 during the same drop showed the reaper holding the core at 100% for
 ~600 ms after the reply.
 
@@ -395,7 +395,7 @@ With the batched free, the `dropDatabase` row is a **win at all three
 scales** — and the gap to mongod's floor (the drop with the reclamation
 leaked: 276 µs) closed:
 
-| Scale | mgx | mongod | ratio |
+| Scale | KryptonDB | mongod | ratio |
 |---|---|---|---|
 | small | 366 µs | 1.2 ms | 3.3× |
 | medium | 398 µs | 733 µs | 1.8× |
@@ -412,7 +412,7 @@ arguments into slot accessors, and the scan feeds them the raw document —
 a view over the stored bytes. The stage never materializes a document
 object graph to read one field out of it.
 
-mgx's group head did exactly that: it parsed every record into a
+KryptonDB's group head did exactly that: it parsed every record into a
 `Document` before the first accumulator ran, so a 500k-input group paid
 a full document materialization per input. The stage now reads its
 input from a source that is either a parsed document or a stored
@@ -434,7 +434,7 @@ the same fallback mongod's own expression evaluator takes.
 `4b37f2c`.
 
 mongod's scan decodes a record into slots ONCE and every stage reads the
-slots. mgx's byte-mode group read each field with its own element walk,
+slots. KryptonDB's byte-mode group read each field with its own element walk,
 so a group over three fields walked the record three times.
 
 The byte view now collects every field the statement names in one walk
@@ -458,7 +458,7 @@ the same bytes, and falls back to the parsed matcher for the few that
 need the whole document at once (`$expr`, `$where`, `$text`,
 `$jsonSchema`, `$sampleRate`, a collation).
 
-mgx's write and scan paths did exactly what mongod does not: every
+KryptonDB's write and scan paths did exactly what mongod does not: every
 candidate was parsed into a `Document` so the filter could be matched.
 
 | Path | What it paid | What it pays now |
@@ -485,12 +485,12 @@ answer.
 
 ### The write path, adopted (2026-11-16)
 
-The five rows mgx did not win were all per-document work on the write
+The five rows KryptonDB did not win were all per-document work on the write
 path. Four mongod mechanisms were adopted, one commit each.
 
 **The `_id` index does one operation per document** (`886abf6`). mongod's
 unique index IS the duplicate check: one index operation per document, and
-the operation reports the conflict. mgx did three — the in-batch duplicate
+the operation reports the conflict. KryptonDB did three — the in-batch duplicate
 set, a pre-insert lookup in the live index, and the index write. The
 batch set and the lookup go away; the insert into the `_id` index reports
 the conflict (im's `OrdMap::insert` returns the value the key already had),
@@ -517,13 +517,13 @@ it is a static string; the namespace and the uuid are shared by the whole
 statement, one Arc each.
 
 **The insert does not re-read the record store** (`303a874`). mongod
-appends the record and moves on. mgx looked every written document up in
+appends the record and moves on. KryptonDB looked every written document up in
 the store again, to notice a capped collection's eviction — but
 `enforce_capped` returns at once when the collection has no capped
 option, so the lookup was a wasted B-tree descent on every insert.
 
 **The insert reads the `_id` once** (`92dff69`). mongod decodes the record
-into its slots once. mgx walked the record's bytes twice: once for the
+into its slots once. KryptonDB walked the record's bytes twice: once for the
 `_id` value, and once more inside `id_key_of_stored`, which found the
 same element a second time and decoded it a second time.
 
@@ -531,7 +531,7 @@ same element a second time and decoded it a second time.
 
 mongod's update works on a mutable BSON buffer: the record's bytes are
 copied and only the element that changed is re-encoded — the rest of the
-record is copied verbatim. mgx parsed the record, deep-cloned the parsed
+record is copied verbatim. KryptonDB parsed the record, deep-cloned the parsed
 document, mutated the clone and re-encoded the whole document: 9.8 µs per
 updated document.
 
@@ -583,7 +583,7 @@ walk's, and a limit or a skip a stage of its own (probed 8.3.9):
 LIMIT <- FETCH <- IXSCAN {i: 1} i_1 backward [MaxKey, MinKey]
 ```
 
-mgx's `explain` described every sorted find as a SORT over a scan, even
+KryptonDB's `explain` described every sorted find as a SORT over a scan, even
 though its engine rode the index for exactly that query — the plan said
 something the engine never did. The plan now names the walk the engine
 takes (`68a806f`), and the stages carry mongod's namespace, the index's
@@ -594,7 +594,7 @@ field, for the sorted, the skipped, the filtered and the unservable sort.
 **The walk.** mongod's walk reads the index until the PAGE is full: the
 limit caps the documents it returns, not the entries it reads — a find
 with a filter on another field reads 9997 index entries to return 100
-documents, and its executionStats say so. mgx's walk stopped after
+documents, and its executionStats say so. KryptonDB's walk stopped after
 `skip + limit` *entries* and, when the filter rejected them, gave up on
 the index and sorted every match in memory: the same query took 62 ms
 against mongod's 15.7 ms, and the plan said SORT over a scan. The walk
@@ -603,28 +603,28 @@ now reads on until the page is full or the index ends (`616e939`):
 | | plan | keys examined | latency |
 |---|---|---|---|
 | mongod | LIMIT ← FETCH ← IXSCAN backward | 9 997 | 15.7 ms |
-| mgx, before | SORT ← COLLSCAN | 50 000 | 62.1 ms |
-| mgx, now | LIMIT ← FETCH ← IXSCAN backward | 10 033 | 17.5 ms |
+| KryptonDB, before | SORT ← COLLSCAN | 50 000 | 62.1 ms |
+| KryptonDB, now | LIMIT ← FETCH ← IXSCAN backward | 10 033 | 17.5 ms |
 
 The tie order is the walk's too: an equal-key leaf's records come back
 reversed in a backward scan, which no stable in-memory sort reproduces —
-mgx now returns `[19, 17, …, 1]` for a descending sort over an index
+KryptonDB now returns `[19, 17, …, 1]` for a descending sort over an index
 with duplicate keys, exactly as mongod does.
 
 ### Where the campaign stands (median of 14 runs, 2026-11-16)
 
 `bench-final` — 14 runs of the same build, under the CPU budget, on a
-loaded desktop (the load average sat at 9–15 through the run). mgx wins
+loaded desktop (the load average sat at 9–15 through the run). KryptonDB wins
 **52 of 52** rows.
 
 The row that was the campaign's last loss is now won with a margin —
-the ratio is mgx ÷ mongod, so below 1 means mgx is faster:
+the ratio is KryptonDB ÷ mongod, so below 1 means KryptonDB is faster:
 
-| Scale | Workload | wins | median ratio | mgx | mongod |
+| Scale | Workload | wins | median ratio | KryptonDB | mongod |
 |---|---|---|---|---|---|
 | medium | sort i:-1 limit 100 (p50) | 13/14 | 0.55× | 0.382 ms | 0.698 ms |
 
-It was not a slow path: mgx's server spends 107 µs of CPU on that query
+It was not a slow path: KryptonDB's server spends 107 µs of CPU on that query
 against mongod's 290 µs, and the engine's own share of it is 21 µs. What
 was wrong was the plan behind it — see the section above.
 
@@ -694,12 +694,12 @@ A dedicated mongod (own dbpath, own port), `kill -9`, restart, count:
 | D. `writeConcern {j: true}`, no delay | 200 | 200 | 0 |
 | E. `writeConcern {j: true}` + 200 ms | 200 | 200 | 0 |
 
-**This is the contract mgx must offer, and it is weaker than it looks.**
+**This is the contract KryptonDB must offer, and it is weaker than it looks.**
 mongod's default (`w:1`, no `j`) can lose an *acknowledged* write if the
 process dies inside the 100 ms window. Only `j:true` — the journal
 synced before the ack — is safe unconditionally.
 
-mgx's durable mode therefore has two levels, and they are named after
+KryptonDB's durable mode therefore has two levels, and they are named after
 mongod's:
 
 - `buffered` (the default) — the write reaches the log before the ack,
@@ -707,7 +707,7 @@ mongod's:
   window exists, and it must be documented, not hidden.**
 - `fsync` — the log is synced before the ack. mongod's `j:true`.
 
-### `fsync` is a real barrier, and mgx's is not
+### `fsync` is a real barrier, and KryptonDB's is not
 
 | Variant | acked | survived | lost |
 |---|---:|---:|---:|
@@ -717,7 +717,7 @@ mongod's:
 | D. `fsync` before the crash (again) | 100 | 100 | 0 |
 
 mongod's `fsync` makes the write survive a crash **immediately** — it is
-not a no-op. mgx's `fsync` is currently a documented no-op ("nothing to
+not a no-op. KryptonDB's `fsync` is currently a documented no-op ("nothing to
 flush in RAM"), which is honest for the in-memory mode but would be a
 **lie** in a durable mode: a client that calls `fsync` and then crashes
 the server expects the data to be there.
@@ -739,7 +739,7 @@ mongod: File size limit exceeded (core dumped)   exit code 153 (128 + SIGXFSZ)
 
 **mongod dies.** The client sees a dropped connection, not an error
 reply — there is no failure shape to match, because there is no server
-left to send one. mgx's durable mode therefore answers the same way: a
+left to send one. KryptonDB's durable mode therefore answers the same way: a
 log that cannot be written prints `FATAL:` and takes the process down,
 rather than acknowledging writes it cannot keep.
 
@@ -779,8 +779,8 @@ reached the disk. A per-batch record could not produce a prefix.
 
 So mongod's journal is **per-document**, and a bulk insert is **not**
 atomic across a crash: a crash mid-batch leaves the documents that were
-flushed and loses the rest. mgx's log must be per-document too — a
-per-batch record would make mgx's crash behaviour *stronger* than
+flushed and loses the rest. KryptonDB's log must be per-document too — a
+per-batch record would make KryptonDB's crash behaviour *stronger* than
 mongod's, which is a divergence, not an improvement. The first version
 of the plan assumed a per-batch record; the probe corrected it.
 
@@ -800,14 +800,14 @@ of the plan assumed a per-batch record; the probe corrected it.
 
 `checkpoint` reports `generation`, `most recent time (msecs)`,
 `max time (msecs)`, `number of files synced`, and the per-phase
-durations (gathering handles, locking handles, metadata). mgx's
+durations (gathering handles, locking handles, metadata). KryptonDB's
 checkpoint will not have these phases — it has no handles to gather —
 but it should report the generation and the duration, so the two servers'
 `serverStatus` stay comparable.
 
-### What mgx's durable mode will and will not promise
+### What KryptonDB's durable mode will and will not promise
 
-| | mongod (probed) | mgx's durable mode |
+| | mongod (probed) | KryptonDB's durable mode |
 |---|---|---|
 | default ack | in-memory, flushed every 100 ms | the same, on the same timer |
 | ack lost in a crash | possible, inside the 100 ms window | the same window, documented |
@@ -818,7 +818,7 @@ but it should report the generation and the duration, so the two servers'
 | journal granularity | per document | per document |
 | replication, elections, PITR | yes | **no** |
 
-The last row is the honest limit: a durable mgx is a durable document
+The last row is the honest limit: a durable KryptonDB is a durable document
 database, not a MongoDB replacement. The README will say so in the same
 breath as the feature.
 
@@ -830,8 +830,8 @@ everything on a restart exactly as before. The 52/52 table is the
 in-memory mode and is untouched.
 
 ```text
-mgx run --data-dir /var/lib/mgx            # mongod's default journal window
-mgx run --data-dir /var/lib/mgx --durability fsync   # mongod's j:true
+kryptondb run --data-dir /var/lib/kryptondb            # mongod's default journal window
+kryptondb run --data-dir /var/lib/kryptondb --durability fsync   # mongod's j:true
 ```
 
 The layout, one file per database:
@@ -944,15 +944,15 @@ re-checked — three runs of the same build, on a heavier desktop than the
 campaign's (the load sat at 16–20 against the campaign's 9–15):
 
 ```
-mgx wins 50/52; losses 2
+kryptondb wins 50/52; losses 2
   medium  range {i:>=half} sort i:1 limit 100 (p50)   3.5 ms vs 2.2 ms
   medium  sort i:-1 limit 100 (p50)                   1.8 ms vs 1.4 ms
 ```
 
 The two losses are mongod being FASTER than it was in the campaign run,
-not mgx being slower: mongod's medium sort took 12.2 ms in
-`bench-final` and takes 1.4 ms here, while mgx's took 4.1 ms then and
-takes 1.8 ms now. mgx's own numbers are the same or better on every
+not KryptonDB being slower: mongod's medium sort took 12.2 ms in
+`bench-final` and takes 1.4 ms here, while KryptonDB's took 4.1 ms then and
+takes 1.8 ms now. KryptonDB's own numbers are the same or better on every
 row, so the durable work cost the in-memory mode nothing measurable —
 which is what one `Option` test per write statement should cost.
 
@@ -966,13 +966,13 @@ both sides measured in every run (`<probe-workspace>/win_count.py`
 counts the wins; `compare.py` takes the median):
 
 ```
-mgx wins 52/52 by the campaign's rule (strictly faster in at least half the runs)
-mgx wins 52/52 by the median; losses 0
+kryptondb wins 52/52 by the campaign's rule (strictly faster in at least half the runs)
+kryptondb wins 52/52 by the median; losses 0
 ```
 
 Every row won. The thin ones, and how thin:
 
-| row | won | median mgx ÷ mongod |
+| row | won | median KryptonDB ÷ mongod |
 |---|---:|---:|
 | medium bulk insert | 6/11 | 0.94 |
 | medium insert_one (p50) | 6/11 | 0.88 |
@@ -994,40 +994,40 @@ The 52/52 table is the IN-MEMORY mode, and it is untouched. The durable
 mode has its own table, because it is a different trade: the same
 workload, with both servers keeping their data on the disk.
 
-The protocol is the campaign's: mongod on cpu 0, mgx on cpu 1, the client
+The protocol is the campaign's: mongod on cpu 0, KryptonDB on cpu 1, the client
 on cpus 2-3, one core each so neither server's background threads can
 steal CPU from the other's window. The recovery is measured from the
 process start to the moment the server says it is ready — mongod's
-"Waiting for connections", mgx's "ready", which comes after the log is
+"Waiting for connections", KryptonDB's "ready", which comes after the log is
 replayed. Polling the port would measure the poll, not the server.
 
 Median of 8 runs at 500k and 7 runs at 50k
 (`<probe-workspace>/probes/durable_bench_probe.py`):
 
-| | mongod (journal on) | mgx (durable) | mgx's row |
+| | mongod (journal on) | KryptonDB (durable) | KryptonDB's row |
 |---|---:|---:|---|
-| 50k documents — the write cost | 0.419 s | 0.403 s | mgx (5 of 7 runs) |
-| 50k documents — the recovery | 0.628 s | **0.068 s** | **mgx** (6 of 6) |
+| 50k documents — the write cost | 0.419 s | 0.403 s | KryptonDB (5 of 7 runs) |
+| 50k documents — the recovery | 0.628 s | **0.068 s** | **KryptonDB** (6 of 6) |
 | 500k documents — the write cost | 3.65 s | 3.75 s | mongod (3 of 8 runs) |
 | 500k documents — the recovery | 0.672 s | 0.695 s | mongod (3 of 8 runs) |
 
 Read it honestly:
 
 * **The write cost is a tie.** Both servers buffer their writes and flush
-  them on a timer (mongod's journal on its 100 ms interval, mgx's log on
+  them on a timer (mongod's journal on its 100 ms interval, KryptonDB's log on
   the same one), so the cost lands in the same place — and the desktop's
-  load decides the rest. mgx took 5 of the 7 runs at 50k and 3 of the 8
+  load decides the rest. KryptonDB took 5 of the 7 runs at 50k and 3 of the 8
   at 500k: noise, not a difference.
-* **The recovery at 50k is mgx's by 9×.** mongod's startup has a fixed
+* **The recovery at 50k is KryptonDB's by 9×.** mongod's startup has a fixed
   cost of about 0.6 s — the WiredTiger open, the checkpoint, the rest of
-  the boot — and mgx's boot is milliseconds. At 50k that fixed cost is
+  the boot — and KryptonDB's boot is milliseconds. At 50k that fixed cost is
   the whole story.
 * **The recovery at 500k is a tie.** The median is 0.672 s against
   0.695 s — 3%, inside the noise, and mongod took 5 of the 8 runs. This
   is the row the copy removal was aimed at, and it was **mongod's by
   1.4×** before it (0.806 s against 1.20 s). What the recovery costs is
   now measured below.
-* **mgx's recovery gets faster as the checkpoints pile up.** The run
+* **KryptonDB's recovery gets faster as the checkpoints pile up.** The run
   above had no checkpoint (it takes 60 s), so the whole log was
   replayed; with a checkpoint the recovery reads the checkpoint and
   replays only the log that came after it.
@@ -1049,7 +1049,7 @@ over, and the count came out of the code:
 Copies 2, 3 and 4 are gone. The records are decoded out of the log's
 own bytes and **borrowed** from them; the replay moves those bytes
 through the batch and into the store. The copy that is left is the
-store's own — and it is not waste: mgx's store owns each document's
+store's own — and it is not waste: KryptonDB's store owns each document's
 bytes, because an update patches a record in place and hands the store a
 new buffer. mongod's store does not own them; WiredTiger's tree holds
 them on the disk.
@@ -1060,10 +1060,10 @@ mongod's 0.672 s):
 | | before | after |
 |---|---:|---:|
 | mongod's recovery | 0.806 s | 0.672 s |
-| **mgx's recovery** | **1.20 s** | **0.695 s** |
-| mgx against mongod | 0.67× | **1.03×** |
+| **KryptonDB's recovery** | **1.20 s** | **0.695 s** |
+| KryptonDB against mongod | 0.67× | **1.03×** |
 
-**mgx's recovery got 1.7× faster.** The row went from "mongod wins by
+**KryptonDB's recovery got 1.7× faster.** The row went from "mongod wins by
 1.4×" to a tie.
 
 Where the 0.695 s goes, measured inside the recovery (500k documents,
@@ -1078,7 +1078,7 @@ Where the 0.695 s goes, measured inside the recovery (500k documents,
 | the store's own copy of the bytes | ~90 ms |
 
 The `_id` index is the biggest item, and it is the same item the
-in-memory table's thinnest row wants: mgx's `_id` index key is a
+in-memory table's thinnest row wants: KryptonDB's `_id` index key is a
 variable-length `Vec<u8>` in a copy-on-write `im::OrdMap`, where every
 insert copies the path. That was the named open item — "the `_id`
 index key" — worth about 240 ms of every 500k recovery. It is done
@@ -1111,7 +1111,7 @@ Three decisions in that table, and why each one is the way it is:
   drift from the store: the same bytes the `_id` index and the matchers
   read are the bytes the log holds.
 * **The key is stored, not recomputed.** The tagged encoding is what
-  gives mgx mongod's cross-type numeric equality (`_id: 1` and `_id: 1.0`
+  gives KryptonDB mongod's cross-type numeric equality (`_id: 1` and `_id: 1.0`
   are the same key). Recomputing it from the bytes would work today, but
   storing what the index actually holds cannot drift.
 
@@ -1167,7 +1167,7 @@ The answers do not move. mongod 8.3.9 was probed for every shape where
 the two could disagree (`probes/numeric_join_probe.py`): a `$lookup` on
 5 finds 5.0, a `$lookup` on -0.0 finds 0.0, a `$lookup` on the double
 0.1 does **not** find the decimal 0.1, and a `$lookup` on NaN finds NaN.
-`crates/mgx-core/tests/join_index.rs` is the differential proof: over a
+`crates/kryptondb-core/tests/join_index.rs` is the differential proof: over a
 corpus of every BSON type, with and without a collation, the join index
 returns exactly the positions the encoded-key map returned.
 
@@ -1206,14 +1206,14 @@ The pipeline still answers everything the fast path does not: an invalid
 filter (mongod's BadValue), a text or geo filter, a collation (which
 changes what a string matches), a `$count` that is not the last stage,
 and a field name mongod rejects. All thirteen shapes were probed against
-mongod 8.3.9 (`probes/count_stage_probe.py`) and mgx answers them the
+mongod 8.3.9 (`probes/count_stage_probe.py`) and KryptonDB answers them the
 same way — including the two that are easy to get wrong: an empty match
 answers with **no document at all** (not `{n: 0}`), and a `$count` writes
 **no `_id`** beside the count.
 
 The new row, `$match+$count over a scan` (median of 11 runs):
 
-| | mgx | mongod | ratio |
+| | KryptonDB | mongod | ratio |
 |---|---:|---:|---:|
 | huge | **5.7 ms** | 38.5 ms | 0.15× |
 | medium | **0.69 ms** | 4.3 ms | 0.16× |
@@ -1221,19 +1221,19 @@ The new row, `$match+$count over a scan` (median of 11 runs):
 
 ### The win ledger, re-checked after the aggregation lane (2026-11-17)
 
-The rule is unchanged: a row is WON when mgx was strictly faster in at
+The rule is unchanged: a row is WON when KryptonDB was strictly faster in at
 least half the runs. The ledger was run again on the final build —
 **11 runs**, both sides measured in every run:
 
 ```
-mgx wins 55/55 by the campaign's rule (strictly faster in at least half the runs); 0 lost, 0 tied
+kryptondb wins 55/55 by the campaign's rule (strictly faster in at least half the runs); 0 lost, 0 tied
 ```
 
 55 rows: the 52 of the in-memory table plus the three new
 `$match+$count` rows. **No row that was won before is lost now**, and
 the thinnest margins are the campaign's:
 
-| row | won | median mgx ÷ mongod |
+| row | won | median KryptonDB ÷ mongod |
 |---|---:|---:|
 | medium bulk insert | 7/11 | 0.94 |
 | huge bulk insert | 9/11 | 0.89 |
@@ -1243,7 +1243,7 @@ the thinnest margins are the campaign's:
 The aggregation lane moved three rows, and the ledger holds the claim
 (ledger to ledger, both 11-run medians on the same protocol):
 
-| row | mgx before | mgx after | mongod before | mongod after |
+| row | KryptonDB before | KryptonDB after | mongod before | mongod after |
 |---|---:|---:|---:|---:|
 | huge `$group 100 buckets` | 176.9 ms | **90.7 ms** | 261.0 ms | 172.1 ms |
 | medium `$group 100 buckets` | 19.2 ms | **11.5 ms** | 25.7 ms | 18.7 ms |
@@ -1260,14 +1260,14 @@ ledgers, so the ratios are what the ledger holds: the huge `$group` row
 ### The `_id` index key is an inline buffer (`be7158b`)
 
 mongod's `_id` index is keyed by a `KeyString`: a fixed inline buffer
-with a heap spill for the values that do not fit. mgx's key BYTES
-cannot change — the tagged encoding is what gives mgx mongod's
+with a heap spill for the values that do not fit. KryptonDB's key BYTES
+cannot change — the tagged encoding is what gives KryptonDB mongod's
 cross-type numeric equality (`_id: 1` and `_id: 1.0` are one key), and
-the log and the checkpoint store those bytes — so mgx adopts mongod's
-CONTAINER and keeps its own bytes. The new `IdKey` (`mgx-core/src/idkey.rs`)
+the log and the checkpoint store those bytes — so KryptonDB adopts mongod's
+CONTAINER and keeps its own bytes. The new `IdKey` (`kryptondb-core/src/idkey.rs`)
 holds 45 bytes inline — the numeric key's exact length (1 type tag +
 8-byte ordered f64 window + 2-byte biased exponent + 34 ASCII digits),
-the longest fixed-size key mgx encodes — and spills to the heap past
+the longest fixed-size key KryptonDB encodes — and spills to the heap past
 that, the way mongod's `KeyString` spills to its `StringBuffer`.
 
 The win is the copy-on-write path: `im`'s B-tree clones the key at
@@ -1286,7 +1286,7 @@ write through one `KeySink` (so the inline key and the `Vec<u8>` keys
 cannot drift apart), and the numeric suffix is composed in a stack
 array — 0.125 → 0.054 µs per key, no allocation in the common case.
 
-The bytes are pinned by the new `mgx-core/tests/id_key.rs` (11 tests):
+The bytes are pinned by the new `kryptondb-core/tests/id_key.rs` (11 tests):
 the bytes are the encoded bytes for every BSON type and a thousand
 random values; the order is the byte order; the numbers are one key
 (`1`, `1.0`, `1.00`; `-0.0`, `0.0`); a spilled long key holds its bytes
@@ -1339,18 +1339,18 @@ which is what mongod promises too. Verified 8 of 8 clean SIGTERMs at
 
 ### The win ledger, re-checked after Phase 3 (2026-11-17)
 
-The rule is unchanged: a row is WON when mgx was strictly faster in at
+The rule is unchanged: a row is WON when KryptonDB was strictly faster in at
 least half the runs. The ledger was run again on the final build —
 **11 runs**, both sides measured in every run:
 
 ```
-mgx wins 55/55 by the campaign's rule (strictly faster in at least half the runs); 0 lost, 0 tied
+kryptondb wins 55/55 by the campaign's rule (strictly faster in at least half the runs); 0 lost, 0 tied
 ```
 
 **No row that was won before is lost now**, and the thinnest margins
 are the campaign's:
 
-| row | won | median mgx ÷ mongod |
+| row | won | median KryptonDB ÷ mongod |
 |---|---:|---:|
 | medium bulk insert | 7/11 | 0.87 |
 | huge bulk insert | 9/11 | 0.92 |
@@ -1362,7 +1362,7 @@ pointer target most directly — hold their win counts (7/11 and 9/11,
 the same as the previous ledger) and the medium row's median improved
 (0.94 → 0.87). Mongod's own numbers moved with the machine's load
 between the ledgers (both sides sat 4–8 of load through this one), so
-the ledger-to-ledger mgx column is era-confounded; the trusted
+the ledger-to-ledger KryptonDB column is era-confounded; the trusted
 comparison is the same-era A/B, where the bulk insert improved at all
 three scales with the pointer in place.
 
@@ -1384,7 +1384,7 @@ rounds, 29 cases); 27 byte-identical after the fix. The exclusive-bounds
 semantics the probes surfaced — mongod 8.3.9 is **draft-04**: the
 `exclusiveMinimum`/`exclusiveMaximum` are booleans that REQUIRE their base
 keyword, numeric forms rejected at create and query with mongod's exact
-codes (14/9) — landed as its own commit (`4ec680e`), replacing mgx's
+codes (14/9) — landed as its own commit (`4ec680e`), replacing KryptonDB's
 draft-wright reading.
 
 ### The explain FETCH carries the residual filter (`3e9ef85`)
@@ -1406,10 +1406,10 @@ against the live server; the review the probes enabled caught a lone-
 The review also catalogued gaps in OTHER mechanisms, probed and listed
 for later: the `SUBPLAN` stage mongod wraps a collscan-carrying-`$or`
 in, the `EOF` stage for a statically-false predicate (`$in: []`),
-`$comment` in the MATCHER (mgx rejects it; mongod strips it), the regex
+`$comment` in the MATCHER (KryptonDB rejects it; mongod strips it), the regex
 `u` flag, wildcard-index plan choice and per-path bounds, and IXSCAN
 stage metadata (`_id_` is `isUnique: true` with no `multiKeyPaths`; a
-compound equality renders bounds mgx omits).
+compound equality renders bounds KryptonDB omits).
 
 ### The sort rides the stored bytes (`10ab787`)
 
@@ -1428,7 +1428,7 @@ ugly: the top-k was **6.2× behind mongod** at 500k. Three mechanisms:
    encodes in the array group, where it belongs). Descending reverses
    per field at compare time; the extreme picks per direction.
 2. **The top-k is a heap.** The linear worst-scan (up to 4096 entries ×
-   every candidate) was the hog — mongod keeps a heap and so does mgx
+   every candidate) was the hog — mongod keeps a heap and so does KryptonDB
    now, with the root exactly the entry a stable sort would place last
    (`(keys, seq)` ordering), so ties keep the earlier document and the
    survivor set is identical. The A/B: 1.16 s → 211 ms; the row moved
@@ -1440,7 +1440,7 @@ The differential tests hold the lane to the parsed lane's order — the
 same queries with a `simple` collation take the parsed path — across
 every probed edge shape and across getMore batches, lane for lane. The
 full no-limit sort stays behind (0.4–0.5×): mongod streams its sorted
-output, mgx materializes the whole result set before paging. It is
+output, KryptonDB materializes the whole result set before paging. It is
 reported as the gap it is.
 
 ### The projected range read lifts fields off the bytes (`a5002d5`)
@@ -1467,19 +1467,19 @@ re-checks as it goes, and stops once the page is full. The row went
 
 ### The certification ledger, and what it caught (`7480d8e`)
 
-The ledger rule is unchanged: a row is WON when mgx was strictly faster
+The ledger rule is unchanged: a row is WON when KryptonDB was strictly faster
 in at least half the runs. The first certification run flagged the huge
 `create index {g:1}` row as LOST — an EXISTING win, flipped 11/11 → 3/11.
 The build's code had not changed; its MEASUREMENT CONTEXT had: the new
 in-memory sort rows sat right before it, and the no-limit sort
-materializes 500k documents on mgx's side, leaving allocator and parse
+materializes 500k documents on KryptonDB's side, leaving allocator and parse
 pressure the mongod side never sees. Row order is part of the
 measurement protocol — the three new rows moved after the `$lookup` row,
 sorting the never-indexed string field (after the move they would have
 ridden the new `{g:1}` index and stopped measuring the in-memory sort
 at all), and the flip vanished: the row came back at 11/11 (0.74).
 
-**win-fid4, 11 runs, both sides every run: mgx wins 58 of 64; every one
+**win-fid4, 11 runs, both sides every run: KryptonDB wins 58 of 64; every one
 of the 55 original rows held.** The three new rows: the top-k sort won
 at all three scales (huge 10/11, median 0.76× — against the 0.17× the
 row measured before the byte lane), the full no-limit sort lost at all
@@ -1523,7 +1523,7 @@ handles, plus a killed-cursor smoke.
 
 ### The certification, and what it corrected (`win-fid5`)
 
-**win-fid5, 11 runs, load stable at 5–10 the whole way: mgx wins 62 of
+**win-fid5, 11 runs, load stable at 5–10 the whole way: KryptonDB wins 62 of
 64; every row that was WON in win-fid4 held.** The no-limit sort flipped
 at all three scales — huge 11/11 (0.82×), medium 11/11 (0.80×), small
 9/11 (0.62×) — and the projected range at 1k moved from its exact-parity
@@ -1534,7 +1534,7 @@ answer is against the earlier hope: the projected range at medium/huge
 lost again (2/11 and 1/11, medians 1.26×/1.39×) WITHOUT any load spike,
 so the "load-39 tail" explanation is withdrawn — that row is a real,
 repeatable ~1.3× gap at 50k/500k, not noise. mongod streams its
-projected pages too, and mgx's projected range still materializes its
+projected pages too, and KryptonDB's projected range still materializes its
 page's documents before the cursor drains them. Feeding the projected
 range through the same handle-streaming cursor is the natural next
 mechanism.
@@ -1594,10 +1594,10 @@ projected with `{m:1, z:1, a:1}` answers `_id, z, a, m` — the record's
 order, whatever order the projection names its fields in, and the
 projection spec's own order never shows up in the answer.
 
-mgx answered in SORTED order: the projection tree is a `BTreeMap`, and
+KryptonDB answered in SORTED order: the projection tree is a `BTreeMap`, and
 both lanes walked the tree instead of the record. Every fixture in the
 projection tests has alphabetical field order, so the two orders never
-differed — the differential compared mgx against mgx, and the
+differed — the differential compared KryptonDB against KryptonDB, and the
 divergence went unnoticed. Both the find lane and the aggregation
 `$project` lane now walk the record's own fields (the byte lane over
 the record's elements, the parsed lane over the document, the nested
@@ -1607,7 +1607,7 @@ caught it — a document whose field order is not alphabetical — is in
 
 ### The certification (`win-fid10`)
 
-**win-fid10, 11 runs, the final build: mgx wins 64 of 64 — every row, at
+**win-fid10, 11 runs, the final build: KryptonDB wins 64 of 64 — every row, at
 every scale.** The nine explain-and-query gaps this round closed (the
 EOF stage, the SUBPLAN union, the express `_id_` plan, the wildcard
 plan's per-path bounds, the explain document's own fields, and the
@@ -1619,13 +1619,13 @@ nature: `small · sort s:1 no limit` sorts 1 000 documents with no limit,
 and its 2–3 ms measurement flips with the machine's state. win-fid9 read
 it 4/11 (median 1.07×, a loss) while every row it did not cover moved
 for both servers — `create index {g:1}` moved +19 % for mongod and +75 %
-for mgx, rows no commit of this round touches. win-fid10, run in full on
+for KryptonDB, rows no commit of this round touches. win-fid10, run in full on
 the same binaries, read the row 7/11 (median 0.87×) — the same standing
 win-fid7 had it — and the ledger as a whole reads 64/64.
 
 ### The certification (`win-fid7`)
 
-**win-fid7, 11 runs, the final build: mgx wins 64 of 64 — every row, at
+**win-fid7, 11 runs, the final build: KryptonDB wins 64 of 64 — every row, at
 every scale.** Every row that was WON in win-fid5 held, and the two
 projected-range rows flipped: medium 8/11 (0.90×) and huge 10/11
 (0.88×), from 2/11 and 1/11 losses in win-fid5. The no-limit sort held
@@ -1658,10 +1658,10 @@ mixed reads and writes, active change streams, and durable bulk writes.
 
 The first broader comparison used an earlier build: four clients each ran a fixed
 mix of indexed reads, inserts, updates, and deletes. With each server pinned
-to one physical core and the driver on the other two, five runs showed mgx
+to one physical core and the driver on the other two, five runs showed KryptonDB
 at 0.67–0.88× MongoDB throughput. Per-command timings were consistently
 slower across all four operations, rather than pointing to one write stage.
-Running mgx with four Tokio workers raised the median throughput ratio from
+Running KryptonDB with four Tokio workers raised the median throughput ratio from
 0.71× to 0.80×, but did not close the gap. These reports live in
 `scripts/perf-campaign/results/2026-11-24/`; concurrent write contention is
 still an open performance item for that earlier build. At that point, the
@@ -1673,7 +1673,7 @@ A later candidate added awaitable `hello` responses to stop a PyMongo topology
 monitor from issuing unchanged heartbeats in a tight loop. In two four-worker
 series (22 trials total), it measured 5,478 commands/s median against MongoDB's
 5,172 commands/s (1.060×), winning 19 trials; three trials favored MongoDB.
-The candidate beat the saved pre-change mgx build in all 22 trials, with a
+The candidate beat the saved pre-change KryptonDB build in all 22 trials, with a
 1.291× median per-trial improvement. This is a focused candidate validation,
 not yet a repeated general throughput certification. Its full mixed-workload
 and parity results are in
@@ -1681,16 +1681,16 @@ and parity results are in
 
 The active change-stream probe checks 1,000 inserts while a consumer is
 polling and verifies all 1,000 events on each server. It caught and closed
-a cursor bug: when a getMore batch filled before the next event, mgx
+a cursor bug: when a getMore batch filled before the next event, KryptonDB
 advanced to that undelivered event and skipped it (the probe missed every
 102nd insert). The cursor now stays at the previous sequence until it emits
 the pending event; the server regression drains 250 changes in batches of
-100 and checks exact order. On the first 1,000-event comparison, mgx wrote
+100 and checks exact order. On the first 1,000-event comparison, KryptonDB wrote
 at 104k docs/s and MongoDB at 42k docs/s with the consumer active.
 
 The first durable bulk comparison used 50,000 documents in batches of 1,000
-with `j:true` on MongoDB and `--durability fsync` on mgx. Both final counts
-matched; mgx measured 188k docs/s against MongoDB's 154k. These are initial
+with `j:true` on MongoDB and `--durability fsync` on KryptonDB. Both final counts
+matched; KryptonDB measured 188k docs/s against MongoDB's 154k. These are initial
 single-run reference points; repeated certification remains open. Reports
 are saved with the mixed workload results under
 `scripts/perf-campaign/results/2026-11-24/`.

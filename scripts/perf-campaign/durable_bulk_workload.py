@@ -1,6 +1,6 @@
-"""Compare acknowledged journaled bulk writes on mgx durable mode and MongoDB.
+"""Compare acknowledged journaled bulk writes on kryptondb durable mode and MongoDB.
 
-Start mgx with `--data-dir DIR --durability fsync`; MongoDB uses `j:true`.
+Start kryptondb with `--data-dir DIR --durability fsync`; MongoDB uses `j:true`.
 """
 import argparse
 from pathlib import Path
@@ -32,7 +32,7 @@ def run(uri, label, documents, batch_size):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mgx-uri", default="mongodb://127.0.0.1:28017")
+    parser.add_argument("--kryptondb-uri", default="mongodb://127.0.0.1:28017")
     parser.add_argument("--mongo-uri", default="mongodb://127.0.0.1:27099")
     parser.add_argument("--documents", type=int, default=50_000)
     parser.add_argument("--batch-size", type=int, default=1_000)
@@ -41,7 +41,7 @@ def main():
     if min(args.documents, args.batch_size) < 1:
         parser.error("documents and batch-size must be positive")
 
-    mgx = run(args.mgx_uri, "mgx", args.documents, args.batch_size)
+    kryptondb = run(args.kryptondb_uri, "kryptondb", args.documents, args.batch_size)
     mongo = run(args.mongo_uri, "MongoDB", args.documents, args.batch_size)
     report = "\n".join([
         "# Durable bulk writes", "",
@@ -49,9 +49,9 @@ def main():
         "Both servers passed the final document-count check.", "",
         "| Server | Write time (s) | docs/s |",
         "|---|---:|---:|",
-        f"| mgx | {mgx[0]:.3f} | {mgx[1]:.0f} |",
+        f"| kryptondb | {kryptondb[0]:.3f} | {kryptondb[1]:.0f} |",
         f"| MongoDB | {mongo[0]:.3f} | {mongo[1]:.0f} |",
-        f"| mgx / MongoDB throughput | — | {mgx[1] / mongo[1]:.3f}× |", "",
+        f"| kryptondb / MongoDB throughput | — | {kryptondb[1] / mongo[1]:.3f}× |", "",
     ])
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

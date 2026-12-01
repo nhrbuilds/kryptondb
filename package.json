@@ -1,22 +1,22 @@
 {
-  "name": "@mgx/cli",
+  "name": "@kryptondb/cli",
   "version": "1.0.0",
-  "description": "Local document database for testing MongoDB apps and coding agents (MongoDB wire-protocol compatible)",
+  "description": "KryptonDB is a local document database for testing MongoDB apps and coding agents (MongoDB wire-protocol compatible)",
   "license": "AGPL-3.0-only",
-  "bin": { "mgx": "./scripts/mgx.js" },
+  "bin": { "kryptondb": "./scripts/kryptondb.js" },
   "scripts": {
     "postinstall": "node install.mjs",
-    "run": "node scripts/mgx.js run",
-    "fork": "node scripts/mgx.js fork",
-    "drop": "node scripts/mgx.js drop",
-    "bench": "cargo run --release -p mgx-cli -- bench",
+    "run": "node scripts/kryptondb.js run",
+    "fork": "node scripts/kryptondb.js fork",
+    "drop": "node scripts/kryptondb.js drop",
+    "bench": "cargo run --release -p kryptondb-cli -- bench",
     "test": "cargo test --workspace",
-    "stress": "cargo run -p mgx-cli --example stress",
-    "huge": "cargo run -p mgx-cli --example huge"
+    "stress": "cargo run -p kryptondb-cli --example stress",
+    "huge": "cargo run -p kryptondb-cli --example huge"
   },
   "engines": { "node": ">=18" },
   "packageManager": "yarn@1.22.22",
-  "repository": "github:nhrbuilds/mgx",
+  "repository": "github:nhrbuilds/kryptondb",
   "keywords": ["document-database", "wire-protocol", "ephemeral", "testing", "agent"],
-  "files": ["install.mjs", "scripts/mgx.js"]
+  "files": ["install.mjs", "scripts/kryptondb.js"]
 }

@@ -1,9 +1,9 @@
 <div align="center">
 
-<h1><img src="assets/banner.png" alt="mgx, a local MongoDB driver compatible document database" width="100%" /></h1>
+<h1><img src="assets/banner.png" alt="KryptonDB: local, disposable, copy-on-write document database branches for MongoDB driver workflows" width="100%" /></h1>
 
-![CI](https://github.com/nhrbuilds/mgx/actions/workflows/ci.yml/badge.svg)
-![Version](https://img.shields.io/github/v/release/nhrbuilds/mgx)
+![CI](https://github.com/nhrbuilds/kryptondb/actions/workflows/ci.yml/badge.svg)
+![Version](https://img.shields.io/github/v/release/nhrbuilds/kryptondb)
 ![License AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)
 [![Readiness](https://img.shields.io/badge/docs-readiness-blue.svg)](docs/readiness.md)
 
@@ -16,9 +16,9 @@ Seed once, create isolated databases for tests and coding agents, then remove th
 
 </div>
 
-## What mgx does
+## What KryptonDB does
 
-mgx runs a local document database that accepts supported MongoDB drivers. Tests, CI jobs, and coding agents can create separate writable database branches from one seeded database. Branches share unchanged data through copy-on-write and can expire after a period of inactivity.
+KryptonDB runs a local document database that accepts supported MongoDB drivers. Tests, CI jobs, and coding agents can create separate writable database branches from one seeded database. Branches share unchanged data through copy-on-write and can expire after a period of inactivity.
 
 ```text
 seed database
@@ -27,7 +27,7 @@ seed database
   └── agent database
 ```
 
-mgx is for disposable development data. It implements part of the MongoDB wire protocol and behavior. Check the [readiness guide](docs/readiness.md) for current limits. Use MongoDB or Atlas when you need broad MongoDB compatibility or a managed database.
+KryptonDB is for disposable development data. It implements part of the MongoDB wire protocol and behavior. Check the [readiness guide](docs/readiness.md) for current limits. Use MongoDB or Atlas when you need broad MongoDB compatibility or a managed database.
 
 ## Install
 
@@ -36,7 +36,7 @@ Install the latest release binary. Each script downloads the platform archive fr
 Linux and macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nhrbuilds/mgx/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.sh | bash
 ```
 
 Any platform with Node 18 or newer (Windows included):
@@ -48,36 +48,36 @@ node install.mjs
 Windows PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/nhrbuilds/mgx/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.ps1 | iex
 ```
 
-The npm package `@mgx/cli` runs the same installer as a `postinstall` step. To build from source instead, you need Rust 1.91 or newer.
+The npm package `@kryptondb/cli` runs the same installer as a `postinstall` step. To build from source instead, you need Rust 1.91 or newer.
 
 ## Quickstart
 
 Build with Rust 1.91 or newer:
 
 ```bash
-cargo build --release -p mgx-cli
+cargo build --release -p kryptondb-cli
 ```
 
-Or, once installed, use the `mgx` binary directly. Start mgx with a small seeded fixture:
+Or, once installed, use the `kryptondb` binary directly. Start KryptonDB with a small seeded fixture:
 
 ```bash
-./target/release/mgx run --port 27017 --no-socket --seed examples/fixtures
+./target/release/kryptondb run --port 27017 --no-socket --seed examples/fixtures
 ```
 
 In another terminal, create a branch and connect to it with `mongosh`:
 
 ```bash
-URI="$(./target/release/mgx branch app test-1 --ttl 30m --uri mongodb://127.0.0.1:27017)"
+URI="$(./target/release/kryptondb branch app test-1 --ttl 30m --uri mongodb://127.0.0.1:27017)"
 mongosh "$URI" --eval 'db.items.findOne()'
 ```
 
 Create one branch for each worker. Each branch has its own writes. Remove it when the worker finishes:
 
 ```bash
-./target/release/mgx drop test-1 --uri mongodb://127.0.0.1:27017
+./target/release/kryptondb drop test-1 --uri mongodb://127.0.0.1:27017
 ```
 
 For a complete two-worker example with cleanup after success or failure, see [`examples/branch-fanout.sh`](examples/branch-fanout.sh). It expects a running server with the template database loaded.
@@ -95,19 +95,19 @@ Copy-on-write branches share unchanged data. One local density run loaded 10,000
 Reproduce the example with:
 
 ```bash
-cargo run --release -p mgx-core --example density -- --branches 1000 --docs 10000
+cargo run --release -p kryptondb-core --example density -- --branches 1000 --docs 10000
 ```
 
-A separate comparison against MongoDB measured branch creation, one insert per branch, and cleanup. Across three runs at each of 1, 10, and 100 branches, mgx had a lower median total time. MongoDB had a lower median cleanup time at 10 and 100 branches. The comparison used a generated fixture on one machine. See the [method and results](scripts/perf-campaign/results/2026-11-27/branch-fanout.md).
+A separate comparison against MongoDB measured branch creation, one insert per branch, and cleanup. Across three runs at each of 1, 10, and 100 branches, KryptonDB had a lower median total time. MongoDB had a lower median cleanup time at 10 and 100 branches. The comparison used a generated fixture on one machine. See the [method and results](scripts/perf-campaign/results/2026-11-27/branch-fanout.md).
 
 ## Operating limits
 
-- The default database is in memory. Data is lost when mgx stops.
+- The default database is in memory. Data is lost when KryptonDB stops.
 - `--data-dir` enables an experimental write-ahead log. Dropped databases and branch expiry are not restart-safe in this mode. Do not use it for data that must be kept.
-- mgx supports a subset of MongoDB behavior. Driver compatibility does not mean full MongoDB compatibility.
-- mgx has no authentication or TLS. It listens on loopback by default. Use a trusted network if you change the bind address.
+- KryptonDB supports a subset of MongoDB behavior. Driver compatibility does not mean full MongoDB compatibility.
+- KryptonDB has no authentication or TLS. It listens on loopback by default. Use a trusted network if you change the bind address.
 - Memory limits are estimates. The Linux RSS limit is a write guard, not a hard limit on total process memory.
-- mgx is a single process. It does not provide replication, failover, backups, or point-in-time recovery.
+- KryptonDB is a single process. It does not provide replication, failover, backups, or point-in-time recovery.
 
 See the [readiness guide](docs/readiness.md) for details and known gaps.
 
@@ -115,7 +115,7 @@ See the [readiness guide](docs/readiness.md) for details and known gaps.
 
 - **1.0.0** is the first stable release for disposable local workloads on supported platforms.
 - **1.0.x** carries fixes for confirmed failures in the supported branch workflow without changing behavior.
-- **1.1.x** will follow the needs reported by developers using mgx in tests, CI, and agent workflows.
+- **1.1.x** will follow the needs reported by developers using KryptonDB in tests, CI, and agent workflows.
 
 The [roadmap](docs/roadmap.md) lists maintainer work, contributor tasks, and completion checks for each milestone.
 
@@ -127,13 +127,13 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, project layout, checks, and
 
 ## Security
 
-mgx is designed for local disposable data and has no authentication or TLS. Keep it on loopback or a trusted network. See [`SECURITY.md`](SECURITY.md) for reporting a security issue.
+KryptonDB is designed for local disposable data and has no authentication or TLS. Keep it on loopback or a trusted network. See [`SECURITY.md`](SECURITY.md) for reporting a security issue.
 
 ## License
 
 AGPL-3.0-only. See [`LICENSE`](LICENSE).
 
-MongoDB is a registered trademark of MongoDB Inc. mgx is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
+MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
 
 <div align="center">
 

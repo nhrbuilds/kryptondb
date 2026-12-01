@@ -1,5 +1,5 @@
-<!-- mgx 8.3.9; mongod 8.3.9 (standalone); scales [50000] -->
-| Scale | Workload | mgx | mongod 8.3.9 | ratio (mongod ÷ mgx) |
+<!-- KryptonDB 8.3.9; mongod 8.3.9 (standalone); scales [50000] -->
+| Scale | Workload | KryptonDB | mongod 8.3.9 | ratio (mongod ÷ KryptonDB) |
 |---:|---|---:|---:|---:|
 | medium | bulk insert | 208k docs/s | 163k docs/s | 0.79× |
 | medium | create index {i:1} | 39.8 ms | 50.7 ms | 1.27× |

@@ -1,15 +1,15 @@
-# mgx ↔ MongoDB 9.0 re-audit — what still differs
+# KryptonDB ↔ MongoDB 9.0 re-audit — what still differs
 
 > **Historical audit snapshot (2026-11-12), superseded.** This report records
-> findings against mgx and mongod 8.3.9 at that date. Its remaining-gap lists
+> findings against KryptonDB and mongod 8.3.9 at that date. Its remaining-gap lists
 > and implementation recommendations are not current product status. See
 > [readiness](readiness.md) and [roadmap](roadmap.md) for current scope.
 
 *Re-verified 2026-11-12 against the **current official docs** (now MongoDB **9.0**, released 2026-09-28; 9.1 upcoming) and against the live **mongod 8.3.9** reference instance on `:27099`. The previous audit (`docs/mongodb-parity-research.md`) was written against the 8.x docs; the plan arc P1–P9 has since landed most of its gaps, and the doc baseline itself has moved forward. This file records what remains, re-probed from scratch.*
 
-*Method: official docs fetched today (commands reference, aggregation-operator reference, aggregation-stage reference, query-operator reference, update-operator reference, 9.0/8.3/8.2 release notes) + 21 probe scripts against the live mongod (`<probe-workspace>/probe21.js` … `probe41.js`) run against **both** mongod 8.3.9 and a freshly built mgx. Every claim below is either a doc citation or a byte-level observed difference between the two servers.*
+*Method: official docs fetched today (commands reference, aggregation-operator reference, aggregation-stage reference, query-operator reference, update-operator reference, 9.0/8.3/8.2 release notes) + 21 probe scripts against the live mongod (`<probe-workspace>/probe21.js` … `probe41.js`) run against **both** mongod 8.3.9 and a freshly built KryptonDB. Every claim below is either a doc citation or a byte-level observed difference between the two servers.*
 
-*Excluded from this audit (out of scope by design, unchanged from the prior audit): authentication/user/role management, TLS, replication & oplog, sharding & balancer, persistence/WiredTiger-specific behavior, Queryable Encryption, Atlas Search / vector search, clustered collections, audit logging. `mgx` also excludes the `client`-side encryption surface.*
+*Excluded from this audit (out of scope by design, unchanged from the prior audit): authentication/user/role management, TLS, replication & oplog, sharding & balancer, persistence/WiredTiger-specific behavior, Queryable Encryption, Atlas Search / vector search, clustered collections, audit logging. `kryptondb` also excludes the `client`-side encryption surface.*
 
 ---
 
@@ -29,11 +29,11 @@ The P1–P9 arc closed the *bulk* of the previously-listed gaps. What remains sp
 
 `aggregation.rs` detects a "pure count pipeline" (`$group` with a constant `_id` and a single `{$sum: 1}` / `{$count: {}}` accumulator) and short-circuits it to an index count. The short-circuit builds the reply document as `doc! { "n": n, "count": n }` and inserts the accumulator field, but **never emits the `_id`**, and adds a spurious `count` field.
 
-`crates/mgx-server/src/commands/aggregation.rs:485-518` (fast path), `:4532` (`detect_pure_count_pipeline`).
+`crates/kryptondb-server/src/commands/aggregation.rs:485-518` (fast path), `:4532` (`detect_pure_count_pipeline`).
 
 Observed (probe38, probe41), 2 docs in the collection:
 
-| pipeline | mongod 8.3.9 | mgx |
+| pipeline | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `{$group:{_id:null,n:{$sum:1}}}` | `[{"_id":null,"n":2}]` | `[{"n":2,"count":2}]` |
 | `{$group:{_id:1,n:{$sum:1}}}` | `[{"_id":1,"n":2}]` | `[{"n":2,"count":2}]` |
@@ -41,7 +41,7 @@ Observed (probe38, probe41), 2 docs in the collection:
 | `{$group:{_id:null,c:{$count:{}}}}` | `[{"_id":null,"c":2}]` | `[{"n":2,"count":2,"c":2}]` |
 | `{$group:{_id:null,n:{$sum:1}}},{$project:{n:1}}` | `[{"_id":null,"n":2}]` | `[{"n":2,"count":2}]` |
 
-Two distinct defects: **the `_id` value is dropped** (mongod echoes the constant `_id`; mgx omits the field entirely), and **an extra `count` field is injected**. The trailing `$project` is also not applied on the fast path (mongod's `$project:{n:1}` keeps `_id`, mgx returns the un-projected doc).
+Two distinct defects: **the `_id` value is dropped** (mongod echoes the constant `_id`; KryptonDB omits the field entirely), and **an extra `count` field is injected**. The trailing `$project` is also not applied on the fast path (mongod's `$project:{n:1}` keeps `_id`, KryptonDB returns the un-projected doc).
 
 Note the fast path only fires for the *count* shape — `{$group:{_id:null,s:{$sum:"$n"}}}` correctly yields `[{"_id":null,"s":3}]` on both. So this is scoped to the unit-sum/count accelerator.
 
@@ -53,7 +53,7 @@ Note the fast path only fires for the *count* shape — `{$group:{_id:null,s:{$s
 
 The difference is small but observable, and it breaks **exact-match** queries:
 
-| probe | mongod 8.3.9 | mgx |
+| probe | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `$geoNear` distance, identical points | `0` | `0.09504109621047974` |
 | `$geoNear` distance, 1° apart | `111318.84502145031` | `111318.84502147979` |
@@ -61,19 +61,19 @@ The difference is small but observable, and it breaks **exact-match** queries:
 | `$near` `maxDistance: 0` | `[1]` (matches) | `[]` (**no match**) |
 | `$geoNear` `maxDistance: 0` | `[{"_id":1,"d":0}]` | `[{"_id":1,"d":0.095…}]` |
 
-A `$near`/`$nearSphere` query with `maxDistance: 0` against an exactly-coincident point **finds nothing in mgx but finds the document in mongod**. That is a wrong result set, not just a wrong number.
+A `$near`/`$nearSphere` query with `maxDistance: 0` against an exactly-coincident point **finds nothing in KryptonDB but finds the document in mongod**. That is a wrong result set, not just a wrong number.
 
-Fitting the formula against 144 probed (point, point) pairs: the S2 `atan2` formulation reproduces mongod's values **bit-for-bit in 144/144 cases** (max relative error 0), while mgx's current form is off by ~1e-13 relative on ordinary pairs and grossly wrong at zero separation.
+Fitting the formula against 144 probed (point, point) pairs: the S2 `atan2` formulation reproduces mongod's values **bit-for-bit in 144/144 cases** (max relative error 0), while KryptonDB's current form is off by ~1e-13 relative on ordinary pairs and grossly wrong at zero separation.
 
 **Fix:** implement the S2 `S1Angle` formulation (`atan2` of the cross-product magnitude over the dot product, on the unit-sphere vectors) for the 2dsphere distance, and keep the existing n-vector form only where mongod itself still uses it (`spheredist_rad`, "still needed for non-wrapping `$nearSphere`").
 
-Affected call sites: `crates/mgx-core/src/geo.rs:640-669`, `crates/mgx-core/src/collection.rs:3287,3325` (`geo_distance`, `$near`/`$nearSphere` bounds), `crates/mgx-server/src/commands/aggregation.rs:858,861` (`$geoNear` distanceField).
+Affected call sites: `crates/kryptondb-core/src/geo.rs:640-669`, `crates/kryptondb-core/src/collection.rs:3287,3325` (`geo_distance`, `$near`/`$nearSphere` bounds), `crates/kryptondb-server/src/commands/aggregation.rs:858,861` (`$geoNear` distanceField).
 
 ### 1.3 `$percentile` / `$median` use the wrong `p` scale and ignore the required `method` — **CONFIRMED, both servers**
 
-mgx treats `p` as a **percent** in `[0,100]` and makes `method` optional with `approximate|discrete|continuous` (`aggregation.rs:5257-5340`). mongod 8.3.9 treats `p` as a **fraction** in `[0.0, 1.0]`, requires the `method` field, and accepts **only** `"approximate"`.
+KryptonDB treats `p` as a **percent** in `[0,100]` and makes `method` optional with `approximate|discrete|continuous` (`aggregation.rs:5257-5340`). mongod 8.3.9 treats `p` as a **fraction** in `[0.0, 1.0]`, requires the `method` field, and accepts **only** `"approximate"`.
 
-| probe (10 values 1..10) | mongod 8.3.9 | mgx |
+| probe (10 values 1..10) | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `p:[0.5]` (median) | `[5]` | `[1]` |
 | `p:[0.25]` | `[3]` | `[1]` |
@@ -81,26 +81,26 @@ mgx treats `p` as a **percent** in `[0,100]` and makes `method` optional with `a
 | `method` omitted | error 40414 "BSON field '$percentile.method' is missing but a required field" | accepted, returns a value |
 | `method:"exact"` | error 2 "Currently only 'approximate' can be used as a percentile 'method'" | error 9900100 "unrecognized method 'exact'" |
 
-The `p:[0.5]` case is the sharp one: mongod returns the **median (5)**, mgx returns **1** — a silently wrong number for the most common percentile query. Confirmed against the mongod source (`accumulator_percentile.cpp:88-120`, `parseP`: `p < 0 || p > 1` → 7750303; `accumulator_percentile.idl`: `method` is `optional: false`).
+The `p:[0.5]` case is the sharp one: mongod returns the **median (5)**, KryptonDB returns **1** — a silently wrong number for the most common percentile query. Confirmed against the mongod source (`accumulator_percentile.cpp:88-120`, `parseP`: `p < 0 || p > 1` → 7750303; `accumulator_percentile.idl`: `method` is `optional: false`).
 
 The docs agree with the server: *"$percentile … p … must be numeric values in the range 0.0 to 1.0, inclusive"* and *"The method must be 'approximate'"*.
 
-Note this also invalidates mgx's own test expectations: `crates/mgx-server/tests/group_accumulators.rs:276` asserts `p:[25.0,50.0]` → `[30.0,50.0]`, which mongod rejects outright.
+Note this also invalidates KryptonDB's own test expectations: `crates/kryptondb-server/tests/group_accumulators.rs:276` asserts `p:[25.0,50.0]` → `[30.0,50.0]`, which mongod rejects outright.
 
 **Fix:** convert `p` to a fraction, require `method`, accept only `"approximate"`, and update the test corpus to the mongod scale. (`$median` likewise requires `method`.)
 
 ---
 
-## 2. Missing expression operators (mongod has, mgx errors)
+## 2. Missing expression operators (mongod has, KryptonDB errors)
 
 All confirmed by running the same expression against both servers (probe21–probe27, probe34, probe36, probe37).
 
-| Operator | mongod 8.3.9 | mgx | Notes |
+| Operator | mongod 8.3.9 | KryptonDB | Notes |
 |---|---|---|---|
 | `$similarityCosine` / `$similarityDotProduct` / `$similarityEuclidean` | works (new in **8.3**) | `unknown operator` | vector similarity; **not Atlas-only** — works on self-managed mongod |
 | `$setIsSubset` | works (new in **5.0**) | `unknown operator` | set predicate |
-| `$in` (aggregation expression) | works | `unknown operator` | see §2.1 — mgx has a `$in` arm but it's unreachable |
-| `$rand` (as an expression) | works | `unknown operator` | see §2.1 — mgx has a `$rand` arm but it's unreachable |
+| `$in` (aggregation expression) | works | `unknown operator` | see §2.1 — KryptonDB has a `$in` arm but it's unreachable |
+| `$rand` (as an expression) | works | `unknown operator` | see §2.1 — KryptonDB has a `$rand` arm but it's unreachable |
 | `$currentDate` (as an expression) | works | `unknown operator` | new in 8.2: "you can use `$currentDate` with `aggregate()`" |
 | `$convert` → `"array"` / `"object"` | works (new in **8.3**) | `unknown type name: array` | also `binData`↔array conversion |
 | `$mergeObjects` inside `$setWindowFields` | works (new in **8.3**) | `unsupported $setWindowFields operator $mergeObjects` | |
@@ -115,31 +115,31 @@ All confirmed by running the same expression against both servers (probe21–pro
 
 **Fix:** add `"$in"` to `BINARY` and `"$rand"` to `SPECIAL` (or `UNARY` — mongod takes `{$rand:{}}` with an empty document argument).
 
-### 2.2 `$sampleRate` is a query predicate, not an expression — mgx's error differs
+### 2.2 `$sampleRate` is a query predicate, not an expression — KryptonDB's error differs
 
-mongod: `{$sampleRate:{rate:1.0}}` inside `$project` → error 31325 "Unknown expression $sampleRate"; as a *query predicate* `{ $sampleRate: { rate: 1.0 } }` → error 2 "argument to $sampleRate must be a numeric type". mgx's `$sampleRate` lives only in `document.rs` (the query path), so the expression form is correctly absent, but mgx's query-predicate error text is `"$sampleRate requires a numeric argument"` vs mongod's `"argument to $sampleRate must be a numeric type"`. Cosmetic.
+mongod: `{$sampleRate:{rate:1.0}}` inside `$project` → error 31325 "Unknown expression $sampleRate"; as a *query predicate* `{ $sampleRate: { rate: 1.0 } }` → error 2 "argument to $sampleRate must be a numeric type". KryptonDB's `$sampleRate` lives only in `document.rs` (the query path), so the expression form is correctly absent, but KryptonDB's query-predicate error text is `"$sampleRate requires a numeric argument"` vs mongod's `"argument to $sampleRate must be a numeric type"`. Cosmetic.
 
 ---
 
 ## 3. Missing commands
 
-`listCommands` diff, mongod 8.3.9 (291 entries) vs mgx (94). After excluding the design-out scope (auth/users/roles, replication, sharding, Atlas Search, encryption, audit), the remaining gaps:
+`listCommands` diff, mongod 8.3.9 (291 entries) vs KryptonDB (94). After excluding the design-out scope (auth/users/roles, replication, sharding, Atlas Search, encryption, audit), the remaining gaps:
 
-| Command | mongod | mgx | Note |
+| Command | mongod | KryptonDB | Note |
 |---|---|---|---|
 | `features` | `{"js":{"utf8":true},"oidMachine":{…},"ok":1}` | `no such command` (59) | |
 | `dbCheck` | code 26 "Collection p33 not found" | `no such command` (59) | DB-level integrity check |
 | `getDatabaseVersion` | code 20 "can only be run on shard servers" | `no such command` (59) | |
-| `listCommands` entries mgx has but mongod doesn't | — | `createIndex`, `forkDatabase`, `listForks`, `pinDatabase`, `unpinDatabase`, `pingDatabase` | mgx extensions — harmless |
-| `listCommands` entries mongod has that mgx omits but *implements* | — | `findandmodify`, `ismaster`, `isMasterShell`, `clientMetadata`, `driver`, `runtimeStatus`, `startTransaction` | `listCommands` is not a faithful mirror of mgx's own router |
+| `listCommands` entries KryptonDB has but mongod doesn't | — | `createIndex`, `forkDatabase`, `listForks`, `pinDatabase`, `unpinDatabase`, `pingDatabase` | KryptonDB extensions — harmless |
+| `listCommands` entries mongod has that KryptonDB omits but *implements* | — | `findandmodify`, `ismaster`, `isMasterShell`, `clientMetadata`, `driver`, `runtimeStatus`, `startTransaction` | `listCommands` is not a faithful mirror of KryptonDB's own router |
 
-**Note:** `startTransaction` is not a real command — mongod's `listCommands` does not include it, and mgx's router correctly rejects it (code 20, "startTransaction is a session field, not a command"). mongod also does *not* list `listCommands` for `isMaster` under that spelling (it uses `ismaster`). These are `listCommands`-metadata mismatches only; the commands themselves behave correctly.
+**Note:** `startTransaction` is not a real command — mongod's `listCommands` does not include it, and KryptonDB's router correctly rejects it (code 20, "startTransaction is a session field, not a command"). mongod also does *not* list `listCommands` for `isMaster` under that spelling (it uses `ismaster`). These are `listCommands`-metadata mismatches only; the commands themselves behave correctly.
 
 ---
 
 ## 4. Missing / divergent find options and query parameters
 
-| Feature | mongod 8.3.9 | mgx |
+| Feature | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `find` with `min`/`max` bounds | **works** with a `hint` (returns `[4,5,6]` for `min:{n:4},max:{n:7}`); **errors 291** "When using min()/max() a hint of which index to use must be provided" without a hint; errors 14 "Expected field maxto be of type object" if `max` is not a document | `min`/`max` are **ignored entirely** — returns all 10 docs either way, and a non-document `max` is accepted |
 | `explain` of `aggregate` / `count` / `distinct` | works for all four (`explainVersion`, `queryShapeHash`, `serverInfo`, …) | only `find` — `explain supports the find command` (code 59) |
@@ -149,7 +149,7 @@ mongod: `{$sampleRate:{rate:1.0}}` inside `$project` → error 31325 "Unknown ex
 | `hello`/`isMaster` | `isWritablePrimary` / `ismaster` are **mutually exclusive** (`hello` → `isWritablePrimary`, `isMaster` → `ismaster`) | both commands return `isWritablePrimary` **and** `ismaster` **and** `helloOk` |
 | `hello` `maxMessageSizeBytes` | 48000000 | 16000000 |
 | `hello` `maxWireVersion` | 28 | 21 |
-| `buildInfo` | `version`, `versionArray`, `gitVersion`, `modules`, `allocator`, `javascriptEngine`, `sysinfo`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines` | `version` ("7.0.0" — mgx's own string), `gitVersion`, `modules`, `allocator`, `javascriptEngine`, `sysinfo` — no `versionArray`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines` |
+| `buildInfo` | `version`, `versionArray`, `gitVersion`, `modules`, `allocator`, `javascriptEngine`, `sysinfo`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines` | `version` ("7.0.0" — KryptonDB's own string), `gitVersion`, `modules`, `allocator`, `javascriptEngine`, `sysinfo` — no `versionArray`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines` |
 
 ---
 
@@ -157,7 +157,7 @@ mongod: `{$sampleRate:{rate:1.0}}` inside `$project` → error 31325 "Unknown ex
 
 These matter to clients that branch on `$type` or on driver-side integer width.
 
-| Location | mongod 8.3.9 | mgx |
+| Location | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `$group` `{$count:{}}` accumulator | `int` (Int32) | `long` (Int64) — `aggregation.rs:4978` `Ok(Bson::Int64(...))` |
 | `$bucket` / `$bucketAuto` `count` field | `int` | `long` — `aggregation.rs:2656,2693,2858` |
@@ -165,13 +165,13 @@ These matter to clients that branch on `$type` or on driver-side integer width.
 | `$indexStats` `accesses.ops` | **Int64** (`$type` → `long`) | a **Document** `{"high":{…},"low":{…},"unsigned":false}` — `aggregation.rs:274` `counter_zero()` |
 | `$collStats` `latencyStats.commands.latency` / `.ops` | **Int64** | the same double-wrapped Document — `aggregation.rs:36-42` |
 
-The `counter_zero()` helper is the root of the last two. mongod's counters are plain **Int64** values, which mongosh happens to render as `{"high":0,"low":0,"unsigned":false}` — so the mgx output *looks* similar at a glance, but it is a different BSON type: mgx emits a **Document** whose `high`/`low` members are themselves Int64s (so the rendered shape is `{"high":{"high":0,…},"low":{"high":0,…},"unsigned":false}`). Verified by `$type`: mongod → `long`, mgx → a document.
+The `counter_zero()` helper is the root of the last two. mongod's counters are plain **Int64** values, which mongosh happens to render as `{"high":0,"low":0,"unsigned":false}` — so the KryptonDB output *looks* similar at a glance, but it is a different BSON type: KryptonDB emits a **Document** whose `high`/`low` members are themselves Int64s (so the rendered shape is `{"high":{"high":0,…},"low":{"high":0,…},"unsigned":false}`). Verified by `$type`: mongod → `long`, KryptonDB → a document.
 
 ---
 
 ## 6. Introspection / metadata stages
 
-| Stage | mongod 8.3.9 | mgx |
+| Stage | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `$currentOp` on `admin` | returns live op entries (3-4 rows, with `type`,`host`,`desc`,`connectionId`,`client`,`clientMetadata`) | `[]` — no live ops reported |
 | `$currentOp` with an unknown option | **errors 40415** "BSON field '$currentOp.bogusOption' is an unknown field." | `[]` — silently ignores unknown options |
@@ -181,14 +181,14 @@ The `counter_zero()` helper is the root of the last two. mongod's counters are p
 | `$listSampledQueries` | errors 20 "$listSampledQueries is not supported on a standalone mongod" | same error ✓ |
 | `$queryStats` on `admin` | `[]` (nothing sampled) | `[]` ✓ |
 | `$listSessions` | errors 73 "may only be run against config.system.sessions" | same error ✓ |
-| `$documents` at collection scope | **errors 73** "'$documents' can only be run with database or cluster-level aggregation" | **allowed** at collection scope — mgx is more permissive |
+| `$documents` at collection scope | **errors 73** "'$documents' can only be run with database or cluster-level aggregation" | **allowed** at collection scope — KryptonDB is more permissive |
 | `$changeStreamSplitLargeEvent` | works | works ✓ |
 
 ---
 
 ## 7. Aggregation-semantics divergences beyond the three bugs above
 
-| Case | mongod 8.3.9 | mgx |
+| Case | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `$lookup` (equality form) with a **missing** local field | matches foreign docs whose foreign field is `null` **or missing** → 2 docs | `[]` — no match |
 | `$lookup` (equality form) with a `null` local field value | matches foreign `null` **and missing** foreign-field docs → 2 docs | matches only the explicit-`null` foreign doc → 1 doc |
@@ -206,7 +206,7 @@ The `counter_zero()` helper is the root of the last two. mongod's counters are p
 
 ## 8. Schema validation
 
-| Case | mongod 8.3.9 | mgx |
+| Case | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `validationAction: "errorAndLog"` | accepted (new in **8.1**) | **errors 9** "expected 'error' or 'warn'" |
 | `validationLevel: "constraint"` | errors 72 "Validation level 'constraint' is not supported with current FCV" (needs FCV 9.0) | errors 9 "expected 'off', 'moderate' or 'strict'" |
@@ -217,7 +217,7 @@ The `counter_zero()` helper is the root of the last two. mongod's counters are p
 
 From the 9.0 release notes and the current docs — these post-date the reference mongod, so they are **not** probe-pinned and are listed for completeness:
 
-- **`querySettings` as a command field** on `find` / `distinct` / `aggregate` (9.0). mgx rejects it (mongod 8.3.9 also rejects it as an unknown field — it's genuinely 9.0-only).
+- **`querySettings` as a command field** on `find` / `distinct` / `aggregate` (9.0). KryptonDB rejects it (mongod 8.3.9 also rejects it as an unknown field — it's genuinely 9.0-only).
 - **`queryKnobs`** query setting (9.0, requires FCV 9.0).
 - **Per-shape `maxTimeMS`** via `setQuerySettings` (9.0, requires FCV 9.0).
 - **`$queryStats` output** gains `metrics.cursor`, `metrics.queryExec`, `metrics.queryPlanner`, `metrics.writes`; `$queryStats` now covers `update`/`insert`/`delete`; 1% default sampling (9.0).
@@ -228,10 +228,10 @@ From the 9.0 release notes and the current docs — these post-date the referenc
 - **Geo error codes 510/511** — `GeoKeyExtractionFailed` / `GeoKeyExtractionFailedTimeseries`; `writeErrors[].errInfo` gains `failingPath`, `underlyingCode`, `underlyingReason`, `failingElement` (9.0).
 - **`cursor.ns`** returns the user-facing namespace for `find`/`aggregate`/`listIndexes` on time-series collections (9.0).
 - **`renameCollection`** now works on time-series collections (9.0).
-- **`$currentOp` gains `versionContext`** (8.2), **`$queryStats` gains delinquent-ticket metrics** (8.2), **explain spill metrics** `spills`/`spilledBytes`/`spilledRecords`/`spilledDataStorageSize` (8.2), **`validate` gains `repairMode`** (8.2) — mgx already emits `repairMode` ✓.
+- **`$currentOp` gains `versionContext`** (8.2), **`$queryStats` gains delinquent-ticket metrics** (8.2), **explain spill metrics** `spills`/`spilledBytes`/`spilledRecords`/`spilledDataStorageSize` (8.2), **`validate` gains `repairMode`** (8.2) — KryptonDB already emits `repairMode` ✓.
 - **9.1 (upcoming)** — listed in the docs sidebar but not yet released; nothing actionable.
 
-Also 8.3-only, not in the 9.0 notes because they were 8.3 features: `$scoreFusion` GA, the 8.3 operator batch (`$serializeEJSON`, `$hash`, `$createObjectId`, `$subtype`, `arrayIndexAs`/`$$IDX`, `$convert` base/array/object, expanded `$toString`) — mgx has all of these except the `$convert` array/object targets and `$mergeObjects` in `$setWindowFields`.
+Also 8.3-only, not in the 9.0 notes because they were 8.3 features: `$scoreFusion` GA, the 8.3 operator batch (`$serializeEJSON`, `$hash`, `$createObjectId`, `$subtype`, `arrayIndexAs`/`$$IDX`, `$convert` base/array/object, expanded `$toString`) — KryptonDB has all of these except the `$convert` array/object targets and `$mergeObjects` in `$setWindowFields`.
 
 ---
 
@@ -265,4 +265,4 @@ For completeness, these were gaps in the earlier audit and now match mongod:
 7. **§5 type divergences** — `int` vs `long` in `$count`/`$bucket`/`$collStats`; fix `counter_zero()` to emit a real Int64.
 8. **§7 `$lookup` null/missing semantics, `$trim` 4096-byte limit, time-series `$`-prefix and `_id_` index rules.**
 9. **§8 `validationAction: "errorAndLog"`**; **§3 `features`/`dbCheck`/`getDatabaseVersion`.**
-10. **§9 9.0-only features** — implement where cheap (`querySettings` command field, per-shape `maxTimeMS`), document where structural (`constraint` validation level needs FCV machinery mgx does not have).
+10. **§9 9.0-only features** — implement where cheap (`querySettings` command field, per-shape `maxTimeMS`), document where structural (`constraint` validation level needs FCV machinery KryptonDB does not have).

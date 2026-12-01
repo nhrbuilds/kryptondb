@@ -6,13 +6,13 @@ Both servers passed the post-run count and sample-document checks.
 
 | Server | Elapsed (s) | Commands | Commands/s |
 |---|---:|---:|---:|
-| mgx | 1.585 | 8000 | 5048 |
+| KryptonDB | 1.585 | 8000 | 5048 |
 | MongoDB | 1.262 | 8000 | 6339 |
-| mgx / MongoDB throughput | — | — | 0.796× |
+| KryptonDB / MongoDB throughput | — | — | 0.796× |
 
 Mean client-observed command latency across workers:
 
-| Operation | mgx (ms) | MongoDB (ms) |
+| Operation | KryptonDB (ms) | MongoDB (ms) |
 |---|---:|---:|
 | read | 0.815 | 0.668 |
 | insert | 0.758 | 0.623 |

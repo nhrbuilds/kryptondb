@@ -9,15 +9,15 @@ A MongoDB driver sends a wire message over TCP or a local socket. The connection
 ```text
 MongoDB driver
     ↓
-mgx-protocol: frame, decode, and encode
+kryptondb-protocol: frame, decode, and encode
     ↓
-mgx-server: listener and connection
+kryptondb-server: listener and connection
     ↓
-mgx-server: router and command handler
+kryptondb-server: router and command handler
     ↓
-mgx-core: database, collection, index, and query state
+kryptondb-core: database, collection, index, and query state
     ↓
-mgx-protocol: encode reply
+kryptondb-protocol: encode reply
 ```
 
 A CLI branch command follows a shorter path. It parses arguments, connects with the MongoDB Rust driver, sends `forkDatabase`, and prints a URI for the new database.
@@ -26,11 +26,11 @@ A CLI branch command follows a shorter path. It parses arguments, connects with 
 
 | Crate | Responsibility | Useful entry points |
 |---|---|---|
-| `mgx-cli` | Parse commands, load seed files, configure the engine, and start mgx. | `src/main.rs`, `src/cli.rs`, `src/commands/`, `src/seed.rs`, `src/uri.rs` |
-| `mgx-server` | Bind listeners, process wire connections, route commands, manage cursors and sessions, and run cleanup tasks. | `src/server.rs`, `src/connection.rs`, `src/router.rs`, `src/commands/` |
-| `mgx-protocol` | Read and write MongoDB wire messages, headers, handshakes, and compression. | `src/op_msg.rs`, `src/op_query.rs`, `src/compression.rs` |
-| `mgx-core` | Own databases, collections, documents, indexes, queries, transactions, snapshots, and in-memory forks. | `src/engine/`, `src/database.rs`, `src/collection/`, `src/expression.rs` |
-| `mgx-storage` | Write and recover the optional log and checkpoints. This mode is experimental. | `src/wal.rs`, `src/log.rs`, `src/checkpoint.rs`, `src/recovery.rs` |
+| `kryptondb-cli` | Parse commands, load seed files, configure the engine, and start KryptonDB. | `src/main.rs`, `src/cli.rs`, `src/commands/`, `src/seed.rs`, `src/uri.rs` |
+| `kryptondb-server` | Bind listeners, process wire connections, route commands, manage cursors and sessions, and run cleanup tasks. | `src/server.rs`, `src/connection.rs`, `src/router.rs`, `src/commands/` |
+| `kryptondb-protocol` | Read and write MongoDB wire messages, headers, handshakes, and compression. | `src/op_msg.rs`, `src/op_query.rs`, `src/compression.rs` |
+| `kryptondb-core` | Own databases, collections, documents, indexes, queries, transactions, snapshots, and in-memory forks. | `src/engine/`, `src/database.rs`, `src/collection/`, `src/expression.rs` |
+| `kryptondb-storage` | Write and recover the optional log and checkpoints. This mode is experimental. | `src/wal.rs`, `src/log.rs`, `src/checkpoint.rs`, `src/recovery.rs` |
 
 The dependency direction keeps wire handling and CLI setup above the engine. The core crate does not depend on the server or CLI. Storage uses the core storage interface.
 
@@ -53,10 +53,10 @@ The default mode keeps state in memory. The optional storage crate records chang
 ## Tests and examples
 
 - Unit tests live beside private implementation details.
-- `crates/mgx-core/tests/` checks engine, document, query, and storage behavior.
-- `crates/mgx-server/tests/` checks driver commands, wire behavior, compatibility, and server lifecycle.
-- `crates/mgx-storage/tests/` checks recovery.
-- `crates/mgx-cli/tests/` checks the real binary lifecycle.
+- `crates/kryptondb-core/tests/` checks engine, document, query, and storage behavior.
+- `crates/kryptondb-server/tests/` checks driver commands, wire behavior, compatibility, and server lifecycle.
+- `crates/kryptondb-storage/tests/` checks recovery.
+- `crates/kryptondb-cli/tests/` checks the real binary lifecycle.
 - `examples/branch-fanout.sh` shows isolated worker branches and cleanup.
 - `scripts/perf-campaign/` contains comparison workloads and recorded results.
 

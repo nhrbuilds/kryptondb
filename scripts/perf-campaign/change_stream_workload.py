@@ -1,6 +1,6 @@
 """Compare insert throughput while a change-stream consumer is active.
 
-MongoDB must run as a replica set for change streams. mgx can use its normal
+MongoDB must run as a replica set for change streams. kryptondb can use its normal
 wire endpoint. The script checks that the consumer receives every insert.
 """
 import argparse
@@ -71,7 +71,7 @@ def run(uri, label, documents, batch_size):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mgx-uri", default="mongodb://127.0.0.1:28017")
+    parser.add_argument("--kryptondb-uri", default="mongodb://127.0.0.1:28017")
     parser.add_argument("--mongo-uri", default="mongodb://127.0.0.1:27099/?replicaSet=rs0")
     parser.add_argument("--documents", type=int, default=10_000)
     parser.add_argument("--batch-size", type=int, default=500)
@@ -80,7 +80,7 @@ def main():
     if min(args.documents, args.batch_size) < 1:
         parser.error("documents and batch-size must be positive")
 
-    mgx = run(args.mgx_uri, "mgx", args.documents, args.batch_size)
+    kryptondb = run(args.kryptondb_uri, "kryptondb", args.documents, args.batch_size)
     mongo = run(args.mongo_uri, "MongoDB", args.documents, args.batch_size)
     report = "\n".join([
         "# Inserts with an active change stream", "",
@@ -88,9 +88,9 @@ def main():
         "Both consumers received every insert and both collections passed the count check.", "",
         "| Server | Write time (s) | docs/s |",
         "|---|---:|---:|",
-        f"| mgx | {mgx[0]:.3f} | {mgx[1]:.0f} |",
+        f"| kryptondb | {kryptondb[0]:.3f} | {kryptondb[1]:.0f} |",
         f"| MongoDB | {mongo[0]:.3f} | {mongo[1]:.0f} |",
-        f"| mgx / MongoDB throughput | — | {mgx[1] / mongo[1]:.3f}× |", "",
+        f"| kryptondb / MongoDB throughput | — | {kryptondb[1] / mongo[1]:.3f}× |", "",
     ])
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

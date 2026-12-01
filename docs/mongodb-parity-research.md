@@ -1,13 +1,13 @@
-# mgx ↔ MongoDB parity research (full feature surface)
+# KryptonDB ↔ MongoDB parity research (full feature surface)
 
 > **Historical research snapshot (2026-11-12), superseded.** This was an
 > exploratory MongoDB 8.x feature inventory and is not an authoritative list of
-> current mgx support or launch requirements. Use [README](../README.md) for
+> current KryptonDB support or launch requirements. Use [README](../README.md) for
 > supported product claims and [readiness](readiness.md) for current scope.
 
-*Compiled 2026-11-12. MongoDB side grounded in the official 8.x docs (URLs cited per section, retrieved on that date); mgx side was checked against the source and then-current README. "Probed" marks behavior additionally pinned against live mongod 8.3.9 reference instances during earlier phases. This is archived research material, not a current feature checklist.*
+*Compiled 2026-11-12. MongoDB side grounded in the official 8.x docs (URLs cited per section, retrieved on that date); KryptonDB side was checked against the source and then-current README. "Probed" marks behavior additionally pinned against live mongod 8.3.9 reference instances during earlier phases. This is archived research material, not a current feature checklist.*
 
-Legend: **EXACT** — matches mongod semantics, backed by tests and/or probes · **PARTIAL** — implemented with a documented deviation · **ABSENT** — not implemented (mgx errors loudly on the command name per its never-a-silent-wrong-answer rule, unless noted) · **EXCLUDED** — out of scope by design (disposable in-memory store).
+Legend: **EXACT** — matches mongod semantics, backed by tests and/or probes · **PARTIAL** — implemented with a documented deviation · **ABSENT** — not implemented (KryptonDB errors loudly on the command name per its never-a-silent-wrong-answer rule, unless noted) · **EXCLUDED** — out of scope by design (disposable in-memory store).
 
 ---
 
@@ -24,17 +24,17 @@ Source: <https://www.mongodb.com/docs/manual/reference/command/>
 | hello / isMaster, buildInfo, ping, connectionStatus, getParameter, clientMetadata, whatsmyuri | EXACT | `protocol/handshake.rs`, `router.rs:207-214`; `wire_handshake.rs` |
 | startSession, endSessions, refreshSessions, killSessions, killAllSessions, killAllSessionsByPattern | EXACT | `router.rs:252-331` |
 | startTransaction, commitTransaction, abortTransaction (transactions) | EXACT | `router.rs:140-207, 333`; `transaction.rs`, `transactions.rs` (both core+server) |
-| serverStatus | STUB — returns `{ok:1, mgx:true}` (`router.rs:358`). mongod returns a large telemetry document. Documented shape difference, not a silent wrong answer for CRUD clients. |
+| serverStatus | STUB — returns `{ok:1, kryptondb:true}` (`router.rs:358`). mongod returns a large telemetry document. Documented shape difference, not a silent wrong answer for CRUD clients. |
 
-### ABSENT (mongod has, mgx errors/rejects the name)
-- **CRUD-adjacent**: `bulkWrite` (the 8.0 dedicated command; mgx supports bulk semantics via the insert/update/delete commands — `bulk_writes.rs` — but not the new command name), `mapReduce` (deprecated upstream since 5.0).
+### ABSENT (mongod has, KryptonDB errors/rejects the name)
+- **CRUD-adjacent**: `bulkWrite` (the 8.0 dedicated command; KryptonDB supports bulk semantics via the insert/update/delete commands — `bulk_writes.rs` — but not the new command name), `mapReduce` (deprecated upstream since 5.0).
 - **Diagnostics**: `currentOp`, `killOp`, `listCommands`, `dataSize`, `dbHash`, `hostInfo`, `top`, `profile`, `lockInfo`, `connPoolStats`, `shardConnPoolStats`, `validateDBMetadata`, `getLog`, `getCmdLineOpts`, `serverInfo` (folded into buildInfo reply).
 - **Administration**: `setParameter`, `shutdown`, `fsync`/`fsyncUnlock`, `dropConnections`, `filemd5`, `logRotate`, `rotateCertificates`, `setFeatureCompatibilityVersion`, `setIndexCommitQuorum`, `get/setDefaultRWConcern`, `get/setClusterParameter`, `get/setAuditConfig`, `setUserWriteBlockMode`, `setQuerySettings`/`removeQuerySettings`, `autoCompact`, `convertToCapped`, `cloneCollectionAsCapped`.
-- **Query plan cache**: `planCacheClear/Filters/ListFilters/SetFilter` (mgx has no plan cache; `explain` covers plan reporting).
+- **Query plan cache**: `planCacheClear/Filters/ListFilters/SetFilter` (KryptonDB has no plan cache; `explain` covers plan reporting).
 - **EXCLUDED by design**: authenticate/logout, all user-management and role-management commands, all replication commands (`replSet*`, `appendOplogNote`, `applyOps`), all sharding commands (~50), Atlas Search index commands, `logApplicationMessage`.
 
-### mgx-only extensions (no mongod counterpart; harmless unless a client enumerates commands)
-`forkDatabase`, `listForks`, `pinDatabase`, `unpinDatabase`, `runtimeStatus` (`router.rs:359-371`). Note: mgx does not implement `listCommands`, so clients cannot discover these anyway.
+### KryptonDB-only extensions (no mongod counterpart; harmless unless a client enumerates commands)
+`forkDatabase`, `listForks`, `pinDatabase`, `unpinDatabase`, `runtimeStatus` (`router.rs:359-371`). Note: KryptonDB does not implement `listCommands`, so clients cannot discover these anyway.
 
 ---
 
@@ -79,7 +79,7 @@ Source: <https://www.mongodb.com/docs/manual/reference/mql/aggregation-stages/>
 
 ### Implemented (EXACT unless noted)
 `$match $project $addFields/$set $unset $replaceRoot/$replaceWith $group $count $sort $skip $limit $unwind $lookup (both forms) $unionWith $graphLookup $facet $bucket $bucketAuto $sortByCount $sample $documents $fill $densify $redact $geoNear $out $merge` — `commands/aggregation.rs:232-1032`; gated by `joins_and_stages.rs`, `window_fill_densify.rs`, `group_accumulators.rs`. `$merge` supports all `whenMatched` keywords AND the pipeline form (`aggregation.rs:1700-1729`). `$out`/`$merge` once-only restrictions, `$geoNear` first-stage rule honored. `$changeStream` — see §12.
-- mgx extension: `$hint` stage (validated against real indexes then no-op, `aggregation.rs:1026`) — **mongod does not have a `$hint` pipeline stage**; it is mgx-specific. Harmless but a divergence in accepted surface.
+- KryptonDB extension: `$hint` stage (validated against real indexes then no-op, `aggregation.rs:1026`) — **mongod does not have a `$hint` pipeline stage**; it is KryptonDB-specific. Harmless but a divergence in accepted surface.
 
 ### ABSENT
 - Metadata/stats stages: `$collStats`, `$indexStats`, `$planCacheStats`, `$currentOp`, `$listSessions`, `$listLocalSessions`, `$listCatalog`, `$listClusterCatalog`, `$listSampledQueries`, `$querySettings`, `$queryStats`.
@@ -106,7 +106,7 @@ Source: <https://www.mongodb.com/docs/manual/reference/operator/aggregation/>
 - Types: `$isNumber $type`. Misc: `$rand $meta(textScore)`. Custom: `$function $accumulator` (JS, `js.rs`).
 - Group accumulators: `$sum $avg $min $max $push $addToSet $first $last $firstN $lastN $minN $maxN $median $percentile $stdDevPop $stdDevSamp $count $mergeObjects $top $bottom $topN $bottomN $accumulator` (`aggregation.rs:2866-4230`, `group_accumulators.rs`).
 
-### ABSENT ( mongod 8.x docs list, mgx does not)
+### ABSENT ( mongod 8.x docs list, KryptonDB does not)
 - **Trigonometry (entire category, 15 ops)**: `$sin $cos $tan $asin $acos $atan $atan2 $sinh $cosh $tanh $asinh $acosh $atanh $degreesToRadians $radiansToDegrees`.
 - **String**: `$indexOfBytes`, `$indexOfCP`, `$replaceOne`.
 - **Misc (8.x)**: `$createObjectId`, `$hash`, `$hexHash`, `$toHashedIndexKey`, `$sigmoid`.
@@ -155,14 +155,14 @@ All 19 types represented with mongod's canonical sort order (`document.rs:361-39
 
 ## 10. Wire protocol
 
-Source: <https://www.mongodb.com/docs/manual/mongodb-wire-protocol/>; `mgx-protocol/src/`
+Source: <https://www.mongodb.com/docs/manual/mongodb-wire-protocol/>; `kryptondb-protocol/src/`
 
 | Feature | Status |
 |---|---|
 | OP_MSG incl. sections, `flag_bits`, `checksumPresent` (stripped/validated) | EXACT (`op_msg.rs:80-93`) |
 | OP_COMPRESSED: snappy (raw blocks), zlib, zstd; negotiated via hello `compression` | EXACT (`compression.rs`; `wire_compression.rs`) |
 | OP_QUERY legacy handshake | EXACT (`op_query.rs`; `wire_handshake.rs`) |
-| `moreToCome` / exhaustAllowed (exhaust cursors) | **ABSENT** — no moreToCome flag handling found in `mgx-protocol/src` or `connection.rs`. Drivers only use it with explicitly opted-in ops (e.g. tailable awaitData streams); official Rust driver does not use exhaust by default. |
+| `moreToCome` / exhaustAllowed (exhaust cursors) | **ABSENT** — no moreToCome flag handling found in `kryptondb-protocol/src` or `connection.rs`. Drivers only use it with explicitly opted-in ops (e.g. tailable awaitData streams); official Rust driver does not use exhaust by default. |
 | hello handshake fields (maxWireVersion, topology, topologyVersion, connectionId, localTime, compression…) | EXACT (`handshake.rs`) |
 
 ---
@@ -170,7 +170,7 @@ Source: <https://www.mongodb.com/docs/manual/mongodb-wire-protocol/>; `mgx-proto
 ## 11. Cursors / find options
 
 `batchSize`, `limit`, `singleBatch`, `skip`, `sort`, `projection`, `hint` (validated), `let`, `collation`, `min`/`max` bounds, `comment`, `maxTimeMS` (shape-validated; coarse — single-node in-memory), `tailable` + `awaitData` + `maxAwaitTimeMS` on capped (`cursors.rs:24-251`, `tailable.rs`), idle-TTL cursor store with `killCursors`, `kill_owned_by` on transaction end. mongod's 10-minute idle cursor timeout exists as the store's cursor TTL.
-**ABSENT/ignored**: `returnKey`, `showRecordId`, `noCursorTimeout`, `allowDiskUse` (meaningless in RAM; mongod accepts and uses it as a memory-limit escape — mgx neither accepts-with-effect nor errors; low risk since it only changes spill behavior).
+**ABSENT/ignored**: `returnKey`, `showRecordId`, `noCursorTimeout`, `allowDiskUse` (meaningless in RAM; mongod accepts and uses it as a memory-limit escape — KryptonDB neither accepts-with-effect nor errors; low risk since it only changes spill behavior).
 
 ---
 
@@ -199,8 +199,8 @@ Full mongod collation document (locale, strength 1–5, caseLevel, caseFirst, nu
 |---|---|
 | Views (pipeline, view-on-view to depth limit 165, codes 166/167) | EXACT (`views.rs`, `commands/views.rs`, `views.rs` tests) |
 | Capped collections (size/max, FIFO eviction, tailable, `$natural` order, `convertToCapped` ABSENT) | EXACT core (`collection.rs:1755+`) |
-| Time-series (`create {timeseries}`, buckets, granularity, metaField auto-index, `expireAfterSeconds`, direct-writes rejection, `collMod` granularity) | EXACT, probed (`timeseries.rs`, `timeseries_buckets.rs`); mongod's bucket *storage* layout is internal — mgx stores what mongod *presents* |
-| GridFS | EXACT server-side story: mongod has zero server commands for GridFS; mgx supports the driver-managed `fs.files/fs.chunks` convention end-to-end with the official Rust driver (`gridfs_driver.rs`), including probed index names and doc shapes |
+| Time-series (`create {timeseries}`, buckets, granularity, metaField auto-index, `expireAfterSeconds`, direct-writes rejection, `collMod` granularity) | EXACT, probed (`timeseries.rs`, `timeseries_buckets.rs`); mongod's bucket *storage* layout is internal — KryptonDB stores what mongod *presents* |
+| GridFS | EXACT server-side story: mongod has zero server commands for GridFS; KryptonDB supports the driver-managed `fs.files/fs.chunks` convention end-to-end with the official Rust driver (`gridfs_driver.rs`), including probed index names and doc shapes |
 
 ---
 
@@ -213,7 +213,7 @@ JS: `$where`, `$function`, `$accumulator` via sandboxed boa (no host bindings), 
 
 ## 17. Known deviations from mongod (documented, deliberate)
 
-1. **Point-on-LineString is vertex-only** (`geo.rs` `line_contains_point`). S2 is floating-point-inconsistent between symmetric cases (probed: exact-symmetric meridian midpoint matched; (90,0) on the (90,10)-(90,-10) line did not). mgx chose the stricter deterministic rule and documents it.
+1. **Point-on-LineString is vertex-only** (`geo.rs` `line_contains_point`). S2 is floating-point-inconsistent between symmetric cases (probed: exact-symmetric meridian midpoint matched; (90,0) on the (90,10)-(90,-10) line did not). KryptonDB chose the stricter deterministic rule and documents it.
 2. **Text tokenizer delimiters**: Unicode punctuation/space categories vs mongod's additional `Pattern_Syntax` code points (€, ≤, +…) (`text.rs:48-52`).
 3. **Text diacritics**: NFD mark-stripping is equivalent for precomposed chars but not for a lone combining mark (`text.rs:53-56`).
 4. **`$meta` values**: only `textScore` (§3).
@@ -222,7 +222,7 @@ JS: `$where`, `$function`, `$accumulator` via sandboxed boa (no host bindings), 
 
 ---
 
-## 18. Gap summary — what stands between mgx and 100% mongod query-language parity
+## 18. Gap summary — what stands between KryptonDB and 100% mongod query-language parity
 
 **Cheap, high-value closes (pure query language):**
 1. Trigonometry operator family (15 ops) — mechanical, `expression.rs`.
@@ -235,8 +235,8 @@ JS: `$where`, `$function`, `$accumulator` via sandboxed boa (no host bindings), 
 8. Change-stream `showExpandedEvents` DDL events.
 
 **Medium:**
-9. Stats/metadata stages `$collStats`, `$indexStats`, `$planCacheStats`, `$listSessions`/`$listLocalSessions` (mgx has the data; shapes need transcribing).
-10. `currentOp`/`killOp` (mgx has a connection registry to report), `listCommands`, `dataSize`, `dbHash`, `hostInfo`, `top`, `filemd5`, `convertToCapped`/`cloneCollectionAsCapped`.
+9. Stats/metadata stages `$collStats`, `$indexStats`, `$planCacheStats`, `$listSessions`/`$listLocalSessions` (KryptonDB has the data; shapes need transcribing).
+10. `currentOp`/`killOp` (KryptonDB has a connection registry to report), `listCommands`, `dataSize`, `dbHash`, `hostInfo`, `top`, `filemd5`, `convertToCapped`/`cloneCollectionAsCapped`.
 11. `moreToCome`/exhaust cursor support in the wire layer.
 
 **Big / 8.x-new:**

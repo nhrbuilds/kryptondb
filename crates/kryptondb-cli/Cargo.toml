@@ -1,0 +1,39 @@
+[package]
+name = "kryptondb-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "CLI for KryptonDB"
+license.workspace = true
+publish.workspace = true
+homepage.workspace = true
+repository.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[[bin]]
+name = "kryptondb"
+path = "src/main.rs"
+
+[dependencies]
+kryptondb-core = { version = "1.0.0", path = "../kryptondb-core" }
+kryptondb-server = { version = "1.0.0", path = "../kryptondb-server" }
+kryptondb-protocol = { version = "1.0.0", path = "../kryptondb-protocol" }
+kryptondb-storage = { version = "1.0.0", path = "../kryptondb-storage" }
+tokio.workspace = true
+bson.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+# Default features of mongodb 3.x include `compat-3-0-0` (the bson 2.x types
+# KryptonDB uses) and `rustls-tls` on the patched rustls 0.23 line. KryptonDB itself never
+# negotiates TLS; it connects to its own loopback server in plaintext.
+mongodb = "3"
+futures.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

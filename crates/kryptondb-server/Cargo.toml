@@ -1,0 +1,33 @@
+[package]
+name = "kryptondb-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Tokio network server and command router for KryptonDB"
+license.workspace = true
+publish.workspace = true
+homepage.workspace = true
+repository.workspace = true
+documentation.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+im.workspace = true
+rust_decimal.workspace = true
+kryptondb-core = { version = "1.0.0", path = "../kryptondb-core" }
+kryptondb-protocol = { version = "1.0.0", path = "../kryptondb-protocol" }
+tokio.workspace = true
+bson.workspace = true
+bytes.workspace = true
+md-5.workspace = true
+tokio-util.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+mongodb = "3"

@@ -1,33 +1,33 @@
 #!/usr/bin/env bash
 # Exercise two isolated disposable branches from one seeded template.
-# Requires: mgx, mongosh, and a running mgx server with MGX_TEMPLATE loaded.
+# Requires: kryptondb, mongosh, and a running kryptondb server with KRYPTONDB_TEMPLATE loaded.
 set -euo pipefail
 
-MGX_BIN="${MGX_BIN:-mgx}"
-MGX_URI="${MGX_URI:-mongodb://127.0.0.1:27017}"
-MGX_TEMPLATE="${MGX_TEMPLATE:-app}"
-suffix="${MGX_BRANCH_SUFFIX:-${GITHUB_RUN_ID:-local-$$}}"
+KRYPTONDB_BIN="${KRYPTONDB_BIN:-kryptondb}"
+KRYPTONDB_URI="${KRYPTONDB_URI:-mongodb://127.0.0.1:27017}"
+KRYPTONDB_TEMPLATE="${KRYPTONDB_TEMPLATE:-app}"
+suffix="${KRYPTONDB_BRANCH_SUFFIX:-${GITHUB_RUN_ID:-local-$$}}"
 suffix="$(printf '%s' "$suffix" | tr -c 'A-Za-z0-9_-' '_')"
-branch_a="mgx_ci_${suffix}_a"
-branch_b="mgx_ci_${suffix}_b"
+branch_a="kryptondb_ci_${suffix}_a"
+branch_b="kryptondb_ci_${suffix}_b"
 created=()
 
 cleanup() {
   local status=$?
   trap - EXIT
   for db in "${created[@]}"; do
-    "$MGX_BIN" drop "$db" --uri "$MGX_URI" >/dev/null || true
+    "$KRYPTONDB_BIN" drop "$db" --uri "$KRYPTONDB_URI" >/dev/null || true
   done
   exit "$status"
 }
 trap cleanup EXIT
 
-branch_a_uri="$("$MGX_BIN" branch "$MGX_TEMPLATE" "$branch_a" --ttl 30m --uri "$MGX_URI")"
+branch_a_uri="$("$KRYPTONDB_BIN" branch "$KRYPTONDB_TEMPLATE" "$branch_a" --ttl 30m --uri "$KRYPTONDB_URI")"
 created+=("$branch_a")
-branch_b_uri="$("$MGX_BIN" branch "$MGX_TEMPLATE" "$branch_b" --ttl 30m --uri "$MGX_URI")"
+branch_b_uri="$("$KRYPTONDB_BIN" branch "$KRYPTONDB_TEMPLATE" "$branch_b" --ttl 30m --uri "$KRYPTONDB_URI")"
 created+=("$branch_b")
 
-document_id="mgx-isolation-${suffix}"
+document_id="kryptondb-isolation-${suffix}"
 mongosh "$branch_a_uri" --quiet --eval \
   "db.items.insertOne({_id: '$document_id', marker: 'branch-a'})" >/dev/null &
 worker_a=$!

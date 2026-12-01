@@ -1,23 +1,23 @@
 [workspace]
 members = [
-    "crates/mgx-core",
-    "crates/mgx-protocol",
-    "crates/mgx-storage",
-    "crates/mgx-server",
-    "crates/mgx-cli",
+    "crates/kryptondb-core",
+    "crates/kryptondb-protocol",
+    "crates/kryptondb-storage",
+    "crates/kryptondb-server",
+    "crates/kryptondb-cli",
 ]
 resolver = "2"
-default-members = ["crates/mgx-cli"]
+default-members = ["crates/kryptondb-cli"]
 
 [workspace.package]
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.91"
 license = "AGPL-3.0-only"
-homepage = "https://github.com/nhrbuilds/mgx"
-repository = "https://github.com/nhrbuilds/mgx"
-documentation = "https://github.com/nhrbuilds/mgx/blob/main/ARCHITECTURE.md"
-# mgx ships as a binary through GitHub Releases. The library crates are not
+homepage = "https://github.com/nhrbuilds/kryptondb"
+repository = "https://github.com/nhrbuilds/kryptondb"
+documentation = "https://github.com/nhrbuilds/kryptondb/blob/main/ARCHITECTURE.md"
+# KryptonDB ships as a binary through GitHub Releases. The library crates are not
 # published to crates.io, so a released crate version is never a supported
 # interface; keep `cargo publish` disabled to prevent an accidental release.
 publish = false
@@ -62,7 +62,7 @@ futures = "0.3"
 [profile.release]
 lto = true
 codegen-units = 1
-# Panics must unwind, not abort: mgx hosts many agents in one process, and
+# Panics must unwind, not abort: KryptonDB hosts many agents in one process, and
 # isolation relies on a panicking request dying with its connection task
 # while every other agent's in-memory database keeps living. `abort` would
 # kill the whole process on the first malformed request.

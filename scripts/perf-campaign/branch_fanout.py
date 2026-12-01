@@ -100,7 +100,7 @@ def run_parallel(count: int, operation) -> None:
             future.result()
 
 
-def measure_mgx(client: MongoClient, pid: int, branch_count: int, repeat: int, docs: int) -> Sample:
+def measure_kryptondb(client: MongoClient, pid: int, branch_count: int, repeat: int, docs: int) -> Sample:
     admin = client.admin
     names = [f"fanout_{repeat}_{index}" for index in range(branch_count)]
     baseline = rss_mib(pid)
@@ -119,18 +119,18 @@ def measure_mgx(client: MongoClient, pid: int, branch_count: int, repeat: int, d
     after_write = rss_mib(pid)
     verified = sum(client[name][COLLECTION].count_documents({}) for name in names)
     if verified != branch_count * (docs + 1):
-        raise RuntimeError(f"mgx verification failed: expected {branch_count * (docs + 1)}, got {verified}")
+        raise RuntimeError(f"kryptondb verification failed: expected {branch_count * (docs + 1)}, got {verified}")
     for name in names:
         index_names = {index["name"] for index in client[name][COLLECTION].list_indexes()}
         if "tenant_1" not in index_names:
-            raise RuntimeError(f"mgx branch {name} did not inherit the tenant_1 index")
+            raise RuntimeError(f"kryptondb branch {name} did not inherit the tenant_1 index")
 
     run_parallel(branch_count, lambda index: client.admin.command({"dropDatabase": names[index]}))
     dropped = time.perf_counter()
-    time.sleep(0.25)  # allow mgx's asynchronous database reaper to settle
+    time.sleep(0.25)  # allow kryptondb's asynchronous database reaper to settle
     after_drop = rss_mib(pid)
     return Sample(
-        "mgx", branch_count, repeat,
+        "kryptondb", branch_count, repeat,
         (created - started) * 1000,
         (written - created) * 1000,
         (dropped - written) * 1000,
@@ -185,7 +185,7 @@ def measure_mongod(client: MongoClient, pid: int, branch_count: int, repeat: int
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mgx-bin", default="target/release/mgx")
+    parser.add_argument("--kryptondb-bin", default="target/release/kryptondb")
     parser.add_argument("--mongod-bin", default="mongod")
     parser.add_argument("--docs", type=int, default=10_000)
     parser.add_argument("--payload-bytes", type=int, default=128)
@@ -193,10 +193,10 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=pathlib.Path)
     args = parser.parse_args()
-    mgx_bin = shutil.which(args.mgx_bin) if os.sep not in args.mgx_bin else args.mgx_bin
+    kryptondb_bin = shutil.which(args.kryptondb_bin) if os.sep not in args.kryptondb_bin else args.kryptondb_bin
     mongod_bin = shutil.which(args.mongod_bin)
-    if not mgx_bin or not pathlib.Path(mgx_bin).is_file():
-        parser.error(f"mgx binary not found: {args.mgx_bin} (build with cargo build --release -p mgx-cli)")
+    if not kryptondb_bin or not pathlib.Path(kryptondb_bin).is_file():
+        parser.error(f"kryptondb binary not found: {args.kryptondb_bin} (build with cargo build --release -p kryptondb-cli)")
     if not mongod_bin:
         parser.error(f"mongod binary not found: {args.mongod_bin}")
     if args.docs < 1 or args.repeats < 1 or args.payload_bytes < 0:
@@ -209,35 +209,35 @@ def main() -> int:
         parser.error("--branches must contain positive integers")
 
     samples: list[Sample] = []
-    with tempfile.TemporaryDirectory(prefix="mgx-branch-fanout-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="kryptondb-branch-fanout-") as temporary:
         root = pathlib.Path(temporary)
         fixture = root / "fixture" / TEMPLATE_DB / f"{COLLECTION}.json"
         write_fixture(fixture, args.docs, args.payload_bytes)
-        mgx_port, mongo_port = free_port(), free_port()
-        while mongo_port == mgx_port:
+        kryptondb_port, mongo_port = free_port(), free_port()
+        while mongo_port == kryptondb_port:
             mongo_port = free_port()
-        mgx_log = (root / "mgx.log").open("w+")
+        kryptondb_log = (root / "kryptondb.log").open("w+")
         mongo_log = (root / "mongod.log").open("w+")
         (root / "mongodata").mkdir()
-        mgx_process = subprocess.Popen(
-            [mgx_bin, "run", "--port", str(mgx_port), "--no-socket", "--seed", str(fixture.parent.parent)],
-            stdout=mgx_log, stderr=subprocess.STDOUT,
+        kryptondb_process = subprocess.Popen(
+            [kryptondb_bin, "run", "--port", str(kryptondb_port), "--no-socket", "--seed", str(fixture.parent.parent)],
+            stdout=kryptondb_log, stderr=subprocess.STDOUT,
         )
         mongo_process = subprocess.Popen(
             [mongod_bin, "--dbpath", str(root / "mongodata"), "--port", str(mongo_port),
              "--bind_ip", "127.0.0.1", "--quiet"],
             stdout=mongo_log, stderr=subprocess.STDOUT,
         )
-        mgx_client = mongo_client = None
+        kryptondb_client = mongo_client = None
         try:
-            mgx_client = wait_for_mongo(f"mongodb://127.0.0.1:{mgx_port}/?directConnection=true", mgx_process, "mgx")
+            kryptondb_client = wait_for_mongo(f"mongodb://127.0.0.1:{kryptondb_port}/?directConnection=true", kryptondb_process, "kryptondb")
             mongo_client = wait_for_mongo(f"mongodb://127.0.0.1:{mongo_port}/?directConnection=true", mongo_process, "mongod")
-            mgx_collection = mgx_client[TEMPLATE_DB][COLLECTION]
+            kryptondb_collection = kryptondb_client[TEMPLATE_DB][COLLECTION]
             mongo_collection = mongo_client[TEMPLATE_DB][COLLECTION]
             expected = args.docs
-            if mgx_collection.count_documents({}) != expected:
-                raise RuntimeError("mgx did not load the generated fixture")
-            for collection in (mgx_collection, mongo_collection):
+            if kryptondb_collection.count_documents({}) != expected:
+                raise RuntimeError("kryptondb did not load the generated fixture")
+            for collection in (kryptondb_collection, mongo_collection):
                 collection.create_index([("tenant", 1)], name="tenant_1")
             if mongo_collection.count_documents({}) == 0:
                 docs = []
@@ -250,20 +250,20 @@ def main() -> int:
                 if docs:
                     mongo_collection.insert_many(docs, ordered=False)
             if mongo_collection.count_documents({}) != expected:
-                raise RuntimeError("mongod seed count does not match mgx")
-            mgx_client.admin.command("ping")
+                raise RuntimeError("mongod seed count does not match kryptondb")
+            kryptondb_client.admin.command("ping")
             mongo_client.admin.command("ping")
 
             print(f"host=local mongod={mongo_client.server_info()['version']} docs={args.docs} payload_bytes={args.payload_bytes} repeats={args.repeats}")
-            print("mongod branch method=$out+secondary-index; mgx branch method=forkDatabase; marker=1 inserted document per branch")
+            print("mongod branch method=$out+secondary-index; kryptondb branch method=forkDatabase; marker=1 inserted document per branch")
             for repeat in range(1, args.repeats + 1):
-                ordered = [("mgx", measure_mgx), ("mongod", measure_mongod)]
+                ordered = [("kryptondb", measure_kryptondb), ("mongod", measure_mongod)]
                 if repeat % 2 == 0:
                     ordered.reverse()
                 for branch_count in branch_counts:
                     for backend, measure in ordered:
-                        if backend == "mgx":
-                            sample = measure(mgx_client, mgx_process.pid, branch_count, repeat, args.docs)
+                        if backend == "kryptondb":
+                            sample = measure(kryptondb_client, kryptondb_process.pid, branch_count, repeat, args.docs)
                         else:
                             sample = measure(mongo_client, mongo_process.pid, branch_count, repeat, args.docs)
                         samples.append(sample)
@@ -273,11 +273,11 @@ def main() -> int:
                 args.output.write_text("\n".join(json.dumps(asdict(sample), sort_keys=True) for sample in samples) + "\n", encoding="utf-8")
                 print(f"results={args.output}")
         finally:
-            if mgx_client is not None:
-                mgx_client.close()
+            if kryptondb_client is not None:
+                kryptondb_client.close()
             if mongo_client is not None:
                 mongo_client.close()
-            for process in (mgx_process, mongo_process):
+            for process in (kryptondb_process, mongo_process):
                 if process.poll() is None:
                     process.terminate()
                     try:
@@ -285,7 +285,7 @@ def main() -> int:
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-            mgx_log.close()
+            kryptondb_log.close()
             mongo_log.close()
     return 0
 

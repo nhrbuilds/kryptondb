@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security report
-    url: https://github.com/nhrbuilds/mgx/security/policy
+    url: https://github.com/nhrbuilds/kryptondb/security/policy
     about: Report a security issue privately. Do not open a public issue.
   - name: Readiness and operating limits
-    url: https://github.com/nhrbuilds/mgx/blob/main/docs/readiness.md
+    url: https://github.com/nhrbuilds/kryptondb/blob/main/docs/readiness.md
     about: Check the supported scope before filing a compatibility report.

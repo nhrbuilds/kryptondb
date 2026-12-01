@@ -10,10 +10,10 @@
 # cpus the bench measures on.
 set -euo pipefail
 
-CPUS="${MGX_GATE_CPUS:-0-3}"
-MGX_DIR="${MGX_DIR:-$(git rev-parse --show-toplevel)}"
+CPUS="${KRYPTONDB_GATE_CPUS:-0-3}"
+KRYPTONDB_DIR="${KRYPTONDB_DIR:-$(git rev-parse --show-toplevel)}"
 
-cd "${MGX_DIR}"
+cd "${KRYPTONDB_DIR}"
 
 echo "=== fmt ==="
 taskset -c "${CPUS}" cargo fmt --all -- --check

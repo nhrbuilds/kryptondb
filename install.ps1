@@ -1,9 +1,9 @@
-# mgx Windows installer — downloads from GitHub Releases (no self-hosted files).
-# Usage: irm https://raw.githubusercontent.com/nhrbuilds/mgx/main/install.ps1 | iex
+# KryptonDB Windows installer — downloads from GitHub Releases (no self-hosted files).
+# Usage: irm https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.ps1 | iex
 # Prefer install.mjs if you have node/bun/yarn (cross-platform, no PowerShell dependency).
 $ErrorActionPreference = "Stop"
 
-$Repo = "nhrbuilds/mgx"
+$Repo = "nhrbuilds/kryptondb"
 $Version = $env:VERSION
 if (-not $Version) { $Version = "latest" }
 
@@ -17,12 +17,12 @@ if ($Version -eq "latest") {
     $Tag = $r.tag_name
 }
 
-$Asset = "mgx-$($Tag.TrimStart('v'))-$Target.zip"
+$Asset = "kryptondb-$($Tag.TrimStart('v'))-$Target.zip"
 $Url = "https://github.com/$Repo/releases/download/$Tag/$Asset"
 
 $InstallBin = $env:INSTALL_BIN
 if (-not $InstallBin) {
-    $InstallBin = "$env:LOCALAPPDATA\mgx"
+    $InstallBin = "$env:LOCALAPPDATA\kryptondb"
 }
 $existingPath = [Environment]::GetEnvironmentVariable("Path", "User")
 $pathParts = $existingPath -split ";" | Where-Object { $_.Trim() -ne "" }
@@ -30,9 +30,9 @@ if ($pathParts -notcontains $InstallBin) {
     [Environment]::SetEnvironmentVariable("Path", ($pathParts + $InstallBin) -join ";", "User")
 }
 
-Write-Host "Installing mgx $Tag ($Target) -> $InstallBin\mgx.exe"
+Write-Host "Installing KryptonDB $Tag ($Target) -> $InstallBin\kryptondb.exe"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Tmp = Join-Path ([IO.Path]::GetTempPath()) "mgx-install"
+$Tmp = Join-Path ([IO.Path]::GetTempPath()) "kryptondb-install"
 New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
 try {
     Invoke-WebRequest -Uri $Url -OutFile (Join-Path $Tmp $Asset) -UseBasicParsing
@@ -52,13 +52,13 @@ try {
     Write-Host "checksum ok ($Expected)"
 
     Expand-Archive -Path (Join-Path $Tmp $Asset) -DestinationPath $Tmp -Force
-    $Bin = Get-ChildItem -Path $Tmp -Filter mgx.exe -Recurse | Select-Object -First 1
-    if (-not $Bin) { throw "mgx.exe not found in archive" }
+    $Bin = Get-ChildItem -Path $Tmp -Filter kryptondb.exe -Recurse | Select-Object -First 1
+    if (-not $Bin) { throw "kryptondb.exe not found in archive" }
     New-Item -ItemType Directory -Force -Path $InstallBin | Out-Null
-    Copy-Item $Bin.FullName (Join-Path $InstallBin "mgx.exe") -Force
+    Copy-Item $Bin.FullName (Join-Path $InstallBin "kryptondb.exe") -Force
 } finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 }
 
-& (Join-Path $InstallBin "mgx.exe") --version
-Write-Host "Run: mgx run --port 27017 --socket \\.\pipe\mgx"
+& (Join-Path $InstallBin "kryptondb.exe") --version
+Write-Host "Run: kryptondb run --port 27017 --socket \\.\pipe\kryptondb"

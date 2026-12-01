@@ -1,11 +1,11 @@
 # Security policy
 
-mgx is a disposable document store for agents and tests. Its supported mode is
+KryptonDB is a disposable document store for agents and tests. Its supported mode is
 in-memory. `--data-dir` enables an experimental WAL-backed recovery mode; it is
 not a supported durable-data mode. In particular, database drops and branch TTL
 deadlines are not persisted, and some storage failures may not reach clients.
-mgx speaks the MongoDB wire protocol and has no authentication or TLS. Bind to
-loopback or put mgx behind an appropriately secured network boundary.
+KryptonDB speaks the MongoDB wire protocol and has no authentication or TLS. Bind to
+loopback or put KryptonDB behind an appropriately secured network boundary.
 
 ## Supported versions
 
@@ -19,9 +19,9 @@ long-term-support branch.
 
 ## Reporting a vulnerability
 
-Email **nowshad@nhrdev.com** with the subject prefix `mgx security`. Include:
+Email **nowshad@nhrdev.com** with the subject prefix `kryptondb security`. Include:
 
-- the mgx version (`mgx --version`) and platform,
+- the KryptonDB version (`kryptondb --version`) and platform,
 - a minimal reproduction (command line, driver/`mongosh` script, or BSON frame),
 - the impact you believe it has.
 
@@ -45,18 +45,18 @@ unless they ask otherwise.
 
 ## Out of scope
 
-- Missing authentication or TLS. Both are documented limitations; run mgx on
+- Missing authentication or TLS. Both are documented limitations; run KryptonDB on
   loopback or behind a proxy.
 - Data loss after a restart in the default in-memory mode is expected. The
   experimental WAL mode has no durable-data guarantee; report unexpected
   corruption, crashes, or storage failures that affect a running instance.
 - Denial of service that requires exceeding documented, configurable limits
   (for example, seeding a 100 GB directory on purpose).
-- Findings in third-party dependencies with no reachable impact on mgx. Report
+- Findings in third-party dependencies with no reachable impact on KryptonDB. Report
   those upstream; we still welcome a heads-up.
 
 ## Safe harbor
 
 We will not pursue legal action against researchers who test against their own
-mgx instance, avoid accessing other people's data, and report findings privately
+KryptonDB instance, avoid accessing other people's data, and report findings privately
 within the scope above.

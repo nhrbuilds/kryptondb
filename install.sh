@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# mgx single-script installer (bash fallback — for systems without Node).
-# Usage: curl -fsSL https://raw.githubusercontent.com/nhrbuilds/mgx/main/install.sh | bash
+# KryptonDB single-script installer (bash fallback — for systems without Node).
+# Usage: curl -fsSL https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.sh | bash
 # Prefer install.mjs if you have node/bun/yarn (cross-platform, no bash dependency).
 set -euo pipefail
 
-REPO="nhrbuilds/mgx"
+REPO="nhrbuilds/kryptondb"
 INSTALL_BIN="${INSTALL_BIN:-$HOME/.local/bin}"
 VERSION="${VERSION:-latest}"
 
@@ -32,10 +32,10 @@ if [ -z "${VERSION}" ] || [ "$VERSION" = "latest" ]; then
   fi
 fi
 TAG="${VERSION}"
-ASSET="mgx-${TAG#v}-${TARGET}.tar.gz"
+ASSET="kryptondb-${TAG#v}-${TARGET}.tar.gz"
 URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
 
-echo "Installing mgx ${TAG} (${TARGET}) -> ${INSTALL_BIN}/mgx"
+echo "Installing KryptonDB ${TAG} (${TARGET}) -> ${INSTALL_BIN}/kryptondb"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$URL" -o "${TMP}/${ASSET}"
@@ -61,10 +61,10 @@ fi
 echo "checksum ok (${EXPECTED})"
 
 tar -xzf "${TMP}/${ASSET}" -C "$TMP"
-BIN="$(find "$TMP" -maxdepth 2 -name mgx -type f | head -1)"
+BIN="$(find "$TMP" -maxdepth 2 -name kryptondb -type f | head -1)"
 if [ -z "$BIN" ]; then echo "binary not found in archive" >&2; exit 1; fi
-install -m 0755 "$BIN" "${INSTALL_BIN}/mgx"
+install -m 0755 "$BIN" "${INSTALL_BIN}/kryptondb"
 echo "Installed. Add ${INSTALL_BIN} to PATH if needed:"
 echo "  export PATH=\"${INSTALL_BIN}:\$PATH\""
-"${INSTALL_BIN}/mgx" --version || "${INSTALL_BIN}/mgx" --help | head -3
-echo "Run: mgx run --port 27017 --socket /tmp/mgx.sock"
+"${INSTALL_BIN}/kryptondb" --version || "${INSTALL_BIN}/kryptondb" --help | head -3
+echo "Run: kryptondb run --port 27017 --socket /tmp/kryptondb.sock"

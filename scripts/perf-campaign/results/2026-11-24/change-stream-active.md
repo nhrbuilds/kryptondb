@@ -5,6 +5,6 @@ Both consumers received every insert and both collections passed the count check
 
 | Server | Write time (s) | docs/s |
 |---|---:|---:|
-| mgx | 0.010 | 104276 |
+| KryptonDB | 0.010 | 104276 |
 | MongoDB | 0.024 | 41638 |
-| mgx / MongoDB throughput | — | 2.504× |
+| KryptonDB / MongoDB throughput | — | 2.504× |

@@ -4,7 +4,7 @@
 Usage: compare.py <tag> [runs]
 
 Reads <probe-workspace>/bench-<tag>-run<N>.md and prints the median of
-each row for both servers, with the mgx/mongod ratio and the verdict.
+each row for both servers, with the kryptondb/mongod ratio and the verdict.
 
 Every time is normalized to milliseconds; a docs/s row is a rate (higher is
 better, so the ratio is inverted).
@@ -62,10 +62,10 @@ def median(values):
 def main():
     tag = sys.argv[1]
     runs = int(sys.argv[2]) if len(sys.argv) > 2 else 3
-    tables = [load(os.path.join(os.environ.get("MGX_REF_DIR", "perf-results"), f"bench-{tag}-run{i}.md")) for i in range(1, runs + 1)]
+    tables = [load(os.path.join(os.environ.get("KRYPTONDB_REF_DIR", "perf-results"), f"bench-{tag}-run{i}.md")) for i in range(1, runs + 1)]
     wins = losses = 0
     loss_rows = []
-    print(f"{'scale':7} {'workload':44} {'mgx':>12} {'mongod':>12} {'mgx/mongod':>11}  verdict")
+    print(f"{'scale':7} {'workload':44} {'kryptondb':>12} {'mongod':>12} {'kryptondb/mongod':>11}  verdict")
     for key in tables[0]:
         ms = [t[key][0] for t in tables]
         ns = [t[key][1] for t in tables]
@@ -83,7 +83,7 @@ def main():
             loss_rows.append((key, m, n, ratio))
         fmt = (lambda x: f"{x:.4g}") if unit == "ms" else (lambda x: f"{x / 1000:.1f}k/s")
         print(f"{key[0]:7} {key[1]:44} {fmt(m):>12} {fmt(n):>12} {ratio:11.2f}  {verdict}")
-    print(f"\nmgx wins {wins}/{wins + losses}; losses {losses}")
+    print(f"\nkryptondb wins {wins}/{wins + losses}; losses {losses}")
     if loss_rows:
         print("\nLOSSES:")
         for key, m, n, ratio in loss_rows:

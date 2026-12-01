@@ -1,6 +1,6 @@
 # cargo-deny configuration. Run with `cargo deny check` (see .github/workflows/ci.yml).
 #
-# mgx is licensed AGPL-3.0-only. Every dependency must be compatible with that.
+# KryptonDB is licensed AGPL-3.0-only. Every dependency must be compatible with that.
 # The allow-list below is the set actually present in Cargo.lock, all of which
 # are permissive and AGPL-compatible.
 
@@ -10,7 +10,7 @@
 # warnings with no fixed upgrade; every one is either unused on the affected
 # path or accepted for the disposable-dev-database scope. See docs/readiness.md.
 ignore = [
-    "RUSTSEC-2023-0126", # im OrdSet aliasing (mgx uses OrdMap/HashMap only)
+    "RUSTSEC-2023-0126", # im OrdSet aliasing (KryptonDB uses OrdMap/HashMap only)
     "RUSTSEC-2024-0388", # derivative unmaintained
     "RUSTSEC-2026-0247", # bitmaps unmaintained
     "RUSTSEC-2026-0248", # im unmaintained
@@ -21,7 +21,7 @@ ignore = [
 ]
 
 [licenses]
-# The SPDX id mgx declares. The deprecated `AGPL-3.0` shorthand is accepted too
+# The SPDX id KryptonDB declares. The deprecated `AGPL-3.0` shorthand is accepted too
 # so an older checkout still passes.
 allow = [
     "AGPL-3.0",

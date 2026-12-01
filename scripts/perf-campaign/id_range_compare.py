@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Compare mongod and mgx on _id range predicates: the result order and the plan."""
+"""Compare mongod and kryptondb on _id range predicates: the result order and the plan."""
 import json
 import os
 
 from pymongo import MongoClient
 
 MONGO = os.environ.get("MONGO_BENCH_URI", "mongodb://127.0.0.1:27117")
-MGX = os.environ.get("MGX_BENCH_URI", "mongodb://127.0.0.1:28117")
+KRYPTONDB = os.environ.get("KRYPTONDB_BENCH_URI", "mongodb://127.0.0.1:28117")
 
 DOCS = [
     {"_id": 9}, {"_id": 3}, {"_id": 7}, {"_id": 1}, {"_id": 5},
@@ -63,15 +63,15 @@ def run(uri, dbname):
 
 def main():
     prepare(MONGO, "cmp_idrange")
-    prepare(MGX, "cmp_idrange")
+    prepare(KRYPTONDB, "cmp_idrange")
     m = run(MONGO, "cmp_idrange")
-    g = run(MGX, "cmp_idrange")
+    g = run(KRYPTONDB, "cmp_idrange")
     bad = 0
     for f, a, b in zip(CASES, m, g):
         mark = "  " if a == b else "!!"
         if a != b:
             bad += 1
-        print(f"{mark} {json.dumps(f, default=str):34}\n     mongod: {a}\n     mgx   : {b}")
+        print(f"{mark} {json.dumps(f, default=str):34}\n     mongod: {a}\n     kryptondb   : {b}")
     print(f"-- {bad} differences")
 
 

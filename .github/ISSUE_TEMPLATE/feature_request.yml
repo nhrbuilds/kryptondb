@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        mgx is deliberately a local, disposable document database for tests, CI,
+        KryptonDB is deliberately a local, disposable document database for tests, CI,
         and coding agents. Replication, failover, sharding, authentication, TLS,
         and full MongoDB parity are outside the current goal. Requests that
         describe a real workflow blocker are the most useful.
@@ -20,7 +20,7 @@ body:
     id: proposal
     attributes:
       label: Proposed behavior
-      description: What should mgx do instead? Include commands or driver calls if you can.
+      description: What should KryptonDB do instead? Include commands or driver calls if you can.
     validations:
       required: true
   - type: textarea

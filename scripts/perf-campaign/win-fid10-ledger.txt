@@ -1,4 +1,4 @@
-scale   workload                                         won   median mgx/mongod
+scale   workload                                         won   median kryptondb/mongod
 small   bulk insert                                   11/11    WON                0.25
 small   create index {i:1}                            11/11    WON                0.05
 small   find_one by {i:1} (p50)                       11/11    WON                0.66
@@ -64,4 +64,4 @@ huge    sort s:1 no limit (p50)                       11/11    WON              
 huge    forkDatabase 500k (O(1) COW)                  11/11    WON                0.00
 huge    dropDatabase                                  10/11    WON                0.32
 
-mgx wins 64/64 by the campaign's rule (strictly faster in at least half the runs); 0 lost, 0 tied
+kryptondb wins 64/64 by the campaign's rule (strictly faster in at least half the runs); 0 lost, 0 tied

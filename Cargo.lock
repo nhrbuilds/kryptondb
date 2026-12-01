@@ -1776,7 +1776,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "mgx-cli"
+name = "kryptondb-cli"
 version = "1.0.0"
 dependencies = [
  "base64",
@@ -1784,10 +1784,10 @@ dependencies = [
  "clap",
  "futures",
  "libc",
- "mgx-core",
- "mgx-protocol",
- "mgx-server",
- "mgx-storage",
+ "kryptondb-core",
+ "kryptondb-protocol",
+ "kryptondb-server",
+ "kryptondb-storage",
  "mongodb",
  "serde_json",
  "tokio",
@@ -1796,7 +1796,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mgx-core"
+name = "kryptondb-core"
 version = "1.0.0"
 dependencies = [
  "boa_engine",
@@ -1820,13 +1820,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "mgx-protocol"
+name = "kryptondb-protocol"
 version = "1.0.0"
 dependencies = [
  "bson",
  "bytes",
  "flate2",
- "mgx-core",
+ "kryptondb-core",
  "snap",
  "thiserror 1.0.69",
  "tokio-util",
@@ -1834,7 +1834,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mgx-server"
+name = "kryptondb-server"
 version = "1.0.0"
 dependencies = [
  "async-trait",
@@ -1843,8 +1843,8 @@ dependencies = [
  "futures",
  "im",
  "md-5 0.10.6",
- "mgx-core",
- "mgx-protocol",
+ "kryptondb-core",
+ "kryptondb-protocol",
  "mongodb",
  "parking_lot",
  "rust_decimal",
@@ -1855,12 +1855,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "mgx-storage"
+name = "kryptondb-storage"
 version = "1.0.0"
 dependencies = [
  "bson",
  "crc32fast",
- "mgx-core",
+ "kryptondb-core",
  "parking_lot",
 ]
 

@@ -1,4 +1,4 @@
-// mgx cross-platform installer — pure Node (no deps).
+// KryptonDB cross-platform installer — pure Node (no deps).
 // Run with any runtime: node install.mjs | bun install.mjs | yarn node install.mjs
 // Usage: node install.mjs [--version v1.0.0] [--dir ~/.local/bin]
 // The version defaults to this package's own version; "latest" is explicit.
@@ -8,7 +8,7 @@ import os from "node:os";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 
-const REPO = "nhrbuilds/mgx";
+const REPO = "nhrbuilds/kryptondb";
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, cur, i, arr) => {
     if (cur.startsWith("--")) acc.push([cur.slice(2), arr[i + 1]]);
@@ -26,9 +26,9 @@ if (!osMap[plat]) {
 }
 
 const api = `https://api.github.com/repos/${REPO}/releases/latest`;
-console.log(`mgx installer (${plat}/${arch} -> ${target})`);
+console.log(`KryptonDB installer (${plat}/${arch} -> ${target})`);
 
-// Default to THIS package's version: `npm i mgx@1.0.0` must install the
+// Default to THIS package's version: `npm i @kryptondb/cli@1.0.0` must install the
 // matching binary, not whatever release happens to be newest. "latest" stays
 // available explicitly (--version latest).
 let tag = args.version || process.env.VERSION;
@@ -43,14 +43,14 @@ if (tag === "latest") {
 
 const asset =
   plat === "win32"
-    ? `mgx-${tag.replace(/^v/, "")}-${target}.zip`
-    : `mgx-${tag.replace(/^v/, "")}-${target}.tar.gz`;
+    ? `kryptondb-${tag.replace(/^v/, "")}-${target}.zip`
+    : `kryptondb-${tag.replace(/^v/, "")}-${target}.tar.gz`;
 const url = `https://github.com/${REPO}/releases/download/${tag}/${asset}`;
 
 const installBin = args.dir || process.env.INSTALL_BIN || path.join(os.homedir(), ".local", "bin");
 await fs.mkdir(installBin, { recursive: true });
 
-const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "mgx-"));
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "kryptondb-"));
 const archive = path.join(tmp, asset);
 console.log(`fetch ${url}`);
 const dl = await fetch(url);
@@ -96,15 +96,15 @@ async function find(targetDir) {
   for (const e of await fs.readdir(targetDir, { withFileTypes: true })) {
     const p = path.join(targetDir, e.name);
     if (e.isDirectory()) await find(p);
-    if (e.isFile() && (e.name === "mgx" || e.name === "mgx.exe")) found.push(p);
+    if (e.isFile() && (e.name === "kryptondb" || e.name === "kryptondb.exe")) found.push(p);
   }
 }
 await find(tmp);
 if (!found.length) throw new Error("binary not found in archive");
 
-const dest = path.join(installBin, plat === "win32" ? "mgx.exe" : "mgx");
+const dest = path.join(installBin, plat === "win32" ? "kryptondb.exe" : "kryptondb");
 await fs.copyFile(found[0], dest);
 await fs.chmod(dest, 0o755);
 console.log(`installed ${dest}`);
-console.log("Run: mgx run --port 27017 --socket /tmp/mgx.sock");
-console.log("Run: mgx run --port 27017 --socket \\\\.\\pipe\\mgx  (Windows)");
+console.log("Run: kryptondb run --port 27017 --socket /tmp/kryptondb.sock");
+console.log("Run: kryptondb run --port 27017 --socket \\\\.\\pipe\\kryptondb  (Windows)");

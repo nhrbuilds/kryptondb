@@ -1,10 +1,10 @@
-# mgx roadmap
+# KryptonDB roadmap
 
 Last reviewed 2026-11-29.
 
 ## Product goal
 
-Help developers who use MongoDB create many disposable, writable database copies from one local fixture. Tests, CI jobs, and coding agents can use a branch without sharing writes. mgx should make this workflow simple to start, easy to clean up, and useful on a developer's own machine.
+Help developers who use MongoDB create many disposable, writable database copies from one local fixture. Tests, CI jobs, and coding agents can use a branch without sharing writes. KryptonDB should make this workflow simple to start, easy to clean up, and useful on a developer's own machine.
 
 This is a focused document database for disposable development workloads. It is not intended to replace MongoDB as a system of record or to match every MongoDB feature.
 
@@ -65,7 +65,7 @@ Completion checks:
 
 Maintainer work:
 
-- Collect feedback from developers using mgx with MongoDB applications.
+- Collect feedback from developers using KryptonDB with MongoDB applications.
 - Prioritize the driver commands, seed formats, CI integrations, and lifecycle behavior that block those users.
 - Measure branch setup and cleanup with representative fixtures before making new performance claims.
 
