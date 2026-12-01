@@ -7,7 +7,7 @@
 //! decides how that is written down.
 //!
 //! Every mechanism here was probed on a live mongod 8.3.9 first (the
-//! probes are in `/home/nhrdev/mgx-ref/probes/`, the findings in
+//! probes are in `<probe-workspace>/probes/`, the findings in
 //! `docs/perf-campaign.md`):
 //!
 //! - **mongod's journal is per-document, not per-batch.** A batch large

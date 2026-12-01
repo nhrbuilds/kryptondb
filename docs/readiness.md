@@ -1,6 +1,6 @@
 # mgx readiness
 
-Reviewed 2026-11-27 against the current workspace and local verification record.
+Reviewed 2026-11-30 against the current workspace and local verification record.
 
 ## Intended use
 
@@ -8,7 +8,9 @@ mgx is a local runtime for loading a reusable document fixture and creating disp
 
 ## Current assessment
 
-**Useful for local experiments; not ready to claim as production-ready for the intended workflow yet.** The branch command now emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies; its version command, seeded branch fan-out/write isolation/cleanup, and SIGTERM shutdown passed locally. Its tarball checksum, extraction, static linkage, and version command also passed. The Linux release workflow now targets static musl binaries for x64 and ARM64 and checks their linkage; the hosted cross-build artifacts still need a CI run. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow now builds and exercises the static x64 binary with the seeded shell example. A three-run comparison against MongoDB 8.3.9 favors mgx on the measured lifecycle at 1, 10, and 100 branches. These are one-host results on a generated fixture; hosted CI, representative team workloads, and the other release platforms remain unverified.
+**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.0.0`. On Linux the full workspace suite passes (830 tests across 101 targets, no failures), as do `cargo fmt`, `clippy -D warnings`, and `cargo doc`. The documented workflow was re-run end to end on this release: seeding `examples/fixtures`, `mgx branch`, a `mongosh` read, an isolated write that the template does not see, `mgx drop`, and `examples/branch-fanout.sh` with `mongosh` 2.8.2, plus graceful SIGTERM shutdown. The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
+
+The hosted CI run of the branch example, the static Linux ARM64 and the macOS/Windows release artifacts, and representative team workloads are still pending. Treat this as verified on Linux and pending on the other advertised platforms; see the remaining gates below.
 
 The opt-in WAL is explicitly experimental and outside the supported launch contract. Database drops and TTL deadlines are not persisted, so recovery can restore a dropped database and a branch can return after restart without its former expiration. Some storage errors may also fail to reach clients. The supported product path is the default in-memory mode, where data and branches are intentionally disposable.
 
@@ -22,12 +24,27 @@ The opt-in WAL is explicitly experimental and outside the supported launch contr
 - CRUD, indexes, aggregation, change streams, and other MongoDB-facing surfaces exist to varying degrees. Their presence does not imply complete MongoDB compatibility; verify the application's actual command set.
 - A shell example creates two branches from one template, checks write isolation, and drops branches from an exit trap: [`examples/branch-fanout.sh`](../examples/branch-fanout.sh). Its live success path and simulated worker-failure cleanup passed locally. A process-level test also checks TTL reaping of an abandoned branch while the server remains running. Supported CI validation against a representative fixture is still open.
 
-## Remaining launch gates
+## Remaining gates
 
-1. **Verify the documented workflow in supported CI.** The Linux CI job now runs the seeded two-branch example with `mongosh` 2.14.2 and asserts cleanup. Fixture/index setup and smoke-tested local versions (`mongosh` 2.8.2, MongoDB Rust driver 2.8.2) are documented. Local success, simulated-failure cleanup, and live TTL reaping are covered; the new hosted CI job still needs to run successfully.
-2. **Validate the workload value with target teams.** A local three-run comparison now measures branch creation, one worker write per branch, cleanup, and process RSS for 1/10/100 branches against MongoDB's `$out` plus index-copy workflow. The mgx lifecycle medians were 5, 39, and 379 ms; MongoDB's were 41, 139, and 1,537 ms. Treat this as one-host evidence only: MongoDB cache retention made RSS deltas noisy, and the generated fixture is not a real team workload. Repeat with representative fixtures and compare the actual CI workflow before making a launch performance claim ([method and raw data](perf-campaign.md)).
-3. **Confirm fit with teams.** Verify that local/offline branch fan-out solves a recurring problem even when hosted ephemeral MongoDB is available. Compatibility or import work should follow observed workflow blockers.
-4. **Verify release artifacts on supported platforms.** Build and install static musl Linux x64/ARM64, macOS x64/ARM64, and Windows x64 artifacts; verify checksums, startup, client connection, graceful shutdown, and every mode advertised in release notes on the actual runners. The prior Linux x64 GNU archive and the new x64 musl archive both passed local startup checks; the x64 musl binary also passed the seeded branch fan-out and cleanup smoke. Hosted static-musl artifacts, ARM64, macOS, Windows, and actual hosted release runs remain open.
+The Linux local verification is complete. These checks are still pending before the
+corresponding claims are fully verified:
+
+1. **Hosted CI run of the documented workflow.** The Linux CI job runs the seeded two-branch example with `mongosh` 2.14.2 and asserts cleanup; the job has not yet run on a hosted runner. Local success, simulated-failure cleanup, and live TTL reaping are covered.
+2. **Release artifacts on every advertised platform.** Build and install static musl Linux x64/ARM64, macOS x64/ARM64, and Windows x64 artifacts; verify checksums, startup, client connection, graceful shutdown, and every mode advertised in release notes on the actual runners. The Linux x64 musl binary passed local startup, seeded branch fan-out, and cleanup; ARM64, macOS, Windows, and hosted release runs remain open.
+3. **Representative-workload evidence.** A local three-run comparison measures branch creation, one worker write per branch, cleanup, and process RSS for 1/10/100 branches against MongoDB's `$out` plus index-copy workflow (mgx lifecycle medians 5, 39, 379 ms; MongoDB's 41, 139, 1,537 ms). Treat this as one-host evidence only: MongoDB cache retention made RSS deltas noisy, and the generated fixture is not a real team workload. Repeat with representative fixtures before relying on a performance claim ([method and raw data](perf-campaign.md)).
+4. **Confirm fit with teams.** Verify that local/offline branch fan-out solves a recurring problem even when hosted ephemeral MongoDB is available. Compatibility or import work should follow observed workflow blockers.
+
+## Dependencies and advisories
+
+The CLI and the driver-backed tests use the official `mongodb` 3.x driver, which
+links the patched `rustls` 0.23 line. `cargo audit` reports no vulnerabilities.
+
+It still lists unmaintained crates with no fixed upgrade (`im`, `chrono`,
+`chrono-tz`, `bitmaps`, `sized-chunks`, `derivative`). `im` carries an `OrdSet`
+aliasing advisory; mgx uses `im::OrdMap` and `im::HashMap` only, not `OrdSet`.
+The remaining unmaintained crates continue to work and are reviewed at each
+release; these are recorded as exceptions in `deny.toml` and `cargo audit`
+exits clean apart from the unmaintained warnings.
 
 ## Optional WAL promotion
 

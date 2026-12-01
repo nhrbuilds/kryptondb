@@ -23,11 +23,11 @@ pub(super) enum Cmd {
     Fork(ForkArgs),
     /// Drop a database.
     Drop(DropArgs),
-    /// Create a disposable branch for an agent (PGX parity: `pgx branch`).
+    /// Create a disposable branch for an agent or test worker.
     Branch(BranchArgs),
-    /// List databases, TTL, and size (PGX parity: `pgx ls`).
+    /// List databases with their TTL and size.
     Ls(LsArgs),
-    /// Print the connection URL for a database (PGX parity: `pgx url`).
+    /// Print the connection URL for a database.
     Url(UrlArgs),
     /// In-memory benchmark.
     Bench(BenchArgs),
@@ -109,13 +109,13 @@ pub(super) struct RunArgs {
     #[arg(
         long,
         default_value_t = 0,
-        help = "Per-database estimated-memory limit in bytes (0 = unlimited; PGX parity)"
+        help = "Per-database estimated-memory limit in bytes (0 = unlimited)"
     )]
     pub(super) mem_limit_db: usize,
     #[arg(
         long,
         default_value_t = 0,
-        help = "Runtime-wide estimated-memory limit in bytes (0 = unlimited; PGX parity)"
+        help = "Runtime-wide estimated-memory limit in bytes (0 = unlimited)"
     )]
     pub(super) mem_limit_runtime: usize,
     #[arg(
@@ -152,7 +152,7 @@ pub(super) struct BranchArgs {
     pub(super) name: String,
     #[arg(long, default_value = "mongodb://127.0.0.1:27017")]
     pub(super) uri: String,
-    /// TTL for the new branch (default 2h like PGX).
+    /// TTL for the new branch (default 2h).
     #[arg(long, default_value = "2h")]
     pub(super) ttl: String,
     /// Emit structured JSON for agent and CI orchestration.
@@ -164,10 +164,10 @@ pub(super) struct BranchArgs {
 pub(super) struct LsArgs {
     #[arg(long, default_value = "mongodb://127.0.0.1:27017")]
     pub(super) uri: String,
-    /// Machine-readable output for agents (PGX parity).
+    /// Machine-readable JSON output for agents and CI.
     #[arg(long, default_value_t = false)]
     pub(super) json: bool,
-    /// Print runtimeStatus (per-DB size/TTL + watch metrics) instead of listForks.
+    /// Print per-database size/TTL status instead of the branch list.
     #[arg(long, default_value_t = false)]
     pub(super) status: bool,
 }

@@ -13,8 +13,8 @@ Check the [readiness guide](docs/readiness.md) and [roadmap](docs/roadmap.md) fo
 Install Rust 1.91 or newer. Then run:
 
 ```bash
-cargo check --all-targets --locked
-cargo test --all --locked
+cargo check --workspace --all-targets --locked
+cargo test --workspace --locked
 ```
 
 Install `mongosh` if you want to run the end-to-end example. Start a server with the fixture and run the example from the repository root:
@@ -60,11 +60,15 @@ Before opening a pull request, run:
 
 ```bash
 cargo fmt --all -- --check
-cargo check --all-targets --locked
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --all --locked
-cargo doc --no-deps --all --locked
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo doc --no-deps --workspace --locked
+cargo deny check
 ```
+
+`--workspace` matters: the default member is `mgx-cli`, so a bare
+`--all-targets` misses the other crates' examples and tests.
 
 The CI workflow also checks Rust 1.91 and builds on Linux, macOS, and Windows. The Linux job builds the static musl binary and runs the branch example. Fix failures caused by your change and include the output when a check cannot run on your machine.
 

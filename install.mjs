@@ -28,7 +28,7 @@ if (!osMap[plat]) {
 const api = `https://api.github.com/repos/${REPO}/releases/latest`;
 console.log(`mgx installer (${plat}/${arch} -> ${target})`);
 
-// Default to THIS package's version: `npm i mgx@0.1.0-beta.1` must install the
+// Default to THIS package's version: `npm i mgx@1.0.0` must install the
 // matching binary, not whatever release happens to be newest. "latest" stays
 // available explicitly (--version latest).
 let tag = args.version || process.env.VERSION;

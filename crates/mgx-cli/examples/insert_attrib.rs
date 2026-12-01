@@ -31,18 +31,18 @@ async fn main() {
         .unwrap_or_else(|| "mongodb://127.0.0.1:27019".into());
     let client = Client::with_uri_str(&url).await.expect("connect");
     let db = client.database("attr");
-    db.drop(None).await.ok();
+    db.drop().await.ok();
     let coll = db.collection::<Document>("c");
 
     let before = client
         .database("admin")
-        .run_command(doc! { "serverStatus": 1 }, None)
+        .run_command(doc! { "serverStatus": 1 })
         .await
         .ok();
 
     let t = Instant::now();
     for k in 0..BATCHES {
-        coll.insert_many(bench_docs(k), None).await.expect("insert");
+        coll.insert_many(bench_docs(k)).await.expect("insert");
     }
     let wall = t.elapsed();
     let docs = BATCHES * BATCH;
@@ -54,7 +54,7 @@ async fn main() {
 
     let after = client
         .database("admin")
-        .run_command(doc! { "serverStatus": 1 }, None)
+        .run_command(doc! { "serverStatus": 1 })
         .await
         .ok();
 

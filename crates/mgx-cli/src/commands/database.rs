@@ -32,7 +32,7 @@ pub(super) async fn fork(args: ForkArgs) {
     if let Some(d) = ttl_ms {
         cmd.insert("ttlMillis", d.as_millis() as i64);
     }
-    let res = client.database("admin").run_command(cmd, None).await;
+    let res = client.database("admin").run_command(cmd).await;
     match res {
         Ok(docv) => println!("{}", docv),
         Err(e) => {
@@ -46,7 +46,7 @@ pub(super) async fn drop_database(args: DropArgs) {
     let client = client_from_uri(&args.uri, "drop").await;
     let res = client
         .database(&args.db_name)
-        .run_command(doc! { "dropDatabase": 1 }, None)
+        .run_command(doc! { "dropDatabase": 1 })
         .await;
     match res {
         Ok(docv) => println!("{}", docv),

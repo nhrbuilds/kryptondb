@@ -7,7 +7,7 @@
 
 *Re-verified 2026-11-12 against the **current official docs** (now MongoDB **9.0**, released 2026-09-28; 9.1 upcoming) and against the live **mongod 8.3.9** reference instance on `:27099`. The previous audit (`docs/mongodb-parity-research.md`) was written against the 8.x docs; the plan arc P1–P9 has since landed most of its gaps, and the doc baseline itself has moved forward. This file records what remains, re-probed from scratch.*
 
-*Method: official docs fetched today (commands reference, aggregation-operator reference, aggregation-stage reference, query-operator reference, update-operator reference, 9.0/8.3/8.2 release notes) + 21 probe scripts against the live mongod (`/home/nhrdev/mgx-ref/probe21.js` … `probe41.js`) run against **both** mongod 8.3.9 and a freshly built mgx. Every claim below is either a doc citation or a byte-level observed difference between the two servers.*
+*Method: official docs fetched today (commands reference, aggregation-operator reference, aggregation-stage reference, query-operator reference, update-operator reference, 9.0/8.3/8.2 release notes) + 21 probe scripts against the live mongod (`<probe-workspace>/probe21.js` … `probe41.js`) run against **both** mongod 8.3.9 and a freshly built mgx. Every claim below is either a doc citation or a byte-level observed difference between the two servers.*
 
 *Excluded from this audit (out of scope by design, unchanged from the prior audit): authentication/user/role management, TLS, replication & oplog, sharding & balancer, persistence/WiredTiger-specific behavior, Queryable Encryption, Atlas Search / vector search, clustered collections, audit logging. `mgx` also excludes the `client`-side encryption surface.*
 

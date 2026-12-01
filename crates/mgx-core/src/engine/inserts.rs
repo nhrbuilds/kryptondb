@@ -694,8 +694,8 @@ impl Engine {
             let key = IdKey::of(&id);
             prepared.push((key, doc, generated));
         }
-        // Hard RSS backstop (PGX cgroup parity): real RSS ceiling, checked with
-        // ~75% watermark so estimator slack cannot false-trip.
+        // Hard RSS backstop: real RSS ceiling, checked with a ~75% watermark
+        // so estimator slack cannot false-trip.
         if self.rss_limit > 0 {
             let add = prepared
                 .iter()
@@ -710,11 +710,12 @@ impl Engine {
                 )));
             }
         }
-        // Memory cap pre-check: fail with error instead of OOM (PGX parity).
+        // Memory cap pre-check: fail with an error instead of letting the
+        // kernel OOM-kill the process.
         let has_db_override = !self.db_limits.read().is_empty();
         if self.mem_limit_db > 0 || self.mem_limit_runtime > 0 || has_db_override {
-            // Per-collection hard cap: estimated collection size beyond this is rejected
-            // (mirrors PGX cgroup backstop as a soft in-process guard).
+            // Per-collection hard cap: estimated collection size beyond this is
+            // rejected as a soft in-process guard.
             let cur_coll = self
                 .get_handle(db_name)
                 .and_then(|h| {

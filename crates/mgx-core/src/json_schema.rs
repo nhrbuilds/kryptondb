@@ -294,7 +294,7 @@ fn apply_additional(extra: &Bson, value: &Bson, path: &str) -> Result<(), String
 // A validation failure carries `errInfo`: the failing document's `_id`
 // and a `details` tree naming every keyword that failed, in mongod's own
 // vocabulary (probed on 8.3.9; the probe and its pinned cases are
-// `mgx-ref/probes/validation_errinfo_*.py`). The verdict path above stays
+// `<probe-workspace>/probes/validation_errinfo_*.py`). The verdict path above stays
 // fail-fast and boolean, the report is built only ON failure, so the hot
 // write path never pays for it, and the two walkers are pinned to agree
 // by the tests at the bottom of this file.
@@ -1480,7 +1480,7 @@ mod report_tests {
 
     #[test]
     fn the_report_carries_mongod_s_vocabulary() {
-        // Probed on 8.3.9 (mgx-ref/probes/validation_errinfo_matrix.py):
+        // Probed on 8.3.9 (<probe-workspace>/probes/validation_errinfo_matrix.py):
         // minimum before enum; enum's reason; consideredType only on the
         // type entry; required's missingProperties in schema order.
         let schema = doc! {

@@ -3,15 +3,16 @@
 <h1><img src="assets/banner.png" alt="mgx, a local MongoDB driver compatible document database" width="100%" /></h1>
 
 ![CI](https://github.com/nhrbuilds/mgx/actions/workflows/ci.yml/badge.svg)
-![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
+![Version](https://img.shields.io/github/v/release/nhrbuilds/mgx)
+![License AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)
 [![Readiness](https://img.shields.io/badge/docs-readiness-blue.svg)](docs/readiness.md)
 
 **A local document database for testing MongoDB apps.**
 Seed once, create isolated databases for tests and coding agents, then remove them when they finish.
 
-[Quickstart](#quickstart) · [Architecture](ARCHITECTURE.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Readiness](docs/readiness.md)
+[Install](#install) · [Quickstart](#quickstart) · [Architecture](ARCHITECTURE.md) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md) · [Readiness](docs/readiness.md)
 
-<p><sub>AGPL-3.0 · v0.1.0-beta.1 · Beta · For disposable local workloads</sub></p>
+<p><sub>AGPL-3.0-only · v1.0.0 · For disposable local workloads</sub></p>
 
 </div>
 
@@ -28,6 +29,30 @@ seed database
 
 mgx is for disposable development data. It implements part of the MongoDB wire protocol and behavior. Check the [readiness guide](docs/readiness.md) for current limits. Use MongoDB or Atlas when you need broad MongoDB compatibility or a managed database.
 
+## Install
+
+Install the latest release binary. Each script downloads the platform archive from GitHub Releases and verifies its published checksum before installing.
+
+Linux and macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nhrbuilds/mgx/main/install.sh | bash
+```
+
+Any platform with Node 18 or newer (Windows included):
+
+```bash
+node install.mjs
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/nhrbuilds/mgx/main/install.ps1 | iex
+```
+
+The npm package `@mgx/cli` runs the same installer as a `postinstall` step. To build from source instead, you need Rust 1.91 or newer.
+
 ## Quickstart
 
 Build with Rust 1.91 or newer:
@@ -36,7 +61,7 @@ Build with Rust 1.91 or newer:
 cargo build --release -p mgx-cli
 ```
 
-Start mgx with a small seeded fixture:
+Or, once installed, use the `mgx` binary directly. Start mgx with a small seeded fixture:
 
 ```bash
 ./target/release/mgx run --port 27017 --no-socket --seed examples/fixtures
@@ -61,7 +86,7 @@ Branch TTL is an idle timeout. Database activity extends the deadline, so set it
 
 The `--seed` option reads BSON and JSON documents from a directory tree. For example, `fixtures/app/users.bson` loads into the `app` database and `users` collection. It imports documents only. It does not restore indexes, validators, or collection settings. Add those to the template before creating branches.
 
-The branch workflow has been tested with `mongosh` 2.8.2. CI is configured to exercise it with `mongosh` 2.14.2. Lifecycle integration tests use the MongoDB Rust driver 2.8.2. These versions describe tested clients. They do not guarantee compatibility with every driver release.
+The branch workflow has been tested with `mongosh` 2.8.2. CI is configured to exercise it with `mongosh` 2.14.2. The integration tests drive the server with the MongoDB Rust driver 3.x. These versions describe tested clients. They do not guarantee compatibility with every driver release.
 
 ## Performance evidence
 
@@ -88,9 +113,9 @@ See the [readiness guide](docs/readiness.md) for details and known gaps.
 
 ## Roadmap
 
-- **0.1.0-beta.2** focuses on clearer project structure, contributor documentation, and checks for install and release artifacts.
-- **0.1.0** targets a stable release for disposable local workloads after supported platform workflows pass.
-- **0.2.x** will follow the needs reported by developers using mgx in tests, CI, and agent workflows.
+- **1.0.0** is the first stable release for disposable local workloads on supported platforms.
+- **1.0.x** carries fixes for confirmed failures in the supported branch workflow without changing behavior.
+- **1.1.x** will follow the needs reported by developers using mgx in tests, CI, and agent workflows.
 
 The [roadmap](docs/roadmap.md) lists maintainer work, contributor tasks, and completion checks for each milestone.
 
@@ -98,7 +123,7 @@ The [roadmap](docs/roadmap.md) lists maintainer work, contributor tasks, and com
 
 Small bug fixes, tests, examples, and documentation updates are welcome. For a larger change, open an issue first so maintainers and contributors can agree on the problem and approach.
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, project layout, checks, and pull request guidance. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing crate boundaries or request flow.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, project layout, checks, and pull request guidance. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing crate boundaries or request flow. This project follows the [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 ## Security
 
@@ -106,7 +131,7 @@ mgx is designed for local disposable data and has no authentication or TLS. Keep
 
 ## License
 
-AGPL-3.0. See [`LICENSE`](LICENSE).
+AGPL-3.0-only. See [`LICENSE`](LICENSE).
 
 MongoDB is a registered trademark of MongoDB Inc. mgx is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
 

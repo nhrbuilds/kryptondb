@@ -6,7 +6,7 @@
 > scope and status, use [readiness](readiness.md), [roadmap](roadmap.md), and
 > [performance notes](perf-campaign.md).
 
-Audited 2026-11-12 against **live mongod 8.3.9** (standalone `127.0.0.1:27099`, replica set `rs0` `127.0.0.1:27098`) and the **MongoDB 9.0 manual** (limits, `$round`, aggregation-memory pages). Every finding below is backed by a side-by-side probe (`/home/nhrdev/mgx-ref/probe44.js` … `probe50.js`, `bench_nf.js`, `scale.js`, `conc_run.sh`) run against both servers, or by a doc pin where a live probe cannot reach. By-design exclusions (auth/TLS/sharding/replication/persistence) are out of scope as before.
+Audited 2026-11-12 against **live mongod 8.3.9** (standalone `127.0.0.1:27099`, replica set `rs0` `127.0.0.1:27098`) and the **MongoDB 9.0 manual** (limits, `$round`, aggregation-memory pages). Every finding below is backed by a side-by-side probe (`<probe-workspace>/probe44.js` … `probe50.js`, `bench_nf.js`, `scale.js`, `conc_run.sh`) run against both servers, or by a doc pin where a live probe cannot reach. By-design exclusions (auth/TLS/sharding/replication/persistence) are out of scope as before.
 
 Companion to `docs/mongodb-parity-research-9.0.md` (functional audit). At the
 time this audit closed, three findings in that report had already been

@@ -19,7 +19,7 @@ echo "=== fmt ==="
 taskset -c "${CPUS}" cargo fmt --all -- --check
 
 echo "=== clippy ==="
-taskset -c "${CPUS}" cargo clippy --all-targets --locked -- -D warnings
+taskset -c "${CPUS}" cargo clippy --workspace --all-targets --locked -- -D warnings
 
 echo "=== test ==="
 RUST_TEST_THREADS=4 taskset -c "${CPUS}" \

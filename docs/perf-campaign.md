@@ -35,7 +35,7 @@ reproducible runner: `scripts/perf-campaign/branch_fanout.py`.
 ## Recovered campaign state (2026-11-24)
 
 The campaign artifacts survived outside the original coding session in
-`/home/nhrdev/mgx-ref`. The latest committed ledger (`win-fid10`) measured
+`<probe-workspace>`. The latest committed ledger (`win-fid10`) measured
 64/64 rows won across 11 runs, with zero result-count mismatches. Its source
 files are retained in `scripts/perf-campaign/`; set `MGX_REF_DIR` to choose
 the result directory. `run-bench.sh` defaults to `perf-results/`, while the
@@ -207,7 +207,7 @@ The campaign moved to the desktop (fresh clone at `8cdd740`; the laptop is
 retired from heavy runs). Reference environment rebuilt here:
 
 - mongod **8.3.9** standalone at `127.0.0.1:27099`,
-  dbpath `/home/nhrdev/mgx-ref/db` (recreated empty).
+  dbpath `<probe-workspace>/db` (recreated empty).
 - mgx release at `127.0.0.1:28017` (`bench_parity` default) and
   `:27019` (micro-benches).
 - Host: i7-7700K (4C/8T), 32GB, `powersave` governor, desktop otherwise in
@@ -224,7 +224,7 @@ the same workloads — engine-level attribution confirms the engine costs
   measured in the same runs, same driver, sequential single client.
 - A "win" is only claimed when it reproduces across runs; single-run
   medians inside `bench_parity` are not sufficient here. The win count is
-  reported beside the median (`/home/nhrdev/mgx-ref/win_count.py`): a row
+  reported beside the median (`<probe-workspace>/win_count.py`): a row
   is won when mgx was strictly faster in at least half of the runs, and
   the median alone hides a row that is lost every time by a hair.
 - The durable mode's probe owns its own ports (mongod 27101, mgx 27102) —
@@ -261,7 +261,7 @@ The campaign's own work is therefore capped:
   measures on, so they never overlap.
 
 The scripts live outside the repo, with the rest of the campaign's
-artifacts: `/home/nhrdev/mgx-ref/restart-servers.sh` (both servers,
+artifacts: `<probe-workspace>/restart-servers.sh` (both servers,
 pinned), `run-bench.sh <tag> [runs]` (the bench, pinned), `run-gates.sh`
 (fmt + clippy + test, capped), `compare.py <tag> [runs]` (median of N).
 
@@ -666,7 +666,7 @@ share of it was:
 > These probes measured record recovery and write behavior in selected restart scenarios. They did not establish correct database-drop, TTL-expiry, or same-name-reuse recovery. The current `--data-dir` WAL is experimental and outside the supported launch contract; see [readiness](readiness.md). Results below describe only the scenarios that were run and are not a production durability guarantee.
 
 The optional WAL was developed by probing mongod's journal behavior
-against the live 8.3.9 binary. The probes live in `/home/nhrdev/mgx-ref/probes/`
+against the live 8.3.9 binary. The probes live in `<probe-workspace>/probes/`
 (`durability_probe.py`, `crash_probe.py`, `crash_variants.py`,
 `batch_journal_probe.py`, `fsync_probe.py`).
 
@@ -854,7 +854,7 @@ that point: the records before it are intact, the ones after it never
 existed.
 
 Measured against the real binary over the wire
-(`/home/nhrdev/mgx-ref/probes/durable_mode_probe.py`):
+(`<probe-workspace>/probes/durable_mode_probe.py`):
 
 | case | result |
 |---|---|
@@ -919,7 +919,7 @@ slipped in between would be lost, and a write cannot slip in while the
 lock is held.
 
 Measured against the real binary over the wire
-(`/home/nhrdev/mgx-ref/probes/checkpoint_probe.py`):
+(`<probe-workspace>/probes/checkpoint_probe.py`):
 
 | case | result |
 |---|---|
@@ -962,7 +962,7 @@ A three-run sample is too small to settle the small scale, where the
 numbers sit on the round-trip floor: the same build measured "sort i:-1"
 at 609 µs, 306 µs and 1.0 ms in three consecutive runs. So the ledger
 was run properly — **11 runs** of the same build on the same servers,
-both sides measured in every run (`/home/nhrdev/mgx-ref/win_count.py`
+both sides measured in every run (`<probe-workspace>/win_count.py`
 counts the wins; `compare.py` takes the median):
 
 ```
@@ -1002,7 +1002,7 @@ process start to the moment the server says it is ready — mongod's
 replayed. Polling the port would measure the poll, not the server.
 
 Median of 8 runs at 500k and 7 runs at 50k
-(`/home/nhrdev/mgx-ref/probes/durable_bench_probe.py`):
+(`<probe-workspace>/probes/durable_bench_probe.py`):
 
 | | mongod (journal on) | mgx (durable) | mgx's row |
 |---|---:|---:|---|
@@ -1273,7 +1273,7 @@ that, the way mongod's `KeyString` spills to its `StringBuffer`.
 The win is the copy-on-write path: `im`'s B-tree clones the key at
 every level it descends (`nodes/btree.rs:593`), so a `Vec<u8>` key pays
 a heap allocation per level — four at 500k documents. The probe
-(`mgx-ref/probes/idkey`, 500k-document map, 20k measured inserts):
+(`<probe-workspace>/probes/idkey`, 500k-document map, 20k measured inserts):
 
 | | build µs/insert | steady µs/insert | lookup µs |
 |---|---:|---:|---:|
@@ -1300,12 +1300,12 @@ anyone ever parsed it. The parse moves behind a pointer
 (`OnceLock<Box<Document>>`): the record is 40 bytes instead of 120, so
 a collection's records take a third of the memory they did and the
 store's copy-on-write nodes copy a third of the bytes at every level
-they descend. The probe (`mgx-ref/probes/storedoc`): the store build
+they descend. The probe (`<probe-workspace>/probes/storedoc`): the store build
 0.459 → 0.202 µs per document; the record walk unchanged (0.046 both).
 
 Measured on the real server, alternating builds: the RSS growth per
 inserted document is 515.6 → 430.0 bytes (median of 3 rounds each side,
-`mgx-ref/probes/record_mem_probe.py` — the documents' own bytes are the
+`<probe-workspace>/probes/record_mem_probe.py` — the documents' own bytes are the
 same, so the difference IS the record overhead); the durable
 recovery's store phase went 499 → 414 ms (median of 3,
 phase-instrumented builds); end to end the recovery moved with it
@@ -1334,7 +1334,7 @@ after the listeners are down, through a new `Engine::flush_log` (the
 The log's timer, its window and its crash contract are unchanged —
 only a CLEAN shutdown now keeps everything the client was told about,
 which is what mongod promises too. Verified 8 of 8 clean SIGTERMs at
-500k (`mgx-ref/probes/clean_shutdown_probe2.py`); pinned by the
+500k (`<probe-workspace>/probes/clean_shutdown_probe2.py`); pinned by the
 `clean_shutdown` server test and the journal-capture flush tests.
 
 ### The win ledger, re-checked after Phase 3 (2026-11-17)

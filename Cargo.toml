@@ -10,13 +10,17 @@ resolver = "2"
 default-members = ["crates/mgx-cli"]
 
 [workspace.package]
-version = "0.1.0-beta.1"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.91"
-license = "AGPL-3.0"
+license = "AGPL-3.0-only"
 homepage = "https://github.com/nhrbuilds/mgx"
 repository = "https://github.com/nhrbuilds/mgx"
-documentation = "https://docs.rs/mgx-core"
+documentation = "https://github.com/nhrbuilds/mgx/blob/main/ARCHITECTURE.md"
+# mgx ships as a binary through GitHub Releases. The library crates are not
+# published to crates.io, so a released crate version is never a supported
+# interface; keep `cargo publish` disabled to prevent an accidental release.
+publish = false
 keywords = ["database", "in-memory", "testing", "ephemeral", "agent"]
 categories = ["database", "command-line-utilities"]
 readme = "README.md"

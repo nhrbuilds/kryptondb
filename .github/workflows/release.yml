@@ -10,39 +10,66 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
+          # `smoke: true` runs the extracted binary (boot, TCP URI, SIGTERM
+          # shutdown) on the matching runner. `linkage: true` asserts the Linux
+          # archive has no ELF interpreter or dynamic library. Targets the
+          # runner cannot execute (ARM64 builds on x64 hosts) are built and
+          # shipped but verified on ARM64 hardware or CI, not here.
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             ext: tar.gz
             asset_os: linux
             asset_arch: x86_64
+            smoke: true
+            linkage: true
           - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
             ext: tar.gz
             asset_os: linux
             asset_arch: aarch64
+            smoke: false
+            linkage: true
+          # macos-13 was retired 2025-12-04. Build Intel natively on
+          # macos-15-intel, not cross-built on an arm64 runner.
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
             ext: tar.gz
             asset_os: darwin
             asset_arch: x86_64
+            smoke: true
+            linkage: false
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-15
             ext: tar.gz
             asset_os: darwin
             asset_arch: aarch64
+            smoke: true
+            linkage: false
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             ext: zip
             asset_os: windows
             asset_arch: x86_64
+            smoke: true
+            linkage: false
+          # Build Windows ARM64 natively on the arm64 runner.
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            ext: zip
+            asset_os: windows
+            asset_arch: aarch64
+            smoke: true
+            linkage: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
       - name: Install cross for static Linux builds
         if: contains(matrix.target, 'unknown-linux-musl')
         run: cargo install cross --locked --version 0.2.5
@@ -55,7 +82,7 @@ jobs:
         if: ${{ !contains(matrix.target, 'unknown-linux-musl') }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p mgx-cli
       - name: Verify Linux binary has no dynamic dependencies
-        if: contains(matrix.target, 'unknown-linux-musl')
+        if: matrix.linkage
         shell: bash
         run: |
           set -euo pipefail
@@ -107,37 +134,40 @@ jobs:
           mkdir -p smoke
           tar -xzf "$ASSET" -C smoke
           test -x smoke/mgx
-          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-musl" ]; then
-            ./smoke/mgx --version
-            ./smoke/mgx run --port 0 --no-socket > smoke/server.log 2>&1 &
-            server_pid=$!
-            cleanup() {
-              kill -TERM "$server_pid" 2>/dev/null || true
-              wait "$server_pid" 2>/dev/null || true
-            }
-            trap cleanup EXIT
-            ready=0
-            for _ in $(seq 1 30); do
-              if grep -q '^ready' smoke/server.log; then
-                ready=1
-                break
-              fi
-              if ! kill -0 "$server_pid" 2>/dev/null; then
-                cat smoke/server.log
-                exit 1
-              fi
-              sleep 1
-            done
-            if [ "$ready" -ne 1 ]; then
+          ./smoke/mgx --version
+        shell: bash
+      - name: Smoke test the tarball
+        if: matrix.ext == 'tar.gz' && matrix.smoke
+        run: |
+          set -euo pipefail
+          ./smoke/mgx run --port 0 --no-socket > smoke/server.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill -TERM "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for _ in $(seq 1 30); do
+            if grep -q '^ready' smoke/server.log; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
               cat smoke/server.log
               exit 1
             fi
-            grep -q 'TCP  mongodb://127.0.0.1:' smoke/server.log
-            kill -TERM "$server_pid"
-            wait "$server_pid"
-            trap - EXIT
-            grep -q 'mgx: shut down' smoke/server.log
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat smoke/server.log
+            exit 1
           fi
+          grep -q 'TCP  mongodb://127.0.0.1:' smoke/server.log
+          kill -TERM "$server_pid"
+          wait "$server_pid"
+          trap - EXIT
+          grep -q 'mgx: shut down' smoke/server.log
         shell: bash
       - name: Verify Windows archive
         if: matrix.ext == 'zip'
@@ -150,7 +180,35 @@ jobs:
           Expand-Archive -Path $asset -DestinationPath smoke
           & .\smoke\mgx.exe --version
         shell: pwsh
-      - uses: softprops/action-gh-release@v2
+      - name: Smoke test the Windows archive
+        if: matrix.ext == 'zip' && matrix.smoke
+        run: |
+          $proc = Start-Process -FilePath ".\smoke\mgx.exe" `
+            -ArgumentList "run","--port","0","--no-socket" `
+            -RedirectStandardOutput "smoke\server.log" -PassThru -NoNewWindow
+          $ready = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 1
+            if ((Test-Path "smoke\server.log") -and (Select-String -Path "smoke\server.log" -Pattern '^ready' -Quiet)) {
+              $ready = $true
+              break
+            }
+            if ($proc.HasExited) { break }
+          }
+          if (-not $ready) {
+            if (Test-Path "smoke\server.log") { Get-Content "smoke\server.log" }
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            throw "mgx did not report ready"
+          }
+          if (-not (Select-String -Path "smoke\server.log" -Pattern 'TCP  mongodb://127.0.0.1:' -Quiet)) {
+            Get-Content "smoke\server.log"
+            Stop-Process -Id $proc.Id -Force
+            throw "mgx did not report a TCP URI"
+          }
+          $proc.CloseMainWindow() | Out-Null
+          if (-not $proc.WaitForExit(10000)) { Stop-Process -Id $proc.Id -Force }
+        shell: pwsh
+      - uses: softprops/action-gh-release@v3.0.4
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |

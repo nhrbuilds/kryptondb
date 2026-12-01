@@ -49,23 +49,26 @@ async fn commit_publishes_all_collections_at_once() {
     let db = h.client.database("tx");
     let a = db.collection::<Document>("a");
     let b = db.collection::<Document>("b");
-    let mut session = h.client.start_session(None).await.unwrap();
+    let mut session = h.client.start_session().await.unwrap();
 
-    session.start_transaction(None).await.unwrap();
-    a.insert_one_with_session(doc! { "_id": 1, "v": 1 }, None, &mut session)
+    session.start_transaction().await.unwrap();
+    a.insert_one(doc! { "_id": 1, "v": 1 })
+        .session(&mut session)
         .await
         .unwrap();
-    b.insert_one_with_session(doc! { "_id": 1, "v": 2 }, None, &mut session)
+    b.insert_one(doc! { "_id": 1, "v": 2 })
+        .session(&mut session)
         .await
         .unwrap();
 
     assert_eq!(
-        a.count_documents(doc! {}, None).await.unwrap(),
+        a.count_documents(doc! {}).await.unwrap(),
         0,
         "uncommitted insert must not be visible outside the transaction"
     );
     assert_eq!(
-        a.count_documents_with_session(doc! {}, None, &mut session)
+        a.count_documents(doc! {})
+            .session(&mut session)
             .await
             .unwrap(),
         1,
@@ -73,8 +76,8 @@ async fn commit_publishes_all_collections_at_once() {
     );
 
     session.commit_transaction().await.unwrap();
-    assert_eq!(a.count_documents(doc! {}, None).await.unwrap(), 1);
-    assert_eq!(b.count_documents(doc! {}, None).await.unwrap(), 1);
+    assert_eq!(a.count_documents(doc! {}).await.unwrap(), 1);
+    assert_eq!(b.count_documents(doc! {}).await.unwrap(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -82,15 +85,16 @@ async fn abort_discards_writes() {
     let h = harness().await;
     let db = h.client.database("tx");
     let c = db.collection::<Document>("c");
-    let mut session = h.client.start_session(None).await.unwrap();
+    let mut session = h.client.start_session().await.unwrap();
 
-    session.start_transaction(None).await.unwrap();
-    c.insert_one_with_session(doc! { "_id": 1 }, None, &mut session)
+    session.start_transaction().await.unwrap();
+    c.insert_one(doc! { "_id": 1 })
+        .session(&mut session)
         .await
         .unwrap();
     session.abort_transaction().await.unwrap();
 
-    assert_eq!(c.count_documents(doc! {}, None).await.unwrap(), 0);
+    assert_eq!(c.count_documents(doc! {}).await.unwrap(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -98,28 +102,20 @@ async fn conflicting_commit_reports_transient_transaction_error() {
     let h = harness().await;
     let db = h.client.database("tx");
     let c = db.collection::<Document>("c");
-    c.insert_one(doc! { "_id": 1, "v": 0 }, None).await.unwrap();
+    c.insert_one(doc! { "_id": 1, "v": 0 }).await.unwrap();
 
-    let mut s1 = h.client.start_session(None).await.unwrap();
-    let mut s2 = h.client.start_session(None).await.unwrap();
-    s1.start_transaction(None).await.unwrap();
-    s2.start_transaction(None).await.unwrap();
-    c.update_one_with_session(
-        doc! { "_id": 1 },
-        doc! { "$set": { "v": 1 } },
-        None,
-        &mut s1,
-    )
-    .await
-    .unwrap();
-    c.update_one_with_session(
-        doc! { "_id": 1 },
-        doc! { "$set": { "v": 2 } },
-        None,
-        &mut s2,
-    )
-    .await
-    .unwrap();
+    let mut s1 = h.client.start_session().await.unwrap();
+    let mut s2 = h.client.start_session().await.unwrap();
+    s1.start_transaction().await.unwrap();
+    s2.start_transaction().await.unwrap();
+    c.update_one(doc! { "_id": 1 }, doc! { "$set": { "v": 1 } })
+        .session(&mut s1)
+        .await
+        .unwrap();
+    c.update_one(doc! { "_id": 1 }, doc! { "$set": { "v": 2 } })
+        .session(&mut s2)
+        .await
+        .unwrap();
 
     s1.commit_transaction().await.unwrap();
     let error = s2.commit_transaction().await.unwrap_err();
@@ -129,7 +125,7 @@ async fn conflicting_commit_reports_transient_transaction_error() {
         error
     );
 
-    let winner = c.find_one(doc! { "_id": 1 }, None).await.unwrap().unwrap();
+    let winner = c.find_one(doc! { "_id": 1 }).await.unwrap().unwrap();
     assert_eq!(
         winner.get_i32("v").unwrap(),
         1,
@@ -144,14 +140,15 @@ async fn committed_writes_do_not_clobber_untouched_collections() {
     let accounts = db.collection::<Document>("accounts");
     let ledger = db.collection::<Document>("ledger");
     accounts
-        .insert_one(doc! { "_id": 1, "balance": 100 }, None)
+        .insert_one(doc! { "_id": 1, "balance": 100 })
         .await
         .unwrap();
 
-    let mut session = h.client.start_session(None).await.unwrap();
-    session.start_transaction(None).await.unwrap();
+    let mut session = h.client.start_session().await.unwrap();
+    session.start_transaction().await.unwrap();
     let inside = accounts
-        .find_one_with_session(doc! { "_id": 1 }, None, &mut session)
+        .find_one(doc! { "_id": 1 })
+        .session(&mut session)
         .await
         .unwrap()
         .unwrap();
@@ -159,27 +156,24 @@ async fn committed_writes_do_not_clobber_untouched_collections() {
 
     // Concurrent write to the collection the transaction only read.
     accounts
-        .update_one(doc! { "_id": 1 }, doc! { "$set": { "balance": 999 } }, None)
+        .update_one(doc! { "_id": 1 }, doc! { "$set": { "balance": 999 } })
         .await
         .unwrap();
 
     ledger
-        .insert_one_with_session(doc! { "_id": 1, "amount": 1 }, None, &mut session)
+        .insert_one(doc! { "_id": 1, "amount": 1 })
+        .session(&mut session)
         .await
         .unwrap();
     session.commit_transaction().await.unwrap();
 
-    let after = accounts
-        .find_one(doc! { "_id": 1 }, None)
-        .await
-        .unwrap()
-        .unwrap();
+    let after = accounts.find_one(doc! { "_id": 1 }).await.unwrap().unwrap();
     assert_eq!(
         after.get_i32("balance").unwrap(),
         999,
         "a concurrent write to an untouched collection must survive"
     );
-    assert_eq!(ledger.count_documents(doc! {}, None).await.unwrap(), 1);
+    assert_eq!(ledger.count_documents(doc! {}).await.unwrap(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -187,26 +181,25 @@ async fn upsert_inside_transaction_reports_upserted_id() {
     let h = harness().await;
     let db = h.client.database("tx");
     let c = db.collection::<Document>("c");
-    let mut session = h.client.start_session(None).await.unwrap();
+    let mut session = h.client.start_session().await.unwrap();
 
-    session.start_transaction(None).await.unwrap();
+    session.start_transaction().await.unwrap();
     let result = c
-        .update_one_with_session(
-            doc! { "_id": 42 },
-            doc! { "$set": { "v": 1 } },
+        .update_one(doc! { "_id": 42 }, doc! { "$set": { "v": 1 } })
+        .with_options(
             mongodb::options::UpdateOptions::builder()
                 .upsert(true)
                 .build(),
-            &mut session,
         )
+        .session(&mut session)
         .await
         .unwrap();
     assert_eq!(result.matched_count, 0);
     assert_eq!(result.modified_count, 0);
     assert_eq!(result.upserted_id, Some(bson::Bson::Int32(42)));
-    assert_eq!(c.count_documents(doc! {}, None).await.unwrap(), 0);
+    assert_eq!(c.count_documents(doc! {}).await.unwrap(), 0);
     session.commit_transaction().await.unwrap();
-    assert_eq!(c.count_documents(doc! {}, None).await.unwrap(), 1);
+    assert_eq!(c.count_documents(doc! {}).await.unwrap(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -214,36 +207,30 @@ async fn deleting_and_replacing_inside_transaction() {
     let h = harness().await;
     let db = h.client.database("tx");
     let c = db.collection::<Document>("c");
-    c.insert_many(
-        vec![doc! { "_id": 1, "v": 1 }, doc! { "_id": 2, "v": 2 }],
-        None,
-    )
-    .await
-    .unwrap();
-    let mut session = h.client.start_session(None).await.unwrap();
-
-    session.start_transaction(None).await.unwrap();
-    c.delete_one_with_session(doc! { "_id": 1 }, None, &mut session)
+    c.insert_many(vec![doc! { "_id": 1, "v": 1 }, doc! { "_id": 2, "v": 2 }])
         .await
         .unwrap();
-    c.update_one_with_session(
-        doc! { "_id": 2 },
-        doc! { "$set": { "v": 20 } },
-        None,
-        &mut session,
-    )
-    .await
-    .unwrap();
+    let mut session = h.client.start_session().await.unwrap();
+
+    session.start_transaction().await.unwrap();
+    c.delete_one(doc! { "_id": 1 })
+        .session(&mut session)
+        .await
+        .unwrap();
+    c.update_one(doc! { "_id": 2 }, doc! { "$set": { "v": 20 } })
+        .session(&mut session)
+        .await
+        .unwrap();
     assert_eq!(
-        c.count_documents(doc! {}, None).await.unwrap(),
+        c.count_documents(doc! {}).await.unwrap(),
         2,
         "delete must not be visible outside the transaction"
     );
     session.commit_transaction().await.unwrap();
 
-    assert_eq!(c.count_documents(doc! {}, None).await.unwrap(), 1);
+    assert_eq!(c.count_documents(doc! {}).await.unwrap(), 1);
     assert_eq!(
-        c.find_one(doc! { "_id": 2 }, None)
+        c.find_one(doc! { "_id": 2 })
             .await
             .unwrap()
             .unwrap()
@@ -258,11 +245,12 @@ async fn committed_transaction_publishes_change_events() {
     let h = harness().await;
     let db = h.client.database("tx");
     let c = db.collection::<Document>("events");
-    let mut stream = c.watch(None, None).await.unwrap();
-    let mut session = h.client.start_session(None).await.unwrap();
+    let mut stream = c.watch().await.unwrap();
+    let mut session = h.client.start_session().await.unwrap();
 
-    session.start_transaction(None).await.unwrap();
-    c.insert_one_with_session(doc! { "_id": 1, "v": 7 }, None, &mut session)
+    session.start_transaction().await.unwrap();
+    c.insert_one(doc! { "_id": 1, "v": 7 })
+        .session(&mut session)
         .await
         .unwrap();
     session.commit_transaction().await.unwrap();
@@ -285,8 +273,8 @@ async fn committed_transaction_publishes_change_events() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn empty_transaction_commits() {
     let h = harness().await;
-    let mut session = h.client.start_session(None).await.unwrap();
-    session.start_transaction(None).await.unwrap();
+    let mut session = h.client.start_session().await.unwrap();
+    session.start_transaction().await.unwrap();
     session.commit_transaction().await.unwrap();
 }
 
@@ -295,9 +283,10 @@ async fn engine_and_wire_share_committed_state() {
     let h = harness().await;
     let db = h.client.database("tx");
     let c = db.collection::<Document>("c");
-    let mut session = h.client.start_session(None).await.unwrap();
-    session.start_transaction(None).await.unwrap();
-    c.insert_one_with_session(doc! { "_id": 1 }, None, &mut session)
+    let mut session = h.client.start_session().await.unwrap();
+    session.start_transaction().await.unwrap();
+    c.insert_one(doc! { "_id": 1 })
+        .session(&mut session)
         .await
         .unwrap();
     assert_eq!(h.engine.count_documents("tx", "c"), None);

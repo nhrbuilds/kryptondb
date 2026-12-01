@@ -98,7 +98,7 @@ type ServerResults = Vec<(String, f64, &'static str)>; // name, value, unit
 type Checks = Vec<(String, u64)>;
 
 async fn drop_db(client: &Client, db: &str) {
-    let _ = client.database(db).drop(None).await;
+    let _ = client.database(db).drop().await;
 }
 
 async fn batch_insert(
@@ -111,7 +111,7 @@ async fn batch_insert(
     while inserted < total {
         let n = batch.min(total - inserted);
         let docs: Vec<Document> = (0..n).map(|k| doc_at((inserted + k) as i64)).collect();
-        coll.insert_many(docs, None).await?;
+        coll.insert_many(docs).await?;
         inserted += n;
     }
     Ok(ms(t0))
@@ -127,7 +127,10 @@ async fn range_find(
         .limit(limit)
         .batch_size(limit as u32)
         .build();
-    let mut cur = coll.find(doc! { "i": { "$gte": lo } }, opts).await?;
+    let mut cur = coll
+        .find(doc! { "i": { "$gte": lo } })
+        .with_options(opts)
+        .await?;
     let mut n = 0;
     while let Some(d) = cur.try_next().await? {
         let _ = d;
@@ -142,7 +145,7 @@ async fn sort_desc(coll: &Collection<Document>) -> mongodb::error::Result<usize>
         .limit(100)
         .batch_size(100)
         .build();
-    let mut cur = coll.find(doc! {}, opts).await?;
+    let mut cur = coll.find(doc! {}).with_options(opts).await?;
     let mut n = 0;
     while let Some(d) = cur.try_next().await? {
         let _ = d;
@@ -159,7 +162,7 @@ async fn sort_topk_unindexed(coll: &Collection<Document>) -> mongodb::error::Res
         .limit(100)
         .batch_size(100)
         .build();
-    let mut cur = coll.find(doc! {}, opts).await?;
+    let mut cur = coll.find(doc! {}).with_options(opts).await?;
     let mut n = 0;
     while let Some(d) = cur.try_next().await? {
         let _ = d;
@@ -174,7 +177,7 @@ async fn sort_all_unindexed(coll: &Collection<Document>) -> mongodb::error::Resu
         .sort(doc! { "s": 1 })
         .batch_size(10_000)
         .build();
-    let mut cur = coll.find(doc! {}, opts).await?;
+    let mut cur = coll.find(doc! {}).with_options(opts).await?;
     let mut n = 0;
     while let Some(d) = cur.try_next().await? {
         let _ = d;
@@ -195,7 +198,10 @@ async fn projected_range(
         .limit(limit)
         .batch_size(limit as u32)
         .build();
-    let mut cur = coll.find(doc! { "i": { "$gte": lo } }, opts).await?;
+    let mut cur = coll
+        .find(doc! { "i": { "$gte": lo } })
+        .with_options(opts)
+        .await?;
     let mut n = 0;
     while let Some(d) = cur.try_next().await? {
         let _ = d;
@@ -226,7 +232,7 @@ async fn run_suite(
     ));
 
     let t = Instant::now();
-    coll.create_index(IndexModel::builder().keys(doc! { "i": 1 }).build(), None)
+    coll.create_index(IndexModel::builder().keys(doc! { "i": 1 }).build())
         .await?;
     out.push(("create index {i:1}".into(), ms(t), "ms"));
 
@@ -236,7 +242,7 @@ async fn run_suite(
     for k in 0..n {
         let i = (k as i64).wrapping_mul(7919) % total;
         let t = Instant::now();
-        let found = coll.find_one(doc! { "i": i }, None).await?;
+        let found = coll.find_one(doc! { "i": i }).await?;
         lat.push(ms(t));
         assert!(found.is_some(), "point lookup {i} returned nothing");
     }
@@ -272,9 +278,7 @@ async fn run_suite(
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
-        let n = coll
-            .count_documents(doc! { "i": { "$gte": half } }, None)
-            .await?;
+        let n = coll.count_documents(doc! { "i": { "$gte": half } }).await?;
         lat.push(ms(t));
         checks.push(("count range".into(), n));
     }
@@ -283,7 +287,7 @@ async fn run_suite(
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
-        let n = coll.distinct("g", doc! {}, None).await?.len();
+        let n = coll.distinct("g", doc! {}).await?.len();
         lat.push(ms(t));
         checks.push(("distinct g".into(), n as u64));
     }
@@ -298,7 +302,7 @@ async fn run_suite(
     for _ in 0..scan_n {
         let t = Instant::now();
         let rows: Vec<Document> = coll
-            .aggregate(group_pipeline.clone(), None)
+            .aggregate(group_pipeline.clone())
             .await?
             .try_collect()
             .await?;
@@ -314,13 +318,10 @@ async fn run_suite(
     for _ in 0..scan_n {
         let t = Instant::now();
         let rows: Vec<Document> = coll
-            .aggregate(
-                vec![
-                    doc! { "$match": { "i": { "$gte": half } } },
-                    doc! { "$count": "n" },
-                ],
-                None,
-            )
+            .aggregate(vec![
+                doc! { "$match": { "i": { "$gte": half } } },
+                doc! { "$count": "n" },
+            ])
             .await?
             .try_collect()
             .await?;
@@ -347,7 +348,7 @@ async fn run_suite(
     for k in 0..n {
         let id = total + k as i64;
         let t = Instant::now();
-        coll.insert_one(doc_at(id), None).await?;
+        coll.insert_one(doc_at(id)).await?;
         lat.push(ms(t));
     }
     out.push(("insert_one (p50)".into(), stats(lat).p50 * 1000.0, "µs"));
@@ -356,7 +357,7 @@ async fn run_suite(
     for k in 0..n {
         let id = total + k as i64;
         let t = Instant::now();
-        coll.update_one(doc! { "_id": id }, doc! { "$inc": { "g": 1 } }, None)
+        coll.update_one(doc! { "_id": id }, doc! { "$inc": { "g": 1 } })
             .await?;
         lat.push(ms(t));
     }
@@ -370,7 +371,7 @@ async fn run_suite(
     for k in 0..n {
         let id = total + k as i64;
         let t = Instant::now();
-        coll.delete_one(doc! { "_id": id }, None).await?;
+        coll.delete_one(doc! { "_id": id }).await?;
         lat.push(ms(t));
     }
     out.push((
@@ -384,11 +385,7 @@ async fn run_suite(
     for _ in 0..3 {
         let t = Instant::now();
         let r = coll
-            .update_many(
-                doc! { "g": { "$lt": 10 } },
-                doc! { "$inc": { "n": 1 } },
-                None,
-            )
+            .update_many(doc! { "g": { "$lt": 10 } }, doc! { "$inc": { "n": 1 } })
             .await?;
         lat.push(ms(t));
         checks.push(("update_many g<10".into(), r.modified_count));
@@ -401,25 +398,24 @@ async fn run_suite(
             .keys(doc! { "g": 1 })
             .options(IndexOptions::builder().name("g_1".to_string()).build())
             .build(),
-        None,
     )
     .await?;
     out.push(("create index {g:1}".into(), ms(t), "ms"));
 
     let t = Instant::now();
-    let r = coll.delete_many(doc! { "g": { "$gte": 90 } }, None).await?;
+    let r = coll.delete_many(doc! { "g": { "$gte": 90 } }).await?;
     out.push(("delete_many 10% of docs".into(), ms(t), "ms"));
     checks.push(("delete_many g>=90".into(), r.deleted_count));
 
     // ---- $lookup ----------------------------------------------------------
     let users = dbh.collection::<Document>("users");
     let orders = dbh.collection::<Document>("orders");
-    let _ = users.drop(None).await;
-    let _ = orders.drop(None).await;
+    let _ = users.drop().await;
+    let _ = orders.drop().await;
     let user_docs: Vec<Document> = (0..scale.users() as i64)
         .map(|u| doc! { "_id": u, "name": format!("user{u}"), "tier": (u % 5) as i32 })
         .collect();
-    users.insert_many(user_docs, None).await?;
+    users.insert_many(user_docs).await?;
     let order_docs: Vec<Document> = (0..scale.orders() as i64)
         .map(|o| {
             doc! {
@@ -433,7 +429,7 @@ async fn run_suite(
     while inserted < order_docs.len() {
         let end = (inserted + 10_000).min(order_docs.len());
         orders
-            .insert_many(order_docs[inserted..end].to_vec(), None)
+            .insert_many(order_docs[inserted..end].to_vec())
             .await?;
         inserted = end;
     }
@@ -445,8 +441,7 @@ async fn run_suite(
                 vec![
                     doc! { "$lookup": { "from": "users", "localField": "uid", "foreignField": "_id", "as": "u" } },
                     doc! { "$count": "n" },
-                ],
-                None,
+                ]
             )
             .await?
             .try_collect()
@@ -517,7 +512,7 @@ async fn run_suite(
         if db.starts_with("mgx_") {
             let r = client
                 .database("admin")
-                .run_command(doc! { "forkDatabase": db, "as": &clone_db }, None)
+                .run_command(doc! { "forkDatabase": db, "as": &clone_db })
                 .await;
             let fork_ms = ms(t);
             match r {
@@ -525,7 +520,7 @@ async fn run_suite(
                     let n = client
                         .database(&clone_db)
                         .collection::<Document>("bench")
-                        .estimated_document_count(None)
+                        .estimated_document_count()
                         .await
                         .unwrap_or(0);
                     out.push(("forkDatabase 500k (O(1) COW)".into(), fork_ms, "ms"));
@@ -536,14 +531,11 @@ async fn run_suite(
         } else {
             let clone = client.database(&clone_db).collection::<Document>("bench");
             let mut cur = coll
-                .aggregate(
-                    vec![doc! { "$out": { "db": &clone_db, "coll": "bench" } }],
-                    None,
-                )
+                .aggregate(vec![doc! { "$out": { "db": &clone_db, "coll": "bench" } }])
                 .await?;
             while cur.try_next().await?.is_some() {}
             out.push(("$out clone 500k (mongod)".into(), ms(t), "ms"));
-            let n = clone.estimated_document_count(None).await.unwrap_or(0);
+            let n = clone.estimated_document_count().await.unwrap_or(0);
             checks.push(("clone docs".into(), n));
         }
         drop_db(client, &clone_db).await;
@@ -551,7 +543,7 @@ async fn run_suite(
 
     // ---- drop -------------------------------------------------------------
     let t = Instant::now();
-    dbh.drop(None).await?;
+    dbh.drop().await?;
     out.push(("dropDatabase".into(), ms(t), "ms"));
 
     Ok((out, checks))
@@ -617,17 +609,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mongo = Client::with_uri_str(&mongo_uri).await?;
     let mgx_info = mgx
         .database("admin")
-        .run_command(doc! { "buildInfo": 1 }, None)
+        .run_command(doc! { "buildInfo": 1 })
         .await?;
     let mongo_info = mongo
         .database("admin")
-        .run_command(doc! { "buildInfo": 1 }, None)
+        .run_command(doc! { "buildInfo": 1 })
         .await?;
     let mgx_version = mgx_info.get_str("version").unwrap_or("?").to_string();
     let mongo_version = mongo_info.get_str("version").unwrap_or("?").to_string();
     let mongo_hello = mongo
         .database("admin")
-        .run_command(doc! { "hello": 1 }, None)
+        .run_command(doc! { "hello": 1 })
         .await?;
     let topology = mongo_hello
         .get_str("setName")

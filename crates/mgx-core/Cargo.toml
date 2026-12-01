@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 description = "In-memory CoW storage engine for mgx"
 license.workspace = true
+publish.workspace = true
 homepage.workspace = true
 repository.workspace = true
 documentation.workspace = true

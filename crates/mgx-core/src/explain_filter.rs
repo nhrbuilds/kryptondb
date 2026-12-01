@@ -6,7 +6,7 @@
 //! children by path and operator, expands `$all`, and so on. The FETCH stage
 //! carries the part the index does not answer; a COLLSCAN carries the whole
 //! predicate. Everything here is probed on mongod 8.3.9 (see
-//! `mgx-ref/probes/fetch_filter*.py`).
+//! `<probe-workspace>/probes/fetch_filter*.py`).
 
 use std::cmp::Ordering;
 

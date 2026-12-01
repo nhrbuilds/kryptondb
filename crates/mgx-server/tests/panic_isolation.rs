@@ -122,12 +122,12 @@ async fn hostile_requests_do_not_kill_the_server() {
 
     for body in hostile_bodies() {
         // An error reply is fine; a dead server is not.
-        let _ = client.database("t").run_command(body, None).await;
+        let _ = client.database("t").run_command(body).await;
     }
 
     let pong = client
         .database("admin")
-        .run_command(doc! { "ping": 1 }, None)
+        .run_command(doc! { "ping": 1 })
         .await
         .expect("server must survive hostile requests");
     assert_eq!(pong.get_f64("ok").unwrap(), 1.0);
@@ -135,7 +135,7 @@ async fn hostile_requests_do_not_kill_the_server() {
     let found = client
         .database("t")
         .collection::<Document>("c")
-        .find_one(doc! { "_id": 1 }, None)
+        .find_one(doc! { "_id": 1 })
         .await
         .expect("query must succeed after hostile requests")
         .expect("document must survive");
@@ -185,7 +185,7 @@ async fn oversized_frame_does_not_kill_the_server() {
     // The server must still be serving.
     let pong = client
         .database("admin")
-        .run_command(doc! { "ping": 1 }, None)
+        .run_command(doc! { "ping": 1 })
         .await
         .expect("server must survive an oversized frame");
     assert_eq!(pong.get_f64("ok").unwrap(), 1.0);

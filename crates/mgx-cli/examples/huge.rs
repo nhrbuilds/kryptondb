@@ -11,7 +11,7 @@ async fn bench_insert(
     total: usize,
 ) -> (Duration, Vec<u128>) {
     let coll = client.database(db_name).collection::<Document>(coll_name);
-    let _ = coll.drop(None).await;
+    let _ = coll.drop().await;
     let batch = 20000usize;
     let mut batch_lats = Vec::new();
     let t0 = Instant::now();
@@ -23,7 +23,7 @@ async fn bench_insert(
             doc! { "i": idx, "payload": format!("p{}", idx), "nested": doc! { "k": idx % 100, "v": "hello-world-0123456789" } }
         }).collect();
         let bt = Instant::now();
-        let _ = coll.insert_many(docs, None).await.expect("insert");
+        let _ = coll.insert_many(docs).await.expect("insert");
         batch_lats.push(bt.elapsed().as_micros());
         inserted += n;
         if inserted.is_multiple_of(100_000) {
@@ -49,7 +49,8 @@ async fn bench_find(client: &mongodb::Client, db_name: &str, coll_name: &str) ->
     opts.batch_size = Some(100);
     let t0 = Instant::now();
     let mut cur = coll
-        .find(doc! { "i": doc! { "$gte": 400000 } }, opts)
+        .find(doc! { "i": doc! { "$gte": 400000 } })
+        .with_options(opts)
         .await
         .expect("find");
     use futures::StreamExt;
@@ -66,7 +67,7 @@ async fn bench_count(client: &mongodb::Client, db_name: &str, coll_name: &str) -
     let coll = client.database(db_name).collection::<Document>(coll_name);
     let t0 = Instant::now();
     let n = coll
-        .count_documents(doc! { "i": doc! { "$gte": 400000 } }, None)
+        .count_documents(doc! { "i": doc! { "$gte": 400000 } })
         .await
         .unwrap_or(0);
     (t0.elapsed(), n as i64)
@@ -83,7 +84,6 @@ async fn bench_update(
         .update_many(
             doc! { "i": doc! { "$gte": 400000 } },
             doc! { "$inc": doc! { "i": 1_i64 } },
-            None,
         )
         .await;
     let m = r.map(|x| x.matched_count as usize).unwrap_or(0);
@@ -128,11 +128,11 @@ async fn main() {
     // Cleanup stray bench DBs from previous runs
     let _ = flash
         .database("bench_flash")
-        .run_command(doc! { "dropDatabase": 1 }, None)
+        .run_command(doc! { "dropDatabase": 1 })
         .await;
     let _ = real
         .database("bench_real")
-        .run_command(doc! { "dropDatabase": 1 }, None)
+        .run_command(doc! { "dropDatabase": 1 })
         .await;
 
     // 1) Bulk insert
@@ -159,18 +159,12 @@ async fn main() {
     let _ = real
         .database("bench_real")
         .collection::<Document>("hot")
-        .create_index(
-            mongodb::IndexModel::builder().keys(doc! { "i": 1 }).build(),
-            None,
-        )
+        .create_index(mongodb::IndexModel::builder().keys(doc! { "i": 1 }).build())
         .await;
     let _ = flash
         .database("bench_flash")
         .collection::<Document>("hot")
-        .create_index(
-            mongodb::IndexModel::builder().keys(doc! { "i": 1 }).build(),
-            None,
-        )
+        .create_index(mongodb::IndexModel::builder().keys(doc! { "i": 1 }).build())
         .await;
     println!("index create done");
 
@@ -203,10 +197,7 @@ async fn main() {
     let t0 = Instant::now();
     let r = flash
         .database("admin")
-        .run_command(
-            doc! { "forkDatabase": "bench_flash", "as": "branch_flash" },
-            None,
-        )
+        .run_command(doc! { "forkDatabase": "bench_flash", "as": "branch_flash" })
         .await;
     println!(
         "flash forkDatabase: {:?} -> {:?}",
@@ -219,18 +210,18 @@ async fn main() {
     // remove branch
     let _ = flash
         .database("branch_flash")
-        .run_command(doc! { "dropDatabase": 1 }, None)
+        .run_command(doc! { "dropDatabase": 1 })
         .await;
     // real: emulate clone via aggregate $out (only way without dump/restore), measure
     let t0 = Instant::now();
     let clone_coll = real
         .database("bench_real")
         .collection::<Document>("hot_clone");
-    let _ = clone_coll.drop(None).await;
+    let _ = clone_coll.drop().await;
     let agg = real
         .database("bench_real")
         .collection::<Document>("hot")
-        .aggregate(vec![doc! { "$out": "hot_clone" }], None)
+        .aggregate(vec![doc! { "$out": "hot_clone" }])
         .await;
     match agg {
         Ok(_) => println!("real $out clone: {:?}", t0.elapsed()),
@@ -239,11 +230,11 @@ async fn main() {
     let cnt_clone = real
         .database("bench_real")
         .collection::<Document>("hot_clone")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .unwrap_or(0);
     println!("real clone count={}", cnt_clone);
-    let _ = clone_coll.drop(None).await;
+    let _ = clone_coll.drop().await;
 
     // 7) Concurrent mixed load: 50 parallel clients 30s
     println!(
@@ -262,7 +253,8 @@ async fn main() {
                 let mut o = mongodb::options::FindOptions::default();
                 o.limit = Some(10);
                 let mut cur = coll
-                    .find(doc! { "i": doc! { "$gte": 490000 } }, o)
+                    .find(doc! { "i": doc! { "$gte": 490000 } })
+                    .with_options(o)
                     .await
                     .unwrap();
                 use futures::StreamExt;

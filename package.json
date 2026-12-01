@@ -1,8 +1,8 @@
 {
   "name": "@mgx/cli",
-  "version": "0.1.0-beta.1",
-  "description": "Disposable in-memory document store for agents (MongoDB wire-protocol compatible)",
-  "license": "AGPL-3.0",
+  "version": "1.0.0",
+  "description": "Local document database for testing MongoDB apps and coding agents (MongoDB wire-protocol compatible)",
+  "license": "AGPL-3.0-only",
   "bin": { "mgx": "./scripts/mgx.js" },
   "scripts": {
     "postinstall": "node install.mjs",
@@ -10,7 +10,7 @@
     "fork": "node scripts/mgx.js fork",
     "drop": "node scripts/mgx.js drop",
     "bench": "cargo run --release -p mgx-cli -- bench",
-    "test": "cargo test --all",
+    "test": "cargo test --workspace",
     "stress": "cargo run -p mgx-cli --example stress",
     "huge": "cargo run -p mgx-cli --example huge"
   },
@@ -18,5 +18,5 @@
   "packageManager": "yarn@1.22.22",
   "repository": "github:nhrbuilds/mgx",
   "keywords": ["document-database", "wire-protocol", "ephemeral", "testing", "agent"],
-  "files": ["install.mjs", "scripts/"]
+  "files": ["install.mjs", "scripts/mgx.js"]
 }

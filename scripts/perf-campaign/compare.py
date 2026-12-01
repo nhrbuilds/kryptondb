@@ -3,7 +3,7 @@
 
 Usage: compare.py <tag> [runs]
 
-Reads /home/nhrdev/mgx-ref/bench-<tag>-run<N>.md and prints the median of
+Reads <probe-workspace>/bench-<tag>-run<N>.md and prints the median of
 each row for both servers, with the mgx/mongod ratio and the verdict.
 
 Every time is normalized to milliseconds; a docs/s row is a rate (higher is

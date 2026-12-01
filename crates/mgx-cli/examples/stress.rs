@@ -60,7 +60,7 @@ async fn main() {
                 |i| doc! { "i": i as i64, "payload": format!("p{}", i), "nested": doc! { "a": i } },
             )
             .collect();
-        match coll.insert_many(docs, None).await {
+        match coll.insert_many(docs).await {
             Ok(_) => check!("seed insert 10k", true),
             Err(e) => {
                 println!("seed err: {}", e);
@@ -77,10 +77,7 @@ async fn main() {
         let t = Instant::now();
         let r = client
             .database("admin")
-            .run_command(
-                doc! { "forkDatabase": "seed_db", "as": format!("fork_idle_{}", i) },
-                None,
-            )
+            .run_command(doc! { "forkDatabase": "seed_db", "as": format!("fork_idle_{}", i) })
             .await;
         lats.push(t.elapsed().as_micros());
         if r.is_err() {
@@ -89,7 +86,7 @@ async fn main() {
         }
         let _ = client
             .database(&format!("fork_idle_{}", i))
-            .run_command(doc! { "dropDatabase": 1 }, None)
+            .run_command(doc! { "dropDatabase": 1 })
             .await;
     }
     lats.sort_unstable();
@@ -116,10 +113,7 @@ async fn main() {
             let t = Instant::now();
             let r = c
                 .database("admin")
-                .run_command(
-                    doc! { "forkDatabase": "seed_db", "as": format!("par_fork_{}", i) },
-                    None,
-                )
+                .run_command(doc! { "forkDatabase": "seed_db", "as": format!("par_fork_{}", i) })
                 .await;
             (r, t.elapsed().as_micros())
         }));
@@ -145,7 +139,7 @@ async fn main() {
     let c0 = client
         .database("par_fork_0")
         .collection::<Document>("items")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .unwrap_or(0);
     check!("fork snapshot count 10k", c0 == 10000);
@@ -163,7 +157,7 @@ async fn main() {
             let docs: Vec<_> = (0..1000)
                 .map(|i| doc! { "i": (10000 + i) as i64, "branch": b as i64 })
                 .collect();
-            coll.insert_many(docs, None).await
+            coll.insert_many(docs).await
         }));
     }
     let mut ok3 = 0;
@@ -177,13 +171,13 @@ async fn main() {
     let c10k = client
         .database("seed_db")
         .collection::<Document>("items")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .unwrap_or(0);
     let c_branch = client
         .database("par_fork_5")
         .collection::<Document>("items")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .unwrap_or(0);
     println!("seed_db={} branch5={}", c10k, c_branch);
@@ -204,7 +198,8 @@ async fn main() {
             opts.sort = Some(doc! { "i": -1 });
             opts.limit = Some(10);
             let mut cur = coll
-                .find(doc! { "i": doc! { "$gte": 10000 } }, opts)
+                .find(doc! { "i": doc! { "$gte": 10000 } })
+                .with_options(opts)
                 .await?;
             let mut cnt = 0;
             use futures::StreamExt;
@@ -233,10 +228,7 @@ async fn main() {
         let tgt = format!("chain_{}", i);
         let r = client
             .database("admin")
-            .run_command(
-                doc! { "forkDatabase": prev.clone(), "as": tgt.clone() },
-                None,
-            )
+            .run_command(doc! { "forkDatabase": prev.clone(), "as": tgt.clone() })
             .await;
         if r.is_err() {
             chain_ok = false;
@@ -246,7 +238,7 @@ async fn main() {
         let _ = client
             .database(&tgt)
             .collection::<Document>("items")
-            .insert_one(doc! { "i": (99999 + i) as i64 }, None)
+            .insert_one(doc! { "i": (99999 + i) as i64 })
             .await;
         prev = tgt;
     }
@@ -254,13 +246,13 @@ async fn main() {
     let chain0 = client
         .database("chain_0")
         .collection::<Document>("items")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .unwrap_or(0);
     let chain19 = client
         .database("chain_19")
         .collection::<Document>("items")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .unwrap_or(0);
     println!("chain0={} chain19={}", chain0, chain19);
@@ -270,9 +262,9 @@ async fn main() {
     println!("\n-- Phase 6: 1MB docs");
     let big: String = "x".repeat(1_000_000);
     let coll = client.database("test").collection::<Document>("big");
-    let r = coll.insert_one(doc! { "s": big.clone() }, None).await;
+    let r = coll.insert_one(doc! { "s": big.clone() }).await;
     check!("1MB insert ok", r.is_ok());
-    let found = coll.find_one(doc! {}, None).await;
+    let found = coll.find_one(doc! {}).await;
     let len_ok = match &found {
         Ok(Some(d)) => d
             .get_str("s")
@@ -285,14 +277,14 @@ async fn main() {
     // Phase 7: Update/delete races (20 parallel $inc)
     println!("\n-- Phase 7: 20 parallel $inc races");
     let coll2 = client.database("test").collection::<Document>("cnt");
-    let _ = coll2.insert_one(doc! { "k": 1, "v": 0_i64 }, None).await;
+    let _ = coll2.insert_one(doc! { "k": 1, "v": 0_i64 }).await;
     let mut joins = Vec::new();
     for _ in 0..20 {
         let c = client.clone();
         joins.push(tokio::spawn(async move {
             c.database("test")
                 .collection::<Document>("cnt")
-                .update_one(doc! { "k": 1 }, doc! { "$inc": doc! { "v": 1_i64 } }, None)
+                .update_one(doc! { "k": 1 }, doc! { "$inc": doc! { "v": 1_i64 } })
                 .await
         }));
     }
@@ -303,7 +295,7 @@ async fn main() {
         }
     }
     let final_v = coll2
-        .find_one(doc! { "k": 1 }, None)
+        .find_one(doc! { "k": 1 })
         .await
         .ok()
         .flatten()
@@ -317,25 +309,25 @@ async fn main() {
     for i in 0..50 {
         let _ = client
             .database(&format!("fork_idle_{}", i))
-            .run_command(doc! { "dropDatabase": 1 }, None)
+            .run_command(doc! { "dropDatabase": 1 })
             .await;
     }
     for i in 0..50 {
         let _ = client
             .database(&format!("par_fork_{}", i))
-            .run_command(doc! { "dropDatabase": 1 }, None)
+            .run_command(doc! { "dropDatabase": 1 })
             .await;
     }
     for i in 0..20 {
         let _ = client
             .database(&format!("chain_{}", i))
-            .run_command(doc! { "dropDatabase": 1 }, None)
+            .run_command(doc! { "dropDatabase": 1 })
             .await;
     }
     let still = client
         .database("seed_db")
         .collection::<Document>("items")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .unwrap_or(0);
     check!("seed survives drop storm", still == 10000);
@@ -355,13 +347,13 @@ async fn main() {
         if flood_ok % 20 == 0 {
             let _ = client
                 .database("admin")
-                .run_command(doc! { "ping": 1 }, None)
+                .run_command(doc! { "ping": 1 })
                 .await;
         }
     }
     let ping_after = client
         .database("admin")
-        .run_command(doc! { "ping": 1 }, None)
+        .run_command(doc! { "ping": 1 })
         .await;
     println!(
         "flood sent {}, ping_after ok={}",
@@ -380,7 +372,7 @@ async fn main() {
     println!("churn 1000 in {:?}", t0.elapsed());
     let ping2 = client
         .database("admin")
-        .run_command(doc! { "ping": 1 }, None)
+        .run_command(doc! { "ping": 1 })
         .await;
     check!("alive after churn", ping2.is_ok());
 

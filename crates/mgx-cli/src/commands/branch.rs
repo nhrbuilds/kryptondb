@@ -7,8 +7,9 @@ use super::client_from_uri;
 use crate::cli::BranchArgs;
 use crate::uri::{parse_ttl, uri_with_database};
 
-/// PGX parity: `pgx branch <template> <name>`, fork + TTL + print URL as last line so
-/// `DATABASE_URL="$(mgx branch myapp agent-1 | tail -1)"` works like PGX.
+/// `mgx branch <template> <name>` forks the template, sets a TTL, and prints
+/// the branch URL as the last line, so
+/// `DATABASE_URL="$(mgx branch myapp agent-1 | tail -1)"` captures it.
 pub(super) async fn create(args: BranchArgs) {
     if let Err(e) = validate_db_name(&args.template) {
         eprintln!("branch failed: invalid template database name: {e}");
@@ -42,7 +43,7 @@ pub(super) async fn create(args: BranchArgs) {
     let client = client_from_uri(&args.uri, "branch").await;
     let mut cmd = doc! { "forkDatabase": &args.template, "as": &args.name };
     cmd.insert("ttlMillis", ttl.as_millis() as i64);
-    let res = client.database("admin").run_command(cmd, None).await;
+    let res = client.database("admin").run_command(cmd).await;
     match res {
         Ok(_) => {
             if args.json {
@@ -54,7 +55,7 @@ pub(super) async fn create(args: BranchArgs) {
                 });
                 println!("{}", serde_json::to_string(&result).unwrap_or_default());
             } else {
-                // Last line is the URL (machine-readable, PGX convention).
+                // Last line is the URL, so callers can capture it with `tail -1`.
                 println!("{}", uri);
             }
         }

@@ -139,7 +139,7 @@ async fn hostile_depth_does_not_crash_the_server_inner() {
     // …and so must the whole server.
     let pong = client
         .database("admin")
-        .run_command(doc! { "ping": 1 }, None)
+        .run_command(doc! { "ping": 1 })
         .await
         .expect("server survives the hostile depth");
     assert_eq!(pong.get_f64("ok").unwrap(), 1.0);
@@ -222,7 +222,7 @@ async fn legal_depth_flows_through_the_scan_inner() {
     let n = client
         .database("t")
         .collection::<Document>("c")
-        .count_documents(None, None)
+        .count_documents(doc! {})
         .await
         .expect("count");
     assert_eq!(n, 1);

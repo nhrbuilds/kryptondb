@@ -1,0 +1,53 @@
+# cargo-deny configuration. Run with `cargo deny check` (see .github/workflows/ci.yml).
+#
+# mgx is licensed AGPL-3.0-only. Every dependency must be compatible with that.
+# The allow-list below is the set actually present in Cargo.lock, all of which
+# are permissive and AGPL-compatible.
+
+[advisories]
+# The mongodb 3.x driver links the patched rustls 0.23 line, so the rustls 0.21
+# advisories that affected the 2.8 driver are gone. What remains are unmaintained
+# warnings with no fixed upgrade; every one is either unused on the affected
+# path or accepted for the disposable-dev-database scope. See docs/readiness.md.
+ignore = [
+    "RUSTSEC-2023-0126", # im OrdSet aliasing (mgx uses OrdMap/HashMap only)
+    "RUSTSEC-2024-0388", # derivative unmaintained
+    "RUSTSEC-2026-0247", # bitmaps unmaintained
+    "RUSTSEC-2026-0248", # im unmaintained
+    "RUSTSEC-2026-0251", # sized-chunks unmaintained (via im)
+    "RUSTSEC-2026-0255", # sized-chunks unsound (via im)
+    "RUSTSEC-2026-0543", # chrono unmaintained
+    "RUSTSEC-2026-0555", # chrono-tz unmaintained
+]
+
+[licenses]
+# The SPDX id mgx declares. The deprecated `AGPL-3.0` shorthand is accepted too
+# so an older checkout still passes.
+allow = [
+    "AGPL-3.0",
+    "AGPL-3.0-only",
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "bzip2-1.0.6",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

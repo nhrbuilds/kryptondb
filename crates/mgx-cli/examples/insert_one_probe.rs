@@ -13,7 +13,7 @@ async fn main() {
         .unwrap_or_else(|| "mongodb://127.0.0.1:27019".into());
     let client = Client::with_uri_str(&url).await.expect("connect");
     let db = client.database("one");
-    db.drop(None).await.ok();
+    db.drop().await.ok();
     let coll = db.collection::<Document>("c");
 
     // Seed 200k documents so the collection is realistically sized.
@@ -38,7 +38,7 @@ async fn main() {
                 d
             })
             .collect();
-        coll.insert_many(docs, None).await.expect("seed");
+        coll.insert_many(docs).await.expect("seed");
     }
 
     // One document at a time.
@@ -46,7 +46,7 @@ async fn main() {
     for i in 0..200i64 {
         let d = doc! { "_id": 1_000_000 + i, "i": i, "s": "x" };
         let t = Instant::now();
-        coll.insert_one(d, None).await.expect("insert");
+        coll.insert_one(d).await.expect("insert");
         lat.push(t.elapsed().as_nanos() as f64 / 1000.0);
     }
     lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -61,7 +61,7 @@ async fn main() {
         let t = Instant::now();
         client
             .database("admin")
-            .run_command(doc! { "ping": 1 }, None)
+            .run_command(doc! { "ping": 1 })
             .await
             .expect("ping");
         lat.push(t.elapsed().as_nanos() as f64 / 1000.0);

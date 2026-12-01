@@ -1,6 +1,6 @@
-//! PGX parity: mint on connect, per-branch memory ceilings, pinning, and
-//! activity-extended TTL, the behaviours that make mgx usable the way
-//! pgx.dev's disposable Postgres is.
+//! Branch lifecycle: mint on connect, per-branch memory ceilings, pinning, and
+//! activity-extended TTL — the behaviors that make a branch usable for a
+//! disposable test, CI, or agent session.
 
 use bson::{doc, Bson, Document};
 use mgx_core::Engine;
@@ -171,7 +171,7 @@ fn a_minted_branch_enforces_its_own_memory_ceiling() {
         )
         .unwrap();
     // Exceeding the branch ceiling fails while the engine stays healthy and
-    // the template is unaffected, pgx's SQLSTATE 53200 behaviour.
+    // the template is unaffected.
     let err = engine
         .insert_documents(
             "app__small",

@@ -95,7 +95,7 @@ fn validator_rejects_insert_and_update() {
 
     // Missing required field → code 121, and mongod's errInfo: the
     // failing document's `_id` and the report naming the operators that
-    // failed (probed 8.3.9, mgx-ref/probes/validation_errinfo_*.py).
+    // failed (probed 8.3.9, <probe-workspace>/probes/validation_errinfo_*.py).
     // The name is the wrong type AND age is missing, so both report
     // arms appear.
     let reply = insert_one(&router, doc! { "_id": 9_i32, "name": 5_i32 });

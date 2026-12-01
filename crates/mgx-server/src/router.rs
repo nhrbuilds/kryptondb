@@ -15,8 +15,8 @@ use crate::commands::meta;
 use crate::cursors::{CursorStore, DEFAULT_CURSOR_TTL_SECS, DEFAULT_MAX_CURSORS};
 use crate::session::{new_session_id, session_id, session_id_from_value, wants_snapshot};
 
-/// A minted branch lives this long after its last activity (pgx: 2h default
-/// agent-branch lifetime); every command through the engine extends it.
+/// A minted branch lives this long after its last activity (2h default
+/// branch lifetime); every command through the engine extends it.
 const MINT_TTL: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// mongod's `logicalSessionTimeoutMinutes` (advertised in `hello`, probed
@@ -309,7 +309,7 @@ impl Router {
         byte_lane: bool,
         raw_out: &mut Option<Vec<u8>>,
     ) -> Result<Document, Document> {
-        // Mint on connect (pgx parity): the first command aimed at
+        // Mint on connect: the first command aimed at
         // `<template>__<token>` forks that database from the existing
         // `<template>` at O(1) cost. Reconnecting is idempotent.
         if let Some(Bson::String(db)) = body.get("$db") {

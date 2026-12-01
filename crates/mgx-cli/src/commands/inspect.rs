@@ -6,17 +6,17 @@ use super::client_from_uri;
 use crate::cli::{LsArgs, UrlArgs};
 use crate::uri::uri_with_database;
 
-/// PGX parity: `pgx ls`, list databases with TTL and size. `--json` for agents.
+/// List databases with their TTL and size. `--json` for agents and CI.
 pub(super) async fn list_databases(args: LsArgs) {
     let client = client_from_uri(&args.uri, "ls").await;
     let res = client
         .database("admin")
-        .run_command(doc! { "listDatabases": 1 }, None)
+        .run_command(doc! { "listDatabases": 1 })
         .await;
     if args.status {
         let st = client
             .database("admin")
-            .run_command(doc! { "runtimeStatus": 1 }, None)
+            .run_command(doc! { "runtimeStatus": 1 })
             .await;
         match st {
             Ok(docv) => {
@@ -48,7 +48,7 @@ pub(super) async fn list_databases(args: LsArgs) {
                 // Human table: name, collections estimate from listForks, TTL if present.
                 let forks = client
                     .database("admin")
-                    .run_command(doc! { "listForks": 1 }, None)
+                    .run_command(doc! { "listForks": 1 })
                     .await
                     .unwrap_or(doc! { "forks": Bson::Array(vec![]) });
                 println!(
@@ -85,7 +85,7 @@ pub(super) async fn list_databases(args: LsArgs) {
     }
 }
 
-/// PGX parity: `pgx url <db>`, print connection URL as single line.
+/// Print the connection URL for a database as a single line.
 pub(super) async fn print_url(args: UrlArgs) {
     match uri_with_database(&args.uri, &args.db_name) {
         Ok(uri) => println!("{uri}"),

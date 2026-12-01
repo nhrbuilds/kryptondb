@@ -33,13 +33,13 @@ async fn e2e_official_driver() {
         .map(|i| doc! { "i": i, "name": format!("u{}", i) })
         .collect();
     db.collection::<bson::Document>("users")
-        .insert_many(docs, None)
+        .insert_many(docs)
         .await
         .expect("insert_many");
 
     let found = db
         .collection::<bson::Document>("users")
-        .find_one(doc! { "i": 2 }, None)
+        .find_one(doc! { "i": 2 })
         .await
         .expect("find_one")
         .expect("found");
@@ -47,7 +47,7 @@ async fn e2e_official_driver() {
 
     // forkDatabase via run_command must succeed
     let res = db
-        .run_command(doc! { "forkDatabase": "test", "as": "agent_run_42" }, None)
+        .run_command(doc! { "forkDatabase": "test", "as": "agent_run_42" })
         .await
         .expect("fork");
     assert_eq!(res.get_f64("ok").unwrap(), 1.0);
@@ -57,22 +57,19 @@ async fn e2e_official_driver() {
     let branch_db = client.database("agent_run_42");
     let c = branch_db
         .collection::<bson::Document>("users")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .expect("count");
     assert_eq!(c, 5);
 
     // findAndModify round-trip through the driver.
     let fam = db
-        .run_command(
-            doc! {
-                "findAndModify": "users",
-                "query": { "i": 3 },
-                "update": { "$set": { "name": "updated" }, "$inc": { "i": 0 } },
-                "new": true,
-            },
-            None,
-        )
+        .run_command(doc! {
+            "findAndModify": "users",
+            "query": { "i": 3 },
+            "update": { "$set": { "name": "updated" }, "$inc": { "i": 0 } },
+            "new": true,
+        })
         .await
         .expect("findAndModify");
     assert_eq!(fam.get_f64("ok").unwrap(), 1.0);
@@ -92,12 +89,9 @@ async fn e2e_official_driver() {
     // exercises the server-wide cursor store across pooled connections.
     let bulk: Vec<_> = (0..250).map(|i| doc! { "bulk": i }).collect();
     let bulk_coll = db.collection::<bson::Document>("bulk");
-    bulk_coll
-        .insert_many(bulk, None)
-        .await
-        .expect("bulk insert");
+    bulk_coll.insert_many(bulk).await.expect("bulk insert");
     let all: Vec<_> = bulk_coll
-        .find(doc! {}, None)
+        .find(doc! {})
         .await
         .expect("bulk find")
         .collect()
@@ -107,11 +101,11 @@ async fn e2e_official_driver() {
     // Change stream: events after the cursor opens arrive over getMore.
     let mut stream = db
         .collection::<bson::Document>("users")
-        .watch(None, None)
+        .watch()
         .await
         .expect("watch");
     db.collection::<bson::Document>("users")
-        .insert_one(doc! { "i": 99, "name": "watched" }, None)
+        .insert_one(doc! { "i": 99, "name": "watched" })
         .await
         .expect("insert watched");
     let event = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())

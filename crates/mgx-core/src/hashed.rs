@@ -12,7 +12,7 @@
 //! `5`, `5.0`, `NumberLong(5)` and `NumberDecimal("5")` share one hash bucket.
 //!
 //! Every pinned value below was produced by a live mongod 8.3.9 via
-//! `explain` index bounds on a hashed index (probe12/12b/12c, /home/nhrdev/mgx-ref).
+//! `explain` index bounds on a hashed index (probe12/12b/12c, `<probe-workspace>`).
 
 use bson::Bson;
 use md5::{Digest, Md5};
@@ -279,7 +279,7 @@ mod tests {
     }
 
     /// Every expected value came from a live mongod 8.3.9's hashed-index
-    /// explain bounds (probe12/12b/12c, /home/nhrdev/mgx-ref).
+    /// explain bounds (probe12/12b/12c, `<probe-workspace>`).
     #[test]
     fn pinned_mongod_hash_vectors() {
         assert_eq!(h(Bson::Int32(5)), 4_470_791_281_878_691_347);

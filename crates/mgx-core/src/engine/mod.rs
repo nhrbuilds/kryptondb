@@ -278,7 +278,7 @@ pub struct Engine {
     pub(crate) databases: RwLock<HashMap<String, Arc<RwLock<DatabaseState>>>>,
     ttl: RwLock<HashMap<String, std::time::Instant>>,
     // The TTL duration each database was given, so activity can re-extend
-    // its deadline (pgx parity: a live branch stays alive).
+    // its deadline (a live branch stays alive).
     ttl_durations: RwLock<HashMap<String, std::time::Duration>>,
     // Pinned databases are never TTL-dropped.
     pins: RwLock<HashSet<String>>,
@@ -289,7 +289,7 @@ pub struct Engine {
     // `estimated_bytes` walks document BSON sizes (conservative). 0 = unlimited.
     mem_limit_db: usize,
     mem_limit_runtime: usize,
-    // Hard RSS backstop (PGX cgroup parity): real process RSS ceiling in bytes.
+    // Hard RSS backstop: real process RSS ceiling in bytes.
     // We read VmRSS from /proc/self/status on Linux; elsewhere falls back to 0
     // (disabled) so non-Linux builds are a no-op rather than a wrong guard.
     rss_limit: usize,
@@ -732,8 +732,8 @@ impl Engine {
         let handle = g.get(name).cloned();
         drop(g);
         if handle.is_some() {
-            // Activity extends a database's TTL (pgx parity): any work through
-            // the engine keeps a live branch alive.
+            // Activity extends a database's TTL: any work through the engine
+            // keeps a live branch alive.
             self.touch_ttl(name);
         }
         handle

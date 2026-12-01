@@ -29,14 +29,12 @@ async fn main() {
     let url = std::env::var("MGX_URL").unwrap_or_else(|_| "mongodb://127.0.0.1:27019".into());
     let client = Client::with_uri_str(&url).await.expect("connect");
     let db = client.database("wb");
-    db.drop(None).await.ok();
+    db.drop().await.ok();
     let coll = db.collection::<Document>("c");
 
     let t0 = Instant::now();
     for chunk in 0..(N / BATCH) {
-        coll.insert_many(bench_docs(chunk), None)
-            .await
-            .expect("insert");
+        coll.insert_many(bench_docs(chunk)).await.expect("insert");
     }
     let seed = t0.elapsed().as_secs_f64();
     println!(
@@ -49,9 +47,7 @@ async fn main() {
         let t1 = Instant::now();
         for k in 0..25u32 {
             let kk = base + round as usize * 25 + k as usize;
-            coll.insert_many(bench_docs(kk), None)
-                .await
-                .expect("insert");
+            coll.insert_many(bench_docs(kk)).await.expect("insert");
         }
         let per = t1.elapsed().as_nanos() as f64 / (25 * BATCH) as f64 / 1e3;
         println!("steady-state: {:>8.3} us/doc", per);

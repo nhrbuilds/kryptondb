@@ -60,4 +60,4 @@ The default mode keeps state in memory. The optional storage crate records chang
 - `examples/branch-fanout.sh` shows isolated worker branches and cleanup.
 - `scripts/perf-campaign/` contains comparison workloads and recorded results.
 
-Run `cargo test --all --locked` for the workspace suite. See [contributing](CONTRIBUTING.md) for the checks used before review.
+Run `cargo test --workspace --locked` for the workspace suite. See [contributing](CONTRIBUTING.md) for the checks used before review.

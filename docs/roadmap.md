@@ -18,50 +18,50 @@ The WAL is outside the supported disposable workflow. Drops and TTL expiry are n
 
 ## Version plan
 
-### 0.1.0-beta.2: clearer project and verified beta installs
+### 1.0.0: stable release for local disposable workloads
 
 Maintainer work:
 
-- Keep crate boundaries clear and move command or server code into focused modules as it grows.
+- Close issues that affect supported branch workflows.
+- Publish tested platform support, driver versions, and known behavior limits.
+- Keep the default in-memory mode as the documented product path.
 - Keep the README, architecture guide, contributor guide, readiness notes, and examples in sync with the code.
 - Verify install scripts, checksums, static Linux binaries, startup, driver connection, branch creation, cleanup, and graceful shutdown on each supported runner.
 - Correct documentation or release claims when a platform check exposes a gap.
 
 Contributor work:
 
+- Add regression tests for confirmed failures in supported driver workflows.
 - Improve tests for branch creation, URI output, isolation, TTL, cleanup, and startup errors.
 - Add small driver examples and seed examples that use supported behavior.
 - Report installer and platform failures with the command, OS version, and error output.
 
 Completion checks:
 
+- Every advertised install path and platform has passed the artifact checks.
+- Branch isolation, expiry, cleanup, startup failure, and graceful shutdown checks pass.
 - CI passes on Linux, macOS, and Windows, including the Rust 1.91 check.
-- The documented install path works on each advertised platform.
 - A driver can connect to a branch, write isolated data, and remove it.
 - Release archives start and report the expected version. Static Linux archives have no dynamic library dependencies.
+- Documentation explains the supported MongoDB behavior and the operating limits.
 
-### 0.1.0: stable release for local disposable workloads
+### 1.0.x: fixes for the supported workflow
 
 Maintainer work:
 
-- Close beta issues that affect supported branch workflows.
-- Publish tested platform support, driver versions, and known behavior limits.
-- Keep the default in-memory mode as the documented product path.
+- Fix confirmed failures in supported branch workflows without changing documented behavior.
+- Keep install and release artifact checks green on every advertised platform.
 
 Contributor work:
 
-- Add regression tests for confirmed failures in supported driver workflows.
-- Improve examples for test runners and CI systems.
-- Test release candidates on platforms not covered by maintainer machines.
+- Add a regression test with each fix.
+- Report failures with the command, platform, and error output.
 
 Completion checks:
 
-- Every advertised install path and platform has passed the beta artifact checks.
-- Branch isolation, expiry, cleanup, startup failure, and graceful shutdown checks pass.
-- Documentation explains the supported MongoDB behavior and the operating limits.
-- No open beta issue blocks the intended local disposable workflow.
+- Each change has a regression test and no documented limit regresses.
 
-### 0.2.x: respond to real workflows
+### 1.1.x: respond to real workflows
 
 Maintainer work:
 

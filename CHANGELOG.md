@@ -2,6 +2,32 @@
 
 All notable changes to mgx are documented here.
 
+## [1.0.0] - 2026-11-30
+
+First stable release of mgx for disposable local test, CI, and agent workflows. It
+implements part of the MongoDB wire protocol and behavior for supported commands;
+compatibility is limited to implemented behavior. See the
+[readiness guide](docs/readiness.md) for scope and known limits.
+
+This release consolidates the beta work into a versioned stable line and adds:
+
+### Added
+- Verified install path across platforms: `install.sh`, `install.mjs`, and
+  `install.ps1` download release assets and verify their `.sha256` sidecars
+  before installing.
+- `CODE_OF_CONDUCT.md`, issue and pull request templates, and `CODEOWNERS` for
+  public contribution workflows.
+
+### Changed
+- Version is `1.0.0` across the workspace, crate path dependencies, the npm
+  package, and the README. The prior `0.1.0-beta.1` docs, roadmap, and support
+  table now describe the `1.0.0` line.
+- The CLI and the driver-backed integration tests use the official `mongodb`
+  3.x driver. Its patched `rustls` 0.23 dependency clears the TLS advisories the
+  2.8 driver carried; `cargo audit` reports no vulnerabilities.
+- The license is declared with the SPDX id `AGPL-3.0-only` in the workspace and
+  npm manifests.
+
 ## [0.1.0-beta.1] - 2026-11-27
 
 First public beta of mgx for disposable local test, CI, and agent workflows. It is an early release: compatibility is limited to implemented behavior, and the documented launch gates remain open.

@@ -1,16 +1,28 @@
-//! GridFS through the OFFICIAL Rust driver (2.8.2) over TCP. Every expected
+//! GridFS through the OFFICIAL Rust driver (3.x) over TCP. Every expected
 //! shape here was produced by running the same operations against a live
 //! mongod 8.3.9 (probe 17): the driver owns the whole protocol, it creates
 //! `fs.files`/`fs.chunks` itself, lazily, at first upload, with non-unique
 //! indexes, so the server must just be mongod-shaped for plain collections.
 
 use bson::{doc, Bson};
-use futures::io::Cursor;
 use futures::{AsyncReadExt, AsyncWriteExt, TryStreamExt};
 use mongodb::gridfs::GridFsBucket;
 use mongodb::options::ClientOptions;
 use std::sync::Arc;
 use std::time::Duration;
+
+/// Upload `data` as `filename` and return the file's `_id`. The 3.x driver
+/// dropped `upload_from_futures_0_3_reader`; the stream API is the replacement.
+async fn upload_bytes(bucket: &GridFsBucket, filename: &str, data: Vec<u8>) -> bson::oid::ObjectId {
+    let mut us = bucket
+        .open_upload_stream(filename)
+        .await
+        .expect("open upload stream");
+    us.write_all(&data).await.expect("write");
+    let id = us.id().clone();
+    us.close().await.expect("close upload stream");
+    id.as_object_id().expect("upload id is an ObjectId")
+}
 
 async fn spawn_server() -> (Arc<mgx_core::Engine>, String) {
     let engine = Arc::new(mgx_core::Engine::new());
@@ -32,7 +44,7 @@ async fn connect(uri: &str) -> mongodb::Database {
     let client = mongodb::Client::with_options(opts).expect("client");
     let db = client.database("gfs");
     for c in ["fs.files", "fs.chunks", "custom.files", "custom.chunks"] {
-        let _ = db.collection::<bson::Document>(c).drop(None).await;
+        let _ = db.collection::<bson::Document>(c).drop().await;
     }
     db
 }
@@ -47,7 +59,7 @@ async fn index_names(db: &mongodb::Database, coll: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let cursor = db
         .collection::<bson::Document>(coll)
-        .list_indexes(None)
+        .list_indexes()
         .await
         .unwrap_or_else(|e| panic!("list_indexes {coll}: {e}"));
     let models: Vec<mongodb::IndexModel> = cursor
@@ -70,33 +82,30 @@ async fn fresh_bucket_list_indexes_is_namespace_not_found() {
     let db = connect(&uri).await;
     let err = db
         .collection::<bson::Document>("fs.files")
-        .list_indexes(None)
+        .list_indexes()
         .await
         .expect_err("missing ns must error");
     assert!(format!("{:?}", err.kind).contains("code: 26"), "{err}");
     // Creating fs.files alone leaves fs.chunks nonexistent, like mongod.
     db.collection::<bson::Document>("fs.files")
-        .insert_one(doc! { "_id": 1 }, None)
+        .insert_one(doc! { "_id": 1 })
         .await
         .expect("insert materializes fs.files");
     let names = db
         .collection::<bson::Document>("fs.chunks")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .expect("count on missing ns is 0, not an error");
     assert_eq!(names, 0);
     assert_eq!(index_names(&db, "fs.files").await, vec!["_id_"]);
     // A view rejects listIndexes with 166.
-    db.create_collection("vfle", None).await.expect("create");
-    db.run_command(
-        doc! { "create": "vfile", "viewOn": "vfle", "pipeline": [] },
-        None,
-    )
-    .await
-    .expect("create view");
+    db.create_collection("vfle").await.expect("create");
+    db.run_command(doc! { "create": "vfile", "viewOn": "vfle", "pipeline": [] })
+        .await
+        .expect("create view");
     let err = db
         .collection::<bson::Document>("vfile")
-        .list_indexes(None)
+        .list_indexes()
         .await
         .expect_err("view must error");
     assert!(format!("{:?}", err.kind).contains("code: 166"), "{err}");
@@ -115,10 +124,7 @@ async fn upload_creates_probed_indexes_and_doc_shapes() {
     for (i, b) in data.iter_mut().enumerate() {
         *b = (i % 251) as u8;
     }
-    let id: bson::oid::ObjectId = bucket
-        .upload_from_futures_0_3_reader("hello.txt", Cursor::new(data.clone()), None)
-        .await
-        .expect("upload");
+    let id = upload_bytes(&bucket, "hello.txt", data.clone()).await;
     assert_eq!(
         index_names(&db, "fs.files").await,
         vec!["_id_", "filename_1_uploadDate_1"]
@@ -130,7 +136,7 @@ async fn upload_creates_probed_indexes_and_doc_shapes() {
 
     let fdoc = db
         .collection::<bson::Document>("fs.files")
-        .find_one(doc! { "_id": id }, None)
+        .find_one(doc! { "_id": id })
         .await
         .expect("find file")
         .expect("file doc");
@@ -142,7 +148,7 @@ async fn upload_creates_probed_indexes_and_doc_shapes() {
 
     let mut cdocs: Vec<bson::Document> = db
         .collection::<bson::Document>("fs.chunks")
-        .find(doc! { "files_id": id }, None)
+        .find(doc! { "files_id": id })
         .await
         .expect("find chunks")
         .try_collect()
@@ -180,24 +186,15 @@ async fn revisions_ride_sort_and_skip() {
     let (_eng, uri) = spawn_server().await;
     let db = connect(&uri).await;
     let bucket = db.gridfs_bucket(None);
-    bucket
-        .upload_from_futures_0_3_reader("r.txt", Cursor::new(b"first".to_vec()), None)
-        .await
-        .expect("u1");
+    upload_bytes(&bucket, "r.txt", b"first".to_vec()).await;
     tokio::time::sleep(Duration::from_millis(20)).await; // distinct uploadDate
-    bucket
-        .upload_from_futures_0_3_reader("r.txt", Cursor::new(b"second".to_vec()), None)
-        .await
-        .expect("u2");
+    upload_bytes(&bucket, "r.txt", b"second".to_vec()).await;
     tokio::time::sleep(Duration::from_millis(20)).await;
-    bucket
-        .upload_from_futures_0_3_reader("r.txt", Cursor::new(b"third".to_vec()), None)
-        .await
-        .expect("u3");
+    upload_bytes(&bucket, "r.txt", b"third".to_vec()).await;
     // Latest (rev -1 default).
     let latest = slurp(
         bucket
-            .open_download_stream_by_name("r.txt", None)
+            .open_download_stream_by_name("r.txt")
             .await
             .expect("by name"),
     )
@@ -206,8 +203,8 @@ async fn revisions_ride_sort_and_skip() {
     // The finds the driver issues for each revision: sort + skip.
     async fn at(db: &mongodb::Database, sort: i32, skip: u64) -> i64 {
         db.collection::<bson::Document>("fs.files")
-            .find_one(
-                doc! { "filename": "r.txt" },
+            .find_one(doc! { "filename": "r.txt" })
+            .with_options(
                 mongodb::options::FindOneOptions::builder()
                     .sort(doc! { "uploadDate": sort })
                     .skip(skip)
@@ -229,8 +226,8 @@ async fn revisions_ride_sort_and_skip() {
     // in the driver; the SERVER side is the same sort+skip find returning nothing.
     let none = db
         .collection::<bson::Document>("fs.files")
-        .find_one(
-            doc! { "filename": "r.txt" },
+        .find_one(doc! { "filename": "r.txt" })
+        .with_options(
             mongodb::options::FindOneOptions::builder()
                 .sort(doc! { "uploadDate": -1 })
                 .skip(3)
@@ -248,7 +245,7 @@ async fn missing_file_downloads_error() {
     let (_eng, uri) = spawn_server().await;
     let db = connect(&uri).await;
     let bucket = db.gridfs_bucket(None);
-    let err = match bucket.open_download_stream_by_name("nope.txt", None).await {
+    let err = match bucket.open_download_stream_by_name("nope.txt").await {
         Err(e) => e,
         Ok(_) => panic!("missing name must error"),
     };
@@ -268,45 +265,43 @@ async fn upload_stream_abort_and_empty_file() {
     let db = connect(&uri).await;
     let bucket = db.gridfs_bucket(None);
 
-    let mut us = bucket.open_upload_stream("streamed.bin", None);
+    let mut us = bucket
+        .open_upload_stream("streamed.bin")
+        .await
+        .expect("open upload");
     us.write_all(b"stream-payload-abc").await.expect("write");
-    futures::AsyncWriteExt::close(&mut us).await.expect("close");
-    let dl = slurp(
-        bucket
-            .open_download_stream(us.id().clone())
-            .await
-            .expect("dl"),
-    )
-    .await;
+    let streamed_id = us.id().clone();
+    us.close().await.expect("close");
+    let dl = slurp(bucket.open_download_stream(streamed_id).await.expect("dl")).await;
     assert_eq!(dl, b"stream-payload-abc");
 
     let aborted_id;
     {
-        let mut us2 = bucket.open_upload_stream("aborted.bin", None);
+        let mut us2 = bucket
+            .open_upload_stream("aborted.bin")
+            .await
+            .expect("open upload 2");
         us2.write_all(b"partial").await.expect("write 2");
         aborted_id = us2.id().clone();
         us2.abort().await.expect("abort");
     }
     let n = db
         .collection::<bson::Document>("fs.files")
-        .count_documents(doc! { "filename": "aborted.bin" }, None)
+        .count_documents(doc! { "filename": "aborted.bin" })
         .await
         .unwrap();
     assert_eq!(n, 0, "abort leaves no files doc");
     let n = db
         .collection::<bson::Document>("fs.chunks")
-        .count_documents(doc! { "files_id": aborted_id }, None)
+        .count_documents(doc! { "files_id": aborted_id })
         .await
         .unwrap();
     assert_eq!(n, 0, "abort removes its chunks");
 
-    let eid: bson::oid::ObjectId = bucket
-        .upload_from_futures_0_3_reader("empty.bin", Cursor::new(Vec::new()), None)
-        .await
-        .expect("empty upload");
+    let eid = upload_bytes(&bucket, "empty.bin", Vec::new()).await;
     let fdoc = db
         .collection::<bson::Document>("fs.files")
-        .find_one(doc! { "_id": eid }, None)
+        .find_one(doc! { "_id": eid })
         .await
         .expect("f")
         .expect("empty file doc exists");
@@ -314,7 +309,7 @@ async fn upload_stream_abort_and_empty_file() {
     assert_eq!(fdoc.get_i32("chunkSize").unwrap(), 261_120);
     let n = db
         .collection::<bson::Document>("fs.chunks")
-        .count_documents(doc! { "files_id": eid }, None)
+        .count_documents(doc! { "files_id": eid })
         .await
         .unwrap();
     assert_eq!(n, 0, "empty file has zero chunks");
@@ -331,13 +326,10 @@ async fn custom_bucket_chunk_size() {
         .chunk_size_bytes(1024)
         .build();
     let cb = db.gridfs_bucket(Some(bopts));
-    let cid: bson::oid::ObjectId = cb
-        .upload_from_futures_0_3_reader("pic.bin", Cursor::new(vec![7u8; 3500]), None)
-        .await
-        .expect("custom upload");
+    let cid = upload_bytes(&cb, "pic.bin", vec![7u8; 3500]).await;
     let fdoc = db
         .collection::<bson::Document>("custom.files")
-        .find_one(doc! { "_id": cid }, None)
+        .find_one(doc! { "_id": cid })
         .await
         .expect("find")
         .expect("custom file doc");
@@ -345,7 +337,7 @@ async fn custom_bucket_chunk_size() {
     assert_eq!(fdoc.get_i64("length").unwrap(), 3500);
     let n = db
         .collection::<bson::Document>("custom.chunks")
-        .count_documents(doc! { "files_id": cid }, None)
+        .count_documents(doc! { "files_id": cid })
         .await
         .unwrap();
     assert_eq!(n, 4, "ceil(3500/1024)");
@@ -361,8 +353,7 @@ async fn custom_bucket_chunk_size() {
     // is accepted (probed).
     db.collection::<bson::Document>("custom.chunks")
         .insert_one(
-            doc! { "files_id": cid, "n": 0i32, "data": bson::Binary { subtype: bson::spec::BinarySubtype::Generic, bytes: vec![1] } },
-            None,
+            doc! { "files_id": cid, "n": 0i32, "data": bson::Binary { subtype: bson::spec::BinarySubtype::Generic, bytes: vec![1] } }
         )
         .await
         .expect("dup chunk accepted — index is not unique");
@@ -375,10 +366,7 @@ async fn rename_delete_list_drop() {
     let (_eng, uri) = spawn_server().await;
     let db = connect(&uri).await;
     let bucket = db.gridfs_bucket(None);
-    let id: bson::oid::ObjectId = bucket
-        .upload_from_futures_0_3_reader("hello.txt", Cursor::new(vec![9u8; 700_000]), None)
-        .await
-        .expect("upload");
+    let id = upload_bytes(&bucket, "hello.txt", vec![9u8; 700_000]).await;
     let idb = Bson::ObjectId(id);
 
     bucket
@@ -387,7 +375,7 @@ async fn rename_delete_list_drop() {
         .expect("rename");
     let fdoc = db
         .collection::<bson::Document>("fs.files")
-        .find_one(doc! { "_id": id }, None)
+        .find_one(doc! { "_id": id })
         .await
         .expect("find")
         .expect("exists");
@@ -395,19 +383,19 @@ async fn rename_delete_list_drop() {
 
     let before = db
         .collection::<bson::Document>("fs.chunks")
-        .count_documents(doc! { "files_id": id }, None)
+        .count_documents(doc! { "files_id": id })
         .await
         .unwrap();
     assert_eq!(before, 3, "ceil(700000/261120)");
     bucket.delete(idb.clone()).await.expect("delete");
     let after_files = db
         .collection::<bson::Document>("fs.files")
-        .count_documents(doc! { "_id": id }, None)
+        .count_documents(doc! { "_id": id })
         .await
         .unwrap();
     let after_chunks = db
         .collection::<bson::Document>("fs.chunks")
-        .count_documents(doc! { "files_id": id }, None)
+        .count_documents(doc! { "files_id": id })
         .await
         .unwrap();
     assert_eq!(after_files, 0);
@@ -416,16 +404,10 @@ async fn rename_delete_list_drop() {
     assert!(format!("{:?}", err.kind).contains("FileNotFound"), "{err}");
 
     // Listing through bucket.find.
-    bucket
-        .upload_from_futures_0_3_reader("a.bin", Cursor::new(b"aa".to_vec()), None)
-        .await
-        .expect("u1");
-    bucket
-        .upload_from_futures_0_3_reader("b.bin", Cursor::new(b"bb".to_vec()), None)
-        .await
-        .expect("u2");
+    upload_bytes(&bucket, "a.bin", b"aa".to_vec()).await;
+    upload_bytes(&bucket, "b.bin", b"bb".to_vec()).await;
     let all: Vec<mongodb::gridfs::FilesCollectionDocument> = bucket
-        .find(doc! {}, None)
+        .find(doc! {})
         .await
         .expect("find")
         .try_collect()
@@ -443,13 +425,13 @@ async fn rename_delete_list_drop() {
     cb.drop().await.expect("bucket drop");
     let n = db
         .collection::<bson::Document>("custom.files")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .expect("count after drop");
     assert_eq!(n, 0);
     let n = db
         .collection::<bson::Document>("custom.chunks")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .expect("count after drop");
     assert_eq!(n, 0);

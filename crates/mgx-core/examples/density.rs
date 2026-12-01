@@ -1,5 +1,5 @@
 //! Density benchmark: retain 1000 branches, measure fork latency at scale,
-//! per-branch divergence cost, and process RSS. Mirrors PGX `docs/pgx/benchmarks.md`.
+//! per-branch divergence cost, and process RSS.
 //!
 //! Run: cargo run --release -p mgx-core --example density [--branches 1000] [--docs 10000]
 

@@ -153,15 +153,11 @@ fn run_expecting_exit(args: &[&str], timeout: Duration) -> (ExitStatus, String) 
 async fn smoke(uri: &str, tag: &str) {
     let client = mongodb::Client::with_uri_str(uri).await.expect("client");
     let db = client.database("lifecycle");
-    db.run_command(doc! { "ping": 1 }, None)
-        .await
-        .expect("ping");
+    db.run_command(doc! { "ping": 1 }).await.expect("ping");
     let coll = db.collection::<bson::Document>("c");
-    coll.insert_one(doc! { "x": tag }, None)
-        .await
-        .expect("insert");
+    coll.insert_one(doc! { "x": tag }).await.expect("insert");
     assert_eq!(
-        coll.count_documents(doc! { "x": tag }, None)
+        coll.count_documents(doc! { "x": tag })
             .await
             .expect("count"),
         1
@@ -188,7 +184,7 @@ async fn branch_plain_and_json_uris_connect_to_isolated_database_paths() {
     template_client
         .database(&template)
         .collection::<bson::Document>("items")
-        .insert_one(doc! { "_id": "fixture", "marker": "seed" }, None)
+        .insert_one(doc! { "_id": "fixture", "marker": "seed" })
         .await
         .expect("seed template");
 
@@ -262,7 +258,7 @@ async fn branch_plain_and_json_uris_connect_to_isolated_database_paths() {
         client_a
             .database(&branch_a)
             .collection::<bson::Document>("items")
-            .count_documents(doc! { "_id": "fixture" }, None)
+            .count_documents(doc! { "_id": "fixture" })
             .await
             .expect("inherited fixture"),
         1
@@ -270,14 +266,14 @@ async fn branch_plain_and_json_uris_connect_to_isolated_database_paths() {
     client_a
         .database(&branch_a)
         .collection::<bson::Document>("items")
-        .insert_one(doc! { "_id": "only-a" }, None)
+        .insert_one(doc! { "_id": "only-a" })
         .await
         .expect("write branch A");
     assert_eq!(
         client_b
             .database(&branch_b)
             .collection::<bson::Document>("items")
-            .count_documents(doc! { "_id": "only-a" }, None)
+            .count_documents(doc! { "_id": "only-a" })
             .await
             .expect("branch B remains isolated"),
         0
@@ -305,7 +301,7 @@ async fn branch_ttl_reaps_an_abandoned_branch_while_server_stays_up() {
     client
         .database(&template)
         .collection::<bson::Document>("items")
-        .insert_one(doc! { "_id": "fixture" }, None)
+        .insert_one(doc! { "_id": "fixture" })
         .await
         .expect("seed template");
 
@@ -331,7 +327,7 @@ async fn branch_ttl_reaps_an_abandoned_branch_while_server_stays_up() {
     loop {
         let result = client
             .database("admin")
-            .run_command(doc! { "listForks": 1 }, None)
+            .run_command(doc! { "listForks": 1 })
             .await
             .expect("list branches");
         let branches = result
@@ -573,7 +569,7 @@ async fn valid_seed_is_loaded_before_readiness() {
     let count = client
         .database("seed")
         .collection::<bson::Document>("items")
-        .count_documents(doc! {}, None)
+        .count_documents(doc! {})
         .await
         .expect("count");
     assert_eq!(count, 2);

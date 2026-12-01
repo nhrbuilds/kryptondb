@@ -37,7 +37,7 @@ async fn main() {
         .expect("client");
     let db = client.database("p0w");
     let coll = db.collection::<Document>("c");
-    db.run_command(doc! { "drop": "c" }, None).await.ok();
+    db.run_command(doc! { "drop": "c" }).await.ok();
     let t0 = Instant::now();
     for chunk in 0..500u32 {
         let batch: Vec<Document> = (0..1000)
@@ -48,12 +48,11 @@ async fn main() {
                 "s": format!("payload-{id}-abcdefghijklmnopqrstuvwxyz0123456789") }
             })
             .collect();
-        coll.insert_many(batch, None).await.expect("seed");
+        coll.insert_many(batch).await.expect("seed");
     }
     println!("seed 500k: {} ms", t0.elapsed().as_millis());
     db.run_command(
         doc! { "createIndexes": "c", "indexes": [doc! { "key": { "i": 1 }, "name": "i_1" }] },
-        None,
     )
     .await
     .expect("index");
@@ -66,12 +65,9 @@ async fn main() {
             let coll = coll.clone();
             let i: i32 = 1_000_000 + k;
             async move {
-                coll.insert_one(
-                    doc! { "_id": i, "i": i, "x": 1_i32, "g": 5_i32,
-                    "s": "payload-abcdefghijklmnopqrstuvwxyz0123456789" },
-                    None,
-                )
-                .await?;
+                coll.insert_one(doc! { "_id": i, "i": i, "x": 1_i32, "g": 5_i32,
+                "s": "payload-abcdefghijklmnopqrstuvwxyz0123456789" })
+                    .await?;
                 Ok(doc! { "ok": 1_i32 })
             }
         })
@@ -83,13 +79,10 @@ async fn main() {
             let db = db.clone();
             let i: i32 = 2_000_000 + k;
             async move {
-                db.run_command(
-                    doc! { "insert": "c", "documents": [doc! {
-                    "_id": i, "i": i, "x": 1_i32, "g": 5_i32,
-                    "s": "payload-abcdefghijklmnopqrstuvwxyz0123456789" }], "$db": "p0w" },
-                    None,
-                )
-                .await
+                db.run_command(doc! { "insert": "c", "documents": [doc! {
+                "_id": i, "i": i, "x": 1_i32, "g": 5_i32,
+                "s": "payload-abcdefghijklmnopqrstuvwxyz0123456789" }], "$db": "p0w" })
+                    .await
             }
         })
         .await,
@@ -100,7 +93,7 @@ async fn main() {
             let coll = coll.clone();
             let i = k % 500_000;
             async move {
-                coll.update_one(doc! { "_id": i }, doc! { "$set": { "t": 1_i32 } }, None)
+                coll.update_one(doc! { "_id": i }, doc! { "$set": { "t": 1_i32 } })
                     .await?;
                 Ok(doc! { "ok": 1_i32 })
             }
@@ -114,8 +107,7 @@ async fn main() {
             let i = k % 500_000;
             async move {
                 db.run_command(
-                    doc! { "update": "c", "updates": [doc! { "q": { "_id": i }, "u": { "$set": { "t": 1_i32 } } }], "$db": "p0w" },
-                    None,
+                    doc! { "update": "c", "updates": [doc! { "q": { "_id": i }, "u": { "$set": { "t": 1_i32 } } }], "$db": "p0w" }
                 )
                 .await
             }
@@ -128,7 +120,7 @@ async fn main() {
             let coll = coll.clone();
             let i: i32 = 1_000_000 + k;
             async move {
-                coll.delete_one(doc! { "_id": i }, None).await?;
+                coll.delete_one(doc! { "_id": i }).await?;
                 Ok(doc! { "ok": 1_i32 })
             }
         })
@@ -141,8 +133,7 @@ async fn main() {
             let i: i32 = 1_000_000 + k;
             async move {
                 db.run_command(
-                    doc! { "delete": "c", "deletes": [doc! { "q": { "_id": i }, "limit": 0_i32 }], "$db": "p0w" },
-                    None,
+                    doc! { "delete": "c", "deletes": [doc! { "q": { "_id": i }, "limit": 0_i32 }], "$db": "p0w" }
                 )
                 .await
             }
@@ -155,7 +146,7 @@ async fn main() {
             let coll = coll.clone();
             let i = k % 500_000;
             async move {
-                let r = coll.find_one(doc! { "_id": i }, None).await?;
+                let r = coll.find_one(doc! { "_id": i }).await?;
                 match r {
                     Some(_) => Ok(doc! { "ok": 1_i32 }),
                     None => Err(mongodb::error::Error::custom("missing doc")),
@@ -172,7 +163,6 @@ async fn main() {
             async move {
                 db.run_command(
                     doc! { "find": "c", "filter": { "_id": i }, "batchSize": 1_i32, "$db": "p0w" },
-                    None,
                 )
                 .await
             }

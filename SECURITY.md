@@ -11,10 +11,11 @@ loopback or put mgx behind an appropriately secured network boundary.
 
 | Version | Supported |
 | --- | --- |
-| 1.x (latest release) | Yes |
-| Older releases | No — upgrade to the latest 1.x |
+| 1.0.x (latest patch of the 1.0 line) | Yes |
+| 0.1.0-beta.1 and earlier | No — upgrade to 1.0.x |
 
-Only the latest 1.x release receives fixes. There is no long-term-support branch.
+Only the latest patch of the current stable line receives fixes. There is no
+long-term-support branch.
 
 ## Reporting a vulnerability
 

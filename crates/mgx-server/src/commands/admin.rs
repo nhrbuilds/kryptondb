@@ -163,7 +163,7 @@ pub fn handle_list_forks(engine: &Engine) -> Document {
     doc! { "forks": Bson::Array(arr), "ok": 1.0 }
 }
 
-/// PGX-parity runtime status: databases with size/TTL, memory vs limits.
+/// Runtime status: databases with size/TTL, memory vs limits.
 pub fn handle_runtime_status(engine: &Engine) -> Document {
     let forks = engine.list_forks();
     let now = std::time::Instant::now();
@@ -192,7 +192,7 @@ pub fn handle_runtime_status(engine: &Engine) -> Document {
 }
 
 /// `pinDatabase` / `unpinDatabase`: a pinned database is never TTL-dropped,
-/// however stale its deadline. Flash extension, mirroring pgx's pinning.
+/// however stale its deadline.
 pub fn handle_pin_database(engine: &Engine, body: &Document, pin: bool) -> Document {
     let db = match body.get(if pin { "pinDatabase" } else { "unpinDatabase" }) {
         Some(Bson::String(s)) => s.clone(),

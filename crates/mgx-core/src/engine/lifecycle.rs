@@ -53,7 +53,7 @@ impl Engine {
     }
 
     /// Fork with an optional TTL: the branch is dropped by the janitor after
-    /// `ttl` elapses (mirrors PGX `pgx branch --ttl`). `None` = permanent.
+    /// `ttl` elapses (matching `mgx branch --ttl`). `None` = permanent.
     pub fn fork_database_with_ttl(
         &self,
         source_db: &str,
@@ -115,7 +115,7 @@ impl Engine {
             .unwrap_or(self.mem_limit_db)
     }
 
-    /// Mint a branch database on first use (pgx parity): a client connecting
+    /// Mint a branch database on first use: a client connecting
     /// to `<template>__<token>` gets that database forked from the existing
     /// `<template>` at O(1) cost. Connecting again is idempotent. The mint
     /// carries `ttl` (extended by activity) and `mem_limit`.

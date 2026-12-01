@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 description = "CLI for mgx"
 license.workspace = true
+publish.workspace = true
 homepage.workspace = true
 repository.workspace = true
 documentation.workspace = true
@@ -17,10 +18,10 @@ name = "mgx"
 path = "src/main.rs"
 
 [dependencies]
-mgx-core = { version = "0.1.0-beta.1", path = "../mgx-core" }
-mgx-server = { version = "0.1.0-beta.1", path = "../mgx-server" }
-mgx-protocol = { version = "0.1.0-beta.1", path = "../mgx-protocol" }
-mgx-storage = { version = "0.1.0-beta.1", path = "../mgx-storage" }
+mgx-core = { version = "1.0.0", path = "../mgx-core" }
+mgx-server = { version = "1.0.0", path = "../mgx-server" }
+mgx-protocol = { version = "1.0.0", path = "../mgx-protocol" }
+mgx-storage = { version = "1.0.0", path = "../mgx-storage" }
 tokio.workspace = true
 bson.workspace = true
 clap.workspace = true
@@ -28,7 +29,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 serde_json.workspace = true
 base64 = "0.22"
-mongodb = "2.8"
+# Default features of mongodb 3.x include `compat-3-0-0` (the bson 2.x types
+# mgx uses) and `rustls-tls` on the patched rustls 0.23 line. mgx itself never
+# negotiates TLS; it connects to its own loopback server in plaintext.
+mongodb = "3"
 futures.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
