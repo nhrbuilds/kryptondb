@@ -65,6 +65,7 @@ pub mod json_schema;
 pub mod mongo_sum;
 pub mod percentile;
 pub mod raw;
+pub mod raw_num;
 mod session;
 pub mod snapshot;
 mod stop_words_data;

@@ -191,14 +191,21 @@ fn exact_integer(v: &Bson) -> Option<i64> {
     match v {
         Bson::Int32(i) => Some(*i as i64),
         Bson::Int64(i) => Some(*i),
-        Bson::Double(d) => {
-            if d.fract() == 0.0 && *d >= -(2f64.powi(63)) && *d < 2f64.powi(63) {
-                Some(*d as i64)
-            } else {
-                None
-            }
-        }
+        Bson::Double(d) => exact_int_f64(*d),
         _ => None,
+    }
+}
+
+/// The exact integer a double holds, when it holds an integral value that
+/// fits in an `i64`.
+///
+/// The byte lane's numeric comparison needs the same rule for a value it
+/// reads off the bytes, so the rule lives here and both call it.
+pub(crate) fn exact_int_f64(d: f64) -> Option<i64> {
+    if d.fract() == 0.0 && d >= -(2f64.powi(63)) && d < 2f64.powi(63) {
+        Some(d as i64)
+    } else {
+        None
     }
 }
 
@@ -603,7 +610,7 @@ fn cmp_numeric_exact(a: &Bson, b: &Bson) -> Option<Ordering> {
 }
 
 /// Order a double against an exact integer that the double cannot hold.
-fn cmp_double_against_integer(d: f64, i: i64) -> Option<Ordering> {
+pub(crate) fn cmp_double_against_integer(d: f64, i: i64) -> Option<Ordering> {
     if d.is_nan() {
         return None;
     }
@@ -1745,8 +1752,50 @@ fn raw_element_matches(
     if let Some(r) = raw_string_match(el, expected, coll) {
         return Some(r);
     }
+    if let Some(r) = raw_numeric_match(el, expected) {
+        return Some(r);
+    }
     let v = el.to_bson()?;
     Some(value_matches_collated(Some(&v), expected, coll))
+}
+
+/// A NUMERIC value compared with a numeric operand, decided on the
+/// element's bytes.
+///
+/// The comparison is the reference comparator's answer: the rules live in
+/// [`cmp_numeric_total`], and this path only skips the boxing of the two
+/// values. The collation does not touch numbers, so a collated query takes
+/// this path too.
+///
+/// `None` when the predicate is not one this path answers: a value that is
+/// not a number, an operand that is not a number, a missing field, an
+/// array, or an operator outside the comparison family. The caller then
+/// takes the general path, which owns those rules.
+fn raw_numeric_match(el: crate::raw::Element<'_>, expected: &Bson) -> Option<bool> {
+    let Bson::Document(ops) = expected else {
+        return None;
+    };
+    if ops.len() != 1 {
+        return None;
+    }
+    let (op, operand) = ops.iter().next()?;
+    let operand = match operand {
+        Bson::Int32(i) => crate::raw_num::RawNumber::Int(*i as i64),
+        Bson::Int64(i) => crate::raw_num::RawNumber::Int(*i),
+        Bson::Double(d) => crate::raw_num::RawNumber::Double(*d),
+        _ => return None,
+    };
+    let actual = crate::raw_num::raw_number_of(el)?;
+    let ord = crate::raw_num::cmp_raw_numbers(actual, operand);
+    Some(match op.as_str() {
+        "$eq" => ord == Ordering::Equal,
+        "$ne" => ord != Ordering::Equal,
+        "$gt" => ord == Ordering::Greater,
+        "$gte" => ord != Ordering::Less,
+        "$lt" => ord == Ordering::Less,
+        "$lte" => ord != Ordering::Greater,
+        _ => return None,
+    })
 }
 
 /// A STRING value compared with a string operand, decided on the
