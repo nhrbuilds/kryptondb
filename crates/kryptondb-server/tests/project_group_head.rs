@@ -148,6 +148,22 @@ fn a_group_expression_over_a_projected_field_is_answered() {
     assert_eq!(groups(&out), vec![(0, 2), (10, 3), (20, 2), (30, 2)]);
 }
 
+/// A `$count` accumulator reads no value at all: a projected source
+/// (which has no document behind it) answers it too.
+#[test]
+fn a_count_accumulator_over_a_projected_source_is_answered() {
+    let r = router();
+    let out = aggregate(
+        &r,
+        vec![
+            doc! { "$match": { "n": { "$gte": 9i32 } } },
+            doc! { "$project": { "bucket": { "$mod": [ "$n", 4i32 ] }, "_id": 0i32 } },
+            doc! { "$group": { "_id": "$bucket", "n": { "$count": {} } } },
+        ],
+    );
+    assert_eq!(groups(&out), vec![(0, 2), (1, 3), (2, 2), (3, 2)]);
+}
+
 /// The projection keeps `_id` unless the spec excludes it, and the group
 /// can key on it.
 #[test]

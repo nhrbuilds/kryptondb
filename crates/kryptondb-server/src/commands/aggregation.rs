@@ -7140,6 +7140,10 @@ fn execute_group_stage_from<'d>(
                 CompiledArg::Constant(v) if state.accepts_resolved() => {
                     state.feed_resolved(op, Some(v))?
                 }
+                // `$count` counts the records and reads no value: it needs
+                // neither the document nor a field, so a source that has
+                // no document (a projected one) answers it too.
+                _ if op == "$count" => state.feed_resolved(op, None)?,
                 _ => {
                     let doc = src.doc().ok_or_else(|| {
                         expression_group_error("the projected document is unavailable".to_string())
