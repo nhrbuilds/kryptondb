@@ -650,17 +650,37 @@ reference evaluator and the parsed matcher stay the fallback.
 | `$geoNear` | 113,568 | 146,204 | **1.29×** | 1.26× | WIN, no regression |
 | json_schema insert | 257 | 320 | **1.25×** | 1.01× | WIN, no regression |
 
+**A plan-shape difference found while checking the collation row, recorded because it changes
+what that row's "twin" side measures.** KryptonDB's TEXT index serves a plain equality on the
+indexed field: `explain` on `{s: "alpha beta word1"}` returns an `IXSCAN` over `s_text`, where
+mongod 8.3.9 returns a `COLLSCAN` — mongod never uses a text index for a plain predicate. **The
+ANSWERS agree with mongod** (probed 2026-12-05 over a corpus of nine documents and nine
+equality shapes — string, int, double, decimal, null, boolean, document and array values — with
+kryptondb and mongod returning the same document ids for every one of them), because the
+index's entries carry the whole field value. The consequence for the measurement: the collation
+row's **twin** side (the same equality WITHOUT a collation) rides that index on KryptonDB
+(258 µs) and scans on mongod (12,323 µs), so the twin columns of that row are NOT comparable
+across the two servers — only the **used** side (the collated query, which no index can serve on
+either side) is, and that is the side the ratio above is computed on.
+
 **The one shortfall, stated as a shortfall: the `$project`+`$group` row is 1.54× and the bar is
 2×.** The row was a LOSS when this round started (0.52× in the first round, 1.04× after the byte
 lanes) and it is now a win, but it does not reach 2×. The cause is measured, not guessed: the
 pipeline's cost is **~0.65 µs per grouped record** on KryptonDB and **~0.82 µs per record** on
 mongod (both measured by varying the match threshold over the same 20,000-document collection:
-7,647 µs at 10,000 matched records and 1,339 µs at 1,000, on KryptonDB), and the per-record cost
-is **memory latency, not CPU**: the group's per-record work (read one field, compute one bucket,
-feed one accumulator) costs ~110 ns of CPU, and the record's own bytes and its `Arc` handle cost a
-cache miss each on top of that. Closing the remaining gap needs a different data layout for the
-grouped records, not a cheaper comparison — out of scope for 1.1.0, and reported here rather than
-claimed away.
+7,647 µs at 10,000 matched records and 1,339 µs at 1,000, on KryptonDB).
+
+**What the cause is, and how far that claim goes.** The group's per-record WORK is small — read
+one field, compute one bucket, feed one accumulator — and reading the code puts its CPU cost at
+roughly 110 ns per record, which is a quarter of the 0.65 µs the record actually costs. **That
+110 ns is a code-reading estimate, NOT a measurement: this host has no profiler, so the split
+between CPU work and memory latency was not measured.** If the estimate is right, the remaining
+cost is the memory latency of touching each record's bytes and its `Arc` handle (the collection's
+records are 4 MB at this scale, so each record is a cache miss), and closing the gap would need a
+different layout for the grouped records rather than a cheaper comparison. **If the estimate is
+wrong, the row's cost is CPU in a part of the group stage this round did not touch, and the honest
+statement is only the one above: 1.54×, short of the bar.** Either way it is reported here rather
+than claimed away.
 
 **The write-path rows, three-run A/B on ONE binary (2026-12-05, `bench_parity`, huge scale =
 500,000 documents; `scripts/perf-campaign/results/2026-12-05/bench-final-run{1,2,3}.md`).**

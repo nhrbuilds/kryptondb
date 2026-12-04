@@ -1501,6 +1501,15 @@ pub fn run_pipeline(
                             }
                         };
                         skip_head = consumed;
+                        // An `$expr` runtime error in the head's `$match`
+                        // is mongod's error, not a non-match: the scan
+                        // recorded it and the command fails with it.
+                        if let Some((code, message)) = kryptondb_core::document::take_expr_error() {
+                            return Err(map_engine_error(kryptondb_core::EngineError::QueryPlan {
+                                code,
+                                message,
+                            }));
+                        }
                         match grouped {
                             Ok(d) => d,
                             Err((code, e)) => {

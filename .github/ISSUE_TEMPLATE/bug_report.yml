@@ -14,7 +14,7 @@ body:
     attributes:
       label: KryptonDB version
       description: Output of `kryptondb --version`.
-      placeholder: "KryptonDB 1.0.0"
+      placeholder: "KryptonDB 1.1.0"
     validations:
       required: true
   - type: input

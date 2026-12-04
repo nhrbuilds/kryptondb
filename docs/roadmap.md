@@ -89,7 +89,7 @@ The tiers below are the order of work. **Nothing is removed in this release** �
 every parity feature keeps its behaviour, and the tiers only decide what gets
 looked at and in what order.
 
-**Tier 0 — land the tree.** The work since 1.0.0 is uncommitted on `dev` and
+**Tier 0 — land the tree.** The work since 1.0.0 is committed on `dev` and
 spans two threads — the speed core and a correctness pass. Land it with the
 gates green, the status report persisted
 ([`post-1.0.0-status.md`](post-1.0.0-status.md)), and every stale claim about

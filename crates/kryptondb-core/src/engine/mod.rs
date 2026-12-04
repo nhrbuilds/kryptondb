@@ -1491,6 +1491,10 @@ impl Engine {
                 message: err,
             });
         }
+        // An `$expr` runtime error is mongod's error, not a non-match.
+        if let Some((code, message)) = crate::document::take_expr_error() {
+            return Err(EngineError::QueryPlan { code, message });
+        }
         Ok(Some(count))
     }
 
@@ -1737,11 +1741,17 @@ impl Engine {
                         let spec = c.options.timeseries.as_ref().expect("timeseries");
                         let unpacked =
                             self.unpack_timeseries_state(db_name, coll_name, snapshot, spec);
-                        unpacked.find_all_extras(
+                        let docs = unpacked.find_all_extras(
                             filter,
                             effective.as_ref(),
                             &unpacked.plan_extras(filter)?,
-                        )
+                        );
+                        // An `$expr` runtime error is mongod's error, not a
+                        // non-match.
+                        if let Some((code, message)) = crate::document::take_expr_error() {
+                            return Err(EngineError::QueryPlan { code, message });
+                        }
+                        docs
                     }
                     (Some(_), None) => {
                         return Err(EngineError::CollectionNotFound(

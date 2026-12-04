@@ -150,6 +150,10 @@ impl Engine {
                 message: err,
             });
         }
+        // An `$expr` runtime error is mongod's error, not a non-match.
+        if let Some((code, message)) = crate::document::take_expr_error() {
+            return Err(EngineError::QueryPlan { code, message });
+        }
         self.record_reads(db_name, coll_name, &docs);
         Ok(docs)
     }
@@ -211,6 +215,10 @@ impl Engine {
             Some(arcs) => arcs,
             None => return Ok(None),
         };
+        // An `$expr` runtime error is mongod's error, not a non-match.
+        if let Some((code, message)) = crate::document::take_expr_error() {
+            return Err(EngineError::QueryPlan { code, message });
+        }
         if self.read_log.is_some() {
             let dks = arcs
                 .iter()
@@ -423,6 +431,10 @@ impl Engine {
                 message: err,
             });
         }
+        // An `$expr` runtime error is mongod's error, not a non-match.
+        if let Some((code, message)) = crate::document::take_expr_error() {
+            return Err(EngineError::QueryPlan { code, message });
+        }
         self.record_reads(db_name, coll_name, &docs);
         Ok(docs)
     }
@@ -480,6 +492,10 @@ impl Engine {
                 code: 139,
                 message: err,
             });
+        }
+        // An `$expr` runtime error is mongod's error, not a non-match.
+        if let Some((code, message)) = crate::document::take_expr_error() {
+            return Err(EngineError::QueryPlan { code, message });
         }
         // Transaction read tracking keys the matched records, the way
         // `record_reads` keys parsed matches.

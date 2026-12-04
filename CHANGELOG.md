@@ -3,12 +3,48 @@
 All notable changes to KryptonDB are documented here.
 
 ## [Unreleased]
+The parity and performance round: the numeric comparison now happens on the
+record's own bytes, the top-k borrows its sort key out of the record, and
+the `$project`+`$group` pipeline is a win against mongod 8.3.9 where it was
+a loss. Every measurement below is a **median of three runs on one binary**,
+against mongod 8.3.9 on the same host. Nothing was removed to get there: the
+reference evaluator and the parsed matcher stay the fallback, and the
+comparison rules are the reference's own helpers.
 
-The work below is **uncommitted on `dev`**. Nothing here has been released, and
-no version string has been bumped.
+### Performance
+- **The numeric comparison happens on the record's bytes.** The byte
+  matcher and the compiled expression evaluator read the number out of the
+  record's own bytes and compare it there, instead of building a `Bson` and
+  walking the generic matcher; the field lookup compares the names on the
+  bytes; and a decimal compares by its coefficients when the exponents
+  agree. Nothing was removed: the reference evaluator and the parsed
+  matcher stay the fallback, and the comparison rules are the reference's
+  own helpers, so the fast path cannot drift from them.
+  Measured 2026-12-05 on one binary against mongod 8.3.9, **median of three
+  runs** of the parity profile (`scripts/perf-campaign/results/2026-12-05/
+  parity-profile-p8-{kdb,mongod}-run{1,2,3}.json`): an `$expr` range query
+  is **5,445 µs against mongod's 12,110 µs** (**2.22x faster**, was 1.89x),
+  a collated equality query **5,935 µs against 14,166 µs** (**2.39x**, was
+  1.98x), a `decimal128` range query **6,224 µs against 13,714 µs**
+  (**2.20x**, was 1.42x), and the `$match`+`$project`+`$group` pipeline
+  **7,199 µs against 11,092 µs** (**1.54x**, was a loss at 0.52x). The
+  `$project`+`$group` row does **not** reach the 2x bar and is reported as a
+  shortfall: its per-record cost is memory latency, not CPU, and closing it
+  needs a different layout for the grouped records (`docs/phase-1-plan.md`
+  §6.6).
+- **The top-k borrows its sort key out of the record's bytes.** The sort's
+  key for a single-field string sort is read from the record instead of
+  being encoded a second time per candidate, and the borrowed path is
+  checked against the owned path on repeated top-level names
+  (`crates/kryptondb-core/tests/sort_topk_borrowed.rs`).
 
 ### Fixed
-
+- **A `$count` accumulator over a projected source failed.** A `$project` in
+  front of a `$group` made the head hand the group a projected source, and
+  the `$count` accumulator asked for the document behind it — which a
+  projected source does not have — so the query failed with "the projected
+  document is unavailable" where mongod answers the count.
+  (`crates/kryptondb-server/tests/project_group_head.rs`.)
 - **`$sort` put `undefined` in the wrong place.** The byte lane encoded an
   explicit `undefined` as `null`, and the parsed lane's empty-array marker
   sorted it strictly below `undefined`. mongod 8.3.9 sorts `undefined`
@@ -83,7 +119,6 @@ no version string has been bumped.
   (`TooManyOpenFiles`) is the closest standard code, chosen here.
 
 ### Added
-
 - **A `count` byte lane.** `count` and `distinct` answer from index entries
   where mongod does: the `$ne`/`$nin` complement path and a prefix-`$regex`
   two-interval range.
@@ -175,7 +210,6 @@ no version string has been bumped.
   sides of every pair, and the same index treatment on both sides.
 
 ### Changed
-
 - **The parity harness's ratio column was inverted for throughput rows.**
   `bench_parity` printed `mongod ÷ kryptondb` for every row, so the two
   `docs/s` rows reported the faster side as the loser: the recorded "bulk
@@ -198,7 +232,6 @@ no version string has been bumped.
   change as the cause** — the attribution is a hypothesis.
 
 ### Known gaps
-
 - **§6.3: the write-path loss is closed; the `$project`+`$group` pipeline is
   not yet.** Huge-scale bulk insert was 0.92× (runs: 1.02× / 0.92× / 0.88×)
   on the 2026-12-04 binary; the per-document cost did not grow with the
@@ -269,7 +302,6 @@ so they were optimized, not trimmed. **Nothing has been removed.**
   rewritten either.
 
 ## [1.0.0] - 2026-11-30
-
 First stable release of KryptonDB for disposable local test, CI, and agent workflows. It
 implements part of the MongoDB wire protocol and behavior for supported commands;
 compatibility is limited to implemented behavior. See the
@@ -277,15 +309,13 @@ compatibility is limited to implemented behavior. See the
 
 This release consolidates the beta work into a versioned stable line and adds:
 
-### Added
-- Verified install path across platforms: `install.sh`, `install.mjs`, and
+### Added- Verified install path across platforms: `install.sh`, `install.mjs`, and
   `install.ps1` download release assets and verify their `.sha256` sidecars
   before installing.
 - `CODE_OF_CONDUCT.md`, issue and pull request templates, and `CODEOWNERS` for
   public contribution workflows.
 
-### Changed
-- Version is `1.0.0` across the workspace, crate path dependencies, the npm
+### Changed- Version is `1.0.0` across the workspace, crate path dependencies, the npm
   package, and the README. The prior `0.1.0-beta.1` docs, roadmap, and support
   table now describe the `1.0.0` line.
 - The CLI and the driver-backed integration tests use the official `mongodb`
@@ -295,11 +325,9 @@ This release consolidates the beta work into a versioned stable line and adds:
   npm manifests.
 
 ## [0.1.0-beta.1] - 2026-11-27
-
 First public beta of KryptonDB for disposable local test, CI, and agent workflows. It is an early release: compatibility is limited to implemented behavior, and the documented launch gates remain open.
 
-### Added
-- Expression operators: `$toArray`, `$toObject`, `$toUUID`, `$tsSecond`, `$tsIncrement`, `$createObjectId`, `$hash`, `$hexHash` and `$toHashedIndexKey`, with mongod 8.3.9's probed values, null rules and error messages. Query predicate `$sampleRate` completes the P2 operator set.
+### Added- Expression operators: `$toArray`, `$toObject`, `$toUUID`, `$tsSecond`, `$tsIncrement`, `$createObjectId`, `$hash`, `$hexHash` and `$toHashedIndexKey`, with mongod 8.3.9's probed values, null rules and error messages. Query predicate `$sampleRate` completes the P2 operator set.
 - `$changeStream.showExpandedEvents` emits DDL events (`create`, `createIndexes`, `dropIndexes`, `modify`) with mongod 8.3.9's probed operation descriptions, in collection, database and cluster streams.
 - `$text` tokenization is mongod's own: the Unicode 8.0.0 delimiter property set (`White_Space`, `Dash`, `Hyphen`, `Quotation_Mark`, `Terminal_Punctuation`, `Pattern_Syntax`, `STerm`, apostrophe except English) and the generated diacritic map, including pure combining marks and non-`Diacritic` `Mn` code points.
 - `$setWindowFields` operators `$expMovingAvg` (N and alpha forms), `$linearFill`, `$minMaxScaler` and window `$setUnion`, plus `$meta: "sortKey"` / `"indexKey"` projections with mongod's shapes and errors.
@@ -311,15 +339,13 @@ First public beta of KryptonDB for disposable local test, CI, and agent workflow
 - Process admin commands: `fsync`/`fsyncUnlock` with a real global write lock (writers wait, reads run, nested lock counts), `dropConnections`, `logRotate`, `rotateCertificates`, `autoCompact`, `setUserWriteBlockMode` (standalone's code 20), `get/setClusterParameter` (code 4 for every name), `planCacheSetFilter`/`planCacheListFilters`/`planCacheClearFilters`/`planCacheClear` with mongod's filter shape and exact validation errors, and `setQuerySettings`/`removeQuerySettings` with 8.3.9's IDL type checks and hash-parser replies. `getAuditConfig`, `setAuditConfig`, `serverInfo`, `shardConnPoolStats` and `getQuerySettings` are NOT commands on mongod 8.3.9 (probed 59), so they stay CommandNotFound.
 
 ### Core baseline
-
 The project baseline in this beta is a disposable local document store with a MongoDB wire-protocol
 surface for agents and tests. Compatibility is limited to implemented behavior.
 Previously developed as `mongoflash`; the repository, crates, binary, npm
 package, socket paths, installers, release assets and docs all ship as `kryptondb` with
 no aliases.
 
-#### Added
-- Expression parity: the full trigonometry family (`$sin` … `$radiansToDegrees`), `$sigmoid`, `$indexOfBytes`/`$indexOfCP`, `$replaceOne`, with mongod 8.3.9's probed values, null rules, error codes and messages.
+#### Added- Expression parity: the full trigonometry family (`$sin` … `$radiansToDegrees`), `$sigmoid`, `$indexOfBytes`/`$indexOfCP`, `$replaceOne`, with mongod 8.3.9's probed values, null rules, error codes and messages.
 - Decimal128 arithmetic matches mongod's BID128 rounding, double-to-decimal 15-digit view, large-coefficient exponent range and compensated `$sum`/`$avg` lanes.
 - MongoDB `OP_MSG 2013` server (`OP_QUERY` handshake, `hello/isMaster/buildInfo/ping`).
 - In-memory CoW storage engine (`im::OrdMap` + `HashMap` in `crates/kryptondb-core`), `forkDatabase` O(1) branching, per-DB sharding.
@@ -341,13 +367,11 @@ no aliases.
 - Release assets carry `.sha256` sidecars; `install.sh`, `install.mjs` and `install.ps1` verify them before installing.
 - `SECURITY.md`, `docs/readiness.md`, `BRAND.md`.
 
-#### Changed
-- Bulk inserts use one prepared batch (`insert_prepared_batch`): index options listed once, BSON sizes computed once per doc.
+#### Changed- Bulk inserts use one prepared batch (`insert_prepared_batch`): index options listed once, BSON sizes computed once per doc.
 - `estimated_bytes` is maintained on every write (`total_bytes`) instead of rescanning documents.
 - Update replies follow MongoDB semantics: an upsert returns `n:1, nModified:0, upserted:[{index, _id}]`; a matched update returns `n:1, nModified:1`.
 
-#### Fixed
-- Wire sessions: `lsid`/`$db`-first dispatch, `endSessions`, and `killCursors` work across all transports.
+#### Fixed- Wire sessions: `lsid`/`$db`-first dispatch, `endSessions`, and `killCursors` work across all transports.
 - Change-stream initial `getMore` no longer returns `nextBatch` for a different namespace.
 - Secondary indexes: duplicate values preserved (`OrdSet` buckets); `find` count matches docs not keys; updates move entries.
 - Numeric key: `Double(1.0)` vs `Int64(4607182418800017408)` collision gone; unified IEEE-754 ordering `-2 < -1.5 < 0 < 1 < 1.5 < 2`; Int32/Int64/Double cross-type equality holds.

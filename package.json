@@ -1,6 +1,6 @@
 {
   "name": "@kryptondb/cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "KryptonDB is a local document database for testing MongoDB apps and coding agents (MongoDB wire-protocol compatible)",
   "license": "AGPL-3.0-only",
   "bin": { "kryptondb": "./scripts/kryptondb.js" },

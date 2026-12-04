@@ -237,6 +237,12 @@ impl Engine {
                 rids.into_iter().take(1).collect()
             }
         };
+        // An `$expr` runtime error is mongod's error, not a non-match:
+        // the statement must fail with it, not update nothing.
+        if let Some((code, message)) = crate::document::take_expr_error() {
+            drop(db);
+            return Err(EngineError::QueryPlan { code, message });
+        }
         let matched = matching_rids.len();
         if matched == 0 {
             drop(db);
@@ -557,6 +563,12 @@ impl Engine {
                     }
                 }
             }
+        }
+        // An `$expr` runtime error is mongod's error, not a non-match:
+        // the statement must fail with it, not delete nothing.
+        if let Some((code, message)) = crate::document::take_expr_error() {
+            drop(old_coll);
+            return Err(EngineError::QueryPlan { code, message });
         }
         let n = to_delete.len();
         if n == 0 {

@@ -1588,7 +1588,13 @@ pub fn matches_raw_compiled(
                 if let Some(expr) = set.get(value) {
                     return match expr.eval_raw(raw) {
                         Ok(v) => expr_truthy(&v),
-                        Err(_) => false,
+                        // A RUNTIME error is mongod's error, not a
+                        // non-match: it is recorded and the query fails
+                        // with it.
+                        Err(e) => {
+                            record_expr_error(e);
+                            false
+                        }
                     };
                 }
             }
@@ -1671,7 +1677,13 @@ fn matches_raw_inner_collated(
                                     return false;
                                 }
                             }
-                            Err(_) => return false,
+                            Err(e) => {
+                                // A RUNTIME error is mongod's error, not a
+                                // non-match: it is recorded and the query
+                                // fails with it.
+                                record_expr_error(e);
+                                return false;
+                            }
                         }
                         // The `$expr` is answered; the filter's other
                         // predicates still apply.
@@ -1735,6 +1747,44 @@ fn matches_raw_inner_collated(
     true
 }
 
+// The first `$expr` RUNTIME error of the running query, recorded so the
+// engine can fail the query the way mongod does instead of silently
+// dropping the document that tripped the expression.
+//
+// mongod raises the error when the expression is evaluated on a document:
+// `{$expr: {$divide: ["$x", 0]}}` fails with "can't $divide by zero"
+// (code 2) and `{$expr: {$mod: ["$x", 0]}}` with "can't $mod by zero"
+// (code 16610), while an EMPTY collection answers nothing at all. The
+// matcher cannot return an error, so it records one here and the engine
+// takes it after the scan — the same channel the `$where` runtime error
+// uses.
+thread_local! {
+    static EXPR_ERROR: std::cell::RefCell<Option<(i32, String)>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
+/// Take (and clear) the recorded `$expr` runtime error, if any.
+pub fn take_expr_error() -> Option<(i32, String)> {
+    EXPR_ERROR.with(|slot| slot.borrow_mut().take())
+}
+
+/// Record an `$expr` runtime error, keeping the first one.
+fn record_expr_error(message: String) {
+    let code = if message.contains("$mod by zero") {
+        // mongod's code for a modulus by zero.
+        16610
+    } else {
+        // mongod's code for every other expression runtime error.
+        2
+    };
+    EXPR_ERROR.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        if guard.is_none() {
+            *guard = Some((code, message));
+        }
+    });
+}
 /// The predicate's answer for one element, read off the record's bytes.
 ///
 /// A STRING value compared with a string operand is decided on the
@@ -2046,7 +2096,12 @@ fn matches_inner_collated(
                 // error here means the document does not satisfy it.
                 let value = match crate::expression::eval_expression(doc, expected) {
                     Ok(v) => v,
-                    Err(_) => return false,
+                    // A RUNTIME error is mongod's error, not a non-match:
+                    // it is recorded and the query fails with it.
+                    Err(e) => {
+                        record_expr_error(e);
+                        return false;
+                    }
                 };
                 if !expr_truthy(&value) {
                     return false;

@@ -1,6 +1,6 @@
 // KryptonDB cross-platform installer written in Node.js with no dependencies.
 // Run with any runtime: node install.mjs | bun install.mjs | yarn node install.mjs
-// Usage: node install.mjs [--version v1.0.0] [--dir ~/.local/bin]
+// Usage: node install.mjs [--version v1.1.0] [--dir ~/.local/bin]
 // The version defaults to this package's own version; "latest" is explicit.
 import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
@@ -28,7 +28,7 @@ if (!osMap[plat]) {
 const api = `https://api.github.com/repos/${REPO}/releases/latest`;
 console.log(`KryptonDB installer (${plat}/${arch} -> ${target})`);
 
-// Default to THIS package's version: `npm i @kryptondb/cli@1.0.0` must install the
+// Default to THIS package's version: `npm i @kryptondb/cli@1.1.0` must install the
 // matching binary, not whatever release happens to be newest. "latest" stays
 // available explicitly (--version latest).
 let tag = args.version || process.env.VERSION;
