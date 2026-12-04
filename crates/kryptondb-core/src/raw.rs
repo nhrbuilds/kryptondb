@@ -41,6 +41,11 @@ pub struct StoredDoc {
     /// the memory they did and the store's nodes copy a third of the
     /// bytes.
     parsed: std::sync::OnceLock<Box<Document>>,
+    /// The height the validator observed, when the record came from the
+    /// validating constructor. `None` for a record the fast validator
+    /// never saw: the depth of those is walked when the write path needs
+    /// it.
+    depth: Option<u16>,
 }
 
 impl StoredDoc {
@@ -52,15 +57,20 @@ impl StoredDoc {
         let bytes = bson::to_vec(&doc).ok()?;
         let parsed = std::sync::OnceLock::new();
         parsed.set(Box::new(doc)).ok();
-        Some(Self { bytes, parsed })
+        Some(Self {
+            bytes,
+            parsed,
+            depth: None,
+        })
     }
 
     /// Adopt raw bytes as a stored document, validating them first: a buffer
     /// the validator refuses must never enter the store.
     pub fn from_raw_bytes(bytes: Vec<u8>) -> Option<Self> {
-        validate_document(&bytes).ok().map(|()| Self {
+        validate_document(&bytes).ok().map(|depth| Self {
             bytes,
             parsed: std::sync::OnceLock::new(),
+            depth: Some(depth),
         })
     }
 
@@ -75,6 +85,7 @@ impl StoredDoc {
         Self {
             bytes,
             parsed: std::sync::OnceLock::new(),
+            depth: None,
         }
     }
 
@@ -91,6 +102,7 @@ impl StoredDoc {
         Some(Self {
             bytes,
             parsed: std::sync::OnceLock::new(),
+            depth: None,
         })
     }
 
@@ -105,6 +117,7 @@ impl StoredDoc {
         Self {
             bytes,
             parsed: parsed_lock,
+            depth: None,
         }
     }
 
@@ -156,6 +169,16 @@ impl StoredDoc {
     /// The stored `_id` element, if the record has one.
     pub fn id_element(&self) -> Option<Element<'_>> {
         find_element(&self.bytes, "_id")
+    }
+
+    /// The height the validator observed, when the record came from the
+    /// validating constructor.
+    ///
+    /// `None` for a record the fast validator never saw (a record built
+    /// from a parsed document, a record the log wrote down, a patched
+    /// record): the write path walks those when the depth matters.
+    pub(crate) fn depth(&self) -> Option<u16> {
+        self.depth
     }
 }
 
@@ -441,14 +464,14 @@ fn element_value<'a>(bytes: &'a [u8], pos: &mut usize, ty: u8) -> Option<&'a [u8
 /// the authority [`StoredDoc::from_raw_bytes`] answers to; unlike the
 /// materializer it reads the deprecated type family too (a stored document
 /// may hold anything serde can hand back).
-pub fn validate_document(bytes: &[u8]) -> Result<(), DecodeError> {
+pub fn validate_document(bytes: &[u8]) -> Result<u16, DecodeError> {
     let mut pos = 0usize;
     validate_at(bytes, &mut pos, 0)
 }
 
 /// The nested half of [`validate_document`]: validate the document at `pos`
 /// and leave `pos` after it.
-fn validate_at(bytes: &[u8], pos: &mut usize, depth: usize) -> Result<(), DecodeError> {
+fn validate_at(bytes: &[u8], pos: &mut usize, depth: usize) -> Result<u16, DecodeError> {
     if depth > MAX_DEPTH {
         return Err(DecodeError::TooDeep);
     }
@@ -458,6 +481,9 @@ fn validate_at(bytes: &[u8], pos: &mut usize, depth: usize) -> Result<(), Decode
         return Err(DecodeError::Malformed("document length"));
     }
     let end = start + len;
+    // The height of the document: the number of container levels it
+    // holds, the same number max_depth reports for the parsed form.
+    let mut tallest = 0u16;
     loop {
         let ty = read_u8(bytes, pos)?;
         if ty == 0 {
@@ -467,18 +493,22 @@ fn validate_at(bytes: &[u8], pos: &mut usize, depth: usize) -> Result<(), Decode
         // its extent and its UTF-8 well-formedness, and a String per field
         // would allocate on every field of every document.
         skip_cstring_utf8(bytes, pos)?;
-        validate_value(bytes, pos, ty, depth)?;
+        let height = validate_value(bytes, pos, ty, depth)?;
+        if height > tallest {
+            tallest = height;
+        }
     }
     if *pos != end {
         return Err(DecodeError::Malformed("document length mismatch"));
     }
-    Ok(())
+    // This document is one level on top of the tallest element.
+    Ok(tallest + 1)
 }
 
 /// Validate one element's value (the type byte is known, `pos` is at the
 /// value). The same shapes the decoder reads, plus the deprecated family the
 /// materializer hands to serde.
-fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result<(), DecodeError> {
+fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result<u16, DecodeError> {
     match ty {
         0x01 | 0x09 | 0x11 | 0x12 => {
             read_bytes::<8>(bytes, pos)?;
@@ -498,7 +528,7 @@ fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result
         }
         0x03 | 0x04 => {
             // A document, or an array (the same shape, keys are indexes).
-            validate_at(bytes, pos, depth + 1)?;
+            return validate_at(bytes, pos, depth + 1);
         }
         0x05 => {
             // binary: i32 length + subtype + bytes; the old subtype embeds
@@ -570,14 +600,18 @@ fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result
             }
             std::str::from_utf8(&code[..clen - 1])
                 .map_err(|_| DecodeError::Malformed("string is not valid UTF-8"))?;
-            validate_at(bytes, pos, depth + 1)?;
+            let scope = validate_at(bytes, pos, depth + 1)?;
             if *pos != vstart + total {
                 return Err(DecodeError::Malformed("code with scope length mismatch"));
             }
+            // The scope document sits one level deeper than a plain nested
+            // document, the way max_depth counts it.
+            return Ok(scope + 1);
         }
         _ => return Err(DecodeError::Malformed("unsupported BSON type")),
     }
-    Ok(())
+    // A scalar sits at its container's depth: it adds no level.
+    Ok(0)
 }
 
 /// The smallest number of bytes a container level costs: its i32 length
@@ -1463,16 +1497,41 @@ mod tests {
             doc! { "v": cur }
         };
         let ok = bson::to_vec(&nest(MAX_DEPTH - 2)).unwrap();
-        assert_eq!(validate_document(&ok), decode_document(&ok).map(|_| ()));
+        assert_eq!(validate_document(&ok).is_ok(), decode_document(&ok).is_ok());
+        // The validator reports the height it observed: the same number
+        // max_depth reports for the parsed form.
+        assert_eq!(validate_document(&ok).unwrap() as usize, max_depth(&ok));
         let too_deep = bson::to_vec(&nest(MAX_DEPTH + 1)).unwrap();
         assert_eq!(
-            validate_document(&too_deep),
+            validate_document(&too_deep).map(|_| ()),
             decode_document(&too_deep).map(|_| ())
         );
         assert!(validate_document(&too_deep).is_err());
         // The wire's error-path scan only names a nest past ITS ceiling
         // (1000); a depth-101 document is mongod-legal for the scan.
         assert!(scan_bson_depth(&ok).is_ok());
+    }
+
+    #[test]
+    fn the_validator_reports_the_height_it_observed() {
+        // The height is the number of container levels, the same number
+        // max_depth reports: the document itself is one, a nested
+        // document is two, a scalar adds none.
+        let flat = bson::to_vec(&doc! { "a": 1 }).unwrap();
+        assert_eq!(validate_document(&flat).unwrap(), 1);
+        assert_eq!(validate_document(&flat).unwrap() as usize, max_depth(&flat));
+        let nested = bson::to_vec(&doc! { "a": 1, "b": { "c": 2 } }).unwrap();
+        assert_eq!(validate_document(&nested).unwrap(), 2);
+        assert_eq!(
+            validate_document(&nested).unwrap() as usize,
+            max_depth(&nested)
+        );
+        let deeper = bson::to_vec(&doc! { "a": { "b": { "c": 1 } } }).unwrap();
+        assert_eq!(validate_document(&deeper).unwrap(), 3);
+        assert_eq!(
+            validate_document(&deeper).unwrap() as usize,
+            max_depth(&deeper)
+        );
     }
 
     #[test]

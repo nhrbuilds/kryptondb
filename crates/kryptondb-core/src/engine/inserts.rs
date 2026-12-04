@@ -474,6 +474,13 @@ impl Engine {
         // same record with `_id` in front) riding in pre-computed, the
         // same contract `from_wire_parse` serves at the wire.
         if stored.id_element().is_none() {
+            // A record without `_id` takes a generated ObjectId, prepended,
+            // mongod's stored field order. The bytes were accepted at the
+            // boundary already and the generated element is a plain ObjectId,
+            // so the shape takes no second validation: a legal depth past the
+            // fast decoder's parse ceiling still stores, its parsed image (the
+            // same record with `_id` in front) riding in pre-computed, the
+            // same contract `from_wire_parse` serves at the wire.
             let id = Bson::ObjectId(crate::document::fast_object_id());
             let with_id = crate::raw::prepend_id(stored.as_bytes(), &id)
                 .ok_or(EngineError::DocTooLargeUpsert)?;
@@ -506,7 +513,7 @@ impl Engine {
         // copied into a per-batch set.
         // The collection validator and the depth limits apply per document,
         // off the bytes.
-        Self::check_write_doc_raw(state, stored.as_bytes(), insert_index)?;
+        Self::check_write_doc_raw(state, stored.as_bytes(), stored.depth(), insert_index)?;
         // A hashed index cannot key array values: mongod fails the whole
         // ordered write (16766), while an unordered batch inserts the
         // document but leaves the hashed entry out (probed on 8.3.9). The
@@ -531,32 +538,42 @@ impl Engine {
     fn check_write_doc_raw(
         state: &CollectionState,
         bytes: &[u8],
+        depth: Option<u16>,
         insert_index: usize,
     ) -> Result<(), EngineError> {
-        // The depth limits are answered off a byte walk, a full pass over
-        // the record. A record of `len` bytes nests no deeper than
-        // `len / 5` levels (every container level costs its own length
-        // prefix and terminator), so a record small enough to sit under
-        // BOTH limits is answered by that bound and never walked. The
-        // walk still runs for the records that CAN break a limit, and the
-        // error and its path are unchanged.
-        if crate::raw::depth_bound(bytes.len()) > crate::document::MAX_USER_DOC_DEPTH {
-            let depth = crate::raw::max_depth(bytes);
-            if depth > crate::document::MAX_INSERT_DOC_DEPTH {
-                // mongod names the violating element from its byte walk, the
-                // path never costs a parse (serde's deserializer recursion
-                // cannot carry a legal-depth record on a default stack).
-                let path =
-                    crate::raw::depth_violation_raw(bytes, crate::document::MAX_INSERT_DOC_DEPTH)
-                        .unwrap_or_default();
-                return Err(EngineError::BsonDepthInsert {
-                    index: insert_index,
-                    path,
-                });
+        // The depth: the validator observed it when the record came from
+        // the validating constructor, and the fast validator's ceiling
+        // (100 levels) is below both limits, so such a record cannot
+        // break them and is never walked. A record from a constructor
+        // that did not validate is walked, and only when its size says
+        // it could break a limit: a record of `len` bytes nests no
+        // deeper than `len / 5` levels (every container level costs its
+        // own length prefix and terminator). The error and its path are
+        // unchanged.
+        let depth = match depth {
+            Some(depth) => depth as usize,
+            None => {
+                if crate::raw::depth_bound(bytes.len()) > crate::document::MAX_USER_DOC_DEPTH {
+                    crate::raw::max_depth(bytes)
+                } else {
+                    0
+                }
             }
-            if depth > crate::document::MAX_USER_DOC_DEPTH {
-                return Err(EngineError::BsonDepthUserStorage);
-            }
+        };
+        if depth > crate::document::MAX_INSERT_DOC_DEPTH {
+            // mongod names the violating element from its byte walk, the
+            // path never costs a parse (serde's deserializer recursion
+            // cannot carry a legal-depth record on a default stack).
+            let path =
+                crate::raw::depth_violation_raw(bytes, crate::document::MAX_INSERT_DOC_DEPTH)
+                    .unwrap_or_default();
+            return Err(EngineError::BsonDepthInsert {
+                index: insert_index,
+                path,
+            });
+        }
+        if depth > crate::document::MAX_USER_DOC_DEPTH {
+            return Err(EngineError::BsonDepthUserStorage);
         }
         let opts = &state.options;
         if opts.validation_level == crate::collection::ValidationLevel::Off {
