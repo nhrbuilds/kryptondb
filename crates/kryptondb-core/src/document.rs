@@ -1566,6 +1566,27 @@ pub fn matches_raw_compiled(
     if crate::deadline::exceeded() {
         return false;
     }
+    // A filter that is EXACTLY one dollar-expr is answered by the
+    // compiled evaluator alone: the walk below would reach the same
+    // branch through the filter's one key, and the walk's own
+    // bookkeeping is a measurable share of a scan over a large
+    // collection.
+    //
+    // The answer is the one the walk gives: the compiled expression's
+    // value decides the predicate by its truthiness, and an expression
+    // the compiled form declined falls through to the walk.
+    if filter.len() == 1 {
+        if let Some(value) = filter.get("$expr") {
+            if let Some(set) = compiled {
+                if let Some(expr) = set.get(value) {
+                    return match expr.eval_raw(raw) {
+                        Ok(v) => expr_truthy(&v),
+                        Err(_) => false,
+                    };
+                }
+            }
+        }
+    }
     matches_raw_inner_collated(raw, filter, 0, coll, compiled)
 }
 

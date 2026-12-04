@@ -284,6 +284,98 @@ fn compile_document(d: &Document, now: DateTime) -> Option<Node> {
     }
 }
 
+/// The numeric value of a node, when the node is a field path whose stored
+/// value is a number, read straight off the record's bytes.
+///
+/// None for every other shape: the caller then takes the general path,
+/// so the fast path can only ever answer what the general path would.
+fn numeric_operand(node: &Node, source: &Source<'_>) -> Option<Bson> {
+    let Node::Field(parts) = node else {
+        return None;
+    };
+    let el = match source {
+        Source::Raw(raw) => resolve_raw(raw, parts)?,
+        Source::Doc(doc) => {
+            // The parsed source resolves the path the same way, but the
+            // fast path is for the byte lane: the parsed one keeps the
+            // general path.
+            let _ = doc;
+            return None;
+        }
+    };
+    match el.ty() {
+        0x10 | 0x12 | 0x01 => el.to_bson(),
+        _ => None,
+    }
+}
+
+/// Whether a value is one of the numeric BSON types the fast paths answer.
+fn is_numeric_bson(v: &Bson) -> bool {
+    matches!(v, Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_))
+}
+
+/// A comparison of a numeric field against a numeric literal, decided with
+/// the reference evaluator's own comparison.
+///
+/// The answer is the reference evaluator's answer over the two values, so
+/// the fast path cannot drift from it: it only skips the operand boxing
+/// and the recursive walk.
+fn cmp_numeric_fast(
+    op: CmpOp,
+    field: &Node,
+    lit: &Node,
+    source: &Source<'_>,
+    reversed: bool,
+) -> Option<Bson> {
+    let Node::Lit(literal) = lit else {
+        return None;
+    };
+    if !is_numeric_bson(literal) {
+        return None;
+    }
+    let value = numeric_operand(field, source)?;
+    if !is_numeric_bson(&value) {
+        return None;
+    }
+    // The operands keep the order the expression gave them: the literal
+    // on the left compares the other way round, and $cmp answers the sign
+    // of that order.
+    let ord = if reversed {
+        crate::document::cmp_values_total(literal, &value)
+    } else {
+        crate::document::cmp_values_total(&value, literal)
+    };
+    Some(match op {
+        CmpOp::Eq => Bson::Boolean(ord.is_eq()),
+        CmpOp::Ne => Bson::Boolean(!ord.is_eq()),
+        CmpOp::Gt => Bson::Boolean(ord.is_gt()),
+        CmpOp::Gte => Bson::Boolean(ord.is_ge()),
+        CmpOp::Lt => Bson::Boolean(ord.is_lt()),
+        CmpOp::Lte => Bson::Boolean(ord.is_le()),
+        CmpOp::Cmp => Bson::Int32(match ord {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        }),
+    })
+}
+
+/// An arithmetic operation over a numeric field and a numeric literal, with
+/// the reference evaluator's own arithmetic.
+fn arith_numeric_fast(name: &str, field: &Node, lit: &Node, source: &Source<'_>) -> Option<Bson> {
+    let Node::Lit(literal) = lit else {
+        return None;
+    };
+    if !is_numeric_bson(literal) {
+        return None;
+    }
+    let value = numeric_operand(field, source)?;
+    if !is_numeric_bson(&value) {
+        return None;
+    }
+    apply_arith(name, &[value, literal.clone()]).ok()
+}
+
 /// Evaluate one comparison operand, keeping "the path resolved to nothing"
 /// as a value of its own, the way the reference evaluator does.
 fn eval_cmp_operand(node: &Node, source: &Source<'_>) -> Result<CmpOperand, String> {
@@ -308,6 +400,17 @@ fn eval_expr(node: &Node, source: &Source<'_>) -> Result<Bson, String> {
         Node::Field(parts) => Ok(resolve(source, parts).unwrap_or(Bson::Null)),
         Node::Now(now) => Ok(Bson::DateTime(*now)),
         Node::Cmp(op, a, b) => {
+            // The fast path: a field path against a numeric literal,
+            // decided on the record's bytes with the SAME comparison the
+            // reference evaluator uses. It skips the operand boxing and
+            // the recursive walk, which is the whole cost of a comparison
+            // over a large collection.
+            if let Some(v) = cmp_numeric_fast(*op, a, b, source, false) {
+                return Ok(v);
+            }
+            if let Some(v) = cmp_numeric_fast(*op, b, a, source, true) {
+                return Ok(v);
+            }
             let lhs = eval_cmp_operand(a, source)?;
             let rhs = eval_cmp_operand(b, source)?;
             Ok(compare_operands(*op, &lhs, &rhs))
@@ -334,6 +437,18 @@ fn eval_expr(node: &Node, source: &Source<'_>) -> Result<Bson, String> {
             apply_not(&[arg])
         }
         Node::Arith(name, a, b) => {
+            // The fast path: a numeric field against a numeric literal,
+            // with the SAME arithmetic the reference evaluator uses.
+            if let Some(v) = arith_numeric_fast(name, a, b, source) {
+                return Ok(v);
+            }
+            // Only a commutative operation may take its operands the
+            // other way round: subtraction, division and modulus are not.
+            if matches!(*name, "$add" | "$multiply") {
+                if let Some(v) = arith_numeric_fast(name, b, a, source) {
+                    return Ok(v);
+                }
+            }
             let x = eval_expr(a, source)?;
             let y = eval_expr(b, source)?;
             apply_arith(name, &[x, y])

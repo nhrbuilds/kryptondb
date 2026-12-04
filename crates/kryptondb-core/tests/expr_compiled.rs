@@ -276,3 +276,103 @@ fn a_compiled_range_expr_agrees_with_the_reference() {
     let raw = bson::to_vec(&doc).expect("encodes");
     assert!(expr_truthy(&compiled.eval_raw(&raw).expect("evaluates")));
 }
+
+/// Whether two outcomes are the same answer. A NaN is the same answer as a
+/// NaN (the two lanes can produce different NaN payloads), and every other
+/// value compares by itself.
+fn same_outcome(a: &Outcome, b: &Outcome) -> bool {
+    match (a, b) {
+        (Outcome::Value(x), Outcome::Value(y)) => match (x, y) {
+            (Bson::Double(p), Bson::Double(q)) => (p.is_nan() && q.is_nan()) || p == q,
+            _ => x == y,
+        },
+        (Outcome::Error, Outcome::Error) => true,
+        _ => false,
+    }
+}
+
+/// The numeric fast path of the compiled evaluator must answer exactly what
+/// the reference evaluator answers, for every numeric shape and for the
+/// operands in either order.
+///
+/// The fast path decides a comparison between a field's numeric value and a
+/// numeric literal on the record's bytes, and it must not drift from the
+/// reference evaluator: the values below are the ones the two comparisons
+/// can disagree about (a double that is not exactly an integer, a value
+/// beyond the exact integer range, a NaN, an infinity, a zero divisor).
+#[test]
+fn the_numeric_fast_path_agrees_with_the_reference() {
+    let values = vec![
+        Bson::Int32(0),
+        Bson::Int32(-1),
+        Bson::Int32(i32::MAX),
+        Bson::Int32(i32::MIN),
+        Bson::Int64(9_007_199_254_740_993),
+        Bson::Int64(-9_007_199_254_740_993),
+        Bson::Int64(i64::MAX),
+        Bson::Double(0.5),
+        Bson::Double(-0.0),
+        Bson::Double(f64::NAN),
+        Bson::Double(f64::INFINITY),
+        Bson::Double(f64::NEG_INFINITY),
+        Bson::Double(9007199254740992.0),
+        Bson::Double(1e300),
+    ];
+    let literals = vec![
+        Bson::Int32(0),
+        Bson::Int32(1),
+        Bson::Int32(i32::MAX),
+        Bson::Int64(9_007_199_254_740_993),
+        Bson::Int64(i64::MAX),
+        Bson::Double(0.0),
+        Bson::Double(0.5),
+        Bson::Double(f64::NAN),
+        Bson::Double(f64::INFINITY),
+        Bson::Double(1e300),
+    ];
+    let ops = ["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$cmp"];
+    let arith = ["$add", "$subtract", "$multiply", "$divide", "$mod"];
+    let now = bson::DateTime::from_millis(1_700_000_000_000);
+    for value in &values {
+        for literal in &literals {
+            let doc = doc! { "v": value.clone() };
+            let raw = bson::to_vec(&doc).expect("encodes");
+            for op in ops {
+                // The field on the left and the literal on the right, and
+                // the other way round.
+                for expr in [
+                    Bson::Document(doc! { op.to_string(): ["$v", literal.clone()] }),
+                    Bson::Document(doc! { op.to_string(): [literal.clone(), "$v"] }),
+                ] {
+                    let Some(compiled) = CompiledExpr::compile_at(&expr, now) else {
+                        continue;
+                    };
+                    let reference = outcome(eval_expression(&doc, &expr));
+                    let over_bytes = outcome(compiled.eval_raw(&raw));
+                    assert!(
+                        same_outcome(&reference, &over_bytes),
+                        "compiled over bytes and reference disagree on {:?} over {:?}: {:?} vs {:?}",
+                        expr, doc, reference, over_bytes
+                    );
+                }
+            }
+            for op in arith {
+                for expr in [
+                    Bson::Document(doc! { op.to_string(): ["$v", literal.clone()] }),
+                    Bson::Document(doc! { op.to_string(): [literal.clone(), "$v"] }),
+                ] {
+                    let Some(compiled) = CompiledExpr::compile_at(&expr, now) else {
+                        continue;
+                    };
+                    let reference = outcome(eval_expression(&doc, &expr));
+                    let over_bytes = outcome(compiled.eval_raw(&raw));
+                    assert!(
+                        same_outcome(&reference, &over_bytes),
+                        "compiled over bytes and reference disagree on {:?} over {:?}: {:?} vs {:?}",
+                        expr, doc, reference, over_bytes
+                    );
+                }
+            }
+        }
+    }
+}
