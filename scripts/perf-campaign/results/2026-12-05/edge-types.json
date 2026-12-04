@@ -1,0 +1,2680 @@
+{
+  "corpus": [
+    "int",
+    "string",
+    "null",
+    "minKey",
+    "maxKey",
+    "malformed-decimal",
+    "valid-decimal",
+    "missing"
+  ],
+  "kryptondb": {
+    "detail": {
+      "all": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "eq_malformed_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        }
+      },
+      "eq_maxkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        }
+      },
+      "eq_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      },
+      "eq_valid_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "exists_true": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "gt_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "gte_malformed_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "gte_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "gte_valid_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "lt_maxkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "lt_valid_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        }
+      },
+      "lte_maxkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "ne_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "type_decimal": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      }
+    },
+    "label": "kryptondb",
+    "port": 27199
+  },
+  "mongo": {
+    "detail": {
+      "all": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "eq_malformed_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        }
+      },
+      "eq_maxkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        }
+      },
+      "eq_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      },
+      "eq_valid_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "exists_true": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "gt_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "gte_malformed_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "gte_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "gte_valid_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      },
+      "lt_maxkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "lt_valid_dec": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ]
+        }
+      },
+      "lte_maxkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "ne_minkey": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ]
+        }
+      },
+      "type_decimal": {
+        "idx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        },
+        "noidx": {
+          "find": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ]
+        }
+      }
+    },
+    "label": "mongod",
+    "port": 27099
+  },
+  "verdict": {
+    "clean": true,
+    "index_lane_divergences": [],
+    "mongo_mismatches": [],
+    "refusals": [],
+    "rows": {
+      "all": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "eq_malformed_dec": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "eq_maxkey": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "eq_minkey": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "eq_valid_dec": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "exists_true": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "gt_minkey": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "gte_malformed_dec": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "gte_minkey": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "gte_valid_dec": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "lt_maxkey": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "lt_valid_dec": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 6
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "lte_maxkey": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 4
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "ne_minkey": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 8
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 5
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            },
+            {
+              "type": "int",
+              "value": 5
+            },
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            },
+            {
+              "type": "int",
+              "value": 8
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "type_decimal": {
+        "idx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "mongod_kind": "measured"
+        },
+        "noidx": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 6
+            },
+            {
+              "type": "int",
+              "value": 7
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      }
+    }
+  }
+}

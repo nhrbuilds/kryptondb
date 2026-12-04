@@ -177,23 +177,42 @@ fn main() {
     let per = t0.elapsed().as_nanos() as f64 / 2000.0 / 1e3;
     println!("insert_one   empty-coll floor: {:>8.1} us/op", per);
 
-    // no secondary index on the big collection
+    // The drop above removed the 500k collection. Rebuild it before the index
+    // bisect: without this the two measurements below run against a near-empty
+    // collection while the reaper is still freeing the old one, so they measure
+    // reaper contention rather than index cost, and their labels are false.
+    {
+        let mut all: Vec<Document> = Vec::with_capacity(500_000);
+        for i in 0..500_000i32 {
+            all.push(doc! { "_id": i, "i": i, "x": i % 9973, "g": i % 100,
+            "s": format!("payload-{i}-abcdefghijklmnopqrstuvwxyz0123456789") });
+        }
+        for chunk in all.chunks(1000) {
+            engine
+                .insert_documents(db, "c", chunk.to_vec())
+                .expect("reseed c");
+        }
+        engine
+            .create_index(db, "c", &doc! { "i": 1 })
+            .expect("reseed index");
+    }
+
+    // with the secondary index present
     let t0 = Instant::now();
     for i in 0..2000 {
         let d = doc! { "_id": 810_000_i32 + i, "i": 810_000_i32 + i, "x": i, "g": 5_i32,
         "s": "payload-abcdefghijklmnopqrstuvwxyz0123456789" };
         engine
             .insert_documents(db, "c", vec![d])
-            .expect("noindex insert");
+            .expect("indexed insert");
     }
     let per = t0.elapsed().as_nanos() as f64 / 2000.0 / 1e3;
-    println!(
-        "insert_one   500k coll, with i:1 idx: {:>8.1} us/op (same as above loop)",
-        per
-    );
+    println!("insert_one   500k coll, with i:1 idx: {:>8.1} us/op", per);
 
-    // drop the index, retry
-    engine.drop_index(db, "c", &Bson::from("i_1")).ok();
+    // drop the index, retry on the same collection
+    engine
+        .drop_index(db, "c", &Bson::from("i_1"))
+        .expect("drop index");
     let t0 = Instant::now();
     for i in 0..2000 {
         let d = doc! { "_id": 820_000_i32 + i, "i": 820_000_i32 + i, "x": i, "g": 5_i32,

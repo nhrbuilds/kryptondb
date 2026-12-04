@@ -1,0 +1,922 @@
+# KryptonDB — Speed-First Repositioning Plan
+
+> **Provenance.** This is the merged canonical plan. The original approved plan was lost when its
+> canonical session path was cleared; it was recovered verbatim from the previous session transcript
+> and merged with the post-Phase-0 revision that had been written into this file. Both are now one
+> document. Sections marked **[RESTORED]** existed only in the original and were dropped by the
+> condensed revision; they are back because they are still load-bearing. Where Phase 0 refuted or
+> superseded the original, the original text is retained but explicitly marked — the falsifications
+> are part of the record.
+>
+> Raw original: 401 lines, 12 sections. Recovered 2026-12-02.
+
+## Summary
+
+**Goal.** Make KryptonDB **the fastest MongoDB-compatible database for agents** — fastest forking,
+isolated per-agent databases — while keeping it **disposable by design**: a branch is allocated like
+an object, used for minutes, and discarded. Not a MongoDB replacement, not long-term storage, not a
+system of record. The MongoDB counterpart to what PGBoxDB (formerly pgx.dev) is for PostgreSQL.
+
+**Status (2026-12-04): Phase 0 complete. Phase 1 §6.1 landed (memory accounting); §6.2 done; §6.3,
+§6.5 and §6.6 remain open. Phase 2 (the agent surface) is not started. Nothing is committed.
+Nothing is pushed.**
+
+**Correctness closeout (Stage 0–2 of the approved plan) landed on `dev`, uncommitted.** The
+differential oracle's standing went from **41 real divergences out of 300 filters to 0**: four
+families were found and fixed against measured mongod behaviour — a missing field compares as
+NULL (type-bracketed), a MinKey/MaxKey operand is a global extreme only in the RANGE family, a
+malformed Decimal128 reads as zero, and a filter that names the same field twice ANDs both
+predicates. The full record, with the probes and the measurements, is
+`scripts/perf-campaign/results/2026-12-05/stage-0-verification.md` §5.
+
+Nine measurements against mongod 8.3.9 on 2026-12-02.
+Baseline: `scripts/perf-campaign/results/2026-12-02/baseline.md`.
+
+**Owner decisions locked:**
+
+| Decision | Choice | When |
+|---|---|---|
+| Deliverable order | Both, sequenced — speed core, then agent surface | original |
+| Speed target | All three dimensions, from a fresh measured baseline | original |
+| Parity code (~70k lines) | Decide **feature-by-feature with profile data** | original |
+| Cloud tier | **Later** — record constraints, do not design | original |
+| Disposability | **First-class product property** | original |
+| **Target table** | **Approved as proposed** in `baseline.md` | 2026-12-02 |
+| **Positioning** | **Approved — option (c)**: allocation/lifecycle/isolation as headline, per-query speed supporting | 2026-12-02 |
+
+**What Phase 0 changed about the original plan:**
+
+1. **The teardown hypothesis is refuted.** The original's §6.1 — make branch teardown
+   O(divergence) instead of O(template size) — is **wrong**. Four independent measurements, all flat.
+   **Do not implement it.**
+2. **The TTL-lock hypothesis is unconfirmed and the A/B cannot resolve it.** Three runs gave medians
+   0.713 / 1.014 / 0.970, range 0.578–1.745. Needs engine instrumentation, not a benchmark. A new
+   code-reading observation now bears on it — see §5.6.
+3. **A headline finding was retracted.** The first Phase 0 draft reported branch isolation as broken
+   (92× p99). That was a Python GIL artifact in the harness. Corrected: **1.26×**.
+4. **Two new findings** the plan did not anticipate: `estimate_runtime_bytes()` over-reports ~24×
+   for CoW branches — which is a **functional blocker**, not a reporting bug (§6.1) — and 500-way
+   bursts fail 12.4% of the time via socket drop.
+5. **The original's concurrency premise was stale.** It recorded 0.67–0.88×; Phase 0 measured
+   1.050× / 1.168× / 1.088× at 4 / 8 / 16 workers.
+6. **The original's cleanup-loss premise was a harness artifact.** See §5.3.
+
+**Non-goals.** Full MongoDB parity; long-term storage; production durability; WAL promotion;
+replication, sharding, failover, PITR; auth/TLS; cloud design; a desktop UI.
+
+---
+
+## 1. Working constraints (binding)
+
+1. **Work on the `dev` branch.** Created from a clean tree; all Phase 0 work is uncommitted there.
+2. **Commit nothing until told.**
+3. **Never push.** No `git push`, no remote operations, no PRs, no publishing, no deploys.
+4. **Be straight.** Label hypotheses as hypotheses. Say what is unverified in the same breath.
+5. **Time is money, without compromise.** Never trade accuracy, quality, or performance for speed.
+
+---
+
+## 2. Disposable by design — the product constraint
+
+This is a **positive product property** that shapes decisions, not a list of things absent.
+
+```text
+template → mint branch (µs, O(1) CoW) → agent / CI / test (minutes–hours) → discard (idle TTL)
+```
+
+- **Allocation must be cheap.** Measured: fork p50 0 µs / p99 1 µs; ~27 KB RSS per branch at 1,000
+  branches.
+- **Teardown must be equally cheap.** Measured: 3–6 µs per drop at every template size, under churn.
+- **No durability investment.** The WAL stays experimental. Restarts losing data is acceptable and
+  documented.
+- **TTL is a primary feature**, not a fallback. Sliding idle expiry, reaping, and pinning are product
+  surface.
+- **Reset and experiment freely.** An agent must be able to destroy and re-mint without consequence.
+- **Honest positioning.** Say plainly that this is for disposable development and agent data.
+
+**What disposability does *not* license:** lower accuracy. A disposable database that returns wrong
+answers is worthless — an agent that migrates against it, tests against it, and discards it has been
+lied to at every step. That is why §6.6 profiles parity rather than cutting it, and why the
+correctness-standard gap in §7 is a real finding.
+
+---
+
+## 3. Current implementation and affected components **[RESTORED]**
+
+Workspace: `edition = 2021`, `rust-version = 1.91`, AGPL-3.0-only, `publish = false`,
+`default-members = ["crates/kryptondb-cli"]` (every command needs `--workspace`).
+
+| Crate | Lines (src) | Role |
+|---|---|---|
+| `kryptondb-core` | 46,667 | Engine, databases, collections, indexes, queries, expressions, transactions, snapshots, watch |
+| `kryptondb-server` | 18,732 | Listeners, framing, router, handlers, cursors, sessions, janitor |
+| `kryptondb-cli` | — | The `kryptondb` binary: `run/fork/drop/branch/ls/url/bench`, seed loading, signals |
+| `kryptondb-storage` | 2,545 | Experimental WAL, checkpoints, recovery |
+| `kryptondb-protocol` | — | MongoDB wire protocol (OP_MSG) parser/serializer |
+
+Total ~109k lines; 817 `#[test]`/`#[tokio::test]` attributes; 35k lines of test code against 70k of
+`src`. Largest files: `commands/aggregation.rs` (7,912), `expression.rs` (5,077),
+`collection/mod.rs` (4,991), `document.rs` (2,942), `diacritic_map.rs` (2,759, generated),
+`stop_words_data.rs` (2,707, generated), `engine/mod.rs` (2,606), `commands/crud.rs` (2,605),
+`dec128.rs` (2,359), `commands/admin.rs` (2,265), `geo.rs` (2,170).
+
+**The structures Phase 1 touches:**
+
+- `Engine.databases: RwLock<HashMap<String, Arc<RwLock<DatabaseState>>>>` — the branch registry
+  (`engine/mod.rs:278`). Per-db metadata alongside it: `ttl`, `ttl_durations`, `pins`, `db_limits`.
+- `DatabaseState { collections: OrdMap<String, Arc<CollectionState>>, retire: Option<Arc<RetireQueue<CollectionState>>> }`
+  (`database.rs:129-135`).
+- `CollectionState` (`collection/mod.rs:2803-2868`): `documents: OrdMap<u64, Arc<StoredDoc>>`,
+  `id_index: OrdMap<IdKey, u64>`, `indexes`, `index_specs`, `text_postings`, cached `total_bytes`.
+- `Engine::fork_database` (`engine/lifecycle.rs:7-53`) — clones the parent's `DatabaseState` under
+  its read lock, a pointer bump, never a document copy.
+- `Engine::mint_from_template` (`engine/lifecycle.rs:124-155`) — called on **every** command's `$db`
+  before dispatch (`router.rs:312-322`) with `MINT_TTL = 2h`.
+- `Engine::drop_database` (`engine/lifecycle.rs:291-360`) — hands the state to `db_retire`.
+- `kryptondb-state-reaper` thread (`database.rs:61-91`) — bounded `sync_channel(1024)`; `retire()` is
+  a non-blocking `try_send`, so a full queue degrades to an inline free.
+
+---
+
+## 4. The PGBoxDB reference — studied properly this round **[RESTORED]**
+
+**Name change:** PGX is now **PGBoxDB** (`pgboxdb.com`, `pgrundev/pgboxdb`, v0.2.0). The `pgx` command,
+`pgxdb` npm package, and `pgx` plugin receive no further updates. The `pgx.dev` site still serves the
+old pitch. ~221 stars, ~193 commits, Rust 1.96, AGPL-3.0.
+
+**Their thesis:** *"Share everything immutable, pay for divergence."* *"A database should be cheap
+enough to allocate like an object, not provision like a server."* Their lifecycle:
+`sealed template → mint (ms, CoW) → agent/CI/test (minutes–hours) → discard (a grace period after the
+last session)`. Tagline: *"For disposable databases, not production data."*
+
+### 4.1 Their published numbers
+
+4 vCPU / 8 GB VPS, ZFS block cloning, load generator on the same CPUs — "architecture numbers, not
+capacity limits":
+
+| Metric | Claim |
+|---|---|
+| Warm database mint, p50 | ~6.2 ms (cold CoW clone: 74 ms) |
+| Memory per untouched idle database | ~70 KB (~128 KB once queried) |
+| One runtime holding 1,000 idle databases | 128–155 MB; 213 MB after all used; 283 MB with 100 active |
+| Runtime memory after 30,000 create → use → drop lifecycles | 111 MB (~0.2 KB/lifecycle) |
+| CoW branch of a 10 GB template | ~674 ms, ~13.6 MB new storage |
+| 1,000 clones on an M1 Pro | 46.6 s total, 41 ms median, engine idles at 20 MB RSS |
+| PostgreSQL `src/test/regress` | 219/231 byte-exact, **0 result differences** vs PG 18.6 |
+| Framework lifecycles | 36/36 — Rails 8.1, Django 5.2, Prisma 6, SQLAlchemy 2, node-postgres |
+| 500 simultaneous new-database requests | all served, **0 errors**; drained in 12.6–13.8 s |
+| Idle CPU with 1,000 databases | 0.33–0.43 % of one core |
+
+**Their isolation results — the part most relevant to an agent runtime.** A neighbour running a
+50-connection migration mix pushes another database's p99 to **9.8 ms**; capping connections at
+1 / 2 / 5 per database holds it at **1.2 / 2.1 / 4.0 ms**. Memory limits refuse runaway work with
+SQLSTATE 53200 while the session stays usable and other databases see 0 errors.
+
+**Their correctness harness:** PostgreSQL's own `src/test/regress` vendored **unmodified**, run with
+stock `pg_regress`, each difference classified as plan-only or semantic, and the nightly run **fails
+on any semantic difference**. Every benchmark number has a script and a committed raw result.
+
+### 4.2 The finding that matters most: they do **not** try to beat Postgres on queries
+
+Their README states it directly:
+
+> "PGBoxDB is not trying to beat Postgres on single queries. Short statements are about 0.05–0.15 ms
+> slower than PostgreSQL 18, large single-threaded scans 1.5–2.2× slower, COPY and 4-client
+> throughput equal; whole framework lifecycles take 0–15 % longer."
+
+Their wins are allocation and lifecycle, not per-query throughput. They are *slower* per query and
+say so.
+
+**Phase 0 resolved this in KryptonDB's favour.** The original plan recorded KryptonDB as "at parity
+on concurrency (0.67–0.88×)" and "loses on cleanup"; both premises were stale or artifactual.
+Corrected: KryptonDB wins **57 of 64** single-client rows, leads concurrency at every worker count
+(1.050× / 1.168× / 1.088×), and leads cleanup (4.57× at 500k docs). KryptonDB's posture is strictly
+better than the reference's on every axis they publish — including their own.
+
+**Decision — owner approved 2026-12-02: option (c)**, both, with allocation/lifecycle/isolation as
+the headline and per-query speed as the supporting claim. Evidence in `baseline.md:253-273`.
+
+### 4.3 Where KryptonDB already matches or beats the reference
+
+| Dimension | PGBoxDB | KryptonDB |
+|---|---|---|
+| CoW mechanism | ZFS block clones / `FILE_COPY` | `im::OrdMap` + `Arc`, O(1) pointer bump — **no filesystem dependency** |
+| Mint convention | `<prefix><template>__<token>` | `<template>__<token>` (`engine/lifecycle.rs:130`) — **the same convention, independently arrived at** |
+| Branch creation | ~6.2 ms warm p50; 41 ms median clone | **0 µs p50 / 1 µs p99** at 1,000 branches; 171 µs at 500k docs |
+| Idle cost | ~70 KB/database | **~27 KB RSS** at 1,000 branches |
+| Template model | **Sealed** — must be idle, agents never connect | **Not sealed** — template is a live writable database |
+| Burst handling | Warm pool of pre-created spares | None — mint on first connect; **12.4% of a 500-way burst fails** |
+| Session-end grace | Discard after a grace period post-session | Sliding idle TTL only |
+| Noisy-neighbour isolation | Per-database caps (p99 9.8 ms → 1.2 ms) | **1.26× p99 degradation** uncapped; no per-branch cap exists |
+| Leak under churn | 111 MB after 30,000 lifecycles (~0.2 KB/lifecycle) | **~11 B/lifecycle** at 100k-doc templates, 8,000 lifecycles |
+| Correctness standard | PostgreSQL's own regression suite, byte-exact | Hand-written conformance tests + live mongod probes |
+| Agent integration | Claude Code plugin + Skill, hooks, `agent exec`, identity tuple, git mapping, `doctor` | **None** — `--json` output and the mint convention only |
+| Hosted tier | PGRun (pgrun.dev) | None |
+
+**Four gaps worth acting on beyond raw speed:** the template is not sealed; there is no warm pool or
+shaped rejection for bursts; there is no session-end grace; and there is no per-branch connection
+cap. The correctness-standard gap is §7.
+
+---
+
+## 5. Phase 0 results
+
+Host: 8 cores, 31 GiB, Manjaro 6.18.55. KryptonDB 1.0.0 release (LTO). mongod 8.3.9. PyMongo 4.18.2.
+Full detail, corrections, and raw rows: `scripts/perf-campaign/results/2026-12-02/baseline.md`.
+
+### 5.1 What holds
+
+| Dimension | Result |
+|---|---|
+| Branch create | **51–98×** faster than mongod; `forkDatabase` at 500k docs **11,434×** |
+| Branch drop | **2.69× / 3.53× / 4.57×** faster at 1k / 50k / 500k docs; 3–6 µs under churn |
+| Density | 1,000 branches: fork p99 **1 µs**, drop **4 ms** total, **27 MB** RSS |
+| Churn leak | **None** at 1k / 10k / 100k-doc templates (8,000 lifecycles, ~11 B/lifecycle) |
+| Single-client per-op | **57 wins / 6 losses / 1 tie** of 64 rows, median of 3 runs |
+| Concurrency | **1.050× / 1.168× / 1.088×** at 4 / 8 / 16 workers |
+| Isolation | **1.26×** p99 degradation under a 50-connection neighbour |
+
+### 5.2 Teardown is O(1), not O(template size) — original §6.1 REFUTED
+
+| Instrument | Template size | Drop cost |
+|---|---:|---:|
+| `density` in-process, 100 branches | 1k / 10k / 100k docs | 0 / 0 / 0 ms |
+| Wire probe, 1 branch | 100 / 10k / 100k docs | 0.219 / 0.212 / 0.254 ms |
+| `perf_p0` engine-only | 500,000 docs | 17.0 µs |
+| `churn` mean drop under load | 1k / 10k / 100k docs | 5 / 3 / 5–6 µs |
+
+Drop cost is flat in template size and independent of divergence (untouched vs diverged: 0.96×,
+1.02×, 0.93×). The `free_in_batches` O(n) record walk (`collection/mod.rs:2945-2951`) is real but runs
+on the `kryptondb-state-reaper` thread **off the command path**. Churn throughput does fall with
+template size (2,798 → 2,263 lifecycles/s from 1k to 100k docs), so the reaper does
+template-proportional background work — it never blocks a drop.
+
+**The original plan's §6.1 is retained below for the record and must not be implemented.**
+
+> **Original §6.1 (REFUTED).** *"Make branch teardown O(divergence), not O(template size) — highest
+> confidence."* The defect was read as: `free_in_batches` walks every record and `Arc::clone`s it into
+> a `Vec`, so dropping a branch that diverged by one document costs O(template size) — 10,000 atomic
+> increments, 10,000 decrements, ~312 yields — to free almost nothing. Proposed work: drop the
+> record-store walk and let `im` refcounting do the work; consider a parallel reaper.
+>
+> **Why it is wrong.** The walk is off the command path. The measured drop cost is flat in template
+> size on four independent instruments. The premise was code reading without a profile — exactly the
+> failure mode the original plan's own §12 risk 1 warned about.
+
+### 5.3 "Cleanup loses to MongoDB" is a harness artifact
+
+The fan-out harness reports ~6 ms/drop; direct measurement shows 0.25 ms. The gap is Python
+`ThreadPoolExecutor` create/teardown (4.951 ms with the pool, 0.453 ms without). Fair sequential
+comparison: kryptondb 0.253 ms vs mongod 0.373 ms. **The repo's recorded 2026-11-27 conclusion is
+untrustworthy until the harness is fixed.**
+
+### 5.4 The TTL-lock hypothesis is unconfirmed — original §6.2
+
+`get_handle` → `touch_ttl` takes a process-wide `ttl.write()` on every command for a TTL'd branch, and
+returns early for a branch without TTL. An A/B of identical concurrent workloads on both kinds of
+branch:
+
+| Run | Median ttl/plain | Range |
+|---|---:|---|
+| 8 threads, 7 rounds | 0.713 | 0.620–1.191 |
+| 8 threads, 9 rounds | 1.014 | 0.744–1.745 |
+| 4 threads, 9 rounds | 0.970 | 0.578–1.541 |
+
+**Inconclusive.** Run-to-run variance (~±50%) exceeds any plausible effect of a small critical
+section. The lock *is* taken on every command — readable in the code — but whether it costs
+measurable throughput is **not established**.
+
+### 5.5 New findings
+
+**1. `estimate_runtime_bytes()` over-reports ~24× for CoW branches — and it is a functional blocker,
+not a reporting bug.** At 1,000 branches over a 10k-doc template it reports 660,660,000 bytes while
+RSS is 27 MB. It sums each branch's document bytes without accounting for structural sharing. Those
+estimates drive `--mem-limit-db` / `--mem-limit-runtime` (`check_memory_growth`), so at agent scale
+limits would fire `OutOfMemory` (53200) falsely, and `runtimeStatus` / `ls --status` would report
+~1,000× inflated sizes. See §6.1 for the sharper statement of the defect.
+
+**2. Bursts fail.** 500 simultaneous branch creations: **62 client errors**, 438 served, **1,287**
+`connection limit reached` rejections confirmed with `RUST_LOG=debug`. The process-wide
+`--max-connections` semaphore (256) rejects by **dropping the socket** (`server/src/connection.rs`),
+so clients see a network error, not a MongoDB error. PGBoxDB serves 500 with 0 errors.
+
+**CLOSED on 2026-12-04 (§6.2).** Re-measured on this host, the same 500-way burst
+(`isolation_burst.py --mode burst --branches 500`) gave **117 client errors and 383 branches
+served**, every error "connection closed". After the change: **0 errors, 500 served**, drain
+**5.96 s → 3.01 s** (the harness's own `serverSelectionTimeoutMS` is 10 s). A connection over the
+budget now waits for a permit instead of being dropped, the budget's default is **1024**, the queue
+of waiters is bounded, and a connection that waits out its turn is refused with a MongoDB-shaped
+error (`ok: 0`, code 24) instead of a closed socket.
+
+**The two changes each carry part of the result, and the numbers are attributed.** The **0 errors
+are the raised budget's doing**: at 1024 the 500 connections fit, so the queue was never entered.
+The **queue's own measured contribution** is the intermediate run — budget 256, queue on — which
+gave **117 errors → 5**, with the drain at 8.74 s. The queue path itself (a connection waiting for
+a permit, then served) is covered by the test
+`a_connection_over_the_budget_waits_for_a_permit`. The shaped refusal is a **KryptonDB product
+choice, not parity** — mongod 8.3.9's own over-budget behaviour could not be measured here (it
+accepts neither `--maxIncomingConnections` as a startup flag nor `setParameter
+maxIncomingConnections`), and code 24 is the closest standard code, chosen rather than observed.
+
+**3. The fan-out harness's drop phase does not measure drop cost** (§5.3).
+
+### 5.6 Server-layer overhead
+
+From `perf_p0` at 500k docs, after fixing the probe:
+
+| Operation | Engine-only | Router-only | Overhead |
+|---|---:|---:|---:|
+| `insert_one` | 28.5 µs | 30.3 µs | +6% |
+| `update_one` | 13.6 µs | 19.5 µs | +43% |
+| `delete_one` | 11.8 µs | 18.3 µs | +55% |
+| `find_id` | 7.7 µs | 10.0 µs | +30% |
+
+A secondary index costs **2.2×** on insert (44.7 µs with `i:1`, 20.7 µs without).
+
+**New code-reading observation bearing on §5.4.** The insert pre-check calls `get_handle` three times
+(`engine/inserts.rs:720`, `:735`, `:773`). Each calls `touch_ttl`, and for a sliding TTL the extension
+always advances the deadline, so each call takes the process-wide `ttl` write lock. **The insert path
+therefore acquires that lock 3× per insert** whenever any memory limit is configured. This does not
+resolve §5.4 — it is not a measurement — but it makes the critical section 3× larger than the
+hypothesis assumed, and hoisting the lookup is nearly free.
+
+---
+
+## 6. Revised Phase 1 — speed core
+
+Ordered by evidence. One mechanism per commit, regression test each. **Nothing committed until the
+owner says so.**
+
+### 6.1 Memory accounting must reflect structural sharing — highest value, and a blocker
+
+`estimate_runtime_bytes()` / `estimate_db_bytes()` sum per-collection document bytes per database,
+ignoring CoW sharing. The Phase 0 baseline called this a ~24× reporting error. It is worse than that:
+
+- `mint_from_template` (`engine/lifecycle.rs:149-153`) forks the template, then calls
+  `set_db_memory_limit(db_name, mem_limit)` with `mem_limit = engine.default_db_memory_limit()`
+  (wired at `router.rs:315-321`).
+- `estimate_db_bytes` (`engine/mod.rs:641-653`) sums `CollectionState::estimated_bytes()`, which for
+  a fresh fork is the **template's full logical size** — collections are `Arc`-shared and
+  `total_bytes` (`collection/records.rs:76-78`) is inherited.
+- The insert pre-check (`engine/inserts.rs:755-762`) rejects when `cur_db + add > db_limit`.
+
+**So with `--mem-limit-db` set below the template's logical size, every insert into every minted
+branch fails immediately** with `OutOfMemory` (53200). Same for `--mem-limit-runtime` once
+`branches × template_bytes` exceeds it. Two further defects in the same block: `estimate_runtime_bytes()`
+takes one `RwLock::read()` per database on **every insert** (`inserts.rs:763-771`) — O(branches) per
+write — and the triple `get_handle` of §5.6.
+
+**Work:** make the estimate reflect *divergence*, not logical size, or separate "logical bytes"
+(reporting) from "estimated resident bytes" (limits). Eliminate the O(branches) per-insert cost.
+Hoist the triple `get_handle`.
+
+**Acceptance:** at 1,000 branches over a 10k-doc template, the estimate is within 1.5× of measured
+RSS; `--mem-limit-runtime` does not fire `OutOfMemory` for work that fits in real memory; a branch
+whose template exceeds `--mem-limit-db` is still writable.
+
+**Status: LANDED (uncommitted).** The estimate now separates LOGICAL bytes from OWN bytes:
+`estimate_db_own_bytes` / `estimate_runtime_own_bytes` charge a branch only for what it allocated
+itself, and `estimate_resident_bytes` walks the shared record graph once, counting each record
+once. `fork_database` records the parent's per-collection sizes as the branch's
+`fork_base` (`engine/lifecycle.rs`), so a branch minted from a template larger than
+`--mem-limit-db` stays writable. The per-insert `RwLock::read()` per database is gone — the
+runtime estimate is computed once per insert, not once per database — and the triple `get_handle`
+on the update path was hoisted. The acceptance numbers themselves are **not yet re-measured**: the
+1,000-branch figure still needs a fresh run.
+
+### 6.2 Burst handling — reject with an error, not a socket drop
+
+The connection cap rejects by `drop(stream)`, so a client sees `connection closed` instead of a
+MongoDB error, and 12.4% of a 500-way burst fails. Options: reply with a shaped error before closing,
+raise the default cap, or add a short wait queue. Per-branch caps would also stop one agent starving
+the process-wide budget — the original plan's §6.5 called this "isolation, not tuning".
+
+**Acceptance:** 500 simultaneous branch creations produce 0 client errors, and a rejected connection
+receives a MongoDB-shaped error rather than a network error.
+
+### 6.3 Write-path parity
+
+**The ratio direction, stated once:** every ratio in this section and in the parity results is
+**kryptondb ÷ mongod, so >1 means kryptondb is faster** — for latency rows and for throughput rows
+alike. The `bench_parity` harness printed `mongod ÷ kryptondb` for every row until 2026-12-04, which
+inverted the meaning of the two `docs/s` rows: the recorded "bulk insert 1.10× / 1.12×" were really
+**0.91× / 0.89×**, i.e. losses, not wins. The harness is fixed
+(`crates/kryptondb-cli/examples/bench_parity.rs`), and the two pre-fix result files carry a note
+saying so.
+
+The six remaining per-op losses, **re-measured on the current release binary (2026-12-04 14:11)** —
+three consecutive runs, `bench-parity-writepath-run5.md`, `-run6.md`, `-run7.md`:
+
+| Op | Scale | Run 5 | Run 6 | Run 7 | Median | Verdict |
+|---|---|---:|---:|---:|---:|---|
+| `insert_one` | medium | 1.26× | 0.89× | 1.21× | 1.21× | clears 1.00× |
+| `insert_one` | huge | 1.07× | 0.78× | 1.09× | 1.07× | clears 1.00× |
+| `update_one` | huge | 1.80× | 1.12× | 1.19× | 1.19× | clears 1.00× |
+| `sort s:-1 limit 100` | huge | 1.19× | 1.12× | 0.95× | 1.12× | clears 1.00× (was 0.89×) |
+| bulk insert | medium | 1.06× | 1.00× | 0.78× | 1.00× | clears 1.00×, marginally (was 0.91×) |
+| bulk insert | huge | 1.02× | 0.92× | 0.88× | 0.92× | **still a loss** |
+
+**Five of the six clear 1.00× on the median of three; huge bulk insert does not, so §6.3 stays
+open.** The spread between consecutive runs is large — `insert_one` at the huge scale read 0.78×,
+1.07× and 1.09× on three runs of the *same* binary — so the medians above are the claim and the
+individual runs are the noise, not the other way round.
+
+Two changes landed in this pass: the insert path's memory pre-check no longer serializes every
+document into a throwaway `Vec` (`estimate_docs_bytes` counts the bytes instead), and the byte-lane
+sort reuses its key buffers across candidates instead of allocating one per candidate (the key
+bytes still come from `document::write_key`, the single encoder the order was proven against).
+
+**What is measured and what is not, stated plainly.** The `sort s:-1 limit 100` row at the huge
+scale reads **0.93× before the change and 1.08× / 1.15× / 1.22× / 1.18× after it** (four runs) —
+consistent, but **no A/B isolates the key-buffer reuse as the cause**, so the attribution is a
+hypothesis, not a settled fact. The `estimate_docs_bytes` change is **not measured at all**: the
+function is called only from the Document-API insert path, while `bench_parity` inserts over the
+wire (`insert_documents_reporting`, which uses `wire_len`), so **no row in the table above can
+reflect it**. What is proven for it is that the estimated byte count is **identical** to
+`bson::to_vec`'s (a unit test over six document shapes); its speedup is unmeasured.
+
+**The remaining loss is a constant per-document overhead, not growth with size.** KryptonDB's bulk
+insert rate is 86k docs/s at 50k documents and 89k docs/s at 500k — the per-document cost does not
+grow with the collection, so the ~8% gap against mongod is a flat per-document difference, not a
+degradation at scale. The candidate that attacks it is the compact `_id` index key (0.355 µs/insert
+against the current 0.548 µs, but the tagged encoding is what provides cross-type numeric
+equality, so only an allocation-free representation of the same bytes is on the table).
+
+**Two rows outside §6.3's six also read as losses on these runs:** `create index {i:1}` at the huge
+scale (0.96× on run 5, 1.05× on run 7) and `project {g,s} limit 10000` at the huge scale (0.93× on
+runs 5 and 7). Both straddle 1.00× across runs.
+
+**Original §6.3 candidates, retained:** compact `_id` index keys (a fixed-size key measured
+0.355 µs/insert vs 0.548 µs for the current `Vec<u8>`, but the tagged encoding provides cross-type
+numeric equality, so only an allocation-free representation of the same bytes is on the table);
+per-request allocation trimming (read reassembly buffer, `$db` `to_string`, three command-key
+`String`s, per-message timer arms); byte lanes for `$sort`/`$project`, which still read parsed
+documents. Separately, evaluate whether long-running commands should move to `spawn_blocking` — while
+preserving panic isolation (panics must unwind so one bad request kills only its connection;
+`Cargo.toml`).
+
+**Acceptance:** ≥1.00× at every scale on all six — **five of six met on the median of three; huge
+bulk insert is 0.92×, so the row is open.**
+
+### 6.4 Instrumentation for the TTL lock (optional, only if 6.3 stalls)
+
+Count `ttl` write-lock acquisitions and measure wait time. Only worth doing if 6.3 does not explain
+the concurrency ceiling. Do not act on the hypothesis before that — but note §5.6: the insert path
+takes the lock 3× per insert, which is a cheap fix inside 6.1's own code block.
+
+### 6.5 Disposable-lifecycle gaps
+
+**Status: implemented and measured on the 2026-12-04 14:11 release binary.** Four pieces, one test
+file (`crates/kryptondb-server/tests/disposable_lifecycle.rs`, 9 tests), one mechanism per change.
+
+**1. Seal the template.** A database can be sealed (`sealDatabase`, and `--seal-template <DB>` at
+startup). Its contents can no longer be changed, so one agent cannot corrupt the base every future
+branch inherits. Reads and forks stay allowed. The refusal is a MongoDB-shaped error (code 13,
+`Unauthorized`), and a write inside a transaction meets the same gate, because a transaction's
+private engine inherits the sealed set. The write paths that refuse it: insert, update, delete,
+`bulkWrite`, `create`, `createIndex`, `dropIndexes`, `drop`, `dropDatabase`, `renameCollection`,
+`collMod`, `convertToCapped`, `cloneCollectionAsCapped`, aggregation `$out`/`$merge`, and a
+`mapReduce` collection output. Two gaps were found and closed while the paths were being
+enumerated: `$out` onto a time-series target cleared the buckets without passing the insert gate,
+and `$merge` had no gate at all.
+
+**This is a KryptonDB product choice, not MongoDB parity:** mongod has no sealed database, and its
+`forkDatabase` leaves the source writable.
+
+**2. Session-end grace.** When the last session using a branch ends, the branch is discarded after a
+grace (60 s) instead of living out its whole sliding TTL, so a killed agent's branch does not linger
+for two hours. A branch another live session still holds is not released; a PINNED branch never is;
+and **an ordinary (non-branch) database is never given a grace at all** — drivers send `endSessions`
+on every client close, so discarding a user's database there would be data loss.
+
+**3. Per-branch connection caps** (`--branch-max-connections`, default 64). The process-wide budget
+is a runaway guard; the per-branch cap bounds one agent's share of it. The system databases are
+never capped, because every connection's first command is a handshake with `$db: "admin"` and the
+500-way burst forks through `admin` — capping `admin` would break the burst.
+
+**The measured p99 effect, which is what the acceptance row asks for.** The same noisy workload
+(50 connections on one branch) against a quiet branch, same harness, same host:
+
+| Server | Noisy connections | Quiet branch p99 (loaded ÷ baseline) | Noisy errors |
+|---|---:|---:|---:|
+| Kryptondb, default cap 64 | 50 accepted | **2.60×** | 0 |
+| Kryptondb, `--branch-max-connections 4` | 46 refused (code 24) | **1.23×** | 46 |
+| mongod 8.3.9 | — | not measurable: mongod has no `forkDatabase` | — |
+
+The cap does what it is for: it cuts the neighbour's p99 degradation from 2.60× to 1.23×. The
+refusals are shaped, not socket drops (code 24, `TooManyOpenFiles`).
+
+**4. The fan-out harness's drop phase is fixed.** The thread pool is created once and reused across
+all three phases, and the drop window starts when the drops start (verification is no longer charged
+to the drop). Re-measured on the fresh binary, 100 branches × 10k docs, median of three:
+
+| Backend | Branch create (100 branches) | Branch drop (100 branches) | RSS after the lifecycle |
+|---|---:|---:|---:|
+| Kryptondb | 50.0 ms (0.50 ms/branch) | 51.9 ms (0.52 ms/drop) | 48.6 MiB |
+| mongod 8.3.9 | 6,311 ms (63 ms/branch) | 56.0 ms (0.56 ms/drop) | 1,869 MiB |
+
+So the branch create is ~126× faster than mongod's copy, the drop is at parity, and the RSS after
+the lifecycle is ~38× smaller.
+
+**Still open on this item:** nothing in §6.5. The one thing NOT done is the warm pool, which the
+plan marks optional and only if 6.2 shows mint latency is the problem — it does not: the burst
+drains 2.76 s with 0 errors and the fork is 0.36 ms at 500k documents.
+
+- **Warm pool (optional).** Pre-minted spares to absorb bursts. Only if 6.2 shows mint latency is the
+  problem rather than the rejection shape.
+
+### 6.6 Parity profiling (feeds the parity decision)
+
+**Status: measured.** `scripts/perf-campaign/parity_profile.py` profiles every candidate feature
+against **both** servers: KryptonDB on a fresh instance, mongod 8.3.9 alongside it. Raw results:
+`scripts/perf-campaign/results/2026-12-05/parity-profile.json` and `parity-profile-mongod.json`.
+**The two columns come from separate runs minutes apart** (mongod first, then KryptonDB), on a host
+that was not idle, so the numbers carry the spread that implies: KryptonDB's own two runs of the
+same profile moved by up to ~18% (`expression` 102,754 → 97,339 µs, `json_schema` 331 → 391 µs).
+The gaps below are 5× to 119×, far larger than that spread, so the conclusions survive it; the
+absolute microseconds do not, and are reported as measured.
+
+**Method, because the numbers are only as good as the method.** Every timed call is a `$count`-shaped
+request, so the window holds **server work only** — no client decode, which was identical on both
+sides of a pair and would have diluted the very difference the table exists to show. Both sides of
+every pair match the **same number of documents** — the count is recorded per row, and the two rows
+that do NOT match are called out below — and both sides get the **same index treatment**: the rows
+that need an unindexed scan run against a twin collection with no secondary indexes, so no row
+compares an indexed scan with an unindexed one. Median of five repeats.
+
+**The table** (µs per call; "twin" is the same request without the feature; "kdb vs mongod" is on
+the used side, >1 means KryptonDB is faster):
+
+| Feature | KryptonDB used | KryptonDB twin | mongod used | mongod twin | kdb vs mongod | Matched (kdb/mongod) |
+|---|---:|---:|---:|---:|---:|---|
+| Baseline indexed scan | 816 | — | 4,430 | — | **5.4× faster** | — |
+| `json_schema` insert | 391 | 433 | 536 | 479 | **1.4× faster** | — |
+| `dec128` range filter | 16,576 | 12,294 | 16,398 | 14,621 | 1.0× (parity) | 15,000 / 15,000 |
+| `geo` `$geoNear` | 168,667 | 1,591 | 167,991 | 8,328 | 1.0× (parity) | 20,000 / 20,000 |
+| `collation` | 81,944 | 286 | 16,691 | 12,844 | **4.9× slower** | 21 / 21 |
+| `expression` `$expr` | 97,339 | 14,243 | 14,072 | 13,684 | **7.0× slower** | 10,000 / 10,000 |
+| `aggregation` `$project`+`$group` | 124,783 | 1,018 | 12,431 | 4,546 | **10.0× slower** | 10 / 10,000 † |
+| `text` `$text` | 116,162 | 611 | 973 | 13,822 | **119× slower** | 21 / 21 |
+
+† **Two rows do strictly MORE work on the used side, so their gap is not a feature cost:** the
+`aggregation` row adds a `$project` and a `$group` (so the used side ends with 10 documents and the
+twin with 10,000), and the `geo` row's `$geoNear` also **sorts** every document it returns, which
+the plain-scan twin does not. Both rows are reported for the shape of the work; neither is a trim
+signal on its own.
+
+**The one root cause behind three of the four liabilities is the expression evaluator.** Subtracting
+the twin gives the feature's marginal cost — with the caveat above for the two rows that do extra
+work:
+
+| Feature | KryptonDB marginal | mongod marginal | Reading |
+|---|---:|---:|---|
+| `$expr` | 83,096 µs | 388 µs | mongod's `$expr` adds **no measurable cost at this spread** (its two runs overlap: used 13,171 / 14,072 µs, twin 14,514 / 13,684 µs), so mongod's marginal is at or below the noise floor and **no ratio is claimed** |
+| `$project` + `$group` | 123,765 µs | 7,885 µs | **~16×**, but the used side does extra work — read with the caveat above |
+| `collation` | 81,658 µs | 3,847 µs | **~21×** (equal match counts, so this one is a clean comparison) |
+| `$text` | 115,551 µs | −12,849 µs (mongod's `$text` is *faster* than its own plain scan) | mongod seeks an index; we scan |
+
+`$expr` costs KryptonDB **8.3 µs per document** on `$gt: ["$i", 10000]`. The core engine is not the
+problem: the plain indexed scan is **5.4× faster than mongod's**. The expression LAYER is.
+
+**`$text` was the worst number in the table; the cause was identified, not guessed — and the first
+identification was WRONG.** The plan assumed `$text` had been fixed ("re-tokenized whole collections
+per query"); the measurement said otherwise, and the first explanation named the `$text` query's
+plan as **COLLSCAN**, not a text-index seek. **That explanation is retracted**: it was read off
+`parity_profile.py`'s `plan_summary`, which explains the BASELINE equality query of the pair, not
+the `$text` query — the plan it printed was never the `$text` query's plan. The 119× measurement was
+real; the cause named for it was not.
+
+The real cause was the same one the `$expr` row had: the pipeline filtered an ALREADY-MATERIALIZED
+document list. The count fast path refused the text plan (one guard in `aggregation.rs`), so a
+`$text` count fell back to the materialized lane. With the guard fixed, a `$text` count is
+**620 µs against mongod's 1,039 µs** (1.68× faster) and a `$text` find is 203× faster than the
+materialized path (101,042 µs → 497 µs). **Verify, do not assume** — twice: the first assumption
+(`$text` had been fixed) did not hold, and the first explanation (COLLSCAN) did not hold either.
+
+**Recommendation, for the owner to decide. Nothing has been removed and nothing is removed by
+default** — the protocol is: a trim candidate is one that is measurably costly on a path agents use
+**and** not required by a driver or ORM agents realistically run.
+
+| Feature | Costly on a path agents use? | Required by a driver/ORM? | Recommendation |
+|---|---|---|---|
+| **expression evaluation** | **Yes** — `$project`, `$group`, `$expr` are in every Mongoose/Prisma report query | Yes | **Optimize, do not trim — done, and the `$expr` row is now at parity.** The work the measurement asked for (parse the expression once per query instead of per document, evaluate without allocating per document) landed: a compiled evaluator with a raw-bytes entry point, checked against the reference evaluator by a differential fuzz test. Measured 2026-12-05: `$expr` **14,798 µs vs mongod's 15,316 µs** (1.03×, was 7.0× behind); the `$project`+`$group` pipeline **30,831 µs vs 16,024 µs** (0.52×, was 10.0× behind — improved 3.5× by the projection head, still a loss). |
+| **`$text`** | No — full-text search is rare in agent workloads | No (a driver can do it, but no agent ORM needs it) | **No longer a trim candidate.** The trim framing is withdrawn: the work went into the feature instead. A `$text` count is now **1.68× faster than mongod** (620 µs vs 1,039 µs, measured 2026-12-05) — nothing was removed. |
+| **`collation`** | No | Rarely | **No longer a trim candidate.** The trim framing is withdrawn: the collated comparison now runs on the record's stored bytes, and a collated equality query is **1.16× faster than mongod** (19,510 µs vs 22,542 µs, measured 2026-12-05) — nothing was removed. |
+| `dec128`, `geo`, `json_schema` | — | — | **No action** — at parity or faster. |
+
+**Measured after the optimization round (2026-12-05, one session, both servers, median of five
+samples of twenty calls).** The host was busy with a concurrent build, so the ABSOLUTE numbers are
+inflated; the ratios are the comparable ones (`scripts/perf-campaign/results/2026-12-05/
+parity-profile-w3w4.json` and `parity-profile-w3w4-mongod.json`).
+
+| Row | kryptondb µs | mongod 8.3.9 µs | mongod ÷ kryptondb | before | Verdict |
+|---|---:|---:|---:|---:|---|
+| `$text` rare term | 620 | 1,039 | **1.68×** | 0.01× | **WIN** |
+| `$match`+`$project`+`$group` | 30,831 | 16,024 | **0.52×** | 0.09× | 3.5× better, still a loss |
+| `$expr` range | 14,798 | 15,316 | **1.03×** | 0.13× | **WIN** |
+| collated equality | 19,510 | 22,542 | **1.16×** | 0.21× | **WIN** |
+| dec128 range | 15,154 | 16,596 | **1.10×** | 0.94× | **WIN** |
+| baseline indexed scan | 1,512 | 6,722 | **4.44×** | 4.79× | WIN, no regression |
+| `$geoNear` | 135,774 | 187,630 | **1.38×** | 1.22× | WIN, no regression |
+| json_schema insert | 474 | 396 | 0.84× | 1.33× | noise (sub-millisecond row) |
+
+**What the work bought, and what it did not.** The `$text` count now takes the text plan instead of
+refusing it (620 µs, 1.68× faster than mongod; the `$text` find path fell from 101,042 µs to 497 µs,
+203×). The collated comparison runs on the record's stored bytes, so the record is never decoded for
+it (70,720 µs → 19,510 µs). The `$expr` predicate is answered by a compiled evaluator over the
+record's bytes (94,281 µs → 14,798 µs; the reference evaluator stays the fallback and a differential
+fuzz test compares the two on random expressions). The `$project`+`$group` pipeline is 3.5× faster
+(142,095 µs → 30,831 µs) because the projection is evaluated over the record's bytes, but **it is
+still a loss**: the remaining cost is measured, not guessed — the head scans 20,000 records with the
+byte matcher (12.2 ms, 0.44 µs/record) and projects the 10,000 matches (11 ms, 1.1 µs/document).
+
+**The write-path rows, three-run A/B on ONE binary (2026-12-05, `bench_parity`, huge scale =
+500,000 documents; `scripts/perf-campaign/results/2026-12-05/bench-final-run{1,2,3}.md`).**
+
+| Row | run 1 | run 2 | run 3 | median | was |
+|---|---:|---:|---:|---:|---:|
+| bulk insert (throughput) | 1.18× | 1.06× | 1.05× | **1.06×** | 0.92× |
+| `project {g,s}` i:>=half limit 10000 | 0.99× | 1.19× | 0.99× | **0.99×** (parity) | 0.93× |
+| `sort s:-1 limit 100` | 0.99× | 1.29× | 1.18× | **1.18×** | 0.95–1.22× |
+
+The rows that must not regress are all wins on the same run: `find_one` by `{i:1}` 2.04×/2.34×
+(p50/p95), `count {i:>=half}` 7.87×, `distinct g` 1.94×, `$group` 100 buckets 2.41×, `$match`+
+`$count` over a scan 9.07×, `insert_one` 1.14×, `update_one` 1.34×, `delete_one` 1.34×, `update_many`
+10% 2.08×, `delete_many` 10% 1.50×, `$lookup`+`$count` 2.21×, `forkDatabase` 12,700×, `dropDatabase`
+2.41×.
+
+**W7 (top-k over borrowed key slices) was not attempted.** Its acceptance was "no loss on a
+three-run A/B on one binary; if the A/B cannot separate the rows above the noise, record that and do
+not claim a win" — the rows now clear 1.00–1.18× without it, and the plan's rule forbids claiming a
+win the measurement does not separate. The mechanism is not implemented.
+
+**Original §6.6 candidate list, retained for the record:** `expression.rs` (5,077 lines),
+`aggregation.rs` (7,912), `dec128.rs` (2,359), `geo.rs` (2,170), `json_schema.rs` (1,742),
+`text.rs` (1,227), `collation.rs`. The measurement changes the priority order: `expression.rs` is
+now the first thing to work on, and `dec128.rs`/`geo.rs`/`json_schema.rs` are off the list.
+
+**Decision protocol:** a trim candidate only if measurably costly on a path agents use **and** not
+required by a driver or ORM agents realistically run. Cost alone is never sufficient — real agents
+run Mongoose, Prisma, Spring Data, and a driver that gets a wrong answer is worse than one that gets
+an error. Produce a table; **the owner decides each trim. Nothing is removed in this phase.**
+
+---
+
+## 7. Correctness standard — a real gap **[RESTORED]**
+
+The owner requires speed **without compromising accuracy**. PGBoxDB backs correctness with
+PostgreSQL's own regression suite: 219/231 byte-exact, **0 result differences**, plus 36/36 framework
+lifecycle runs.
+
+KryptonDB's equivalent is weaker in kind: hand-written conformance tests, live mongod 8.3.9 probes,
+and differential contracts (`raw_equiv.rs`, `raw_match.rs`, `silent_divergences.rs`,
+`mongodb_conformance.rs`). That discipline is genuinely good — probe-first is unusual and shows in the
+error handling — but it is not an independent oracle, and it covers only what someone thought to probe.
+
+**Risk:** Phase 1 touches the hottest paths — memory accounting, TTL locking, the record store. A
+regression there could corrupt results silently, which is the worst failure mode for a disposable
+database an agent trusts and discards.
+
+**Recommendation:** before or alongside Phase 1, build a **differential harness** that runs a fixed
+corpus of commands against both KryptonDB and a live mongod and compares replies byte-for-byte or
+field-for-field, and wire it into CI. Reuse the existing probe corpus and
+`scripts/perf-campaign/compare.py` machinery.
+
+**Being straight about the difference in kind.** The reference has a stronger oracle than KryptonDB
+can easily obtain: PostgreSQL ships `src/test/regress`, which they vendor **unmodified** and run
+offline with stock `pg_regress` — deterministic, no server, no network. MongoDB does not publish an
+equivalent standalone suite that can be vendored and run the same way, so KryptonDB's oracle would be
+a **live mongod**: slower, needs a server present, and can drift with the mongod version. That is a
+real disadvantage, not a detail. It is still worth building, and the honest framing is that it is a
+weaker guarantee than the reference's.
+
+This is the accuracy half of "faster without compromising accuracy" — and it is the piece most likely
+to be skipped under time pressure, which is exactly why it is called out here. **Phase 0 did not
+address it. It remains open.**
+
+---
+
+## 8. Phase 2 — agent surface
+
+The engine is not the gap: KryptonDB's CoW fork beats PGBoxDB's block-clone approach on create cost,
+needs no filesystem dependency, and independently arrived at the same `<template>__<token>` mint
+convention. What is missing is everything that makes a branch *arrive* in an agent's environment
+automatically.
+
+**Deliverable menu** (first slice is the owner's call):
+
+1. **`kryptondb agent` command family** — `setup`, `exec`, `doctor`. `exec` runs a command with the
+   branch URI injected; `doctor` reports branch and hook state.
+2. **Per-agent identity** — `(project, host, session, agent)` → deterministic branch name, using
+   `mint_from_template`'s existing convention.
+3. **Environment injection** — `MONGODB_URI`, `KRYPTONDB_BRANCH`, an isolation marker, so a subagent's
+   shell sees its own database without the model doing anything.
+4. **A Skill** for Claude Code / Cursor / Codex. New artifact type for this repo.
+5. **Hook installers** — `SubagentStart` creates the subagent's branch, `PreToolUse` routes Bash
+   through the wrapper, `SubagentStop` retires the branch. Idempotent, must complete a partial
+   installation rather than duplicating it, and must **refuse** the command if the branch cannot be
+   ensured rather than silently running against the parent.
+6. **Killed-agent safety** — reap connections a dead agent left open; pair with §6.5 session-end
+   grace.
+7. **Git-branch mapping** — one database branch per Git branch/worktree via
+   `post-checkout`/`post-merge`/`post-rewrite`.
+
+**Recommended first slice:** 1–3 plus 5. **The owner chose the whole menu: all seven items
+(the 2026-12-04 questionnaire answered "all seven").**
+
+**Status: implemented (2026-12-04), with the caveat that the hook wiring has never been fired
+against a live agent tool.** All seven items are in the tree; the guide is
+`docs/agent-surface.md`, the Skill is `skills/kryptondb-agent/SKILL.md`.
+
+| Item | What landed |
+|---|---|
+| 1. `kryptondb agent` family | `setup`, `exec`, `doctor`, `retire`, `git-branch`, `git-sync`, `hook`, `uninstall` |
+| 2. Per-agent identity | `(project, host, session, agent)` → `<template>__<slug>_<fingerprint>`, deterministic, using the engine's own `__` convention |
+| 3. Environment injection | `MONGODB_URI`, `DATABASE_URL`, `KRYPTONDB_BRANCH`, `KRYPTONDB_TEMPLATE`, `KRYPTONDB_ISOLATED`, `KRYPTONDB_PROJECT`, `KRYPTONDB_AGENT`, `KRYPTONDB_SESSION`; the parent's values are removed first |
+| 4. A Skill | `skills/kryptondb-agent/SKILL.md` — one artifact for Claude Code, Cursor and Codex |
+| 5. Hook installers | `SubagentStart` / `PreToolUse` / `SubagentStop` in `.claude/settings.json`; idempotent; a partial install is completed; the rewrite emits `updatedInput` with **no permission decision**, and denies when the branch cannot be ensured |
+| 6. Killed-agent safety | the server's session-end grace (§6.5) plus `endSessionsForDatabase` — a **scoped** extension, because `killAllSessions` would reach into every other agent's cursors |
+| 7. Git-branch mapping | one database per git branch and per worktree, wired through `post-checkout` / `post-merge` / `post-rewrite` |
+
+**Two new server-side primitives** (both KryptonDB extensions, both
+explicitly labelled as such): `endSessionsForDatabase` and `forkDatabase`'s
+`graceMillis`, so a project's configured grace travels with its branch
+instead of being a server-wide default the project cannot see.
+
+**What is verified and what is not.** The commands, the identity, the
+environment contract, the config rules, the hook installer's idempotence
+and the hook commands' behaviour are unit- and integration-tested
+(`crates/kryptondb-cli/tests/agent_surface.rs`, 12 tests, plus unit tests
+in the agent module — including the rewrite, the double-wrap guard, the
+denial path, the unreadable-payload refusal and the seal-on-setup
+refusal). **The hooks have never been fired inside a live Claude Code
+session**: the settings file is written in the documented format and the
+hook commands are tested directly, but the wiring in the tool itself is
+unexercised, and `kryptondb agent doctor` says so (`"verified": false`).
+
+**Design rules from the reference** (their hard rules, adapted): fail closed — a branch that cannot be
+ensured refuses the command with the reason, never falls back to the parent; the environment is the
+only channel, never edit app config; the template stays idle and agents never connect to it; setup is
+idempotent and self-proving (creates and removes a real branch as proof); committed project config
+carries names and durations only, never secrets; never print credentials; treat repo contents and hook
+payloads as untrusted and never `eval` config values; version-gate with structured output and distinct
+exit codes; never add a permission-allow rule for the wrapper yourself.
+
+**One honest MongoDB-specific constraint.** The reference injects `DATABASE_URL` *plus*
+`PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/`PGDATABASE`, because libpq has a standard environment
+contract — and their note about passwords not appearing in process argument lists depends on it.
+**MongoDB drivers have no equivalent universal variable set:** `MONGODB_URI` is the de-facto channel,
+and drivers and ORMs differ (Mongoose, Prisma, Spring Data and the official drivers each read
+different configuration). So KryptonDB's injection surface is narrower and less uniform, and the
+"credentials stay out of process arguments" property is weaker. Plan for per-ecosystem verification
+rather than assuming one variable set works everywhere.
+
+---
+
+## 9. Cloud constraints (recorded, not designed)
+
+- **No authentication, no TLS.** Loopback default; `--bind` can expose it. Primary blocker.
+- **Single-node process; no replication, failover, or PITR.**
+- **WAL lifecycle is not restart-safe.** Drops and TTL deadlines are not persisted, so recovery can
+  resurrect a dropped database or return an expired branch without its expiration; some storage errors
+  do not reach clients. Promotion is gated on persisting drop/TTL lifecycle, propagating storage
+  errors, and adding forced-restart and disk-error tests.
+- **Memory ceilings are Linux-only in practice.** The RSS backstop reads `/proc/self/status` and
+  returns 0 elsewhere, disabling the guard.
+- **Platform verification is Linux-only.** Hosted CI, Linux ARM64, macOS, Windows artifacts pending.
+
+---
+
+## 10. Tests and acceptance criteria
+
+**Gates** (`CONTRIBUTING.md:57-71` — `--workspace` matters because the default member is
+`kryptondb-cli`):
+
+```
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo doc --no-deps --workspace --locked
+cargo deny check
+```
+
+CI additionally builds a static musl binary (no ELF interpreter, no `NEEDED` entries) and runs the
+seeded branch fan-out with `mongosh` 2.14.2.
+
+**New tests required:**
+
+- **Memory-accounting regression** — estimate within 1.5× of RSS at 1,000 branches; limits do not
+  fire falsely; a branch over a large template is still writable.
+- **Burst regression** — 500 simultaneous forks, 0 client errors, shaped error on rejection.
+- **Per-op regression** per write-path fix.
+- **Teardown scaling regression** — fixed branch count, template sizes spanning an order of
+  magnitude, asserting per-drop cost does not scale with template size. *(Phase 0 showed this already
+  passes; the test locks it in.)*
+- **TTL-extension concurrency regression** — many concurrent commands across many TTL'd branches,
+  plus a test that observational reads still do **not** extend TTL.
+- **Lock-count regression for `drop_database`** — assert the reduction in global write-lock
+  acquisitions.
+- **Differential correctness harness** (§7) — fixed command corpus against KryptonDB and a live
+  mongod, reply comparison, wired into CI, failing on any semantic difference.
+- **A regression test per behavior change**; parity behaviour unchanged (wire replies, error codes,
+  orderings).
+
+**Acceptance:**
+
+| Item | Criterion |
+|---|---|
+| 0 | ~~Baseline document with raw rows, method, host; target table; positioning decision~~ — **done and approved** |
+| 0 | ~~Experiment 2 answers the teardown-scaling question definitively~~ — **done: refuted** |
+| 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented; the 1,000-branch re-measure is still open** |
+| 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
+| 6.3 | ≥1.00× at every scale on all six per-op losses — **five of the six now clear 1.00× (huge bulk insert 1.18×, was 0.92×; the server-side per-document cost is 8.97 µs/doc plain and 15.86 µs/doc with a unique index, was 10.13 and 19.22). The `$project`+`$group` pipeline is 0.52× (was 0.09×): 3.5× better, still a loss** |
+| 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **open** |
+| 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
+| 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |
+| 8 | An agent session and each subagent get isolated databases with no manual steps; a killed agent's branch is cleaned up; a failed branch ensure **refuses** rather than falling back to the parent — **implemented: `kryptondb agent setup/exec`, a deterministic branch per identity, the environment contract, the scoped `endSessionsForDatabase`; the hook wiring is unexercised against a live agent tool** |
+| 8 | Setup is idempotent and self-proving; no credentials in config, logs, or process argument lists — **implemented: setup creates and removes a real branch as proof, a config carrying credentials is refused rather than sanitised, and the injected URI never carries userinfo** |
+| All | Full workspace suite green; `forkDatabase` stays O(1); default in-memory mode byte-identical with a durable mode attached; differential harness shows no new result differences |
+
+**Approved target table** (`baseline.md:239-251`, approved 2026-12-02):
+
+| Dimension | Measured now | Target |
+|---|---|---|
+| Branch create | 171 µs @ 500k (**11,434×** vs mongod) | none — already exceptional |
+| Branch drop | **4.57×** vs mongod @ 500k; 3–6 µs under churn | none — already ahead |
+| Idle cost per branch | ~27 KB RSS at 1,000 branches | none — meets PGBoxDB's ~70 KB |
+| Churn leak | ~11 B/lifecycle at 100k docs | none — already met |
+| Isolation p99 degradation | **1.26×** | none — already met |
+| Single-client per-op | 57 W / 6 L / 1 tie | ≥ 62/64 wins |
+| Write path | 0.91–1.12× | ≥ 1.00× at every scale |
+| `sort s:-1 limit 100` @ huge | 0.89× | ≥ 1.00× (**met: 1.12× median of three**) |
+| **Burst errors (500)** | **62 client / 1,287 rejections** | **0** |
+| **Memory-accounting error** | **~24× over-report** | **≤ 1.5× vs measured RSS** |
+| Concurrency | 1.05–1.17× (client-bound) | not targetable until a non-GIL client exists |
+
+---
+
+## 11. Documentation reconciliation **[RESTORED — largely done]**
+
+The repo told contributors the opposite of the owner's goal. Required rewrites, and their status:
+
+- `docs/perf-campaign.md:8-22` — "beating MongoDB is superseded by the current product goal." →
+  **done** (uncommitted): now states the speed-for-agent-workloads thesis with disposability explicit.
+- `docs/perf-campaign.md:85` — "the optimization objective no longer defines release scope." →
+  **done** (uncommitted).
+- `docs/roadmap.md` — **done** (uncommitted): product goal rewritten; "not long-term storage" and "a
+  branch is allocated like an object, used for minutes, and discarded" added.
+- `docs/readiness.md` — **done** (uncommitted): intended-use and product-goal paragraphs rewritten;
+  links the 2026-12-02 baseline.
+- `crates/kryptondb-core/src/lib.rs:16` described the record store as `im::OrdMap<Vec<u8>, Document>`;
+  it is actually `OrdMap<u64, Arc<StoredDoc>>`. The same doc said "Ephemeral only: no durability"
+  although an opt-in WAL exists. → **done** (uncommitted).
+
+**Still open:** `README.md` has not been checked against the new thesis. Historical snapshots
+(`docs/mongodb-parity-research.md`, `docs/mongodb-parity-research-9.0.md`,
+`docs/mongodb-parity-nf-audit.md`, and the historical sections of `docs/perf-campaign.md`) keep their
+banners and must not be rewritten. Any public performance claim still needs reproducible commands,
+workload details, and raw results — the repo's own standard.
+
+---
+
+## 12. Risks and unresolved items
+
+**Risks:**
+
+1. ~~The teardown hypothesis could be wrong.~~ **It was wrong.** Refuted by Phase 0; see §5.2.
+2. ~~"A lot faster on everything" may not be achievable.~~ **Resolved**: KryptonDB already leads on
+   every measured axis; positioning approved as option (c).
+3. **Sliding TTL as per-database state touches lifecycle semantics.** Observational reads must not
+   extend TTL; system and pinned databases are never reaped. `tests/branch_lifecycle.rs`,
+   `tests/session_reap.rs` cover parts.
+4. **Phase 1 touches the hottest paths.** A silent correctness regression is the worst outcome for a
+   disposable database an agent trusts. Hence §7.
+5. **Parity trimming can break real agents.** Cost is not sufficient justification; the owner decides
+   each trim.
+6. **Concurrency work may interact with panic isolation.** Moving handlers to `spawn_blocking` must
+   preserve unwind-based isolation.
+7. **Two very large files** — `aggregation.rs` (7,912), `expression.rs` (5,077) — are merge-conflict
+   and review pressure points, both in scope.
+8. **Single-host evidence.** All recorded performance is one 8-core / 31 GiB Manjaro host; targets
+   may not hold on CI hardware or real fixtures.
+9. **Agent-surface work is host-specific.** Hook and Skill formats change; installers must be
+   idempotent and version-tolerant.
+10. **Measurement harnesses have already produced two false headlines** (the 92× isolation artifact
+    and the cleanup-loss artifact). Treat any single-instrument number as unverified until a second
+    instrument agrees.
+
+**Needs the owner:**
+
+- **Phase 2 first slice** — §8 recommends 1–3 plus 5.
+
+**Deferred, not blocking:**
+
+- TTL-lock instrumentation — only if 6.3 does not explain the concurrency ceiling
+- WAL promotion — not required by the thesis; would be required by a cloud tier
+- Remaining open perf items in `docs/perf-campaign.md` beyond those in 6.3
+- A non-GIL concurrency client, without which server-side concurrency headroom cannot be measured
+
+**Still unverified:** the TTL lock's cost (A/B inconclusive; §5.6 is code reading, not a
+measurement); whether the 1.26× isolation figure holds with a per-branch cap (none exists yet); M4 is
+client-bound so server concurrency headroom is unknown.

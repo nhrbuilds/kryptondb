@@ -640,7 +640,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         scales
     ));
     report
-        .push_str("| Scale | Workload | kryptondb | mongod 8.3.9 | ratio (mongod ÷ kryptondb) |\n");
+        .push_str("| Scale | Workload | kryptondb | mongod 8.3.9 | ratio (>1 = kryptondb faster; latency rows mongod ÷ kryptondb, throughput rows kryptondb ÷ mongod) |\n");
     report.push_str("|---:|---|---:|---:|---:|\n");
 
     for (si, &docs) in scales.iter().enumerate() {
@@ -692,8 +692,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         for ((name, kryptondb_v, unit), (_, mongo_v, _)) in
             kryptondb_rows.iter().zip(mongo_rows.iter())
         {
+            // The ratio is "how much faster kryptondb is", so it is above 1
+            // when kryptondb wins, for EVERY unit. A latency row divides
+            // mongod's time by kryptondb's; a THROUGHPUT row divides the
+            // other way round, because more docs per second is better:
+            // dividing mongod's throughput by kryptondb's would report the
+            // faster side as the loser.
             let ratio = if *kryptondb_v > 0.0 {
-                mongo_v / kryptondb_v
+                if *unit == "docs/s" {
+                    if *mongo_v > 0.0 {
+                        kryptondb_v / mongo_v
+                    } else {
+                        0.0
+                    }
+                } else {
+                    mongo_v / kryptondb_v
+                }
             } else {
                 0.0
             };

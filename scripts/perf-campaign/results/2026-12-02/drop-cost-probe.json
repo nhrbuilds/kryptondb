@@ -1,0 +1,23 @@
+[
+  {
+    "template_docs": 100,
+    "repeats": 5,
+    "fork_ms": 0.20879297517240047,
+    "drop_untouched_ms": 0.2186669735237956,
+    "drop_diverged_ms": 0.2105720341205597
+  },
+  {
+    "template_docs": 10000,
+    "repeats": 5,
+    "fork_ms": 0.2391849411651492,
+    "drop_untouched_ms": 0.2119750715792179,
+    "drop_diverged_ms": 0.21649093832820654
+  },
+  {
+    "template_docs": 100000,
+    "repeats": 5,
+    "fork_ms": 0.23012689780443907,
+    "drop_untouched_ms": 0.2538339467719197,
+    "drop_diverged_ms": 0.23631309159100056
+  }
+]

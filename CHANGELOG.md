@@ -2,6 +2,272 @@
 
 All notable changes to KryptonDB are documented here.
 
+## [Unreleased]
+
+The work below is **uncommitted on `dev`**. Nothing here has been released, and
+no version string has been bumped.
+
+### Fixed
+
+- **`$sort` put `undefined` in the wrong place.** The byte lane encoded an
+  explicit `undefined` as `null`, and the parsed lane's empty-array marker
+  sorted it strictly below `undefined`. mongod 8.3.9 sorts `undefined`
+  strictly BELOW the null group, with the field's own empty array TIED with
+  it, and an explicit `null` TIED with a missing field. Probed with a raw
+  OP_MSG client on 2026-12-04 over four corpora; kryptondb now matches mongod
+  on every one of them, ascending and descending, indexed and unindexed
+  (`scripts/perf-campaign/probe_sort_edge_order.py`).
+- **`Undefined` and `Null` compared equal.** Core BSON equality now treats
+  them as the distinct values they are, so `{s: null}` matches an explicit
+  null and a missing field but NOT a stored `undefined`, and `{$ne: null}`
+  includes it where mongod's does. The matcher and the index now agree.
+- **Five silent wrong answers**, found by the 2026-12-03/04 probes and each
+  pinned by a regression test: a bare regex planned as an equality, a stored
+  regex value invisible to the `$regex` operator form, `$ne` accepting a
+  regex operand, the aggregate streaming head never validating its `$match`,
+  and an `undefined` operand answered where mongod raises code 2.
+- **Introspection stages dropped the rest of the pipeline.** Eleven stages
+  answered only the first stage of the pipeline; `$indexStats` in a
+  non-first position answered a wrong code and message.
+- **`$lookup` null/missing semantics**, aligned with mongod.
+- **The `hello` reply's `compression` field** now echoes the client's list
+  filtered to what the server supports, and `isMaster` answers `ismaster`
+  rather than `isWritablePrimary`.
+- **Decimal128 malformed-input handling** and the `cmp_coll` MinKey/MaxKey
+  fallback.
+- **A comparison against a MinKey/MaxKey operand no longer matches
+  everything.** `cmp_coll`'s fallback fired when *either* side was an
+  extreme, so a document holding MaxKey matched `{$gte: 5}`. mongod's rule
+  is type-bracketed, and only the OPERAND side gets the global-extreme
+  treatment: `{$gte: MinKey}` matches every document, `{$gte: 5}` matches
+  only the numbers. Measured against mongod 8.3.9 on 2026-12-04
+  (`scripts/perf-campaign/probe_minmax_operand_rules.py`).
+- **A malformed Decimal128 reads as zero.** The guard that refused to index
+  a decimal128 whose coefficient is wider than the type's 34 digits was
+  papering over a decoder that disagreed with mongod. mongod STORES such a
+  value verbatim and READS it as zero, so the clamp belongs in the decoder
+  (`crates/kryptondb-core/src/dec128.rs`), not in the index guard, which is
+  gone.
+- **A missing field compares as NULL.** mongod's matcher treats an absent
+  field as null for the comparison family, and the comparison is
+  type-bracketed: `{$gte: null}` and `{$lte: null}` match a missing field,
+  `{$gt: null}` and `{$lt: null}` do not, and no ordinary bound does.
+  KryptonDB's query matcher did not, so `nope $gte null` matched nothing
+  where mongod matches every document — 10 of the 31 differing rows in the
+  differential sweep named a field absent from every document.
+- **A filter that names the same field twice now ANDs both predicates.**
+  mongod builds a predicate for every element of a filter document, so
+  `{s: {$eq: 5}, s: {$ne: 100}}` matches the document with `s = 5` and
+  nothing else. A BSON document is a map, so KryptonDB kept only the LAST
+  predicate and answered WIDER than it was asked. The command's bytes are
+  patched into the explicit `$and` form before the command is parsed
+  (`crates/kryptondb-core/src/dupkeys.rs`), so the matcher sees what
+  mongod's matcher sees. Probed against mongod 8.3.9 on 2026-12-04,
+  indexed and unindexed.
+
+- **A burst of branch creations no longer fails.** The connection budget
+  used to reject by DROPPING the socket, so a client saw "connection closed"
+  — a network error an agent can only retry blindly. A connection over the
+  budget now WAITS for a permit (a burst is a queue, not a failure), the
+  budget's default is 1024 connections, and a connection that waits too long
+  is refused with a MongoDB-SHAPED error (`ok: 0`, code 24) carrying the
+  request's id. Measured on 2026-12-04, a 500-way burst of branch creations
+  went from **117 client errors and 383 branches served** to **0 errors and
+  500 served**, with the drain at 3.0 s. **The 0 errors are the raised
+  budget's doing** — at 1024 the 500 connections fit, so the queue was never
+  entered; the queue's own measured contribution is the intermediate run
+  (budget 256, queue on): **117 errors → 5**, drain 5.96 s → 8.74 s. The shaped refusal is a KryptonDB
+  **product choice, not parity**: mongod 8.3.9's own over-budget behaviour
+  could not be measured (it accepts neither `--maxIncomingConnections` as a
+  startup flag nor `setParameter maxIncomingConnections`), and code 24
+  (`TooManyOpenFiles`) is the closest standard code, chosen here.
+
+### Added
+
+- **A `count` byte lane.** `count` and `distinct` answer from index entries
+  where mongod does: the `$ne`/`$nin` complement path and a prefix-`$regex`
+  two-interval range.
+- **Memory accounting that reflects structural sharing.** A branch's
+  ceilings now charge it for what it added beyond its fork base, so a branch
+  minted from a template larger than `--mem-limit-db` stays writable, and
+  `runtimeStatus` reports `ownBytes`, `residentBytes` and `runtimeOwnBytes`
+  next to the logical figures.
+- **A differential probe corpus** (`scripts/perf-campaign/`) that talks the
+  raw wire protocol, so a real BSON `undefined` can be stored and queried —
+  mongosh serialises JavaScript `undefined` as BSON null, so no shell probe
+  can reach it.
+- **A sealed template.** A database can be sealed (`sealDatabase`): its
+  contents can no longer be changed, so one agent cannot corrupt the base
+  every future branch inherits. Reads and forks stay allowed. A sealed
+  database refuses the write paths — insert, update, delete, `bulkWrite`,
+  `create`, `createIndex`, `dropIndexes`, `drop`, `dropDatabase`,
+  `renameCollection`, `collMod`, `convertToCapped`,
+  `cloneCollectionAsCapped`, aggregation `$out`/`$merge` and a `mapReduce`
+  collection output — with a MongoDB-shaped error (code 13), and a write
+  inside a transaction meets the same gate. **This is a
+  KryptonDB product choice, not MongoDB parity:** mongod has no sealed
+  database, and its `forkDatabase` leaves the source writable.
+- **A session-end grace.** When the last session using a branch ends, the
+  branch is discarded after a short grace (60 s) instead of living out its
+  whole sliding TTL, so a killed agent's branch does not linger for two
+  hours. A branch another live session still holds is not released, and a
+  PINNED branch never is. An ordinary (non-branch) database is never
+  discarded — drivers send `endSessions` on every client close.
+- **A per-branch connection cap** (`--branch-max-connections`, default 64).
+  The process-wide budget is a runaway guard; the per-branch cap bounds one
+  agent's share of it, so a 50-connection migration mix cannot starve every
+  other branch. The system databases are never capped. **A KryptonDB
+  product choice, not MongoDB parity:** mongod has no per-database
+  connection cap. Measured effect: with 50 connections on one branch, the
+  quiet branch's p99 degradation falls from **2.60×** (cap 64, all 50
+  accepted) to **1.23×** (cap 4, 46 refused with code 24).
+
+- **An agent surface** (`kryptondb agent`): a disposable database branch
+  per agent session, with no manual steps. `setup` prepares a project
+  (idempotently, and self-proving — it creates and removes a real branch
+  as proof), **seals the template** so an agent cannot corrupt the base
+  every future branch inherits (seed the template **before** running
+  `setup`, or pass `--no-seal`), `exec` runs a command inside the branch
+  with the environment injected, `doctor` reports what is wired up,
+  `retire` throws the branch away, `git-branch`/`git-sync` map a git
+  branch onto a database, and `uninstall` removes the hooks it installed.
+  The branch name is derived from `(project, host, session, agent)`
+  deterministically, using the engine's existing `<template>__<token>`
+  convention. The environment contract is `MONGODB_URI`, `DATABASE_URL`,
+  `KRYPTONDB_BRANCH`, `KRYPTONDB_TEMPLATE`, `KRYPTONDB_ISOLATED` and the
+  identity variables; the parent's values are removed first, so an
+  inherited URI cannot survive alongside the branch's. **A branch that
+  cannot be ensured is REFUSED (exit code 3), never a fallback to the
+  parent.** The behaviour is covered by 12 end-to-end tests
+  (`crates/kryptondb-cli/tests/agent_surface.rs`): the seal, the
+  idempotent setup, the environment injection, the caller's working
+  directory, the refusal, the hook rewrite and its guards, and the
+  git-branch mapping. The guide is `docs/agent-surface.md` and the Skill
+  is `skills/kryptondb-agent/SKILL.md`.
+- **A Skill** for Claude Code, Cursor and Codex
+  (`skills/kryptondb-agent/SKILL.md`): the same contract in a form every
+  agent tool can read — use the injected URI, never connect to the
+  template, never fall back to another database when the branch is
+  refused.
+- **Hook installers** for Claude Code: `SubagentStart` creates the
+  subagent's branch, `PreToolUse` routes a Bash command through the
+  wrapper, `SubagentStop` retires the branch. The install is idempotent
+  and completes a partial installation; it identifies its own entries by
+  their argument triple, so a user's own hook that happens to run
+  `kryptondb` survives untouched. **The rewrite emits `updatedInput` with
+  no permission decision** — permissioning stays the user's own rules and
+  the installer never writes an allow rule for its own wrapper. A branch
+  that cannot be ensured **denies** the call. **The hooks have never been
+  fired against a live agent tool**; `kryptondb agent doctor` reports that
+  (`"verified": false`).
+- **`endSessionsForDatabase`** — a KryptonDB extension that ends only the
+  sessions holding a given database. `killAllSessions` reaches every
+  agent's cursors on the server; a caller cleaning up one branch asks
+  for that branch's sessions and nothing else.
+- **`forkDatabase`'s `graceMillis`** — a KryptonDB extension: how long the
+  branch survives after its last session ends. A project configures it,
+  so the policy travels with the branch instead of being a server-wide
+  default the project cannot see.
+- **A parity profiler** (`scripts/perf-campaign/parity_profile.py`) that
+  measures each parity feature's cost when used and imposed when unused,
+  against KryptonDB and mongod in the same conditions: server-side only
+  (no client decode in the timed window), the same match count on both
+  sides of every pair, and the same index treatment on both sides.
+
+### Changed
+
+- **The parity harness's ratio column was inverted for throughput rows.**
+  `bench_parity` printed `mongod ÷ kryptondb` for every row, so the two
+  `docs/s` rows reported the faster side as the loser: the recorded "bulk
+  insert 1.10× / 1.12×" were really **0.91× / 0.89×**, i.e. losses. The
+  ratio is now `kryptondb ÷ mongod` for every row (>1 = kryptondb faster),
+  and the header says so. The two result files produced before the fix
+  carry a note recording the corrected figures.
+- **The insert path's memory pre-check no longer serializes every document
+  into a throwaway buffer.** `estimate_docs_bytes` counts the bytes
+  instead of allocating a `Vec` per document. **The byte count is proven
+  identical** to `bson::to_vec`'s (a unit test over six document shapes);
+  **the speedup is UNMEASURED** — the function is called only from the
+  Document-API insert path, while the wire path (which `bench_parity`
+  measures) uses `wire_len`, so no benchmark row reflects the change.
+- **The byte-lane sort reuses its key buffers** across candidates instead
+  of allocating one per candidate, writing through the same
+  `document::write_key` encoder the sort order was proven against. The
+  huge-scale `sort s:-1 limit 100` row reads 0.93× before and
+  1.08×/1.15×/1.22×/1.18× after (four runs), but **no A/B isolates the
+  change as the cause** — the attribution is a hypothesis.
+
+### Known gaps
+
+- **§6.3: the write-path loss is closed; the `$project`+`$group` pipeline is
+  not yet.** Huge-scale bulk insert was 0.92× (runs: 1.02× / 0.92× / 0.88×)
+  on the 2026-12-04 binary; the per-document cost did not grow with the
+  collection (86k docs/s at 50k documents, 89k docs/s at 500k), so it was a
+  flat per-document overhead against mongod, not a degradation at scale. That
+  overhead is gone: the server's own per-document cost is **8.97 µs/doc**
+  without a secondary index (was 10.13) and **15.86 µs/doc** with a unique
+  index (was 19.22) — the index specifications are read once per batch
+  instead of once per document, the batch's unique keys are kept per index
+  instead of keyed by index name, and the depth walk is skipped for the
+  records that cannot break a depth limit. The harness row on the final
+  binary is **1.18×** (101k docs/s against mongod's 85k docs/s): a win.
+- **The expression layer was the largest parity liability; it is now at
+  parity, and nothing was removed.** §6.6's profile
+  (`scripts/perf-campaign/parity_profile.py`, results in
+  `scripts/perf-campaign/results/2026-12-05/parity-profile*.json`) had put
+  KryptonDB 7.0× behind mongod on `$expr`, 10.0× on a `$project`+`$group`
+  pipeline and 4.9× on a collated query. The work went into the expression
+  LAYER, not into the features: a compiled expression evaluator with a
+  raw-bytes entry point (the reference evaluator stays the fallback, and a
+  differential fuzz test compares the two on random expressions), a
+  collated comparison on the record's stored bytes, and a projection head
+  that evaluates `$project` over the record's bytes. Measured 2026-12-05:
+  `$expr` **14,798 µs vs mongod's 15,316 µs** (1.03×, was 7.0× behind), a
+  collated equality query **19,510 µs vs 22,542 µs** (1.16×, was 4.9×
+  behind), and the `$project`+`$group` pipeline **30,831 µs vs 16,024 µs**
+  (0.52×, was 10.0× behind — 3.5× better, still a loss). `$project`/`$group`
+/`$expr` are on the paths Mongoose, Prisma and Spring Data actually run,
+so they were optimized, not trimmed. **Nothing has been removed.**
+- **`$text` and `collation` are no longer trim candidates: both are now
+  faster than mongod.** The earlier framing (`$text` as a trim candidate,
+  `collation` as a second one) is withdrawn: the work went into the two
+  features instead, and nothing was removed. Measured in one session on
+  2026-12-05 (`scripts/perf-campaign/results/2026-12-05/parity-profile-w3w4.json`
+  and `parity-profile-w3w4-mongod.json`, 20,000 documents, median of five
+  samples): a `$text` count is **620 µs** against mongod's **1,039 µs**
+  (**1.68× faster**), and a collated equality query is **19,510 µs** against
+  mongod's **22,542 µs** (**1.16× faster**). The `$text` win is the count
+  fast path accepting the text plan instead of refusing it; the collation
+  win is the collated comparison running on the record's stored bytes
+  instead of materializing a parsed document per record.
+- **The earlier "`$text` runs a COLLSCAN" claim is RETRACTED.** It was
+  read off `parity_profile.py`'s `plan_summary`, which explains the
+  BASELINE equality query of the pair, not the `$text` query: the plan it
+  printed was never the `$text` query's plan. The measurement behind it
+  (119× on `$text`) was real, but the cause it named was not. The cause
+  was the pipeline filtering an already-materialized document list, which
+  is what the count fast path and the `$match` head now avoid.
+- The prefix-`$regex` `count` lane's BOUND is a single interval, where
+  mongod's is two (a string range plus a regex-value range). The "12× slower"
+  figure that used to be recorded against it was written before the lane
+  landed and never described the code: re-measured on the current release
+  build it is 2 ms against mongod's 33 ms, with both servers answering the
+  same count.
+- The expression path resolver still resolves a path segment against an array
+  by numeric index instead of mapping over the elements, so
+  `$project:{x:"$items.price"}` answers `null` where mongod answers an array.
+  This is the highest-severity open divergence.
+- There is no covered / index-only `find`, and the scan loop has never been
+  profiled.
+- **A repeated field name is only ANDed at a command's own top level.** The
+  `filter` element (`find`, `update`, `delete`) and the `query` element
+  (`count`, `distinct`, `findAndModify`) are rewritten; a repeated name
+  NESTED inside a field's predicate (`{s: {a: 1, a: 2}}`), an aggregation's
+  `$match` stage, and the `filter` inside an `explain` command's inner
+  document are not — the AND of two predicates on one path is not
+  expressible in the query language. OP_QUERY's `query` document is not
+  rewritten either.
+
 ## [1.0.0] - 2026-11-30
 
 First stable release of KryptonDB for disposable local test, CI, and agent workflows. It

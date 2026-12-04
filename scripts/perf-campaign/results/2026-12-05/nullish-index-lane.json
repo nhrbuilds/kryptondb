@@ -1,0 +1,1696 @@
+{
+  "corpus": [
+    "undefined",
+    "null",
+    "missing",
+    "int"
+  ],
+  "kryptondb": {
+    "detail": {
+      "eq_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        }
+      },
+      "eq_undefined": {
+        "idx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        },
+        "noidx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        }
+      },
+      "exists_false": {
+        "idx": {
+          "count": 1,
+          "countDocuments": 1,
+          "find": [
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        },
+        "noidx": {
+          "count": 1,
+          "countDocuments": 1,
+          "find": [
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        }
+      },
+      "exists_true": {
+        "idx": {
+          "count": 3,
+          "countDocuments": 3,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "count": 3,
+          "countDocuments": 3,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      },
+      "in_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        }
+      },
+      "ne_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      },
+      "ne_undefined": {
+        "idx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        },
+        "noidx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        }
+      },
+      "nin_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      }
+    },
+    "label": "kryptondb",
+    "port": 27199,
+    "sort": {
+      "idx_asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "idx_desc": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ],
+      "noidx_asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "noidx_desc": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "sort_reversed": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "asc_indexed": [
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        }
+      ],
+      "desc_indexed": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 3
+        }
+      ],
+      "values_asc": [
+        "undefined",
+        "<missing>",
+        "null",
+        "int"
+      ],
+      "values_asc_indexed": [
+        "undefined",
+        "<missing>",
+        "null",
+        "int"
+      ],
+      "values_desc": [
+        "int",
+        "<missing>",
+        "null",
+        "undefined"
+      ],
+      "values_desc_indexed": [
+        "int",
+        "null",
+        "<missing>",
+        "undefined"
+      ]
+    },
+    "sort_values_asc": [
+      "undefined",
+      "null",
+      "<missing>",
+      "int"
+    ],
+    "sort_values_desc": [
+      "int",
+      "<missing>",
+      "null",
+      "undefined"
+    ]
+  },
+  "mongo": {
+    "detail": {
+      "eq_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        }
+      },
+      "eq_undefined": {
+        "idx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        },
+        "noidx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        }
+      },
+      "exists_false": {
+        "idx": {
+          "count": 1,
+          "countDocuments": 1,
+          "find": [
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        },
+        "noidx": {
+          "count": 1,
+          "countDocuments": 1,
+          "find": [
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        }
+      },
+      "exists_true": {
+        "idx": {
+          "count": 3,
+          "countDocuments": 3,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "count": 3,
+          "countDocuments": 3,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      },
+      "in_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ]
+        }
+      },
+      "ne_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      },
+      "ne_undefined": {
+        "idx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        },
+        "noidx": {
+          "count": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "countDocuments": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "find": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          }
+        }
+      },
+      "nin_null": {
+        "idx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        },
+        "noidx": {
+          "count": 2,
+          "countDocuments": 2,
+          "find": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ]
+        }
+      }
+    },
+    "label": "mongod",
+    "port": 27099,
+    "sort": {
+      "idx_asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "idx_desc": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ],
+      "noidx_asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "noidx_desc": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "sort_reversed": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "asc_indexed": [
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 4
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        }
+      ],
+      "desc_indexed": [
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 3
+        }
+      ],
+      "values_asc": [
+        "undefined",
+        "<missing>",
+        "null",
+        "int"
+      ],
+      "values_asc_indexed": [
+        "undefined",
+        "<missing>",
+        "null",
+        "int"
+      ],
+      "values_desc": [
+        "int",
+        "<missing>",
+        "null",
+        "undefined"
+      ],
+      "values_desc_indexed": [
+        "int",
+        "null",
+        "<missing>",
+        "undefined"
+      ]
+    },
+    "sort_values_asc": [
+      "undefined",
+      "null",
+      "<missing>",
+      "int"
+    ],
+    "sort_values_desc": [
+      "int",
+      "<missing>",
+      "null",
+      "undefined"
+    ]
+  },
+  "verdict": {
+    "clean": true,
+    "index_lane_divergences": [],
+    "mongo_mismatches": [],
+    "refusals": [
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "find",
+        "server": "mongo",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "find",
+        "server": "mongo",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "count",
+        "server": "mongo",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "count",
+        "server": "mongo",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "countDocuments",
+        "server": "mongo",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "countDocuments",
+        "server": "mongo",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "find",
+        "server": "mongo",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "find",
+        "server": "mongo",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "count",
+        "server": "mongo",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "count",
+        "server": "mongo",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "countDocuments",
+        "server": "mongo",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "countDocuments",
+        "server": "mongo",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "find",
+        "server": "kryptondb",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "find",
+        "server": "kryptondb",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "count",
+        "server": "kryptondb",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "count",
+        "server": "kryptondb",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "countDocuments",
+        "server": "kryptondb",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "eq_undefined",
+        "kind": "countDocuments",
+        "server": "kryptondb",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "find",
+        "server": "kryptondb",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "find failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "find",
+        "server": "kryptondb",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "count",
+        "server": "kryptondb",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "count",
+        "server": "kryptondb",
+        "variant": "noidx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "countDocuments",
+        "server": "kryptondb",
+        "variant": "idx"
+      },
+      {
+        "code": 2,
+        "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+        "filter": "ne_undefined",
+        "kind": "countDocuments",
+        "server": "kryptondb",
+        "variant": "noidx"
+      }
+    ],
+    "rows": {
+      "eq_null": {
+        "count": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "eq_undefined": {
+        "count": {
+          "agree": true,
+          "kryptondb": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "kryptondb_kind": "refusal",
+          "mongod": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "mongod_kind": "refusal"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "kryptondb_kind": "refusal",
+          "mongod": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "mongod_kind": "refusal"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "kryptondb_kind": "refusal",
+          "mongod": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "mongod_kind": "refusal"
+        }
+      },
+      "exists_false": {
+        "count": {
+          "agree": true,
+          "kryptondb": 1,
+          "kryptondb_kind": "measured",
+          "mongod": 1,
+          "mongod_kind": "measured"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": 1,
+          "kryptondb_kind": "measured",
+          "mongod": 1,
+          "mongod_kind": "measured"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 3
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 3
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "exists_true": {
+        "count": {
+          "agree": true,
+          "kryptondb": 3,
+          "kryptondb_kind": "measured",
+          "mongod": 3,
+          "mongod_kind": "measured"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": 3,
+          "kryptondb_kind": "measured",
+          "mongod": 3,
+          "mongod_kind": "measured"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "in_null": {
+        "count": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 2
+            },
+            {
+              "type": "int",
+              "value": 3
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "ne_null": {
+        "count": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      },
+      "ne_undefined": {
+        "count": {
+          "agree": true,
+          "kryptondb": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "kryptondb_kind": "refusal",
+          "mongod": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "mongod_kind": "refusal"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "kryptondb_kind": "refusal",
+          "mongod": {
+            "code": 2,
+            "detail": "aggregate failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "mongod_kind": "refusal"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "kryptondb_kind": "refusal",
+          "mongod": {
+            "code": 2,
+            "detail": "find failed: (2, 'cannot compare to undefined')",
+            "refusal": true
+          },
+          "mongod_kind": "refusal"
+        }
+      },
+      "nin_null": {
+        "count": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "countDocuments": {
+          "agree": true,
+          "kryptondb": 2,
+          "kryptondb_kind": "measured",
+          "mongod": 2,
+          "mongod_kind": "measured"
+        },
+        "find": {
+          "agree": true,
+          "kryptondb": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "kryptondb_kind": "measured",
+          "mongod": [
+            {
+              "type": "int",
+              "value": 1
+            },
+            {
+              "type": "int",
+              "value": 4
+            }
+          ],
+          "mongod_kind": "measured"
+        }
+      }
+    },
+    "sort": {
+      "agree": true,
+      "forward_corpus": {
+        "insertion_order": [
+          "undefined",
+          "null",
+          "<missing>",
+          "int"
+        ],
+        "kryptondb_asc": [
+          "undefined",
+          "null",
+          "<missing>",
+          "int"
+        ],
+        "kryptondb_desc": [
+          "int",
+          "<missing>",
+          "null",
+          "undefined"
+        ],
+        "mongod_asc": [
+          "undefined",
+          "null",
+          "<missing>",
+          "int"
+        ],
+        "mongod_desc": [
+          "int",
+          "<missing>",
+          "null",
+          "undefined"
+        ]
+      },
+      "kryptondb_indexed_vs_unindexed_agree": true,
+      "mongod_indexed_vs_unindexed_agree": true,
+      "reversed_corpus": {
+        "insertion_order": [
+          "<missing>",
+          "null",
+          "undefined",
+          "int"
+        ],
+        "kryptondb_asc": [
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 4
+          }
+        ],
+        "kryptondb_asc_indexed": [
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 4
+          }
+        ],
+        "kryptondb_desc": [
+          {
+            "type": "int",
+            "value": 4
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 3
+          }
+        ],
+        "kryptondb_desc_indexed": [
+          {
+            "type": "int",
+            "value": 4
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 3
+          }
+        ],
+        "mongod_asc": [
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 4
+          }
+        ],
+        "mongod_asc_indexed": [
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 4
+          }
+        ],
+        "mongod_desc": [
+          {
+            "type": "int",
+            "value": 4
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 3
+          }
+        ],
+        "mongod_desc_indexed": [
+          {
+            "type": "int",
+            "value": 4
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 3
+          }
+        ]
+      },
+      "unindexed_forward_corpus": {
+        "kryptondb_asc": [
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 4
+          }
+        ],
+        "kryptondb_desc": [
+          {
+            "type": "int",
+            "value": 4
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 1
+          }
+        ],
+        "mongod_asc": [
+          {
+            "type": "int",
+            "value": 1
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 4
+          }
+        ],
+        "mongod_desc": [
+          {
+            "type": "int",
+            "value": 4
+          },
+          {
+            "type": "int",
+            "value": 2
+          },
+          {
+            "type": "int",
+            "value": 3
+          },
+          {
+            "type": "int",
+            "value": 1
+          }
+        ]
+      }
+    }
+  }
+}

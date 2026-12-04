@@ -1,0 +1,2491 @@
+{
+ "results": {
+  "mongo": {
+   "eq_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    }
+   },
+   "eq_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    }
+   },
+   "ne_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "ne_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    }
+   },
+   "in_minmax": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4,
+      5
+     ]
+    }
+   },
+   "nin_minmax": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      6
+     ]
+    }
+   },
+   "in_maxkey_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "all_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    }
+   },
+   "all_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    }
+   },
+   "lt_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": []
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": []
+    }
+   },
+   "lte_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    }
+   },
+   "gt_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "gte_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "lt_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    }
+   },
+   "lte_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "gt_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": []
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": []
+    }
+   },
+   "gte_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    }
+   },
+   "eq_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    }
+   },
+   "ne_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    }
+   },
+   "in_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    }
+   },
+   "not_eq_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "not_eq_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    }
+   },
+   "not_eq_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    }
+   },
+   "not_gte_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    }
+   },
+   "not_lt_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "not_eq_bool_false": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "exists_true": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    }
+   },
+   "exists_false": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      6
+     ]
+    }
+   },
+   "eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "ne_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "lt_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "gt_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "in_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    }
+   },
+   "all_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "not_eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   }
+  },
+  "kryptondb": {
+   "eq_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    }
+   },
+   "eq_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    }
+   },
+   "ne_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "ne_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    }
+   },
+   "in_minmax": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4,
+      5
+     ]
+    }
+   },
+   "nin_minmax": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      6
+     ]
+    }
+   },
+   "in_maxkey_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "all_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    }
+   },
+   "all_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    }
+   },
+   "lt_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": []
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": []
+    }
+   },
+   "lte_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      4
+     ]
+    }
+   },
+   "gt_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "gte_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "lt_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    }
+   },
+   "lte_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "gt_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": []
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": []
+    }
+   },
+   "gte_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      5
+     ]
+    }
+   },
+   "eq_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    }
+   },
+   "ne_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    }
+   },
+   "in_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      6
+     ]
+    }
+   },
+   "not_eq_minkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      5,
+      6
+     ]
+    }
+   },
+   "not_eq_maxkey": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      6
+     ]
+    }
+   },
+   "not_eq_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    }
+   },
+   "not_gte_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      4,
+      5
+     ]
+    }
+   },
+   "not_lt_null": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "not_eq_bool_false": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "exists_true": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      3,
+      4,
+      5
+     ]
+    }
+   },
+   "exists_false": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      6
+     ]
+    }
+   },
+   "eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "ne_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "lt_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "gt_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "in_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    }
+   },
+   "all_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "not_eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   }
+  }
+ },
+ "verdict": {
+  "clean": true,
+  "rows": {
+   "eq_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     }
+    }
+   },
+   "eq_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     }
+    }
+   },
+   "ne_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "ne_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     }
+    }
+   },
+   "in_minmax": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4,
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4,
+       5
+      ]
+     }
+    }
+   },
+   "nin_minmax": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       6
+      ]
+     }
+    }
+   },
+   "in_maxkey_null": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "all_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     }
+    }
+   },
+   "all_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     }
+    }
+   },
+   "lt_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": []
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": []
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": []
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": []
+     }
+    }
+   },
+   "lte_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       4
+      ]
+     }
+    }
+   },
+   "gt_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "gte_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "lt_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     }
+    }
+   },
+   "lte_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "gt_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": []
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": []
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": []
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": []
+     }
+    }
+   },
+   "gte_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       5
+      ]
+     }
+    }
+   },
+   "eq_null": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     }
+    }
+   },
+   "ne_null": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     }
+    }
+   },
+   "in_null": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       6
+      ]
+     }
+    }
+   },
+   "not_eq_minkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "not_eq_maxkey": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       6
+      ]
+     }
+    }
+   },
+   "not_eq_null": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     }
+    }
+   },
+   "not_gte_null": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       4,
+       5
+      ]
+     }
+    }
+   },
+   "not_lt_null": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "not_eq_bool_false": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "exists_true": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ]
+     }
+    }
+   },
+   "exists_false": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       6
+      ]
+     }
+    }
+   },
+   "eq_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   },
+   "ne_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   },
+   "lt_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   },
+   "gt_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   },
+   "in_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     }
+    }
+   },
+   "all_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   },
+   "not_eq_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   }
+  },
+  "mismatches": [],
+  "index_lane_divergences": []
+ }
+}

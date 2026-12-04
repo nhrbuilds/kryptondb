@@ -1,14 +1,16 @@
 # KryptonDB readiness
 
-Reviewed 2026-11-30 against the current workspace and local verification record.
+Reviewed 2026-12-04 against the current workspace and local verification record.
 
 ## Intended use
 
-KryptonDB is a local runtime for loading a reusable document fixture and creating disposable MongoDB-driver-compatible database branches for tests, CI jobs, and coding agents. It is not intended to replace MongoDB as a production database.
+KryptonDB is a local runtime for loading a reusable document fixture and creating disposable MongoDB-driver-compatible database branches for tests, CI jobs, and coding agents. It is not intended to replace MongoDB as a production database, and it is not long-term storage.
+
+The product goal is speed for agent workloads: fastest forking, isolated per-agent databases, and per-operation throughput at or above MongoDB, on a branch that is cheap to allocate, cheap to keep, and cheap to discard. A fresh baseline against mongod 8.3.9 is recorded in [`scripts/perf-campaign/results/2026-12-02/baseline.md`](../scripts/perf-campaign/results/2026-12-02/baseline.md).
 
 ## Current assessment
 
-**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.0.0`. On Linux the full workspace suite passes (830 tests across 101 targets, no failures), as do `cargo fmt`, `clippy -D warnings`, and `cargo doc`. The documented workflow was re-run end to end on this release: seeding `examples/fixtures`, `kryptondb branch`, a `mongosh` read, an isolated write that the template does not see, `kryptondb drop`, and `examples/branch-fanout.sh` with `mongosh` 2.8.2, plus graceful SIGTERM shutdown. The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
+**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.0.0`. On Linux the full workspace suite passes (949 tests across 111 targets, no failures), as do `cargo fmt`, `clippy -D warnings`, and `cargo doc`. The documented workflow was re-run end to end on this release: seeding `examples/fixtures`, `kryptondb branch`, a `mongosh` read, an isolated write that the template does not see, `kryptondb drop`, and `examples/branch-fanout.sh` with `mongosh` 2.14.0, plus graceful SIGTERM shutdown. The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
 
 The hosted CI run of the branch example, the static Linux ARM64 and the macOS/Windows release artifacts, and representative team workloads are still pending. Treat this as verified on Linux and pending on the other advertised platforms; see the remaining gates below.
 

@@ -93,9 +93,23 @@ def write_fixture(path: pathlib.Path, docs: int, payload_bytes: int) -> None:
             output.write(json.dumps(doc, separators=(",", ":")) + "\n")
 
 
-def run_parallel(count: int, operation) -> None:
-    with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
+def run_parallel(count: int, operation, pool: concurrent.futures.ThreadPoolExecutor | None = None) -> None:
+    """Run `operation(index)` for every index, concurrently.
+
+    `pool` reuses an executor the caller already owns. The executor's own
+    creation and teardown cost is milliseconds — measured at 4.951 ms with
+    the pool and 0.453 ms without — so a phase that CREATES its pool charges
+    the pool's setup to the operation it is trying to measure. The drop
+    phase is the one this matters for: a drop costs a fraction of a
+    millisecond, and the pool's setup costs more than the drop.
+    """
+    if pool is not None:
         futures = [pool.submit(operation, index) for index in range(count)]
+        for future in concurrent.futures.as_completed(futures):
+            future.result()
+        return
+    with concurrent.futures.ThreadPoolExecutor(max_workers=count) as owned:
+        futures = [owned.submit(operation, index) for index in range(count)]
         for future in concurrent.futures.as_completed(futures):
             future.result()
 
@@ -104,36 +118,47 @@ def measure_kryptondb(client: MongoClient, pid: int, branch_count: int, repeat: 
     admin = client.admin
     names = [f"fanout_{repeat}_{index}" for index in range(branch_count)]
     baseline = rss_mib(pid)
-    started = time.perf_counter()
-    run_parallel(branch_count, lambda index: admin.command({"forkDatabase": TEMPLATE_DB, "as": names[index]}))
-    created = time.perf_counter()
-    after_create = rss_mib(pid)
+    # ONE executor for the whole sample: creating and tearing one down costs
+    # milliseconds, which is more than a drop costs, so a phase that owns its
+    # pool would measure the pool.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=branch_count)
+    try:
+        started = time.perf_counter()
+        run_parallel(branch_count, lambda index: admin.command({"forkDatabase": TEMPLATE_DB, "as": names[index]}), pool)
+        created = time.perf_counter()
+        after_create = rss_mib(pid)
 
-    def worker(index: int) -> None:
-        client[names[index]][COLLECTION].insert_one(
-            {"_id": f"branch-marker-{repeat}-{index}", "kind": "branch-marker"}
-        )
+        def worker(index: int) -> None:
+            client[names[index]][COLLECTION].insert_one(
+                {"_id": f"branch-marker-{repeat}-{index}", "kind": "branch-marker"}
+            )
 
-    run_parallel(branch_count, worker)
-    written = time.perf_counter()
-    after_write = rss_mib(pid)
-    verified = sum(client[name][COLLECTION].count_documents({}) for name in names)
-    if verified != branch_count * (docs + 1):
-        raise RuntimeError(f"kryptondb verification failed: expected {branch_count * (docs + 1)}, got {verified}")
-    for name in names:
-        index_names = {index["name"] for index in client[name][COLLECTION].list_indexes()}
-        if "tenant_1" not in index_names:
-            raise RuntimeError(f"kryptondb branch {name} did not inherit the tenant_1 index")
+        run_parallel(branch_count, worker, pool)
+        written = time.perf_counter()
+        after_write = rss_mib(pid)
+        verified = sum(client[name][COLLECTION].count_documents({}) for name in names)
+        if verified != branch_count * (docs + 1):
+            raise RuntimeError(f"kryptondb verification failed: expected {branch_count * (docs + 1)}, got {verified}")
+        for name in names:
+            index_names = {index["name"] for index in client[name][COLLECTION].list_indexes()}
+            if "tenant_1" not in index_names:
+                raise RuntimeError(f"kryptondb branch {name} did not inherit the tenant_1 index")
 
-    run_parallel(branch_count, lambda index: client.admin.command({"dropDatabase": names[index]}))
-    dropped = time.perf_counter()
+        # The drop window starts HERE: the verification above (a count and a
+        # listIndexes per branch) is not a drop, and charging it to the drop
+        # phase is what made the recorded "~6 ms per drop" an artifact.
+        drops_started = time.perf_counter()
+        run_parallel(branch_count, lambda index: client.admin.command({"dropDatabase": names[index]}), pool)
+        dropped = time.perf_counter()
+    finally:
+        pool.shutdown(wait=True)
     time.sleep(0.25)  # allow kryptondb's asynchronous database reaper to settle
     after_drop = rss_mib(pid)
     return Sample(
         "kryptondb", branch_count, repeat,
         (created - started) * 1000,
         (written - created) * 1000,
-        (dropped - written) * 1000,
+        (dropped - drops_started) * 1000,
         (dropped - started) * 1000,
         baseline, after_create, after_write, after_drop, verified,
     )
@@ -143,41 +168,48 @@ def measure_mongod(client: MongoClient, pid: int, branch_count: int, repeat: int
     source = client[TEMPLATE_DB][COLLECTION]
     names = [f"fanout_{repeat}_{index}" for index in range(branch_count)]
     baseline = rss_mib(pid)
-    started = time.perf_counter()
+    # ONE executor for the whole sample, for the same reason as kryptondb's.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=branch_count)
+    try:
+        started = time.perf_counter()
 
-    def create(index: int) -> None:
-        target = names[index]
-        list(source.aggregate([{"$out": {"db": target, "coll": COLLECTION}}], allowDiskUse=True))
-        client[target][COLLECTION].create_index([("tenant", 1)], name="tenant_1")
+        def create(index: int) -> None:
+            target = names[index]
+            list(source.aggregate([{"$out": {"db": target, "coll": COLLECTION}}], allowDiskUse=True))
+            client[target][COLLECTION].create_index([("tenant", 1)], name="tenant_1")
 
-    run_parallel(branch_count, create)
-    created = time.perf_counter()
-    after_create = rss_mib(pid)
+        run_parallel(branch_count, create, pool)
+        created = time.perf_counter()
+        after_create = rss_mib(pid)
 
-    def worker(index: int) -> None:
-        client[names[index]][COLLECTION].insert_one(
-            {"_id": f"branch-marker-{repeat}-{index}", "kind": "branch-marker"}
-        )
+        def worker(index: int) -> None:
+            client[names[index]][COLLECTION].insert_one(
+                {"_id": f"branch-marker-{repeat}-{index}", "kind": "branch-marker"}
+            )
 
-    run_parallel(branch_count, worker)
-    written = time.perf_counter()
-    after_write = rss_mib(pid)
-    verified = sum(client[name][COLLECTION].count_documents({}) for name in names)
-    if verified != branch_count * (docs + 1):
-        raise RuntimeError(f"mongod verification failed: expected {branch_count * (docs + 1)}, got {verified}")
-    for name in names:
-        index_names = {index["name"] for index in client[name][COLLECTION].list_indexes()}
-        if "tenant_1" not in index_names:
-            raise RuntimeError(f"mongod branch {name} is missing the tenant_1 index")
+        run_parallel(branch_count, worker, pool)
+        written = time.perf_counter()
+        after_write = rss_mib(pid)
+        verified = sum(client[name][COLLECTION].count_documents({}) for name in names)
+        if verified != branch_count * (docs + 1):
+            raise RuntimeError(f"mongod verification failed: expected {branch_count * (docs + 1)}, got {verified}")
+        for name in names:
+            index_names = {index["name"] for index in client[name][COLLECTION].list_indexes()}
+            if "tenant_1" not in index_names:
+                raise RuntimeError(f"mongod branch {name} is missing the tenant_1 index")
 
-    run_parallel(branch_count, lambda index: client.drop_database(names[index]))
-    dropped = time.perf_counter()
+        # The drop window starts HERE, for the same reason as kryptondb's.
+        drops_started = time.perf_counter()
+        run_parallel(branch_count, lambda index: client.drop_database(names[index]), pool)
+        dropped = time.perf_counter()
+    finally:
+        pool.shutdown(wait=True)
     after_drop = rss_mib(pid)
     return Sample(
         "mongod", branch_count, repeat,
         (created - started) * 1000,
         (written - created) * 1000,
-        (dropped - written) * 1000,
+        (dropped - drops_started) * 1000,
         (dropped - started) * 1000,
         baseline, after_create, after_write, after_drop, verified,
     )

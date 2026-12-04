@@ -1,0 +1,1083 @@
+{
+ "results": {
+  "mongod": {
+   "gt_2": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    }
+   },
+   "eq_7": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    }
+   },
+   "in_7": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    }
+   },
+   "ne_5": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "gte_5": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    }
+   },
+   "eq_array": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    }
+   },
+   "eq_array_rev": {
+    "idx": {
+     "kind": "measured",
+     "ids": []
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": []
+    }
+   },
+   "eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "in_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    }
+   },
+   "dot_eq_11": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_gt_2": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_in_11": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_ne_11": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    }
+   },
+   "dot_eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "dot_in_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    }
+   },
+   "dot_exists_true": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_exists_false": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    }
+   }
+  },
+  "kryptondb": {
+   "gt_2": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    }
+   },
+   "eq_7": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    }
+   },
+   "in_7": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    }
+   },
+   "ne_5": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    }
+   },
+   "gte_5": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2
+     ]
+    }
+   },
+   "eq_array": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      2
+     ]
+    }
+   },
+   "eq_array_rev": {
+    "idx": {
+     "kind": "measured",
+     "ids": []
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": []
+    }
+   },
+   "eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "in_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    }
+   },
+   "dot_eq_11": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_gt_2": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_in_11": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_ne_11": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    }
+   },
+   "dot_eq_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'cannot compare to undefined')"
+    }
+   },
+   "dot_in_undefined": {
+    "idx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    },
+    "noidx": {
+     "kind": "refused",
+     "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+    }
+   },
+   "dot_exists_true": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      3,
+      4
+     ]
+    }
+   },
+   "dot_exists_false": {
+    "idx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    },
+    "noidx": {
+     "kind": "measured",
+     "ids": [
+      1,
+      2,
+      5,
+      6
+     ]
+    }
+   }
+  }
+ },
+ "verdict": {
+  "clean": true,
+  "rows": {
+   "gt_2": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     }
+    }
+   },
+   "eq_7": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     }
+    }
+   },
+   "in_7": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     }
+    }
+   },
+   "ne_5": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "gte_5": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2
+      ]
+     }
+    }
+   },
+   "eq_array": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       2
+      ]
+     }
+    }
+   },
+   "eq_array_rev": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": []
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": []
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": []
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": []
+     }
+    }
+   },
+   "eq_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   },
+   "in_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     }
+    }
+   },
+   "dot_eq_11": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    }
+   },
+   "dot_gt_2": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    }
+   },
+   "dot_in_11": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    }
+   },
+   "dot_ne_11": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     }
+    }
+   },
+   "dot_eq_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'cannot compare to undefined')"
+     }
+    }
+   },
+   "dot_in_undefined": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     },
+     "kryptondb": {
+      "kind": "refused",
+      "error": "find failed: (2, 'Cannot insert undefined into InListData')"
+     }
+    }
+   },
+   "dot_exists_true": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       3,
+       4
+      ]
+     }
+    }
+   },
+   "dot_exists_false": {
+    "idx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     }
+    },
+    "noidx": {
+     "agree": true,
+     "mongod": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     },
+     "kryptondb": {
+      "kind": "measured",
+      "ids": [
+       1,
+       2,
+       5,
+       6
+      ]
+     }
+    }
+   }
+  },
+  "mismatches": [],
+  "index_lane_divergences": []
+ }
+}

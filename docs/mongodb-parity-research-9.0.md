@@ -139,17 +139,86 @@ mongod: `{$sampleRate:{rate:1.0}}` inside `$project` → error 31325 "Unknown ex
 
 ## 4. Missing / divergent find options and query parameters
 
+> **Status update 2026-12-04.** The handshake, parameter and `explain` rows below
+> were re-probed against a live mongod 8.3.9 and are now fixed.
+>
+> The `compression` row was **wrong** and is now corrected. The 2026-12-03 probe
+> recorded that mongod omits `compression` from the hello reply — but that probe
+> did not send a compressor list. Re-probed over a raw socket: mongod emits
+> `compression` **when and only when the client's list contains a name the server
+> supports**, echoing that filtered list in client order (duplicates preserved,
+> `noop` excluded, case-sensitive) and omitting the key entirely when the
+> filtered list is empty. KryptonDB emitted the single negotiated compressor,
+> always. Fixed. Record:
+> [`scripts/perf-campaign/results/2026-12-04/hello-compression-probe.md`](../scripts/perf-campaign/results/2026-12-04/hello-compression-probe.md).
+>
+> Two truthful differences remain, both deliberate: `storageEngines` without
+> WiredTiger, and `maxLogSizeKB` refused. Both are explained in the rows below.
+>
+> Earlier record (superseded on the `compression` row):
+> [`scripts/perf-campaign/results/2026-12-03/driver-shape-probe.md`](../scripts/perf-campaign/results/2026-12-03/driver-shape-probe.md).
+
 | Feature | mongod 8.3.9 | KryptonDB |
 |---|---|---|
 | `find` with `min`/`max` bounds | **works** with a `hint` (returns `[4,5,6]` for `min:{n:4},max:{n:7}`); **errors 291** "When using min()/max() a hint of which index to use must be provided" without a hint; errors 14 "Expected field maxto be of type object" if `max` is not a document | `min`/`max` are **ignored entirely**, returns all 10 docs either way, and a non-document `max` is accepted |
-| `explain` of `aggregate` / `count` / `distinct` | works for all four (`explainVersion`, `queryShapeHash`, `serverInfo`, …) | only `find`, `explain supports the find command` (code 59) |
-| `explain` reply shape | `["explainVersion","queryPlanner","executionStats","queryShapeHash","command","serverInfo","serverParameters","ok"]` | `["queryPlanner","ok","executionStats"]`, no `explainVersion`, `queryShapeHash`, `command`, `serverInfo`, `serverParameters` |
-| `getParameter` | returns the full parameter map for `"*"`; **errors 72** "no option found to get" for an unknown name | returns `{"ok":1}` for everything, including unknown names |
-| `setParameter` | **errors 72** "no option found to set, use help:true to see options" for an unknown name | returns `{"was":0,"ok":1}` for anything, silently accepts a typo'd parameter |
-| `hello`/`isMaster` | `isWritablePrimary` / `ismaster` are **mutually exclusive** (`hello` → `isWritablePrimary`, `isMaster` → `ismaster`) | both commands return `isWritablePrimary` **and** `ismaster` **and** `helloOk` |
+| `explain` of `aggregate` / `count` / `distinct` | works for all four (`explainVersion`, `queryShapeHash`, `serverInfo`, …) | ~~only `find`, `explain supports the find command` (code 59)~~ **fixed** — `aggregate`, `count`, `distinct`, `update` and `delete` all explain, with mongod's wrapper stages (`COUNT`/`COUNT_SCAN`, `UPDATE`, `BATCHED_DELETE`), `optimizedPipeline`, and its refusal shapes (`insert` 20, unknown command 59, non-document 14, multi-statement batch 16). A write explain omits `queryShapeHash`, as mongod does |
+| `explain` reply shape | `["explainVersion","queryPlanner","executionStats","queryShapeHash","command","serverInfo","serverParameters","ok"]` | ~~`["queryPlanner","ok","executionStats"]`, no `explainVersion`, `queryShapeHash`, `command`, `serverInfo`, `serverParameters`~~ **fixed** — every field present; a write explain omits `queryShapeHash` |
+| `getParameter` | returns the full parameter map for `"*"`; **errors 72** "no option found to get" for an unknown name | ~~returns `{"ok":1}` for everything, including unknown names~~ **fixed** — unknown name / no names / document form / non-admin database refuse with mongod's own code (72, 72, 40415, 13) |
+| `setParameter` | **errors 72** "no option found to set, use help:true to see options" for an unknown name | ~~returns `{"was":0,"ok":1}` for anything, silently accepts a typo'd parameter~~ **fixed** — an unrecognised name is refused with mongod's message and code; a non-admin database is refused with 13 |
+| `hello`/`isMaster` | `isWritablePrimary` / `ismaster` are **mutually exclusive** (`hello` → `isWritablePrimary`, `isMaster` → `ismaster`) | ~~both commands return `isWritablePrimary` **and** `ismaster`~~ **fixed** — exactly one of the two is emitted. `helloOk` is echoed only when the request carried it |
+| `hello` `compression` | **the client's list filtered to the names the server supports**, in client order with duplicates preserved (`["zstd","zlib"]` → `["zstd","zlib"]`, `["zlib","bogus"]` → `["zlib"]`, `["zlib","noop"]` → `["zlib"]`); **omitted entirely** when that filtered list is empty (no list, `[]`, `["bogus"]`, `["noop"]`, `["ZSTD"]`). `noop` is never echoed; matching is case-sensitive | ~~the single negotiated compressor, and the key was always present (an empty array when nothing negotiated)~~ **fixed** — the filtered client list, and the key is omitted when empty. The earlier note that "mongod omits the key" came from a probe that sent no compressor list |
 | `hello` `maxMessageSizeBytes` | 48000000 | 16000000 |
 | `hello` `maxWireVersion` | 28 | 21 |
-| `buildInfo` | `version`, `versionArray`, `gitVersion`, `modules`, `allocator`, `javascriptEngine`, `sysinfo`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines` | `version` ("7.0.0", KryptonDB's own string), `gitVersion`, `modules`, `allocator`, `javascriptEngine`, `sysinfo`, no `versionArray`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines` |
+| `buildInfo` | `version`, `versionArray`, `gitVersion`, `modules`, `allocator`, `javascriptEngine`, `sysinfo`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines` | ~~missing `versionArray`, `openssl`, `buildEnvironment`, `bits`, `debug`, `maxBsonObjectSize`, `storageEngines`; `sysinfo` was a document~~ **fixed** — every field present, `sysinfo` is mongod's string, `maxBsonObjectSize` is a 64-bit integer. `storageEngines` is `["devnull"]` against mongod's `["devnull","wiredTiger"]` — see the note below |
+| `getParameter` / `setParameter` for `maxLogSizeKB` | `getParameter:1, maxLogSizeKB:1` → `{"maxLogSizeKB": 10, "ok": 1}` (an integer); `getParameter:"*"` lists ~900 parameters including it; `setParameter:1, maxLogSizeKB:100` → `{"was": 10, "ok": 1}` | refused with `72 InvalidOptions` — KryptonDB has no log files, so it has no such parameter. See the note below |
+
+---
+
+## 4a. The two deliberate divergences, and why they stay
+
+Both were re-probed against a live mongod 8.3.9 on 2026-12-04 and both are
+**kept**, because aligning them would mean asserting something false. The
+`docs/phase-1-plan.md` honesty clause is the rule: *"A disposable database that
+returns wrong answers is worthless"* — and a reply that advertises a capability
+the server does not have is a wrong answer about the server itself.
+
+### `buildInfo.storageEngines` is `["devnull"]`, not `["devnull","wiredTiger"]`
+
+mongod 8.3.9 answers `["devnull","wiredTiger"]` (probed verbatim). KryptonDB
+answers `["devnull"]`.
+
+`devnull` is not a KryptonDB invention — it is one of mongod's own engine
+names — so the current value is already the minimum honest claim. Adding
+`wiredTiger` would tell a tool that reads the field that this server has
+journaling, checkpoints, a write-ahead log and crash durability. KryptonDB has
+none of those: the WAL is experimental and explicitly not restart-safe, and
+`docs/roadmap.md` lists durability and PITR as outside the goal. A driver or ops
+tool that believed the claim could make a decision — accept a write as durable,
+skip a backup — that the engine cannot honour.
+
+Nothing asserts the value (`crates/kryptondb-server/tests/driver_shape.rs:105`
+checks only that it is an array), so keeping it costs nothing.
+
+### `getParameter` / `setParameter` refuse `maxLogSizeKB`
+
+mongod 8.3.9 answers `getParameter:1, maxLogSizeKB:1` with
+`{"maxLogSizeKB": 10, "ok": 1}`, lists it among the ~900 parameters
+`getParameter:"*"` returns, and accepts `setParameter:1, maxLogSizeKB:100` with
+`{"was": 10, "ok": 1}`. KryptonDB refuses both with `72 InvalidOptions`.
+
+mongod has the parameter because mongod rotates log files. KryptonDB writes no
+log files, so it has no such parameter and no value to report. Answering would
+mean fabricating a number; accepting `setParameter` would mean accepting a
+write to a knob that does nothing.
+
+Refusing is already the probed-correct shape for a parameter a server does not
+have — the same `72 InvalidOptions` mongod itself returns for a name it does not
+recognise — so a client cannot mistake this for a bug. No in-repo consumer reads
+it (`kryptondb-cli` has no reference to `getParameter`, `buildInfo` or `hello`),
+and no test names it.
+
+If a future probe shows a real driver reads `maxLogSizeKB` on connect, that is a
+separate decision to surface then — not one to pre-empt by inventing a value.
 
 ---
 
@@ -188,13 +257,34 @@ The `counter_zero()` helper is the root of the last two. mongod's counters are p
 
 ## 7. Aggregation-semantics divergences beyond the three bugs above
 
+> **Status update 2026-12-03.** The `$lookup` rows below were re-probed against a
+> live mongod 8.3.9 with a reproducible script and are now **fixed**, except the
+> last one. The probe also established five cases this table never covered, three
+> of which contradicted what a fix would otherwise have assumed. Full record,
+> including a differential run of the same script against both servers:
+> [`scripts/perf-campaign/results/2026-12-03/introspection-and-null-missing-probe.md`](../scripts/perf-campaign/results/2026-12-03/introspection-and-null-missing-probe.md).
+> Script: `scripts/perf-campaign/probe_introspection_and_null_missing.js`.
+
 | Case | mongod 8.3.9 | KryptonDB |
 |---|---|---|
-| `$lookup` (equality form) with a **missing** local field | matches foreign docs whose foreign field is `null` **or missing** → 2 docs | `[]`, no match |
-| `$lookup` (equality form) with a `null` local field value | matches foreign `null` **and missing** foreign-field docs → 2 docs | matches only the explicit-`null` foreign doc → 1 doc |
-| `$lookup` (pipeline form, `$eq`) with a `null` local value | matches only the explicit-`null` foreign doc → 1 doc | matches the `null` **and** the missing-foreign-field docs → 2 docs |
+| `$lookup` (equality form) with a **missing** local field | matches foreign docs whose foreign field is `null` **or missing** → 2 docs | ~~`[]`, no match~~ **fixed** |
+| `$lookup` (equality form) with a `null` local field value | matches foreign `null` **and missing** foreign-field docs → 2 docs | ~~matches only the explicit-`null` foreign doc → 1 doc~~ **fixed** |
+| `$lookup` (pipeline form, `$eq`) with a `null` local value | matches only the explicit-`null` foreign doc → 1 doc | ~~matches the `null` **and** the missing-foreign-field docs → 2 docs~~ **fixed** — `$expr` now distinguishes missing from null |
+| `$lookup` (equality form) with an `undefined` local field | matches foreign `null`, missing **and undefined** | ~~distinct key from `null`, matches nothing~~ **fixed** |
+| `$lookup` (equality form) with an **empty-array** local field | matches foreign `null`, missing and undefined — it is **nullish**, not "matches nothing" | ~~no candidate~~ **fixed** |
+| `$lookup` (equality form), foreign field **empty array** | unreachable from any probe | ~~unreachable~~ matches (correct by accident; now pinned) |
+| `$lookup` (equality form), foreign field `undefined` | nullish, reachable | ~~no key~~ **fixed** |
+| `$lookup` (pipeline form): `let` binding a **missing** local field | binds *missing*, so `$expr $eq` matches only a foreign missing field | **still binds `null`** — matches foreign `null`/`undefined` instead. **Open.** |
+| `$expr` `$eq` against `null` (any context, not just `$lookup`) | `null ≡ undefined`, **missing distinct** | ~~missing matches~~ **fixed** across `$project`/`$cond`/`$group`/update pipelines |
+| `$type` of a **missing** path | `"missing"` | ~~`"null"`~~ **fixed** |
+| `$type` of an explicit `undefined` value | `"null"` | ~~`"unknown"`~~ **fixed** |
+| Introspection stage with a trailing stage | applies the tail | ~~silently dropped~~ **fixed** |
+| Introspection stage **not** first | `40602` "$X is only valid as the first stage in a pipeline" | ~~`40324` "Unrecognized pipeline stage name"~~ **fixed** |
+| Trailing `$documents` / `$geoNear` after an introspection stage | `40602` / `40603` | ~~dropped~~ **fixed** |
+| `$documents` not first, on a collection | `40602` | ~~accepted on an empty collection~~ **fixed** |
+| Unknown trailing stage after an introspection stage | `40324` | ~~silently dropped~~ **fixed** |
 | `$trim` / `$ltrim` / `$rtrim` with `chars` > 4096 bytes | **errors 12066800** "$trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead." | accepted silently, returns the trimmed value (and trims only the chars in `chars`, so `"a"×4097` leaves `" x "` unchanged) |
-| `$hash` / `$hexHash` with a bad algorithm | error 10754002, message always says **"$hash"** even for `$hexHash` | error 168, message says "$hexHash" for `$hexHash` |
+| `$hash` / `$hexHash` with a bad algorithm | error 10754002, message always says **"$hash"** even for `$hexHash` | error 168, message says "$hexHash" for `$hexHash" |
 | `$meta` with an unknown field | error 17308 "Invalid $project :: caused by :: Unsupported $meta field: bogusValue" | error 168 "Unsupported $meta field: bogusValue" |
 | `$meta: "searchRootDocumentId"` (8.3) | error 40218 "query requires $search root document id metadata, but it is not available" | error 168 "Unsupported $meta field" |
 | `$percentile` / `$median` | see §1.3 | see §1.3 |

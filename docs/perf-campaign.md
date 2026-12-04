@@ -1,18 +1,26 @@
 # KryptonDB vs mongod 8.3.9: historical performance campaign
 
-Updated: 2026-11-27. Historical parity runs used the standalone mongod 8.3.9 at
+Updated: 2026-12-04. Historical parity runs used the standalone mongod 8.3.9 at
 `127.0.0.1:27099`; the latest certification used an isolated mongod on
 `127.0.0.1:27117` and KryptonDB on `127.0.0.1:28117`. Every semantic came from a
 live probe first, never from docs or guesses.
 
-This file preserves compatibility and performance investigation history. Its
-former objective of beating MongoDB on every measured operation is superseded
-by the current product goal: reliable local fan-out of a seeded fixture for
-tests, CI, and coding agents. The 64-row campaigns are single-client operation
-measurements, not a claim of general throughput superiority. A later four-worker
-candidate measured 1.060× MongoDB's median throughput and won 19/22 mixed-workload
-trials; three trials favored MongoDB. Its three-run parity follow-up recorded
-63 wins and one close loss. Repeated certification remains open. See the [roadmap](roadmap.md) for current priorities and the
+This file preserves compatibility and performance investigation history. The
+product goal is now explicit: KryptonDB is the fastest MongoDB-compatible
+database for agents - fastest forking, isolated per-agent databases, and
+materially faster than MongoDB on the operations agents actually run - while
+staying **disposable by design**: a branch is allocated like an object, used for
+minutes, and discarded. It is not a MongoDB replacement and not long-term storage.
+
+The 64-row campaigns are single-client operation measurements, not a claim of
+general throughput superiority. A later four-worker candidate measured 1.060×
+MongoDB's median throughput and won 19/22 mixed-workload trials; three trials
+favored MongoDB. Its three-run parity follow-up recorded 63 wins and one close
+loss. Repeated certification remains open.
+
+Every public performance claim still requires reproducible commands, workload
+details, and committed raw results - the standard this file has always held.
+See the [roadmap](roadmap.md) for current priorities and the
 [readiness assessment](readiness.md) for launch gates.
 
 > WAL sections below document earlier experiments and selected recovery probes.
@@ -74,13 +82,17 @@ Final verification on 2026-11-24:
   `scripts/perf-campaign/results/2026-11-24/medium-diagnostic/`; it is a
   focused follow-up, not a replacement for either full certification ledger.
 
-## Former optimization objective (historical)
+## Optimization objective
 
-The earlier campaign optimized for matching MongoDB's behavior and winning
-its saved benchmark rows. That was an engineering exercise, not a product
-promise, and it no longer defines release scope. Compatibility changes should
-now be prioritized by the documented target workflows and checked against the
-actual MongoDB behavior those workflows depend on.
+The earlier campaign optimized for matching MongoDB's behavior and winning its
+saved benchmark rows. That was an engineering exercise, not a product promise.
+
+The objective is now speed for agent workloads: cheap branch allocation, cheap
+teardown, isolation between branches, and per-operation throughput at or above
+MongoDB. Compatibility work is still driven by the workflows agents actually
+run - real ORMs and drivers - and checked against live MongoDB behavior, because
+a driver that gets a wrong answer is worse than one that gets an error. Parity
+breadth is not the goal; correctness on the paths agents use is.
 
 ## What's done
 
@@ -1421,12 +1433,15 @@ ugly: the top-k was **6.2× behind mongod** at 500k. Three mechanisms:
    sorts no longer parses a document to compare it: each candidate's
    sort keys encode from the record's bytes (the canonical byte order
    the indexes sort by), with the probed rules the value encoding cannot
-   express, undefined TIES null in the value order (the index encoding
-   keeps them apart, so the sort encodes undefined as null), nothing
-   resolved sorts as null, and the field's OWN empty array rides a
-   marker between MinKey and undefined (an empty array as an ELEMENT
-   encodes in the array group, where it belongs). Descending reverses
-   per field at compare time; the extreme picks per direction.
+   express, nothing resolved sorts as null, and the field's OWN empty
+   array rides the same marker an explicit `undefined` gets, because
+   mongod TIES the two (an empty array as an ELEMENT encodes in the array
+   group, where it belongs). `undefined` keeps its own key, strictly
+   below `null`'s, so the undefined group sits below the null group — a
+   rule re-probed against mongod 8.3.9 on 2026-12-04, when the sort used
+   to encode `undefined` as `null` and put it on the wrong side of the
+   null group. Descending reverses per field at compare time; the
+   extreme picks per direction.
 2. **The top-k is a heap.** The linear worst-scan (up to 4096 entries ×
    every candidate) was the hog, mongod keeps a heap and so does KryptonDB
    now, with the root exactly the entry a stable sort would place last
@@ -1694,6 +1709,88 @@ matched; KryptonDB measured 188k docs/s against MongoDB's 154k. These are initia
 single-run reference points; repeated certification remains open. Reports
 are saved with the mixed workload results under
 `scripts/perf-campaign/results/2026-11-24/`.
+
+### The `count` planner gaps, and the regex defects they hid
+
+A 500k-document probe recorded in
+[`count-distinct-perf.md`](../scripts/perf-campaign/results/2026-12-04/count-distinct-perf.md)
+originally measured KryptonDB 18–288× behind mongod on four `count` shapes.
+**Those figures were taken on a debug build** — a release build is 15–28×
+faster on the same paths, and a debug build reproduces the recorded numbers
+within 2–8%. See the correction at the top of that file. On a release build,
+measured against mongod 8.3.9 in one session:
+
+| shape | mongod | kryptondb | verdict |
+|---|---:|---:|---|
+| `count({i:{$ne:0}})` | 197 ms | 21 ms | kryptondb 9× faster |
+| `count({s:{$ne:"v0"}})` | 220 ms | 6 ms | kryptondb 37× faster |
+| `count({pad:{$exists:true}})` | 290 ms | 252 ms | kryptondb 1.15× faster |
+| `count({s:{$regex:/^v1/}})` | 33 ms | 2 ms | kryptondb **16× faster** |
+| `distinct("s")` | 856 ms | 149 ms | kryptondb 5.7× faster |
+| `distinct("i")` | 3527 ms | 863 ms | kryptondb 4.1× faster |
+
+A follow-up probe
+([`index-shapes-probe.md`](../scripts/perf-campaign/results/2026-12-04/index-shapes-probe.md))
+recorded mongod's actual plans. **The `$ne`/`$nin` complement is now
+implemented** (`count_complement` in `collection/queries.rs`): mongod builds a
+complement as N intervals (`[MinKey, v) ∪ (v, MaxKey]` for `$ne`, three for
+`$nin` of two values) and counts index entries with no fetch, and kryptondb now
+subtracts the excluded keys from the entry total on a clean single-field index.
+It declines on a multikey index, on a compound index, and for an array or
+document operand.
+
+Still open:
+
+- **Prefix `$regex` → range — the lane's own bound is a single interval, and
+  the gap it was recorded with is GONE.** The "12× slower" figure above was
+  written 70 minutes BEFORE the lane landed, so it never described the code;
+  re-measured on the current release build it is 2 ms against mongod's 33 ms,
+  with both servers answering 55555. What is still open is the BOUND, not the
+  speed: mongod's bounds are **two** intervals — the string range plus a
+  regex-VALUE range (`["v1","v2")` and `[/^v1/, /^v1/]`) — and it keeps the
+  tight range under `$options: "s"` and `"x"` but loses it under `"i"` and
+  `"m"`. A successor bound increments the last **code point** (`/^é/` →
+  `["é","ê")`), and the highest-code-point case is unprobeable from mongosh,
+  so an implementation must decline rather than guess.
+- **No covered / index-only `find`.** Every find lane fetches and re-checks.
+- **The scan loop has never been profiled.** The enumerable per-document work
+  (three allocations, a per-document `filter_needs_document` re-walk, a
+  per-document `$options` hash lookup, three TLS deadline reads) is known
+  waste, but nobody has measured where the time actually goes.
+
+Five silent wrong answers were found by the same probes and **are fixed**:
+
+- a bare regex in value position was planned as an equality, so
+  `find({s:/^v1/})` on an indexed field returned `[15]` where mongod returns
+  `[2,3,9,15]` — and adding `.sort({_id:1})` changed the answer, because the
+  sort routes `find` through the `_id_` index lane;
+- a stored regex value was invisible to the `$regex` OPERATOR form, even with
+  no index;
+- `$ne` accepted a regex operand where mongod raises code 2 BadValue;
+- the aggregate streaming head (`group_head`) never validated its `$match`, so
+  `aggregate([{$match: <invalid>}, $group])` silently answered — usually 0
+  documents — for every invalid filter mongod rejects, and the driver's
+  `countDocuments` is exactly that pipeline;
+- an `undefined` operand was answered where mongod raises code 2
+  (`cannot compare to undefined` / `cannot insert undefined into InListData`),
+  and `$exists: undefined` coerced to true where mongod coerces to false. This
+  one needed a raw OP_MSG client, because **mongosh serialises JavaScript
+  `undefined` as BSON null**.
+
+Pinned by `crates/kryptondb-server/tests/regex_value_position.rs`,
+`crates/kryptondb-server/tests/aggregate_match_validation.rs` and
+`crates/kryptondb-core/tests/count_complement.rs`.
+
+**The `Undefined`/`Null` divergence is fixed.** Core BSON equality no longer
+treats `Undefined` and `Null` as equal, so `{s: null}` matches an explicit
+null and a missing field but NOT a stored `undefined`, and `{$ne: null}`
+includes it where mongod's does. The matcher and the index now agree. Probed
+against mongod 8.3.9 with a raw OP_MSG client — mongosh serialises JavaScript
+`undefined` as BSON null, so no shell probe can reach it — and pinned by
+`crates/kryptondb-core/tests/regression_audit.rs`. An `undefined` OPERAND is
+refused with mongod's code 2, "cannot compare to undefined".
+
+No target for `count` or `distinct` exists in the approved target table.
 
 ## Standing constraints
 

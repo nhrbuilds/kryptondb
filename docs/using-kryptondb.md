@@ -157,6 +157,46 @@ kryptondb drop test-1
 
 Your app can use `$branchUri` as its MongoDB connection string. The installer provides a Windows executable; you do not need to build it from source.
 
+## Memory limits
+
+All three limits are off by default. Set them only if you want the server to refuse work instead of
+letting the kernel kill it.
+
+| Flag | Bounds | Enforced against |
+|---|---|---|
+| `--mem-limit-db <bytes>` | one database | what that database **added beyond its fork base** |
+| `--mem-limit-runtime <bytes>` | the whole process | real process RSS |
+| `--rss-limit-mb <mb>` | the whole process | real process RSS, at a 75% watermark |
+
+**A branch is charged only for what it wrote.** A branch forked from a large template starts at zero,
+not at the template's size, so a branch is writable even when its ceiling is far below the template.
+A database you created from scratch has no fork base, so its ceiling bounds its full size, as before.
+
+**`--mem-limit-runtime` and `--rss-limit-mb` read real memory, not a sum of document sizes.** A
+thousand branches of one template share the template's data, so any sum of per-branch sizes would
+report a thousand times what the process holds. Both read process RSS, which is Linux-only: on other
+platforms the reading is 0 and the limit is not enforced. Set `--rss-limit-mb` if you need a hard
+guard on Linux.
+
+A write past a limit is refused with MongoDB's `OutOfMemory` error (code 53200) and nothing is
+written. Limits apply to inserts, updates, and transaction commits.
+
+**Known gap:** overwriting a document a branch inherited, with one of the same or smaller size,
+allocates a new record without growing the branch's counted size. The per-database figure is
+therefore a lower bound on what a branch added — it can never make a limit fire for work that did
+not happen, but it can miss some. The RSS limits remain the real guard.
+
+`runtimeStatus` reports three different sizes, and they answer different questions:
+
+| Field | Meaning |
+|---|---|
+| `estimatedBytes` (per database), `runtimeBytes` | **Logical.** Sums every branch's inherited data in full, so it over-reports by roughly the branch count. Unchanged for compatibility. |
+| `ownBytes` (per database), `runtimeOwnBytes` | What was written through each database, counting a shared template once. This is what `--mem-limit-db` is enforced against. |
+| `residentBytes` | Document bytes with copy-on-write sharing counted once. Closest to what the process holds, but it counts documents only — not allocator, index, or tree overhead. |
+
+`residentBytes` walks every document, so it is slow on a large runtime. It is a reporting figure and
+is never used on a write path.
+
 ## What is not included
 
 - KryptonDB implements a subset of MongoDB commands and behavior. It does not promise full MongoDB compatibility. Check the [readiness notes](readiness.md) and test the features your app uses.

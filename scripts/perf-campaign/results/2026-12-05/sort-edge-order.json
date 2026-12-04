@@ -1,0 +1,3123 @@
+{
+  "kryptondb": {
+    "edge": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_collated": {
+      "asc": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        13,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      "desc": [
+        15,
+        14,
+        12,
+        11,
+        10,
+        9,
+        13,
+        8,
+        7,
+        6,
+        4,
+        5,
+        2,
+        3,
+        1
+      ]
+    },
+    "edge_indexed": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_reversed_nullish": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_reversed_nullish_collated": {
+      "asc": [
+        1,
+        2,
+        5,
+        3,
+        4,
+        6,
+        7,
+        13,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      "desc": [
+        15,
+        14,
+        12,
+        11,
+        10,
+        9,
+        13,
+        8,
+        7,
+        6,
+        3,
+        4,
+        2,
+        5,
+        1
+      ]
+    },
+    "edge_undefined_first": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_undefined_first_collated": {
+      "asc": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        13,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      "desc": [
+        15,
+        14,
+        12,
+        11,
+        10,
+        9,
+        13,
+        8,
+        7,
+        6,
+        4,
+        5,
+        2,
+        3,
+        1
+      ]
+    },
+    "key_set": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        }
+      ],
+      "asc_indexed": [
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 11
+        }
+      ],
+      "desc_indexed": [
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    "key_set_collated": {
+      "asc": [
+        11,
+        1,
+        2,
+        3,
+        4,
+        10,
+        5,
+        8,
+        12,
+        9,
+        6,
+        7
+      ],
+      "desc": [
+        7,
+        6,
+        9,
+        12,
+        8,
+        5,
+        10,
+        4,
+        3,
+        1,
+        2,
+        11
+      ]
+    },
+    "label": "kryptondb",
+    "port": 27199
+  },
+  "mongo": {
+    "edge": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_collated": {
+      "asc": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        13,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      "desc": [
+        15,
+        14,
+        12,
+        11,
+        10,
+        9,
+        13,
+        8,
+        7,
+        6,
+        4,
+        5,
+        2,
+        3,
+        1
+      ]
+    },
+    "edge_indexed": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_reversed_nullish": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_reversed_nullish_collated": {
+      "asc": [
+        1,
+        2,
+        5,
+        3,
+        4,
+        6,
+        7,
+        13,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      "desc": [
+        15,
+        14,
+        12,
+        11,
+        10,
+        9,
+        13,
+        8,
+        7,
+        6,
+        3,
+        4,
+        2,
+        5,
+        1
+      ]
+    },
+    "edge_undefined_first": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 15
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 15
+        },
+        {
+          "type": "int",
+          "value": 14
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 13
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        }
+      ]
+    },
+    "edge_undefined_first_collated": {
+      "asc": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        13,
+        8,
+        9,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      "desc": [
+        15,
+        14,
+        12,
+        11,
+        10,
+        9,
+        13,
+        8,
+        7,
+        6,
+        4,
+        5,
+        2,
+        3,
+        1
+      ]
+    },
+    "key_set": {
+      "asc": [
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        }
+      ],
+      "asc_indexed": [
+        {
+          "type": "int",
+          "value": 11
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 7
+        }
+      ],
+      "desc": [
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 11
+        }
+      ],
+      "desc_indexed": [
+        {
+          "type": "int",
+          "value": 7
+        },
+        {
+          "type": "int",
+          "value": 6
+        },
+        {
+          "type": "int",
+          "value": 9
+        },
+        {
+          "type": "int",
+          "value": 12
+        },
+        {
+          "type": "int",
+          "value": 8
+        },
+        {
+          "type": "int",
+          "value": 5
+        },
+        {
+          "type": "int",
+          "value": 10
+        },
+        {
+          "type": "int",
+          "value": 4
+        },
+        {
+          "type": "int",
+          "value": 3
+        },
+        {
+          "type": "int",
+          "value": 2
+        },
+        {
+          "type": "int",
+          "value": 1
+        },
+        {
+          "type": "int",
+          "value": 11
+        }
+      ]
+    },
+    "key_set_collated": {
+      "asc": [
+        11,
+        1,
+        2,
+        3,
+        4,
+        10,
+        5,
+        8,
+        12,
+        9,
+        6,
+        7
+      ],
+      "desc": [
+        7,
+        6,
+        9,
+        12,
+        8,
+        5,
+        10,
+        4,
+        3,
+        1,
+        2,
+        11
+      ]
+    },
+    "label": "mongod",
+    "port": 27099
+  },
+  "verdict": {
+    "clean": true,
+    "collated_edge_asc_agree": true,
+    "collated_edge_desc_agree": true,
+    "collated_keyset_asc_agree": true,
+    "collated_keyset_desc_agree": true,
+    "collated_reversed_asc_agree": true,
+    "collated_reversed_desc_agree": true,
+    "collated_undef_first_asc_agree": true,
+    "collated_undef_first_desc_agree": true,
+    "edge_asc_agree": true,
+    "edge_desc_agree": true,
+    "keyset_asc_agree": true,
+    "keyset_asc_indexed_agree": true,
+    "keyset_desc_agree": true,
+    "keyset_desc_indexed_agree": true,
+    "kryptondb_collated_edge_asc": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      13,
+      8,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15
+    ],
+    "kryptondb_collated_edge_desc": [
+      15,
+      14,
+      12,
+      11,
+      10,
+      9,
+      13,
+      8,
+      7,
+      6,
+      4,
+      5,
+      2,
+      3,
+      1
+    ],
+    "kryptondb_collated_keyset_asc": [
+      11,
+      1,
+      2,
+      3,
+      4,
+      10,
+      5,
+      8,
+      12,
+      9,
+      6,
+      7
+    ],
+    "kryptondb_collated_keyset_desc": [
+      7,
+      6,
+      9,
+      12,
+      8,
+      5,
+      10,
+      4,
+      3,
+      1,
+      2,
+      11
+    ],
+    "kryptondb_collated_reversed_asc": [
+      1,
+      2,
+      5,
+      3,
+      4,
+      6,
+      7,
+      13,
+      8,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15
+    ],
+    "kryptondb_collated_reversed_desc": [
+      15,
+      14,
+      12,
+      11,
+      10,
+      9,
+      13,
+      8,
+      7,
+      6,
+      3,
+      4,
+      2,
+      5,
+      1
+    ],
+    "kryptondb_collated_undef_first_asc": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      13,
+      8,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15
+    ],
+    "kryptondb_collated_undef_first_desc": [
+      15,
+      14,
+      12,
+      11,
+      10,
+      9,
+      13,
+      8,
+      7,
+      6,
+      4,
+      5,
+      2,
+      3,
+      1
+    ],
+    "kryptondb_edge_asc": [
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 15
+      }
+    ],
+    "kryptondb_edge_desc": [
+      {
+        "type": "int",
+        "value": 15
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 1
+      }
+    ],
+    "kryptondb_keyset_asc": [
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      }
+    ],
+    "kryptondb_keyset_asc_indexed": [
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      }
+    ],
+    "kryptondb_keyset_desc": [
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 11
+      }
+    ],
+    "kryptondb_keyset_desc_indexed": [
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 11
+      }
+    ],
+    "kryptondb_reversed_asc": [
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 15
+      }
+    ],
+    "kryptondb_reversed_desc": [
+      {
+        "type": "int",
+        "value": 15
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 1
+      }
+    ],
+    "kryptondb_undefined_first_asc": [
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 15
+      }
+    ],
+    "kryptondb_undefined_first_desc": [
+      {
+        "type": "int",
+        "value": 15
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 1
+      }
+    ],
+    "mongod_collated_edge_asc": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      13,
+      8,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15
+    ],
+    "mongod_collated_edge_desc": [
+      15,
+      14,
+      12,
+      11,
+      10,
+      9,
+      13,
+      8,
+      7,
+      6,
+      4,
+      5,
+      2,
+      3,
+      1
+    ],
+    "mongod_collated_keyset_asc": [
+      11,
+      1,
+      2,
+      3,
+      4,
+      10,
+      5,
+      8,
+      12,
+      9,
+      6,
+      7
+    ],
+    "mongod_collated_keyset_desc": [
+      7,
+      6,
+      9,
+      12,
+      8,
+      5,
+      10,
+      4,
+      3,
+      1,
+      2,
+      11
+    ],
+    "mongod_collated_reversed_asc": [
+      1,
+      2,
+      5,
+      3,
+      4,
+      6,
+      7,
+      13,
+      8,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15
+    ],
+    "mongod_collated_reversed_desc": [
+      15,
+      14,
+      12,
+      11,
+      10,
+      9,
+      13,
+      8,
+      7,
+      6,
+      3,
+      4,
+      2,
+      5,
+      1
+    ],
+    "mongod_collated_undef_first_asc": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      13,
+      8,
+      9,
+      10,
+      11,
+      12,
+      14,
+      15
+    ],
+    "mongod_collated_undef_first_desc": [
+      15,
+      14,
+      12,
+      11,
+      10,
+      9,
+      13,
+      8,
+      7,
+      6,
+      4,
+      5,
+      2,
+      3,
+      1
+    ],
+    "mongod_edge_asc": [
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 15
+      }
+    ],
+    "mongod_edge_desc": [
+      {
+        "type": "int",
+        "value": 15
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 1
+      }
+    ],
+    "mongod_keyset_asc": [
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      }
+    ],
+    "mongod_keyset_asc_indexed": [
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      }
+    ],
+    "mongod_keyset_desc": [
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 11
+      }
+    ],
+    "mongod_keyset_desc_indexed": [
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 11
+      }
+    ],
+    "mongod_reversed_asc": [
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 15
+      }
+    ],
+    "mongod_reversed_desc": [
+      {
+        "type": "int",
+        "value": 15
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 1
+      }
+    ],
+    "mongod_undefined_first_asc": [
+      {
+        "type": "int",
+        "value": 1
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 15
+      }
+    ],
+    "mongod_undefined_first_desc": [
+      {
+        "type": "int",
+        "value": 15
+      },
+      {
+        "type": "int",
+        "value": 14
+      },
+      {
+        "type": "int",
+        "value": 12
+      },
+      {
+        "type": "int",
+        "value": 11
+      },
+      {
+        "type": "int",
+        "value": 10
+      },
+      {
+        "type": "int",
+        "value": 9
+      },
+      {
+        "type": "int",
+        "value": 13
+      },
+      {
+        "type": "int",
+        "value": 8
+      },
+      {
+        "type": "int",
+        "value": 7
+      },
+      {
+        "type": "int",
+        "value": 6
+      },
+      {
+        "type": "int",
+        "value": 4
+      },
+      {
+        "type": "int",
+        "value": 5
+      },
+      {
+        "type": "int",
+        "value": 2
+      },
+      {
+        "type": "int",
+        "value": 3
+      },
+      {
+        "type": "int",
+        "value": 1
+      }
+    ],
+    "reversed_asc_agree": true,
+    "reversed_desc_agree": true,
+    "undefined_first_asc_agree": true,
+    "undefined_first_desc_agree": true
+  }
+}

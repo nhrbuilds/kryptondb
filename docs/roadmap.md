@@ -1,12 +1,14 @@
 # KryptonDB roadmap
 
-Last reviewed 2026-11-29.
+Last reviewed 2026-12-04.
 
 ## Product goal
 
-Help developers who use MongoDB create many disposable, writable database copies from one local fixture. Tests, CI jobs, and coding agents can use a branch without sharing writes. KryptonDB should make this workflow simple to start, easy to clean up, and useful on a developer's own machine.
+Make KryptonDB the fastest MongoDB-compatible database for agents: fastest forking, isolated per-agent databases, and materially faster than MongoDB on the operations agents actually run.
 
-This is a focused document database for disposable development workloads. It is not intended to replace MongoDB as a system of record or to match every MongoDB feature.
+The workflow it serves is unchanged. Developers who use MongoDB create many disposable, writable database copies from one local fixture, so tests, CI jobs, and coding agents use a branch without sharing writes. KryptonDB should make that workflow fast to start, cheap to keep, cheap to clean up, and useful on a developer's own machine.
+
+This is a focused document database for disposable development workloads. It is not intended to replace MongoDB as a system of record, to hold long-term data, or to match every MongoDB feature. A branch is allocated like an object, used for minutes, and discarded.
 
 ## Current state
 
@@ -81,9 +83,139 @@ Completion checks:
 - New compatibility behavior has regression tests and documented limits.
 - Performance claims include reproducible commands, workload details, and raw results.
 
+### 1.1.0: correctness
+
+The tiers below are the order of work. **Nothing is removed in this release** —
+every parity feature keeps its behaviour, and the tiers only decide what gets
+looked at and in what order.
+
+**Tier 0 — land the tree.** The work since 1.0.0 is uncommitted on `dev` and
+spans two threads — the speed core and a correctness pass. Land it with the
+gates green, the status report persisted
+([`post-1.0.0-status.md`](post-1.0.0-status.md)), and every stale claim about
+the code corrected.
+
+**Tier 1 — correctness.** For each divergence: probe mongod first, fix, add a
+regression test, record the result. Fourteen items, led by:
+
+- the expression path resolver's array descent — `$project:{x:"$items.price"}`
+  answers `null` where mongod answers an array, because the resolver indexes
+  an array numerically instead of mapping over its elements;
+- `$lookup` `let` with a missing value.
+
+**Tier 2 — performance.** Extend the `count` byte lanes to `find`, `update`
+and `delete`; a covered / index-only `find`; profile the scan loop, which has
+never been profiled. Propose `count` and `distinct` targets for approval —
+the approved target table has none today.
+
+**Tier 3 — release gates and CI.** A mongod differential job: no CI job
+touches mongod today, and the harness is still open.
+
+Completion checks:
+
+- Every divergence is probed against a live mongod, fixed, pinned by a
+  regression test, and recorded.
+- The differential harness runs in CI and fails on any semantic difference.
+- No documented limit regresses, and every public performance claim carries
+  its command, workload and raw result.
+
+### 1.2.0: the agent surface
+
+Make a branch arrive in an agent's environment by itself. The engine is not
+the gap — KryptonDB's copy-on-write fork beats the reference's block-clone
+approach on create cost, needs no filesystem dependency, and independently
+arrived at the same `<template>__<token>` mint convention. What is missing is
+everything that makes a branch arrive automatically.
+
+- A `kryptondb agent` command family: `setup`, `exec`, `doctor`.
+- Per-agent identity: `(project, host, session, agent)` → a deterministic
+  branch name.
+- Environment injection: `MONGODB_URI`, `KRYPTONDB_BRANCH`, an isolation
+  marker, so a subagent's shell sees its own database without the model doing
+  anything.
+- A Skill for Claude Code, Cursor and Codex.
+- Hook installers — `SubagentStart` creates the subagent's branch, `PreToolUse`
+  routes Bash through the wrapper, `SubagentStop` retires the branch.
+  Idempotent, and **fail closed**: a branch that cannot be ensured refuses the
+  command with the reason, never falls back to the parent.
+- Killed-agent safety: reap the connections a dead agent left open.
+- Git-branch mapping: one database branch per Git branch or worktree.
+
+Completion checks:
+
+- An agent session, and each subagent, gets an isolated database with no
+  manual steps; a killed agent's branch is cleaned up.
+- A failed branch ensure refuses rather than falling back to the parent.
+- Setup is idempotent and self-proving.
+- No credential appears in a config file, a log, or a process argument list.
+
 ### Later work: optional WAL support
 
 Promote the WAL only if users need restart recovery for disposable branches. Before that, persist database drops and TTL lifecycle events, propagate storage errors to clients, and add forced-restart and disk-error tests. Until these checks pass, keep WAL behavior experimental.
+
+## Known query-planner gaps
+
+Recorded 2026-12-04 from a live mongod 8.3.9 probe. These are **not** in the
+1.0.0 scope — they are query-path performance gaps, not branch-lifecycle gaps.
+Details and mongod's exact plans:
+[`count-distinct-perf.md`](../scripts/perf-campaign/results/2026-12-04/count-distinct-perf.md)
+and
+[`index-shapes-probe.md`](../scripts/perf-campaign/results/2026-12-04/index-shapes-probe.md).
+
+**Read the correction at the top of `count-distinct-perf.md` first.** The
+"18–288× behind mongod" and "2.0–2.6× behind on `distinct`" figures that file
+originally recorded were measured on a **debug** build; a release build is
+15–28× faster on the same paths and a debug build reproduces the recorded
+numbers within 2–8%. (The 18–288× range is the gap column of that file's
+table: 18×, 29×, 30× and 288× on the four `count` rows. Three of the four are
+not scan-vs-scan — mongod answers them from index entries — so the range mixes
+two kinds of gap.) Measured on a release build, in one session against
+mongod 8.3.9:
+
+| shape | mongod | kryptondb | verdict |
+|---|---:|---:|---|
+| `count({i:{$ne:0}})` | 197 ms | **21 ms** | kryptondb 9× faster |
+| `count({s:{$ne:"v0"}})` | 220 ms | **6 ms** | kryptondb 37× faster |
+| `count({pad:{$exists:true}})` | 290 ms | **252 ms** | kryptondb 1.15× faster |
+| `distinct("s")` — 100k values | 856 ms | **149 ms** | kryptondb 5.7× faster |
+| `distinct("i")` — 500k values | 3527 ms | **863 ms** | kryptondb 4.1× faster |
+| `count({s:{$regex:/^v1/}})` | 33 ms | **2 ms** | kryptondb **16× faster** |
+
+The two `$ne` rows include the new index-entry complement path. **The prefix
+`$regex` row is the re-measurement**: the "12× slower" figure it replaces was
+written 70 minutes BEFORE the lane it measured landed, so it never described
+the code. On the current release build the lane is 2 ms against mongod's 33 ms,
+and both servers answer the same count (55555, the independently computed
+expectation). Three gaps remain unmeasured: a covered / index-only `find` (no
+such path exists — every lane fetches and re-checks), the scan loop, whose
+per-document cost has never been profiled, and the expression path resolver's
+array descent.
+
+**No target for `count` or `distinct` exists in the approved target table.**
+
+Correctness, not speed, came first: the same probe found four silent wrong
+answers — a bare regex planned as an equality, a stored regex value invisible
+to the `$regex` operator form, `$ne` accepting a regex operand, and the
+aggregate streaming head never validating its `$match` (so the driver's
+`countDocuments` answered invalid queries instead of raising). A fifth needed a
+raw OP_MSG client, because **mongosh serialises JavaScript `undefined` as BSON
+null**: an `undefined` operand was answered where mongod raises code 2. All
+five are fixed and pinned by
+`crates/kryptondb-server/tests/regex_value_position.rs`,
+`crates/kryptondb-server/tests/aggregate_match_validation.rs` and
+`crates/kryptondb-core/tests/count_complement.rs`.
+
+**The `Undefined`/`Null` divergence is fixed.** Core BSON equality no longer
+treats `Undefined` and `Null` as equal, so `{s: null}` matches an explicit
+null and a missing field but NOT a stored `undefined`, and `{$ne: null}`
+includes it where mongod's does. The matcher and the index now agree: an
+explicit `undefined` is keyed under `encoded_key(Undefined)` and a missing
+field under `encoded_key(Null)`.
+
+Probed against mongod 8.3.9 with a raw OP_MSG client — mongosh serialises
+JavaScript `undefined` as BSON null, so no shell probe can reach it — and
+pinned by `crates/kryptondb-core/tests/regression_audit.rs`. An `undefined`
+OPERAND is refused with mongod's code 2, "cannot compare to undefined".
 
 ## Outside the current goal
 
