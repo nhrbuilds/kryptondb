@@ -39,6 +39,17 @@ comparison rules are the reference's own helpers.
   (`crates/kryptondb-core/tests/sort_topk_borrowed.rs`).
 
 ### Fixed
+- **An `$expr` runtime error was answered as "nothing matched".** mongod raises
+  the error when it evaluates the expression on a document: a divide by zero
+  fails with "can't $divide by zero" (code 2) and a modulus by zero with
+  "can't $mod by zero" (code 16610). KryptonDB answered an empty result
+  where mongod raised, so a client could not tell "nothing matched" from
+  "the expression blew up". The error now fails the query — in a find, a
+  count, an update, a delete and an aggregation alike — and an EMPTY
+  collection still answers nothing at all, the way mongod does (mongod
+  raises the error only when it evaluates the expression on a document).
+  Probed on mongod 8.3.9 on 2026-12-05; pinned by
+  `crates/kryptondb-server/tests/expr_runtime_error.rs`.
 - **A `$count` accumulator over a projected source failed.** A `$project` in
   front of a `$group` made the head hand the group a projected source, and
   the `$count` accumulator asked for the document behind it — which a
