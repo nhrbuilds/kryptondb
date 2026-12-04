@@ -1149,7 +1149,40 @@ pub fn find_element<'a>(doc: &'a [u8], name: &str) -> Option<Element<'a>> {
     // is the only match, and stopping early is what makes a field lookup
     // cost the walk up to the field rather than the walk over the whole
     // record.
-    RawIter::new(doc).find(|el| el.name.as_bytes() == name.as_bytes())
+    //
+    // The walk reads the names as BYTES and never decodes the ones it
+    // does not want: the record's names are validated UTF-8, so the only
+    // name this has to decode is the one it finds.
+    let want = name.as_bytes();
+    let total = doc
+        .first_chunk::<4>()
+        .map(|b| i32::from_le_bytes(*b) as usize)
+        .unwrap_or(0);
+    let end = total.min(doc.len()).saturating_sub(1);
+    let mut pos = 4usize;
+    while pos < end {
+        let offset = pos;
+        let ty = doc[pos];
+        if ty == 0 {
+            return None;
+        }
+        pos += 1;
+        let name_start = pos;
+        let nul = doc[pos..end].iter().position(|&b| b == 0)? + pos;
+        let el_name = &doc[name_start..nul];
+        pos = nul + 1;
+        let value = element_value(doc, &mut pos, ty)?;
+        if el_name == want {
+            let name = std::str::from_utf8(el_name).ok()?;
+            return Some(Element {
+                name,
+                ty,
+                value,
+                offset,
+            });
+        }
+    }
+    None
 }
 
 /// Look up SEVERAL top-level fields in ONE pass over the document.
@@ -1168,12 +1201,11 @@ pub fn find_elements_into<'a>(doc: &'a [u8], names: &[&str], out: &mut Vec<Optio
         return;
     }
     let mut missing = names.len();
-    for el in RawIter::new(doc) {
-        let name = el.name.as_bytes();
+    for raw in top_level_elements(doc) {
         for (i, wanted) in names.iter().enumerate() {
-            if name == wanted.as_bytes() {
+            if raw.name == wanted.as_bytes() {
                 if out[i].is_none() {
-                    out[i] = Some(el);
+                    out[i] = raw.element();
                     missing -= 1;
                 }
                 break;
@@ -1183,6 +1215,74 @@ pub fn find_elements_into<'a>(doc: &'a [u8], names: &[&str], out: &mut Vec<Optio
             break;
         }
     }
+}
+
+/// One top-level element of a record, with its name as BYTES.
+///
+/// The names of a stored record are validated UTF-8, so a lookup that
+/// compares them as bytes never has to decode the ones it does not want.
+struct RawElement<'a> {
+    name: &'a [u8],
+    ty: u8,
+    value: &'a [u8],
+    offset: usize,
+}
+
+impl<'a> RawElement<'a> {
+    /// The element, with its name decoded.
+    fn element(self) -> Option<Element<'a>> {
+        Some(Element {
+            name: std::str::from_utf8(self.name).ok()?,
+            ty: self.ty,
+            value: self.value,
+            offset: self.offset,
+        })
+    }
+}
+
+/// The top-level elements of a record, with their names as bytes.
+fn top_level_elements(doc: &[u8]) -> impl Iterator<Item = RawElement<'_>> {
+    let total = doc
+        .first_chunk::<4>()
+        .map(|b| i32::from_le_bytes(*b) as usize)
+        .unwrap_or(0);
+    let end = total.min(doc.len()).saturating_sub(1);
+    let mut pos = 4usize;
+    std::iter::from_fn(move || {
+        if pos >= end {
+            return None;
+        }
+        let offset = pos;
+        let ty = doc[pos];
+        if ty == 0 {
+            pos = end;
+            return None;
+        }
+        pos += 1;
+        let name_start = pos;
+        let nul = match doc[pos..end].iter().position(|&b| b == 0) {
+            Some(n) => n + pos,
+            None => {
+                pos = end;
+                return None;
+            }
+        };
+        let name = &doc[name_start..nul];
+        pos = nul + 1;
+        let value = match element_value(doc, &mut pos, ty) {
+            Some(v) => v,
+            None => {
+                pos = end;
+                return None;
+            }
+        };
+        Some(RawElement {
+            name,
+            ty,
+            value,
+            offset,
+        })
+    })
 }
 
 /// A composed reply body's `cursor.id`, the field the connection's exhaust
