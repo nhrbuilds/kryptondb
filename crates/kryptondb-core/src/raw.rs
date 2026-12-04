@@ -220,6 +220,16 @@ impl<'a> Element<'a> {
         string_payload(self.value)
     }
 
+    /// The offset of this element's VALUE in the record it was read from.
+    ///
+    /// The element's layout is the type byte, the name, the name's
+    /// terminator and the value, so the value starts after the name. A
+    /// caller that wants a BORROWED key (the sort lane's) needs to know
+    /// where the value sits in the record's own bytes.
+    pub fn value_offset(self) -> usize {
+        self.offset + 1 + self.name.len() + 1
+    }
+
     /// The element as an owned value, the boundary to the parsed world.
     /// Scalars are stack values; strings, binaries and containers allocate.
     pub fn to_bson(self) -> Option<Bson> {

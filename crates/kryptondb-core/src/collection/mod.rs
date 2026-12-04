@@ -4180,13 +4180,133 @@ pub(crate) fn cmp_encoded_keys(a: &[Vec<u8>], b: &[Vec<u8>], dirs: &[bool]) -> s
     std::cmp::Ordering::Equal
 }
 
+/// One candidate's sort keys: the encoded keys, or a key BORROWED from
+/// the record's own bytes.
+///
+/// The encoded key of a value is the type tag followed by the value's
+/// bytes, so for a STRING the key is the tag and the string's own bytes,
+/// which sit in the record's storage. A borrowed key names them (the tag
+/// and the range of the bytes) instead of copying them, so a top-k scan
+/// over a large collection allocates nothing per candidate: the keys the
+/// heap keeps are read out of the records it keeps.
+#[derive(Clone, Debug)]
+pub(crate) enum SortKeys {
+    /// The encoded keys, one per sort field, owned.
+    Owned(Vec<Vec<u8>>),
+    /// ONE field's key, borrowed from the record's bytes: the type tag and
+    /// the value's bytes, as a range in the record.
+    Borrowed {
+        tag: u8,
+        range: std::ops::Range<usize>,
+    },
+}
+
+impl SortKeys {
+    /// The order of two key sets, given the bytes a borrowed key points
+    /// into.
+    ///
+    /// The owned form compares the encoded keys field by field; the
+    /// borrowed form compares the tag and then the value's own bytes, which
+    /// is the same comparison byte for byte. A scan whose candidates are
+    /// not all of one shape (a field whose value is a string in one
+    /// document and a number in another) compares the two shapes against
+    /// each other, so the order does not depend on the lane a candidate
+    /// happened to take.
+    pub(crate) fn cmp_with(
+        &self,
+        a_doc: &[u8],
+        other: &SortKeys,
+        b_doc: &[u8],
+        dirs: &[bool],
+    ) -> std::cmp::Ordering {
+        match (self, other) {
+            (SortKeys::Owned(x), SortKeys::Owned(y)) => cmp_encoded_keys(x, y, dirs),
+            (
+                SortKeys::Borrowed { tag: ta, range: ra },
+                SortKeys::Borrowed { tag: tb, range: rb },
+            ) => {
+                let x = a_doc.get(ra.clone());
+                let y = b_doc.get(rb.clone());
+                let ord = match (x, y) {
+                    (Some(x), Some(y)) => ta.cmp(tb).then_with(|| x.cmp(y)),
+                    _ => std::cmp::Ordering::Equal,
+                };
+                // A descending field reverses the order of that field's
+                // key.
+                if dirs.first().copied().unwrap_or(false) {
+                    ord.reverse()
+                } else {
+                    ord
+                }
+            }
+            (SortKeys::Owned(x), SortKeys::Borrowed { tag, range }) => {
+                // The borrowed key is the other side's, so its bytes are
+                // the other document's; the helper answers the borrowed
+                // side against the owned one, so this side's order is its
+                // reverse.
+                let ord = compare_owned_with_borrowed(x, tag, range, b_doc).reverse();
+                if dirs.first().copied().unwrap_or(false) {
+                    ord.reverse()
+                } else {
+                    ord
+                }
+            }
+            (SortKeys::Borrowed { tag, range }, SortKeys::Owned(y)) => {
+                // The borrowed key is this side's, so its bytes are this
+                // document's; the helper answers the borrowed side against
+                // the owned one, which is this side's order.
+                let ord = compare_owned_with_borrowed(y, tag, range, a_doc);
+                if dirs.first().copied().unwrap_or(false) {
+                    ord.reverse()
+                } else {
+                    ord
+                }
+            }
+        }
+    }
+
+    /// The key of a single-field sort, borrowed from the record's bytes when
+    /// the field's value is a string: the tag and the string's own bytes.
+    ///
+    /// `None` for every other shape (another type, a path that resolves to
+    /// several values, a missing field): the caller then computes the owned
+    /// key, which answers the same order.
+    pub(crate) fn borrowed_string(doc: &[u8], field: &str) -> Option<SortKeys> {
+        // A dotted path or an array resolves to several values and the key
+        // is the extreme of them, which no single slice names.
+        if field.contains('.') {
+            return None;
+        }
+        let el = crate::raw::find_element(doc, field)?;
+        if el.ty() != 0x02 {
+            return None;
+        }
+        // The string's value is its length prefix, its bytes and the
+        // terminator; the bytes are what the encoded key carries.
+        let value = el.value_offset();
+        let len = i32::from_le_bytes(doc.get(value..value + 4)?.try_into().ok()?) as usize;
+        if len < 1 {
+            return None;
+        }
+        let start = value + 4;
+        let end = start + len - 1;
+        if end > doc.len() {
+            return None;
+        }
+        Some(SortKeys::Borrowed {
+            tag: crate::document::TAG_STRING,
+            range: start..end,
+        })
+    }
+}
+
 /// One candidate of the byte-lane sort: its precomputed encoded keys, the
 /// record handle, and the scan position. Ordered by the sort order with
 /// the scan position as the final tiebreak, so the top-k heap's root is
 /// exactly the entry a stable sort would place last, the one eviction
 /// drops.
 struct TopKEntry {
-    keys: Vec<Vec<u8>>,
+    keys: SortKeys,
     doc: std::sync::Arc<crate::raw::StoredDoc>,
     seq: u64,
     dirs: std::sync::Arc<[bool]>,
@@ -4200,13 +4320,44 @@ impl PartialEq for TopKEntry {
 impl Eq for TopKEntry {}
 impl Ord for TopKEntry {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        cmp_encoded_keys(&self.keys, &other.keys, &self.dirs).then(self.seq.cmp(&other.seq))
+        // The borrowed key is the encoded key read out of the two records:
+        // the tag, then the value's bytes. The bytes are the string's own,
+        // so the comparison is the encoded comparison, byte for byte.
+        self.keys
+            .cmp_with(
+                self.doc.as_bytes(),
+                &other.keys,
+                other.doc.as_bytes(),
+                &self.dirs,
+            )
+            .then(self.seq.cmp(&other.seq))
     }
 }
 impl PartialOrd for TopKEntry {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
+}
+
+/// The order of an owned key set and a borrowed one.
+///
+/// The owned key of a value is the type tag followed by the value's
+/// bytes, so the borrowed key (the tag and the value's own bytes) is
+/// compared against it directly: the tags first, then the bytes.
+fn compare_owned_with_borrowed(
+    keys: &[Vec<u8>],
+    tag: &u8,
+    range: &std::ops::Range<usize>,
+    doc: &[u8],
+) -> std::cmp::Ordering {
+    let Some(key) = keys.first() else {
+        return std::cmp::Ordering::Equal;
+    };
+    if key.is_empty() {
+        return std::cmp::Ordering::Equal;
+    }
+    let bytes = doc.get(range.clone()).unwrap_or(&[]);
+    tag.cmp(&key[0]).then_with(|| bytes.cmp(&key[1..]))
 }
 
 /// Whether a `{$natural: dir}` value asks for the reverse order.

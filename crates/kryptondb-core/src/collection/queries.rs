@@ -1065,7 +1065,7 @@ impl CollectionState {
             }
             let keys = sort_keys_bytes(doc.as_bytes(), sort, &dirs)?;
             all.push(TopKEntry {
-                keys,
+                keys: SortKeys::Owned(keys),
                 doc: doc.clone(),
                 seq: 0,
                 dirs: dirs.clone(),
@@ -1154,7 +1154,8 @@ impl CollectionState {
                     // The comparison reads the SCRATCH keys, so a candidate
                     // that is dropped never pays for a copy of them.
                     let root = heap.peek().expect("full");
-                    let worse = crate::collection::cmp_encoded_keys(&scratch, &root.keys, &dirs)
+                    let worse = crate::collection::SortKeys::Owned(scratch.clone())
+                        .cmp_with(doc.as_bytes(), &root.keys, root.doc.as_bytes(), &dirs)
                         .then(my_seq.cmp(&root.seq));
                     if worse != std::cmp::Ordering::Less {
                         continue;
@@ -1162,14 +1163,14 @@ impl CollectionState {
                     heap.pop();
                 }
                 heap.push(TopKEntry {
-                    keys: scratch.clone(),
+                    keys: SortKeys::Owned(scratch.clone()),
                     doc: doc.clone(),
                     seq: my_seq,
                     dirs: dirs.clone(),
                 });
             } else {
                 let entry = TopKEntry {
-                    keys: scratch.clone(),
+                    keys: SortKeys::Owned(scratch.clone()),
                     doc: doc.clone(),
                     seq: my_seq,
                     dirs: dirs.clone(),
@@ -1246,7 +1247,18 @@ impl CollectionState {
                     continue;
                 }
             }
-            let keys = sort_keys_bytes(doc.as_bytes(), sort, &dirs)?;
+            // The BORROWED key: a sort over one string field reads the
+            // key out of the record's own bytes, so a candidate costs no
+            // allocation at all and the keys the heap keeps are the
+            // records' own bytes. Every other shape computes the owned
+            // key, which answers the same order.
+            let keys = match Self::single_string_field(sort) {
+                Some(field) => match SortKeys::borrowed_string(doc.as_bytes(), field) {
+                    Some(k) => k,
+                    None => SortKeys::Owned(sort_keys_bytes(doc.as_bytes(), sort, &dirs)?),
+                },
+                None => SortKeys::Owned(sort_keys_bytes(doc.as_bytes(), sort, &dirs)?),
+            };
             let entry = TopKEntry {
                 keys,
                 doc: doc.clone(),
@@ -1289,6 +1301,17 @@ impl CollectionState {
                 .map(|e| materialize_stored(&e.doc, proj))
                 .collect(),
         )
+    }
+
+    /// The single field a sort orders by, when the sort is exactly one field.
+    ///
+    /// The borrowed key names ONE field's value, so a sort over several
+    /// fields (or over a field the sort does not name) has no borrowed key.
+    fn single_string_field(sort: &Document) -> Option<&str> {
+        if sort.len() != 1 {
+            return None;
+        }
+        sort.iter().next().map(|(field, _)| field.as_str())
     }
 
     /// mongod's COUNT_SCAN: the number of documents matching `filter` when
