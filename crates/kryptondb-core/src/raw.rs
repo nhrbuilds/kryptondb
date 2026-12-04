@@ -1132,14 +1132,14 @@ pub fn remove_top_level(doc: &[u8], name: &str) -> Option<Vec<u8>> {
 /// matching `Document::get` (an insert's duplicate field collapses in
 /// place). An allocation-free read.
 pub fn find_element<'a>(doc: &'a [u8], name: &str) -> Option<Element<'a>> {
-    let mut found = None;
-    for el in RawIter::new(doc) {
-        // Validated names are UTF-8; comparing bytes avoids re-checking.
-        if el.name.as_bytes() == name.as_bytes() {
-            found = Some(el);
-        }
-    }
-    found
+    // Validated names are UTF-8; comparing bytes avoids re-checking.
+    //
+    // The walk STOPS at the first match: a stored record never repeats a
+    // field (an insert collapses a duplicate in place), so the first match
+    // is the only match, and stopping early is what makes a field lookup
+    // cost the walk up to the field rather than the walk over the whole
+    // record.
+    RawIter::new(doc).find(|el| el.name.as_bytes() == name.as_bytes())
 }
 
 /// Look up SEVERAL top-level fields in ONE pass over the document.
