@@ -17,7 +17,7 @@
 
 use crate::decode::{
     decode_array, decode_document, read_bytes, read_cstring, read_i32, read_slice, read_u8,
-    DecodeError, MAX_DEPTH,
+    skip_cstring_utf8, DecodeError, MAX_DEPTH,
 };
 use bson::{oid::ObjectId, Bson, DateTime, Document};
 
@@ -463,7 +463,10 @@ fn validate_at(bytes: &[u8], pos: &mut usize, depth: usize) -> Result<(), Decode
         if ty == 0 {
             break;
         }
-        read_cstring(bytes, pos)?;
+        // The field name is stepped over, not read: the validator needs
+        // its extent and its UTF-8 well-formedness, and a String per field
+        // would allocate on every field of every document.
+        skip_cstring_utf8(bytes, pos)?;
         validate_value(bytes, pos, ty, depth)?;
     }
     if *pos != end {

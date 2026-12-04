@@ -448,6 +448,25 @@ pub(crate) fn read_cstring(bytes: &[u8], pos: &mut usize) -> Result<String, Deco
     Ok(s.to_owned())
 }
 
+/// Step over a NUL-terminated field name, checking that it is valid UTF-8,
+/// without materializing it.
+///
+/// The validator only needs to know where the name ends and that it is
+/// well-formed; a String per name would put a heap allocation on every
+/// field of every document the server accepts.
+pub(crate) fn skip_cstring_utf8(bytes: &[u8], pos: &mut usize) -> Result<(), DecodeError> {
+    let start = *pos;
+    let end = bytes[start..]
+        .iter()
+        .position(|&b| b == 0)
+        .map(|i| start + i)
+        .ok_or(DecodeError::Malformed("unterminated cstring"))?;
+    std::str::from_utf8(&bytes[start..end])
+        .map_err(|_| DecodeError::Malformed("cstring is not valid UTF-8"))?;
+    *pos = end + 1;
+    Ok(())
+}
+
 /// Step over a NUL-terminated string without materializing it.
 pub(crate) fn skip_cstring(bytes: &[u8], pos: &mut usize) -> Result<(), DecodeError> {
     let start = *pos;
