@@ -466,14 +466,15 @@ impl Engine {
                 None => {}
             }
         }
-        // A record without `_id` takes a generated ObjectId, prepended,
-        // mongod's stored field order. The bytes were accepted at the
-        // boundary already and the generated element is a plain ObjectId,
-        // so the shape takes no second validation: a legal depth past the
-        // fast decoder's parse ceiling still stores, its parsed image (the
-        // same record with `_id` in front) riding in pre-computed, the
-        // same contract `from_wire_parse` serves at the wire.
-        if stored.id_element().is_none() {
+        // The `_id` is read ONCE: mongod decodes the record into its slots
+        // once and every use of the `_id` reads that slot. kryptondb walked
+        // the record's bytes twice, once to see whether the record carries
+        // an `_id` and once more for its value, and the key was built from
+        // a third read of the same element.
+        let id_element = stored.id_element();
+        let has_id = id_element.is_some();
+        let mut id = id_element.and_then(|e| e.to_bson());
+        if !has_id {
             // A record without `_id` takes a generated ObjectId, prepended,
             // mongod's stored field order. The bytes were accepted at the
             // boundary already and the generated element is a plain ObjectId,
@@ -481,8 +482,8 @@ impl Engine {
             // fast decoder's parse ceiling still stores, its parsed image (the
             // same record with `_id` in front) riding in pre-computed, the
             // same contract `from_wire_parse` serves at the wire.
-            let id = Bson::ObjectId(crate::document::fast_object_id());
-            let with_id = crate::raw::prepend_id(stored.as_bytes(), &id)
+            let generated = Bson::ObjectId(crate::document::fast_object_id());
+            let with_id = crate::raw::prepend_id(stored.as_bytes(), &generated)
                 .ok_or(EngineError::DocTooLargeUpsert)?;
             if with_id.len() > MAX_DOCUMENT_BYTES {
                 return Err(EngineError::DocTooLargeInsert {
@@ -490,21 +491,14 @@ impl Engine {
                 });
             }
             let mut parsed = Document::new();
-            parsed.insert("_id", id);
+            parsed.insert("_id", generated.clone());
             for (k, v) in stored.parse().clone() {
                 parsed.insert(k, v);
             }
             *stored = crate::raw::StoredDoc::from_wire_parse(with_id, parsed);
+            id = Some(generated);
         }
-        // The `_id` is read ONCE: mongod decodes the record into its slots
-        // once and every use of the `_id` reads that slot. kryptondb walked the
-        // record's bytes twice, once for the `_id` value and once more
-        // inside `id_key_of_stored`, which decoded the same element a
-        // second time to build the key.
-        let id = stored
-            .id_element()
-            .and_then(|e| e.to_bson())
-            .unwrap_or(Bson::Null);
+        let id = id.unwrap_or(Bson::Null);
         let key = IdKey::of(&id);
         // A unique index rejects a second document with the same key, and
         // the rejection IS the index insert (mongod's model): the write
