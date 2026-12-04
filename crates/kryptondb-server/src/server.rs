@@ -17,7 +17,27 @@ const LOG_TARGET: &str = "kryptondb_server";
 /// Limits and timeouts shared by every listener in one process.
 #[derive(Debug, Clone)]
 pub struct ServerOptions {
+    /// The process-wide connection budget, shared by every listener. It is a
+    /// runaway guard, not a tuning knob: a burst of 500 branch creations is
+    /// a normal thing for a disposable-per-agent runtime to do.
     pub max_connections: usize,
+    /// How many connections may WAIT for a permit at once. It is the burst
+    /// absorber above the budget, so it is independent of it: a flood
+    /// beyond the queue is refused rather than parked, so the queue cannot
+    /// grow without bound.
+    pub connection_queue: usize,
+    /// How long a connection waits for a permit when the budget is full
+    /// before it is refused with a MongoDB-shaped error. A burst of branch
+    /// creations is a queue, not a failure.
+    pub connection_wait: Duration,
+    /// The per-branch connection cap: how many connections one branch may
+    /// hold at once. 0 disables the caps.
+    ///
+    /// The process-wide budget is a runaway guard; this bounds one agent's
+    /// share of it, so a 50-connection migration mix cannot starve every
+    /// other branch. It is a KryptonDB product choice, not MongoDB parity:
+    /// mongod has no per-database connection cap.
+    pub branch_max_connections: usize,
     pub io_timeout: Duration,
     pub idle_timeout: Duration,
     pub cursor_ttl: Duration,
@@ -31,7 +51,10 @@ pub struct ServerOptions {
 impl Default for ServerOptions {
     fn default() -> Self {
         Self {
-            max_connections: 256,
+            max_connections: 1024,
+            connection_queue: 1024,
+            connection_wait: Duration::from_secs(5),
+            branch_max_connections: 64,
             io_timeout: Duration::from_secs(30),
             idle_timeout: Duration::ZERO,
             cursor_ttl: Duration::from_secs(600),
@@ -136,7 +159,16 @@ impl Server {
         let connection_limit = Arc::new(tokio::sync::Semaphore::new(
             self.opts.max_connections.max(1),
         ));
+        // The connections waiting for a permit, counted so the queue can be
+        // bounded.
+        let waiting = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let queue_limit = self.opts.connection_queue.max(1);
 
+        // The per-branch connection caps: one agent's connection mix must
+        // not take the whole process-wide budget.
+        let branch_caps = Arc::new(crate::branch_caps::BranchCaps::new(
+            self.opts.branch_max_connections,
+        ));
         if let Some(tcp) = self.tcp.take() {
             let router = self.router.clone();
             let opts = self.opts.clone();
@@ -144,8 +176,12 @@ impl Server {
                 tcp,
                 router,
                 connection_limit.clone(),
+                branch_caps.clone(),
                 opts.io_timeout,
                 opts.idle_timeout,
+                opts.connection_wait,
+                waiting.clone(),
+                queue_limit,
                 shutdown_rx.clone(),
             ));
         }
@@ -156,8 +192,12 @@ impl Server {
                 uds,
                 router,
                 connection_limit.clone(),
+                branch_caps.clone(),
                 opts.io_timeout,
                 opts.idle_timeout,
+                opts.connection_wait,
+                waiting.clone(),
+                queue_limit,
                 shutdown_rx.clone(),
             ));
         }
@@ -227,6 +267,18 @@ async fn janitor(engine: Arc<Engine>, router: Arc<Router>) {
         if !dropped.is_empty() {
             tracing::info!(target: LOG_TARGET, "janitor dropped TTL branches: {:?}", dropped);
         }
+        // A branch whose session ended gets a grace deadline: after it
+        // passes, the branch is discarded, so a killed agent's branch does
+        // not live out its whole sliding TTL.
+        for name in engine.grace_expired() {
+            // A PINNED database is never dropped, grace or not.
+            if engine.is_pinned(&name) {
+                continue;
+            }
+            if engine.drop_database(&name) {
+                tracing::info!(target: LOG_TARGET, "janitor discarded a released branch: {name}");
+            }
+        }
         let n = engine.reap_expired_documents();
         if n > 0 {
             tracing::info!(target: LOG_TARGET, "janitor reaped {} TTL-indexed docs", n);
@@ -286,6 +338,9 @@ pub async fn run_server_with_limits(
 ) {
     let opts = ServerOptions {
         max_connections: max_conn,
+        connection_queue: max_conn,
+        connection_wait: Duration::from_secs(5),
+        branch_max_connections: 64,
         io_timeout,
         idle_timeout,
         cursor_ttl,

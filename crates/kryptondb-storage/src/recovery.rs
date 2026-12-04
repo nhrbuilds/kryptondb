@@ -97,6 +97,11 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
             // too, and the writes it made after the fork are not.
             let parent_log = db_dir(root, &source).join("wal.log");
             replay_log(&parent_log, Some(offset), &source, &db, engine, &mut report)?;
+            // The fork now holds exactly what it inherited, and nothing it
+            // wrote itself. That state is its fork base: recording it here is
+            // what keeps a restart from resetting every branch's base to zero
+            // and charging it for the template's whole size again.
+            engine.set_fork_base_from_state(&db);
         }
         // The checkpoint: the database's whole state at the moment it was
         // taken, with its catalog.

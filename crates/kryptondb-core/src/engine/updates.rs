@@ -126,16 +126,6 @@ impl Engine {
                 message: "Plan executor error during update :: caused by :: BadValue: direct bucket updates are rejected by bucket validation".into(),
             });
         }
-        let mem_cur_db = if self.mem_limit_db > 0 {
-            self.estimate_db_bytes(db_name)
-        } else {
-            0
-        };
-        let mem_cur_rt = if self.mem_limit_runtime > 0 {
-            self.estimate_runtime_bytes()
-        } else {
-            0
-        };
         // Upsert onto a missing DB must create it (mirrors insert semantics).
         if self.get_handle(db_name).is_none() {
             if upsert {
@@ -356,13 +346,16 @@ impl Engine {
         // phase B mutates it, or every chunk the statement touches pays
         // copy-on-write (measured 130µs -> 4µs per insert at 500k docs).
         drop(old_coll);
-        self.check_memory_growth(
+        // Charged against what this database added beyond its fork base, so a
+        // branch of a large template is not rejected for the template's size.
+        let growth = growth.max(0) as usize;
+        let projected_own = self.own_bytes_locked(
             db_name,
-            pre_bytes,
-            (pre_bytes as i64 + growth).max(0) as usize,
-            mem_cur_db,
-            mem_cur_rt,
-        )?;
+            &db,
+            Some((coll_name, pre_bytes.saturating_add(growth))),
+        );
+        self.check_db_memory(db_name, projected_own)?;
+        self.check_runtime_memory(growth)?;
         // Phase B: apply to the live collection, re-checking each document
         // against the CURRENT state (prior updates of this statement are
         // visible, exactly like the sequential apply mongod runs). The
@@ -702,16 +695,6 @@ impl Engine {
             }
             return Err(EngineError::DatabaseNotFound(db_name.to_string()));
         };
-        let mem_cur_db = if self.mem_limit_db > 0 {
-            self.estimate_db_bytes(db_name)
-        } else {
-            0
-        };
-        let mem_cur_rt = if self.mem_limit_runtime > 0 {
-            self.estimate_runtime_bytes()
-        } else {
-            0
-        };
         let mut db = handle.write();
         let Some(old_coll) = db.get_collection(coll_name) else {
             drop(db);
@@ -786,6 +769,9 @@ impl Engine {
             // atomic without a clone-and-swap. `old_coll` drops first so the
             // mutation happens on a uniquely-owned state (no copy-on-write).
             drop(old_coll);
+            // The database total minus this collection, read before the mutable
+            // borrow below: `new_state` borrows `db` for the rest of the block.
+            let other_own = self.own_bytes_excluding(db_name, &db, coll_name);
             let new_state = db.collection_mut(coll_name).expect("collection exists");
             self.attach_log(new_state, db_name, coll_name);
             let id = old.get("_id").cloned().unwrap_or(Bson::Null);
@@ -839,16 +825,16 @@ impl Engine {
                 ensure_doc_size_as(&updated, |_| EngineError::DocTooLargeUpdate)?;
                 // The statement is atomic: check the quota growth before the
                 // mutation lands (mongod frees nothing on the write path).
-                self.check_memory_growth(
-                    db_name,
-                    pre_bytes,
-                    pre_bytes as i64 as usize
-                        + (crate::collection::doc_bytes(&updated) as i64
-                            - crate::collection::doc_bytes(&old) as i64)
-                            .max(0) as usize,
-                    mem_cur_db,
-                    mem_cur_rt,
-                )?;
+                // Charged against what this database added beyond its fork base.
+                let growth = (crate::collection::doc_bytes(&updated) as i64
+                    - crate::collection::doc_bytes(&old) as i64)
+                    .max(0) as usize;
+                let projected_own = other_own
+                    + pre_bytes
+                        .saturating_add(growth)
+                        .saturating_sub(self.fork_base_of(db_name, coll_name));
+                self.check_db_memory(db_name, projected_own)?;
+                self.check_runtime_memory(growth)?;
                 Self::check_write_doc(&new_state, &old, &updated, true, 0, false)?;
                 Self::check_unique(&new_state, db_name, coll_name, &updated, Some(&id))?;
                 let post = std::sync::Arc::new(

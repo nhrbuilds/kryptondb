@@ -165,12 +165,31 @@ pub fn decode_op_compressed(raw: &[u8]) -> Result<OpMsg, OpMsgError> {
     Ok(msg)
 }
 
-/// The `compression` field of a hello reply: the negotiated compressor, as
-/// the driver spec describes.
-pub fn hello_compression_field(negotiated: Option<Compressor>) -> bson::Bson {
-    bson::Bson::Array(
-        negotiated
-            .map(|c| vec![bson::Bson::String(c.name().to_string())])
-            .unwrap_or_default(),
-    )
+/// The `compression` field of a hello reply, or `None` when the key must be
+/// omitted entirely.
+///
+/// mongod's rule, probed against 8.3.9 (see
+/// `scripts/perf-campaign/results/2026-12-04/hello-compression-probe.md`): the
+/// reply carries **the client's requested list filtered to the names the server
+/// supports**, preserving client order and duplicates — and the key is **omitted
+/// when that filtered list is empty**. It is NOT the single negotiated
+/// compressor: `["zstd","zlib"]` comes back as both names.
+///
+/// Three details the filter must get right:
+///
+/// * `noop` is never in the reply (`["zlib","noop"]` → `["zlib"]`), which
+///   matches [`Compressor::SUPPORTED`] excluding `NoOp`.
+/// * Matching is case-sensitive (`["ZSTD"]` negotiates nothing).
+/// * Duplicates survive (`["zlib","zlib"]` → `["zlib","zlib"]`).
+pub fn hello_compression_field(client_list: &[String]) -> Option<bson::Bson> {
+    let names: Vec<bson::Bson> = client_list
+        .iter()
+        .filter(|name| Compressor::parse(name).is_some_and(|c| Compressor::SUPPORTED.contains(&c)))
+        .map(|name| bson::Bson::String(name.clone()))
+        .collect();
+    if names.is_empty() {
+        None
+    } else {
+        Some(bson::Bson::Array(names))
+    }
 }

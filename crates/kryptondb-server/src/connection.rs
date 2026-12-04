@@ -47,8 +47,12 @@ pub async fn serve_tcp(
     listener: tokio::net::TcpListener,
     router: Arc<Router>,
     connection_limit: Arc<tokio::sync::Semaphore>,
+    branch_caps: Arc<crate::branch_caps::BranchCaps>,
     io_timeout: Duration,
     idle_timeout: Duration,
+    connection_wait: Duration,
+    waiting: Arc<std::sync::atomic::AtomicUsize>,
+    queue_limit: usize,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
     let local = listener.local_addr().ok();
@@ -65,19 +69,25 @@ pub async fn serve_tcp(
                         // peer's delayed ACK) adds ~0.6 ms to every small command
                         // round trip, probed: ping 1.1 ms → matches mongod's 0.5 ms.
                         let _ = stream.set_nodelay(true);
-                        let permit = match connection_limit.clone().try_acquire_owned() {
-                            Ok(permit) => permit,
-                            Err(_) => {
-                                tracing::debug!("connection limit reached; rejecting TCP connection");
-                                drop(stream);
-                                continue;
-                            }
-                        };
+                        let limit = connection_limit.clone();
                         let router = router.clone();
+                        let branch_caps = branch_caps.clone();
                         let shutdown = shutdown.clone();
+                        let waiting = waiting.clone();
                         connections.spawn(async move {
-                            let _permit = permit;
-                            handle_conn(stream, router, io_timeout, idle_timeout, shutdown).await;
+                            serve_connection(
+                                stream,
+                                limit,
+                                branch_caps,
+                                router,
+                                io_timeout,
+                                idle_timeout,
+                                shutdown,
+                                connection_wait,
+                                waiting,
+                                queue_limit,
+                            )
+                            .await;
                         });
                     }
                     Err(e) => tracing::warn!("accept error: {}", e),
@@ -225,8 +235,12 @@ pub async fn serve_uds(
     binding: UdsBinding,
     router: Arc<Router>,
     connection_limit: Arc<tokio::sync::Semaphore>,
+    branch_caps: Arc<crate::branch_caps::BranchCaps>,
     io_timeout: Duration,
     idle_timeout: Duration,
+    connection_wait: Duration,
+    waiting: Arc<std::sync::atomic::AtomicUsize>,
+    queue_limit: usize,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
     let mut connections = tokio::task::JoinSet::new();
@@ -241,19 +255,25 @@ pub async fn serve_uds(
                     result = listener.accept() => {
                         match result {
                             Ok((stream, _)) => {
-                                let permit = match connection_limit.clone().try_acquire_owned() {
-                                    Ok(permit) => permit,
-                                    Err(_) => {
-                                        tracing::debug!("connection limit reached; rejecting UDS connection");
-                                        drop(stream);
-                                        continue;
-                                    }
-                                };
+                                let limit = connection_limit.clone();
                                 let router = router.clone();
+                                let branch_caps = branch_caps.clone();
                                 let shutdown = shutdown.clone();
+                                let waiting = waiting.clone();
                                 connections.spawn(async move {
-                                    let _permit = permit;
-                                    handle_conn(stream, router, io_timeout, idle_timeout, shutdown).await;
+                                    serve_connection(
+                                        stream,
+                                        limit,
+                                        branch_caps,
+                                        router,
+                                        io_timeout,
+                                        idle_timeout,
+                                        shutdown,
+                                        connection_wait,
+                                        waiting.clone(),
+                                        queue_limit,
+                                    )
+                                    .await;
                                 });
                             }
                             Err(e) => tracing::warn!("uds accept error: {}", e),
@@ -290,19 +310,25 @@ pub async fn serve_uds(
                                     }
                                 };
                                 let connected = std::mem::replace(&mut listener, next);
-                                let permit = match connection_limit.clone().try_acquire_owned() {
-                                    Ok(permit) => permit,
-                                    Err(_) => {
-                                        tracing::debug!("connection limit reached; rejecting named pipe connection");
-                                        drop(connected);
-                                        continue;
-                                    }
-                                };
+                                let limit = connection_limit.clone();
                                 let router = router.clone();
+                                let branch_caps = branch_caps.clone();
                                 let shutdown = shutdown.clone();
+                                let waiting = waiting.clone();
                                 connections.spawn(async move {
-                                    let _permit = permit;
-                                    handle_conn(connected, router, io_timeout, idle_timeout, shutdown).await;
+                                    serve_connection(
+                                        connected,
+                                        limit,
+                                        branch_caps,
+                                        router,
+                                        io_timeout,
+                                        idle_timeout,
+                                        shutdown,
+                                        connection_wait,
+                                        waiting.clone(),
+                                        queue_limit,
+                                    )
+                                    .await;
                                 });
                             }
                             Err(e) => {
@@ -397,10 +423,205 @@ fn protocol_error_reply(e: &kryptondb_protocol::OpMsgError, request_id: i32) -> 
     )
 }
 
+// ── The connection budget ───────────────────────────────────────────────────
+
+/// What a connection over the budget gets: a permit, a refusal, or the
+/// server's shutdown.
+enum Permit {
+    Granted(tokio::sync::OwnedSemaphorePermit),
+    Refused,
+    ShuttingDown,
+}
+
+/// Wait for a permit, or refuse the connection.
+///
+/// The budget is a semaphore and a connection that arrives when the budget
+/// is full WAITS for a permit instead of being dropped: a burst of branch
+/// creations is a queue, not a failure. When the wait runs out the
+/// connection is refused with a MongoDB-shaped error, so the client reads an
+/// error document rather than a closed socket.
+async fn acquire_permit(
+    limit: Arc<tokio::sync::Semaphore>,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+    wait: Duration,
+) -> Permit {
+    if *shutdown.borrow() {
+        return Permit::ShuttingDown;
+    }
+    let wait = tokio::time::timeout(wait, limit.acquire_owned());
+    tokio::pin!(wait);
+    tokio::select! {
+        _ = shutdown.changed() => Permit::ShuttingDown,
+        result = &mut wait => match result {
+            Ok(Ok(permit)) => Permit::Granted(permit),
+            // The semaphore is closed, or the wait ran out.
+            Ok(Err(_)) | Err(_) => Permit::Refused,
+        },
+    }
+}
+
+/// Take one connection: wait for a permit, then serve it.
+async fn serve_connection<S>(
+    stream: S,
+    limit: Arc<tokio::sync::Semaphore>,
+    branch_caps: Arc<crate::branch_caps::BranchCaps>,
+    router: Arc<Router>,
+    io_timeout: Duration,
+    idle_timeout: Duration,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+    wait: Duration,
+    waiting: Arc<std::sync::atomic::AtomicUsize>,
+    queue_limit: usize,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    // The queue is BOUNDED: a connection that arrives when the queue is full
+    // is refused at once, so a flood over the budget cannot park an
+    // unbounded number of sockets and tasks.
+    let queued = waiting.fetch_add(1, Ordering::SeqCst);
+    if queued >= queue_limit {
+        waiting.fetch_sub(1, Ordering::SeqCst);
+        tracing::debug!("connection queue full; refusing the connection");
+        reject_over_budget(stream).await;
+        return;
+    }
+    let permit = acquire_permit(limit, &mut shutdown, wait).await;
+    waiting.fetch_sub(1, Ordering::SeqCst);
+    let _permit = match permit {
+        Permit::Granted(permit) => permit,
+        Permit::ShuttingDown => return,
+        Permit::Refused => {
+            tracing::debug!("connection budget exhausted; refusing the connection");
+            reject_over_budget(stream).await;
+            return;
+        }
+    };
+    handle_conn(
+        stream,
+        branch_caps,
+        router,
+        io_timeout,
+        idle_timeout,
+        shutdown,
+    )
+    .await;
+}
+
+/// The reply a connection over the budget receives.
+///
+/// The shape is MongoDB's: `ok: 0`, an `errmsg`, a `code` and a `codeName`.
+///
+/// **This is a KryptonDB product choice, not parity.** mongod's own
+/// over-budget behaviour was not measured here: mongod 8.3.9 refuses neither
+/// `--maxIncomingConnections` as a startup flag nor
+/// `setParameter maxIncomingConnections`, so the behaviour could not be
+/// reached from a probe. The code is 24 (`TooManyOpenFiles`), the closest
+/// standard code for a server that cannot take another connection — it is
+/// chosen here, not observed from mongod.
+///
+/// The choice is deliberate: a network error ("connection closed") tells an
+/// agent nothing, so it retries blindly; a shaped error carries a code the
+/// agent can read and back off from.
+fn over_budget_reply() -> Document {
+    bson::doc! {
+        "ok": 0.0,
+        "errmsg": "Too many connections, please try again later.",
+        "code": 24i32,
+        "codeName": "TooManyOpenFiles",
+    }
+}
+
+/// Read the client's first frame — its handshake — take its request id, and
+/// discard the rest.
+///
+/// Two things need it. The reply has to carry the request's id in
+/// `response_to`, or the driver rejects it as a protocol error; and the
+/// socket must hold no unread bytes when it closes, or the kernel sends an
+/// RST that can discard the reply the client has not read yet.
+async fn drain_pending_request<S>(stream: &mut S) -> Option<i32>
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    let mut header = [0u8; 16];
+    match tokio::time::timeout(Duration::from_millis(500), stream.read_exact(&mut header)).await {
+        Ok(Ok(_)) => {}
+        _ => return None,
+    }
+    let request_id = i32::from_le_bytes(header[4..8].try_into().unwrap());
+    let message_length = i32::from_le_bytes(header[0..4].try_into().unwrap());
+    let body_len = (message_length as usize).saturating_sub(16);
+    if body_len > 0 && body_len <= MAX_MESSAGE_LEN {
+        let mut body = vec![0u8; body_len];
+        let _ =
+            tokio::time::timeout(Duration::from_millis(500), stream.read_exact(&mut body)).await;
+    }
+    Some(request_id)
+}
+
+/// Tell the client the connection is refused, then close it politely.
+///
+/// The reply is written, the write half is shut down, and the rest of the
+/// socket is drained: a socket closed with unread bytes in its receive
+/// buffer is reset by the kernel, and the reset can throw away the reply.
+async fn reject_over_budget<S>(mut stream: S)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let response_to = drain_pending_request(&mut stream).await;
+    let reply = kryptondb_protocol::op_msg::encode_to_bytes(&OpMsg::with_body(
+        over_budget_reply(),
+        SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
+        response_to.unwrap_or(0),
+    ));
+    if tokio::time::timeout(Duration::from_secs(2), stream.write_all(&reply))
+        .await
+        .is_ok()
+    {
+        let _ = stream.flush().await;
+    }
+    let _ = stream.shutdown().await;
+    let mut sink = [0u8; 4096];
+    loop {
+        match tokio::time::timeout(Duration::from_millis(250), stream.read(&mut sink)).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+            Ok(Ok(_)) => {}
+        }
+    }
+}
+
 // ── Connection loop ─────────────────────────────────────────────────────────
+
+/// The branch slot a connection holds, given back when it ends.
+///
+/// The guard owns the release, so every exit path from the connection loop
+/// — the normal end, the early `break`s, the shutdown path — gives the
+/// slot back exactly once.
+struct BranchSlot {
+    db: Option<String>,
+    caps: Arc<crate::branch_caps::BranchCaps>,
+}
+
+impl BranchSlot {
+    fn new(caps: Arc<crate::branch_caps::BranchCaps>) -> Self {
+        Self { db: None, caps }
+    }
+
+    fn release(&mut self) {
+        if let Some(db) = self.db.take() {
+            self.caps.release(&db);
+        }
+    }
+}
+
+impl Drop for BranchSlot {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
 
 async fn handle_conn<S>(
     stream: S,
+    branch_caps: Arc<crate::branch_caps::BranchCaps>,
     router: Arc<Router>,
     io_timeout: Duration,
     idle_timeout: Duration,
@@ -412,6 +633,10 @@ async fn handle_conn<S>(
     // The compressor this connection negotiated through `hello`: every
     // reply after the negotiation is wrapped in OP_COMPRESSED with it.
     let mut negotiated: Option<kryptondb_protocol::compression::Compressor> = None;
+    // The list the client asked for. The hello reply echoes it filtered to the
+    // names this server supports (probed 8.3.9), which is a different answer
+    // from `negotiated` — see `compression::hello_compression_field`.
+    let mut requested: Vec<String> = Vec::new();
     // Idle wait uses idle_timeout; once a frame header arrives, subsequent
     // reads/writes use io_timeout (frame deadline). idle_timeout=0 ⇒ wait forever.
     let mut idle_deadline = if idle_timeout.is_zero() {
@@ -419,6 +644,11 @@ async fn handle_conn<S>(
     } else {
         Some(tokio::time::Instant::now() + idle_timeout)
     };
+    // The branch this connection currently holds a slot for, if any. The
+    // guard gives the slot back on EVERY exit path: the connection loop
+    // leaves through several `break`s, and a leaked slot would refuse
+    // every later connection to that branch.
+    let mut held = BranchSlot::new(branch_caps.clone());
     'connection: loop {
         let mut header = [0u8; 16];
         // Header read: idle timeout governs waiting for the *next* request.
@@ -483,6 +713,7 @@ async fn handle_conn<S>(
                                 .collect();
                             negotiated =
                                 kryptondb_protocol::compression::Compressor::negotiate(&list);
+                            requested = list;
                         }
                     }
                     let no_reply =
@@ -498,6 +729,28 @@ async fn handle_conn<S>(
                     let db = exhaust_get_more
                         .then(|| msg.body.get_str("$db").unwrap_or("test").to_owned());
                     let heartbeat = hello::AwaitableHello::parse(command, &msg.body, exhaust);
+                    // The per-branch connection cap: this connection holds a
+                    // slot for the branch it is talking to. A connection that
+                    // moves to another branch gives the old one back.
+                    let target_db = msg.body.get_str("$db").ok().map(str::to_owned);
+                    if let Some(db) = target_db.as_deref() {
+                        if held.db.as_deref() != Some(db) {
+                            held.release();
+                            if branch_caps.acquire(db).is_err() {
+                                let over = crate::branch_caps::over_branch_cap_reply(db);
+                                let resp = OpMsg::with_body(
+                                    over,
+                                    SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
+                                    request_id,
+                                );
+                                let out = kryptondb_protocol::op_msg::encode_to_bytes(&resp);
+                                let _ =
+                                    tokio::time::timeout(io_timeout, stream.write_all(&out)).await;
+                                break;
+                            }
+                            held.db = Some(db.to_string());
+                        }
+                    }
                     // The router's reply is kept whole: a byte-composed reply
                     // carries its batch in `raw_body` and nothing in `body`.
                     let reply = router.handle_async(msg).await;
@@ -517,13 +770,16 @@ async fn handle_conn<S>(
                         sequences: reply.sequences,
                         raw_body: reply.raw_body,
                     };
-                    // Every hello reply names the connection's compressor
-                    // (an empty list when nothing was negotiated).
+                    // Every hello reply echoes the client's compressor list
+                    // filtered to what this server supports, and omits the key
+                    // entirely when nothing in it is supported (probed 8.3.9 —
+                    // see `results/2026-12-04/hello-compression-probe.md`).
                     if is_handshake_body(&resp.body) {
-                        resp.body.insert(
-                            "compression",
-                            kryptondb_protocol::compression::hello_compression_field(negotiated),
-                        );
+                        if let Some(field) =
+                            kryptondb_protocol::compression::hello_compression_field(&requested)
+                        {
+                            resp.body.insert("compression", field);
+                        }
                     }
                     let base_flags = resp.flag_bits;
                     let (mut heartbeat_delay, stream_delay) = if is_handshake_body(&resp.body) {

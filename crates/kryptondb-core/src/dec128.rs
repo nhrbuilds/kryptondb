@@ -121,6 +121,19 @@ pub fn decode(d: &Decimal128) -> Dec128 {
         let coeff = v & ((1u128 << 113) - 1);
         (exp, coeff)
     };
+    // A coefficient wider than the 34 digits a decimal128 is defined to hold
+    // is NOT representable, and mongod reads such a value as ZERO. Probed
+    // 8.3.9: a document holding a decimal128 whose coefficient is 10**34
+    // matches `{a: {$eq: 0}}` and `{a: {$lte: 0}}` and does NOT match
+    // `{a: {$gt: 0}}` — the value behaves as zero, not as a huge number.
+    // The canonical `bson` crate agrees: its coefficient parser rejects a
+    // coefficient above 10**34 - 1 and `ParsedDecimal128::new` replaces it
+    // with zero ("Invalid coefficients get silently replaced with zero",
+    // bson 3.1.0 `src/decimal128.rs`).
+    //
+    // The bytes are still stored verbatim — mongod round-trips them — so
+    // this is a READING rule, not a storage rule.
+    let coeff = if coeff > COEFF_MAX { 0 } else { coeff };
     Dec128 {
         neg,
         nan: false,
@@ -665,17 +678,15 @@ impl Dec128 {
 
     /// The same 34 digits, written into `out`, no allocation.
     ///
-    /// The coefficient of a decimal128 is at most 34 digits, so the
-    /// digits fill the buffer from its right end. A wider coefficient is
-    /// a malformed decimal and is refused, exactly as the allocating form
-    /// refused it.
+    /// The coefficient of a decimal128 is at most 34 digits — [`decode`]
+    /// maps an over-wide coefficient to zero, exactly as mongod reads it — so
+    /// the digits fill the buffer from its right end.
     pub fn digits34_into(&self, out: &mut [u8]) {
         assert_eq!(out.len(), 34, "the digit buffer is 34 bytes wide");
         out.fill(b'0');
         let mut value = self.coeff;
         let mut i = 34;
-        while value > 0 {
-            assert!(i > 0, "decimal coefficient wider than 34 digits");
+        while value > 0 && i > 0 {
             i -= 1;
             out[i] = b'0' + (value % 10) as u8;
             value /= 10;
@@ -1651,6 +1662,57 @@ mod tests {
             Some(e) => e.to_string(),
             None => format!("unencodable {:?}", v),
         }
+    }
+
+    #[test]
+    fn probed_over_wide_coefficient_reads_as_zero() {
+        // A decimal128's coefficient is at most 10**34 - 1 (34 digits). A
+        // wider one is not representable, and mongod READS such a value as
+        // ZERO. Probed 8.3.9 with raw OP_MSG bytes (mongosh cannot write an
+        // over-wide coefficient): a document holding a decimal128 whose
+        // coefficient is 10**34 matches `{a: {$eq: 0}}` and
+        // `{a: {$lte: 0}}`, and does NOT match `{a: {$gt: 0}}`.
+        //
+        // The canonical `bson` crate agrees: its coefficient parser rejects a
+        // coefficient above 10**34 - 1 and replaces it with zero
+        // ("Invalid coefficients get silently replaced with zero",
+        // bson 3.1.0 `src/decimal128.rs`).
+        let over = Decimal128::from_bytes(
+            // small form, exponent 0, coefficient 10**34
+            {
+                let mut b = [0u8; 16];
+                let v: u128 = (6176u128 << 113) | 10u128.pow(34);
+                b.copy_from_slice(&v.to_le_bytes());
+                b
+            },
+        );
+        let d = decode(&over);
+        assert_eq!(d.coeff, 0, "an over-wide coefficient reads as zero");
+        assert_eq!(d.exp, 0, "the exponent is untouched");
+
+        // The largest LEGAL coefficient (34 nines) is untouched.
+        let legal = Decimal128::from_bytes({
+            let mut b = [0u8; 16];
+            let v: u128 = (6176u128 << 113) | (10u128.pow(34) - 1);
+            b.copy_from_slice(&v.to_le_bytes());
+            b
+        });
+        assert_eq!(decode(&legal).coeff, 10u128.pow(34) - 1);
+
+        // The LARGE form carries the coefficient prefix `100` plus 111 low
+        // bits, so its coefficient is always >= 2**113 = 1.038e34, which is
+        // over the 34-digit limit too — mongod reads it as zero as well.
+        // Probed 8.3.9: a large-form value matches `{a: {$eq: 0}}` and
+        // `{a: {$lte: 0}}` and does not match `{a: {$gt: 0}}`.
+        let large = Decimal128::from_bytes({
+            let mut b = [0u8; 16];
+            let v: u128 = (1u128 << 126) | (1u128 << 125) | (6176u128 << 111);
+            b.copy_from_slice(&v.to_le_bytes());
+            b
+        });
+        let d = decode(&large);
+        assert_eq!(d.coeff, 0, "a large-form coefficient is over-wide too");
+        assert_eq!(d.exp, 0, "the exponent is untouched");
     }
 
     #[test]

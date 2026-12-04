@@ -11,6 +11,12 @@ use crate::router::map_engine_error;
 
 pub fn handle_drop_database(engine: &Engine, body: &Document) -> Document {
     let db = get_db_name(body);
+    // A SEALED database (a template) refuses the drop, with the same
+    // MongoDB-shaped error the write paths use — not `droppedBool: false`,
+    // which would read as "there was nothing there".
+    if let Err(e) = engine.check_sealed(&db) {
+        return map_engine_error(e);
+    }
     let dropped = engine.drop_database(&db);
     doc! { "ok": 1.0, "dropped": db, "droppedBool": dropped }
 }
@@ -30,6 +36,11 @@ pub fn handle_drop_collection(engine: &Engine, body: &Document) -> Document {
         .unwrap_or_default();
     if coll.is_empty() {
         return doc! { "ok": 0.0, "errmsg": "drop requires collection name", "code": 2_i32 };
+    }
+    // A SEALED database (a template) refuses the drop, with the same
+    // MongoDB-shaped error the write paths use.
+    if let Err(e) = engine.check_sealed(&db) {
+        return map_engine_error(e);
     }
     let dropped = engine.drop_collection(&db, &coll);
     doc! { "ok": 1.0, "ns": format!("{}.{}", db, coll), "nIndexesWas": if dropped { 1 } else { 0 }, "dropped": dropped }
@@ -53,9 +64,20 @@ pub fn handle_fork_database(engine: &Engine, body: &Document) -> Document {
         Bson::Int32(n) if *n > 0 => Some(std::time::Duration::from_millis(*n as u64)),
         _ => None,
     });
+    // `graceMillis` is a KRYPTONDB extension: how long the branch
+    // survives after its last session ends. A project that configures a
+    // grace sets it here, so the policy travels with the branch.
+    let grace = body.get("graceMillis").and_then(|v| match v {
+        Bson::Int64(n) if *n > 0 => Some(std::time::Duration::from_millis(*n as u64)),
+        Bson::Int32(n) if *n > 0 => Some(std::time::Duration::from_millis(*n as u64)),
+        _ => None,
+    });
     let t0 = Instant::now();
     match engine.fork_database_with_ttl(&source, &target, ttl) {
         Ok(()) => {
+            if let Some(grace) = grace {
+                engine.set_grace(&target, grace);
+            }
             let micros = t0.elapsed().as_micros();
             doc! {
                 "forked": true,
@@ -154,6 +176,11 @@ pub fn handle_list_forks(engine: &Engine) -> Document {
         .into_iter()
         .map(|(name, colls, total)| {
             let mut d = doc! { "name": name.clone(), "collections": colls as i32, "documents": total as i64, "estimatedBytes": engine.estimate_db_bytes(&name) as i64 };
+            // `estimatedBytes` is LOGICAL: a branch of a 10k-document template
+            // reports the template's whole size. `ownBytes` is what this branch
+            // actually added beyond its fork base, which is what a per-branch
+            // memory ceiling is enforced against.
+            d.insert("ownBytes", engine.estimate_db_own_bytes(&name) as i64);
             if let Some(dl) = engine.ttl_deadline(&name) {
                 let remaining = dl.saturating_duration_since(now).as_secs() as i64;
                 d.insert("ttlSecsRemaining", remaining);
@@ -172,6 +199,7 @@ pub fn handle_runtime_status(engine: &Engine) -> Document {
         .into_iter()
         .map(|(name, colls, total)| {
             let mut d = doc! { "name": name.clone(), "collections": colls as i32, "documents": total as i64, "estimatedBytes": engine.estimate_db_bytes(&name) as i64 };
+            d.insert("ownBytes", engine.estimate_db_own_bytes(&name) as i64);
             if let Some(dl) = engine.ttl_deadline(&name) {
                 d.insert("ttlSecsRemaining", dl.saturating_duration_since(now).as_secs() as i64);
             }
@@ -179,8 +207,9 @@ pub fn handle_runtime_status(engine: &Engine) -> Document {
         })
         .collect();
     let watch = engine.watch_registry();
-    doc! { "databases": Bson::Array(arr), "runtimeBytes": engine.estimate_runtime_bytes() as i64,
+    let mut out = doc! { "databases": Bson::Array(arr), "runtimeBytes": engine.estimate_runtime_bytes() as i64,
     "pinnedDatabases": Bson::Array(engine.pinned_databases().into_iter().map(Bson::String).collect()),
+    "sealedDatabases": Bson::Array(engine.sealed_databases().into_iter().map(Bson::String).collect()),
     "watch": {
         "capacity": watch.capacity() as i64,
         "size": watch.len() as i64,
@@ -189,7 +218,44 @@ pub fn handle_runtime_status(engine: &Engine) -> Document {
         "evicted": watch.evicted() as i64,
         "lagResponses": watch.lag_responses() as i64,
     },
-    "ok": 1.0 }
+    "ok": 1.0 };
+    // Structurally deduplicated document bytes: copy-on-write sharing counted
+    // once. `runtimeBytes` sums every branch's logical size and over-reports by
+    // roughly the branch count; this does not. O(total documents), so it is a
+    // cold-path figure for this command only — never on a write path.
+    out.insert("residentBytes", engine.estimate_resident_bytes() as i64);
+    // Bytes allocated through database writes, counting a shared template once
+    // and each branch's divergence separately.
+    out.insert(
+        "runtimeOwnBytes",
+        engine.estimate_runtime_own_bytes() as i64,
+    );
+    out
+}
+
+/// `sealDatabase` / `unsealDatabase`: a SEALED database is a template. Its
+/// contents cannot be changed, so one agent cannot corrupt the base every
+/// future branch inherits. Reads and forks stay allowed.
+///
+/// This is a KryptonDB product choice, not MongoDB parity: mongod has no
+/// sealed database, and its `forkDatabase` leaves the source writable.
+pub fn handle_seal_database(engine: &Engine, body: &Document, seal: bool) -> Document {
+    let db = match body.get(if seal {
+        "sealDatabase"
+    } else {
+        "unsealDatabase"
+    }) {
+        Some(Bson::String(s)) => s.clone(),
+        _ => get_db_name(body),
+    };
+    let changed = if seal {
+        engine.seal_database(&db)
+    } else {
+        engine.unseal_database(&db)
+    };
+    let mut out = doc! { "ok": 1.0, "db": db };
+    out.insert(if seal { "sealed" } else { "unsealed" }, changed);
+    out
 }
 
 /// `pinDatabase` / `unpinDatabase`: a pinned database is never TTL-dropped,

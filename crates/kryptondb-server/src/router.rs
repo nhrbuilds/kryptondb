@@ -25,6 +25,11 @@ const MINT_TTL: Duration = Duration::from_secs(2 * 60 * 60);
 /// ones) all die with it.
 pub const SESSION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
+/// The grace a branch gets after the session that used it ends. A killed
+/// agent's branch is discarded this long after its session dies, instead of
+/// living out the branch's whole sliding TTL (2h).
+pub const DEFAULT_SESSION_GRACE: Duration = Duration::from_secs(60);
+
 pub struct Router {
     engine: Arc<Engine>,
     cursors: Arc<CursorStore>,
@@ -37,6 +42,9 @@ pub struct Router {
     /// `fsyncUnlock` runs so a waiting write can re-check without blocking a
     /// runtime worker.
     fsync_state: tokio::sync::watch::Sender<u64>,
+    /// The grace a branch gets after the session that used it ends, before
+    /// the janitor discards it.
+    session_grace: Duration,
 }
 
 impl Router {
@@ -56,6 +64,7 @@ impl Router {
             session_activity: std::sync::Mutex::new(HashMap::new()),
             plan_cache: admin::PlanCacheFilters::default(),
             fsync_state: tokio::sync::watch::channel(0).0,
+            session_grace: DEFAULT_SESSION_GRACE,
         }
     }
 
@@ -78,6 +87,19 @@ impl Router {
         self.retries.drop_session(sid)
     }
 
+    /// A session's end releases the branches it used: each gets a GRACE
+    /// deadline, after which the janitor discards it. Without the grace a
+    /// branch would live out its whole sliding TTL (2h) after its agent
+    /// was gone, and a killed agent's branch would linger just as long.
+    ///
+    /// The grace is not the TTL: it is a separate, shorter deadline, and
+    /// any further activity on the branch cancels it.
+    fn release_session_branches(&self, sid: &str) {
+        for db in self.engine.take_session_dbs(sid) {
+            self.engine.schedule_grace(&db, self.session_grace);
+        }
+    }
+
     /// Reap one expired session's holdings: the engine's pinned snapshot
     /// (which also aborts its transaction), the retryable-write cache
     /// entries, and its cursors, including `noCursorTimeout` ones (mongod:
@@ -86,6 +108,7 @@ impl Router {
     pub fn reap_session(&self, sid: &str) -> usize {
         self.engine.end_session(sid);
         self.retries.drop_session(sid);
+        self.release_session_branches(sid);
         self.cursors.reap_sessions(&[sid])
     }
 
@@ -326,6 +349,11 @@ impl Router {
         // clock (the janitor reaps sessions idle past SESSION_TIMEOUT).
         if let Some(sid) = session_id(&body) {
             self.touch_session(&sid);
+            // The session touched this database, so the session's end can
+            // release the branch it used.
+            if let Some(Bson::String(db)) = body.get("$db") {
+                self.engine.note_session_db(&sid, db);
+            }
         }
 
         // commitTransaction / abortTransaction are real commands and carry
@@ -383,9 +411,21 @@ impl Router {
         }
 
         match first_key.as_str() {
-            "hello" | "isMaster" | "ismaster" | "isMasterShell" => {
+            "hello" => {
                 // mongod echoes helloOk only when the request carried it.
-                return Ok(handshake::hello_response(body.contains_key("helloOk")));
+                return Ok(handshake::hello_response(
+                    body.contains_key("helloOk"),
+                    false,
+                ));
+            }
+            "isMaster" | "ismaster" | "isMasterShell" => {
+                // The legacy spellings answer `ismaster`, never
+                // `isWritablePrimary`: mongod's two fields are mutually
+                // exclusive (probed 8.3.9).
+                return Ok(handshake::hello_response(
+                    body.contains_key("helloOk"),
+                    true,
+                ));
             }
             "buildInfo" | "buildinfo" => return Ok(handshake::buildinfo_response()),
             "ping" => return Ok(handshake::ping_response()),
@@ -481,6 +521,7 @@ impl Router {
                         if let Some(sid) = session_id_from_value(item) {
                             self.engine.end_session(&sid);
                             self.cursors.kill_owned_by_session(&sid);
+                            self.release_session_branches(&sid);
                         }
                     }
                 }
@@ -502,6 +543,7 @@ impl Router {
                         if let Some(sid) = session_id_from_value(item) {
                             self.engine.end_session(&sid);
                             self.cursors.kill_owned_by_session(&sid);
+                            self.release_session_branches(&sid);
                         }
                     }
                 }
@@ -510,6 +552,7 @@ impl Router {
             "killAllSessions" => {
                 for sid in self.engine.kill_all_sessions() {
                     self.cursors.kill_owned_by_session(&sid);
+                    self.release_session_branches(&sid);
                 }
                 return Ok(doc! { "ok": 1.0 });
             }
@@ -525,6 +568,7 @@ impl Router {
                                     if let Some(sid) = session_id_from_value(lsid) {
                                         self.engine.end_session(&sid);
                                         self.cursors.kill_owned_by_session(&sid);
+                                        self.release_session_branches(&sid);
                                     }
                                 }
                             }
@@ -537,6 +581,31 @@ impl Router {
                     }
                 }
                 return Ok(doc! { "ok": 1.0 });
+            }
+            "endSessionsForDatabase" => {
+                // A KRYPTONDB extension, not MongoDB parity: end ONLY the
+                // sessions that hold a given database. `killAllSessions`
+                // reaches every agent's work on the server; a caller that
+                // is cleaning up one branch asks for that branch's
+                // sessions and nothing else.
+                let db = body
+                    .get("endSessionsForDatabase")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                if db.is_empty() {
+                    return Ok(
+                        doc! { "ok": 0.0, "errmsg": "endSessionsForDatabase requires a database name", "code": 2_i32, "codeName": "BadValue" },
+                    );
+                }
+                let mut ended = 0_i32;
+                for sid in self.engine.sessions_for_database(&db) {
+                    self.engine.end_session(&sid);
+                    self.cursors.kill_owned_by_session(&sid);
+                    self.release_session_branches(&sid);
+                    ended += 1;
+                }
+                return Ok(doc! { "ok": 1.0, "endedSessions": ended });
             }
             "startTransaction" => {
                 // Drivers start transactions with the `startTransaction` field
@@ -675,6 +744,13 @@ impl Router {
                     engine,
                     &body,
                     first_key == "pinDatabase",
+                ))
+            }
+            "sealDatabase" | "unsealDatabase" => {
+                return Ok(admin::handle_seal_database(
+                    engine,
+                    &body,
+                    first_key == "sealDatabase",
                 ))
             }
             "listDatabases" => return Ok(admin::handle_list_databases(engine, &body)),
@@ -995,7 +1071,7 @@ fn validate_metadata(body: &Document, command: &str) -> Result<(), Document> {
     Ok(())
 }
 
-fn is_metadata_key(k: &str) -> bool {
+pub(crate) fn is_metadata_key(k: &str) -> bool {
     k.starts_with('$')
         || matches!(
             k,
@@ -1033,7 +1109,7 @@ fn stmt_ids(body: &Document) -> Vec<i64> {
     Vec::new()
 }
 
-fn extract_command_key(body: &Document) -> String {
+pub(crate) fn extract_command_key(body: &Document) -> String {
     body.keys()
         .find(|k| !is_metadata_key(k))
         .cloned()
@@ -1094,6 +1170,7 @@ fn code_name(code: i32) -> &'static str {
         2 => "BadValue",
         4 => "FailedToParse",
         9 => "FailedToParse",
+        13 => "Unauthorized",
         14 => "TypeMismatch",
         26 => "NamespaceNotFound",
         27 => "IndexNotFound",

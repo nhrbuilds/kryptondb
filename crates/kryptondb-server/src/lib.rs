@@ -38,6 +38,7 @@
 //!
 //! No auth, bind loopback or behind a proxy. UDS file is `0600`.
 
+pub mod branch_caps;
 pub mod commands;
 pub mod connection;
 pub mod router;

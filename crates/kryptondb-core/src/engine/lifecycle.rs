@@ -30,9 +30,14 @@ impl Engine {
         // The fork is O(1): the state is copied by a pointer bump, never
         // by a document copy. The READ lock keeps the parent's writes
         // out while the copy is made.
-        let src_state = {
+        let (src_state, src_bases) = {
             let db = src_handle.read();
-            db.clone()
+            let bases: Vec<(String, usize)> = db
+                .collections
+                .iter()
+                .map(|(name, c)| (name.clone(), c.estimated_bytes()))
+                .collect();
+            (db.clone(), bases)
         };
         // The base: the fork starts from the parent's DURABLE state, its
         // latest checkpoint plus the log that came after it. The fork's
@@ -49,6 +54,15 @@ impl Engine {
                 .map_err(|e| EngineError::LogIo(e.to_string()))?;
         }
         databases.insert(target_db.to_string(), Arc::new(RwLock::new(src_state)));
+        // The branch inherits the template's collections but allocated none of
+        // them. Record the base so a per-database ceiling — and the 100 MB
+        // per-collection guard — charge the branch only for what it writes from
+        // here on. Without this, a branch minted from a template larger than
+        // `--mem-limit-db` fails every write immediately.
+        //
+        // This takes `fork_base_bytes`, not `databases` — `databases` is held
+        // above, so `estimate_db_bytes` would deadlock here. Hence `src_bases`.
+        self.set_fork_base(target_db, src_bases);
         Ok(())
     }
 
@@ -107,7 +121,7 @@ impl Engine {
         self.db_limits.write().insert(db_name.to_string(), limit);
     }
 
-    pub(super) fn db_memory_limit(&self, db_name: &str) -> usize {
+    pub(crate) fn db_memory_limit(&self, db_name: &str) -> usize {
         self.db_limits
             .read()
             .get(db_name)
@@ -295,10 +309,16 @@ impl Engine {
         if is_system_db(db_name) {
             return false;
         }
+        // A SEALED database (a template) is not dropped: it is the base
+        // every future branch inherits.
+        if self.check_sealed(db_name).is_err() {
+            return false;
+        }
         self.ttl.write().remove(db_name);
         self.ttl_durations.write().remove(db_name);
         self.pins.write().remove(db_name);
         self.db_limits.write().remove(db_name);
+        self.clear_fork_base(db_name);
         let collections: Vec<(String, Option<String>)> = self
             .get_handle(db_name)
             .map(|h| {
@@ -365,6 +385,10 @@ impl Engine {
         if validate_db_name(db_name).is_err() || validate_coll_name(coll_name).is_err() {
             return false;
         }
+        // A SEALED database (a template) refuses changes to its contents.
+        if self.check_sealed(db_name).is_err() {
+            return false;
+        }
         if self.drop_view(db_name, coll_name) {
             return true;
         }
@@ -397,15 +421,26 @@ impl Engine {
                 if db.get_collection(user).is_some() {
                     db.remove_collection(coll_name);
                     db.remove_collection(user);
+                    // The fork base is per (db, collection): both entries go.
+                    self.clear_fork_base_coll(db_name, coll_name);
+                    self.clear_fork_base_coll(db_name, user);
                     return true;
                 }
             }
             let r = db.remove_collection(coll_name);
             if r && is_ts && !crate::timeseries::is_buckets_coll(coll_name) {
-                db.remove_collection(&crate::timeseries::buckets_coll_name(coll_name));
+                let buckets = crate::timeseries::buckets_coll_name(coll_name);
+                db.remove_collection(&buckets);
+                self.clear_fork_base_coll(db_name, &buckets);
             }
             r
         };
+        // A dropped collection's fork base must go with it: a stale base would
+        // net a recreated collection against bytes it never inherited, flooring
+        // its own bytes at zero for good.
+        if removed {
+            self.clear_fork_base_coll(db_name, coll_name);
+        }
         if removed {
             let ns = std::sync::Arc::<str>::from(format!("{}.{}", db_name, coll_name));
             self.watch.push(

@@ -344,10 +344,12 @@ impl Engine {
     }
 
     fn apply_transaction(&self, txn: &Transaction, writes: &CollWrites) -> Result<(), EngineError> {
-        // Read the runtime total before taking any database lock; computing it
-        // while holding one would deadlock on the global map lock.
-        let runtime_before = self.estimate_runtime_bytes();
-        let (limit_db, limit_runtime) = self.memory_limits();
+        // The runtime ceiling is real memory, so it needs no pre-mutation walk
+        // of every database (the old `estimate_runtime_bytes()` here took one
+        // lock per database, per commit, and reported N x the template at N
+        // branches). Read RSS once instead.
+        let rss_before = Engine::rss_bytes();
+        let (_limit_db, limit_runtime) = self.memory_limits();
 
         let mut names: Vec<String> = writes.keys().map(|(db, _)| db.clone()).collect();
         // Read sets may reference databases the transaction never wrote:
@@ -536,20 +538,34 @@ impl Engine {
                 }
             }
             runtime_delta += after as i128 - before as i128;
-            if limit_db > 0 {
-                let current: usize = db.collections.values().map(|c| c.estimated_bytes()).sum();
-                let projected = current.saturating_sub(before).saturating_add(after);
-                if projected > limit_db {
+            // The per-database override, not the engine default: a minted
+            // branch carries its own allowance, and every other write path
+            // enforces against it.
+            let db_limit = self.db_memory_limit(name);
+            if db_limit > 0 {
+                // Charge the branch for what it added, clamped PER COLLECTION
+                // exactly as `own_bytes_locked` does. Subtracting the database's
+                // total base in one go would let a branch delete a large
+                // inherited collection to buy headroom the per-write ceiling
+                // would not grant, and stale bases would inflate the credit.
+                let projected = self
+                    .own_bytes_of_state(name, db)
+                    .saturating_sub(before)
+                    .saturating_add(after);
+                if projected > db_limit {
                     drop(guards);
                     rollback_created(&mut global, &created);
                     return Err(EngineError::OutOfMemory(format!(
                         "database {} memory limit exceeded on commit ({} > {})",
-                        name, projected, limit_db
+                        name, projected, db_limit
                     )));
                 }
             }
         }
-        if limit_runtime > 0 && runtime_before as i128 + runtime_delta > limit_runtime as i128 {
+        if limit_runtime > 0
+            && rss_before > 0
+            && rss_before as i128 + runtime_delta > limit_runtime as i128
+        {
             drop(guards);
             rollback_created(&mut global, &created);
             return Err(EngineError::OutOfMemory(

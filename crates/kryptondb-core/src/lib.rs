@@ -44,6 +44,7 @@ pub mod dec128;
 pub mod decode;
 mod diacritic_map;
 pub mod document;
+pub mod dupkeys;
 pub mod engine;
 pub mod explain_filter;
 pub mod expression;

@@ -140,6 +140,17 @@ pub(super) async fn run(args: RunArgs) {
     };
     let opts = ServerOptions {
         max_connections: args.max_connections,
+        // The queue of connections waiting for a permit is its own knob: it
+        // absorbs the burst ABOVE the budget, so it does not shrink when the
+        // budget does.
+        connection_queue: kryptondb_server::ServerOptions::default().connection_queue,
+        // A connection over the budget waits for a permit before it is
+        // refused with a MongoDB-shaped error: a burst of branch creations
+        // is a queue, not a failure.
+        connection_wait: std::time::Duration::from_secs(5),
+        // The per-branch connection cap: one agent's connection mix must
+        // not take the whole process-wide budget.
+        branch_max_connections: kryptondb_server::ServerOptions::default().branch_max_connections,
         io_timeout: std::time::Duration::from_secs(args.io_timeout_secs),
         idle_timeout: std::time::Duration::from_secs(args.idle_timeout_secs),
         cursor_ttl: std::time::Duration::from_secs(args.cursor_ttl_secs),

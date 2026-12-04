@@ -166,6 +166,26 @@ impl From<UpdateValidationError> for EngineError {
     }
 }
 
+/// Counts bytes written by a serializer without allocating a buffer.
+/// `bson::to_vec` allocates a `Vec` per document on every insert; the
+/// pre-insert memory check only needs the length, so the document is
+/// serialized into this counter instead.
+#[derive(Default)]
+struct ByteCounter {
+    written: usize,
+}
+
+impl std::io::Write for ByteCounter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.written += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The result of a bulk write: how many documents were written, and the
 /// per-document failures with their index in the batch, mongod's
 /// `writeErrors`.
@@ -282,11 +302,51 @@ pub struct Engine {
     ttl_durations: RwLock<HashMap<String, std::time::Duration>>,
     // Pinned databases are never TTL-dropped.
     pins: RwLock<HashSet<String>>,
+    // Sealed databases: templates. A sealed database's CONTENTS cannot be
+    // changed, so one agent cannot corrupt the base every future branch
+    // inherits. Reads and forks stay allowed — forking is how a branch gets
+    // the base.
+    //
+    // This is a KryptonDB product choice, not MongoDB parity: mongod has no
+    // sealed database, and its `forkDatabase` leaves the source writable.
+    // Sealing is therefore opt-in (the operator names the templates), and a
+    // sealed database refuses writes with a MongoDB-shaped error.
+    sealed: RwLock<HashSet<String>>,
+    // The databases each logical session touched, so a session's end can
+    // release the branches it used.
+    session_dbs: RwLock<HashMap<String, HashSet<String>>>,
+    // The sessions holding each database, the other side of the same
+    // relation: a branch still held by a LIVE session must not be
+    // discarded when another session ends.
+    db_sessions: RwLock<HashMap<String, HashSet<String>>>,
+    // Branches whose client went away, with the deadline after which they
+    // are discarded. Activity cancels the deadline; the janitor collects
+    // the ones that pass it.
+    grace_deadlines: RwLock<HashMap<String, std::time::Instant>>,
+    /// A branch's own grace, when its project configured one.
+    grace_overrides: RwLock<HashMap<String, std::time::Duration>>,
     // Per-database memory ceilings (bytes), overriding the engine default.
     // Minted branches carry their session's allowance here.
     db_limits: RwLock<HashMap<String, usize>>,
-    // Memory limits: per-database and runtime caps on estimated bytes.
-    // `estimated_bytes` walks document BSON sizes (conservative). 0 = unlimited.
+    // The fork source's per-collection logical sizes at the moment each branch
+    // was forked: database -> collection -> bytes.
+    //
+    // A fork shares its parent's collections by `Arc`, so a branch's logical
+    // size starts at the template's full size while costing almost no memory.
+    // Memory ceilings are enforced against what a database ADDED beyond that
+    // inherited base; without this a branch minted from a template larger than
+    // `--mem-limit-db` would fail every write immediately, and the 100 MB
+    // per-collection guard would reject writes to any inherited collection of
+    // that size.
+    //
+    // Absent entry means "no fork base": a database created from scratch has a
+    // base of 0, so its own bytes equal its logical bytes.
+    fork_base_bytes: RwLock<StdHashMap<String, StdHashMap<String, usize>>>,
+    // Memory limits: per-database and runtime caps. 0 = unlimited.
+    //
+    // The per-database cap bounds what a database added beyond its fork base.
+    // The runtime cap is a REAL-memory ceiling (process RSS), because at agent
+    // scale no sum of logical sizes describes what the process actually holds.
     mem_limit_db: usize,
     mem_limit_runtime: usize,
     // Hard RSS backstop: real process RSS ceiling in bytes.
@@ -346,7 +406,13 @@ impl Engine {
             ttl: RwLock::new(HashMap::new()),
             ttl_durations: RwLock::new(HashMap::new()),
             pins: RwLock::new(HashSet::new()),
+            sealed: RwLock::new(HashSet::new()),
+            session_dbs: RwLock::new(HashMap::new()),
+            db_sessions: RwLock::new(HashMap::new()),
+            grace_deadlines: RwLock::new(HashMap::new()),
+            grace_overrides: RwLock::new(HashMap::new()),
             db_limits: RwLock::new(HashMap::new()),
+            fork_base_bytes: RwLock::new(StdHashMap::new()),
             mem_limit_db: mem_limit_per_db,
             mem_limit_runtime,
             rss_limit,
@@ -538,7 +604,25 @@ impl Engine {
             ttl: RwLock::new(HashMap::new()),
             ttl_durations: RwLock::new(HashMap::new()),
             pins: RwLock::new(HashSet::new()),
-            db_limits: RwLock::new(HashMap::new()),
+            // The sealed set is INHERITED: a write inside a transaction
+            // must meet the same write gate as a write outside one, or a
+            // transaction could mutate a sealed template and merge the
+            // result into the live engine.
+            sealed: RwLock::new(self.sealed.read().clone()),
+            // The session and grace bookkeeping is per-process, not per
+            // engine: a transaction's private engine starts with none of
+            // it, exactly like a fresh process would.
+            session_dbs: RwLock::new(HashMap::new()),
+            db_sessions: RwLock::new(HashMap::new()),
+            grace_deadlines: RwLock::new(HashMap::new()),
+            grace_overrides: RwLock::new(HashMap::new()),
+            db_limits: RwLock::new(self.db_limits.read().clone()),
+            // A transaction's private engine must charge a branch for what it
+            // ADDED, exactly like the live engine. Starting from empty maps
+            // made every write inside a transaction see the template's full
+            // logical size, so the 100 MB per-collection guard and
+            // `--mem-limit-db` both fired on a branch the live engine accepts.
+            fork_base_bytes: RwLock::new(self.fork_base_bytes.read().clone()),
             mem_limit_db: self.mem_limit_db,
             mem_limit_runtime: self.mem_limit_runtime,
             rss_limit: self.rss_limit,
@@ -637,7 +721,18 @@ impl Engine {
         self.watch.clone()
     }
 
-    /// Estimated dirty bytes in one DB (recomputed lazily per insert).
+    /// Estimated **logical** bytes in one DB: the sum of its collections'
+    /// document bytes, counting a fork's inherited collections in full.
+    ///
+    /// This is a reporting figure, not a memory figure. A branch forked from a
+    /// 10k-document template reports the template's whole size while costing a
+    /// pointer bump. Use [`Engine::estimate_db_own_bytes`] for anything that
+    /// enforces a ceiling, and [`Engine::estimate_resident_bytes`] for a
+    /// structurally deduplicated view of what the process actually holds.
+    ///
+    /// This is an observational metric (also used by listForks and
+    /// runtimeStatus), not database workload. Looking at branch size must
+    /// not extend its TTL, so avoid get_handle's activity touch here.
     pub fn estimate_db_bytes(&self, db_name: &str) -> usize {
         // This is an observational metric (also used by listForks and
         // runtimeStatus), not database workload. Looking at branch size must
@@ -652,42 +747,344 @@ impl Engine {
         }
     }
 
-    /// Enforce configured memory caps for a mutation that grows one collection
-    /// from `before` to `after` bytes. `cur_db` / `cur_rt` are the pre-mutation
-    /// totals (0 when the corresponding limit is disabled).
-    fn check_memory_growth(
+    /// The fork source's logical size for one collection of one database, or 0
+    /// when the database was created rather than forked.
+    pub(crate) fn fork_base_of(&self, db_name: &str, coll_name: &str) -> usize {
+        self.fork_base_bytes
+            .read()
+            .get(db_name)
+            .and_then(|m| m.get(coll_name))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Record the fork base for a newly forked branch: the source's
+    /// per-collection logical sizes as they were at the fork moment.
+    pub(crate) fn set_fork_base(
         &self,
         db_name: &str,
-        before: usize,
-        after: usize,
-        cur_db: usize,
-        cur_rt: usize,
-    ) -> Result<(), EngineError> {
-        if self.mem_limit_db > 0 || !self.db_limits.read().is_empty() {
-            let limit = self.db_memory_limit(db_name);
-            if limit > 0 {
-                let new_db = cur_db.saturating_sub(before).saturating_add(after);
-                if new_db > limit {
-                    return Err(EngineError::OutOfMemory(format!(
-                        "database {} memory limit exceeded ({} -> {} > {})",
-                        db_name, cur_db, new_db, limit
-                    )));
+        colls: impl IntoIterator<Item = (String, usize)>,
+    ) {
+        self.fork_base_bytes
+            .write()
+            .insert(db_name.to_string(), colls.into_iter().collect());
+    }
+
+    /// Forget a database's fork base. Called when the database is dropped.
+    pub(crate) fn clear_fork_base(&self, db_name: &str) {
+        self.fork_base_bytes.write().remove(db_name);
+    }
+
+    /// Forget ONE collection's fork base.
+    ///
+    /// The base is per `(database, collection)`, so dropping a collection must
+    /// drop its entry. A stale base would otherwise net a recreated collection
+    /// against bytes it never inherited, flooring its own bytes at zero for
+    /// good — a drop/recreate cycle could then write unbounded data under a
+    /// ceiling that never fires.
+    pub(crate) fn clear_fork_base_coll(&self, db_name: &str, coll_name: &str) {
+        let mut g = self.fork_base_bytes.write();
+        if let Some(m) = g.get_mut(db_name) {
+            m.remove(coll_name);
+        }
+    }
+
+    /// Record a database's fork base from its CURRENT state.
+    ///
+    /// Used by recovery: after a fork's inherited state has been replayed and
+    /// before its own writes are, the database holds exactly what it inherited,
+    /// so that state is its fork base. Without this a restart resets every
+    /// branch's base to zero, and the per-database ceiling charges a branch for
+    /// the template's whole size again — the defect the fork base exists to fix,
+    /// silently restored by restarting.
+    pub fn set_fork_base_from_state(&self, db_name: &str) {
+        let Some(h) = self.databases.read().get(db_name).cloned() else {
+            return;
+        };
+        let bases: Vec<(String, usize)> = {
+            let db = h.read();
+            db.collections
+                .iter()
+                .map(|(name, c)| (name.clone(), c.estimated_bytes()))
+                .collect()
+        };
+        self.set_fork_base(db_name, bases);
+    }
+
+    /// Carry a collection's fork base across a rename.
+    ///
+    /// A rename inside ONE database does not change who allocated the bytes, so
+    /// the base moves with the collection and the branch keeps its inherited
+    /// credit. Leaving it behind would net a later collection of the old name
+    /// against bytes it never inherited; dropping it would charge the branch
+    /// for the whole template collection it merely renamed.
+    ///
+    /// A CROSS-database rename is different: the destination now holds data it
+    /// did not allocate, and no recorded base describes it there. Both entries
+    /// are dropped, which is the conservative direction — the destination is
+    /// charged in full.
+    pub(crate) fn rename_fork_base(
+        &self,
+        from_db: &str,
+        from_coll: &str,
+        to_db: &str,
+        to_coll: &str,
+    ) {
+        if from_db != to_db {
+            self.clear_fork_base_coll(from_db, from_coll);
+            self.clear_fork_base_coll(to_db, to_coll);
+            return;
+        }
+        let mut g = self.fork_base_bytes.write();
+        let Some(m) = g.get_mut(from_db) else {
+            return;
+        };
+        let base = m.remove(from_coll);
+        if let Some(base) = base {
+            m.insert(to_coll.to_string(), base);
+        }
+    }
+
+    /// Bytes this database added **beyond its fork base**, computed from a
+    /// state the caller already holds a lock on.
+    ///
+    /// `override_coll` substitutes a projected total for one collection — the
+    /// one a mutation is about to change — so a ceiling can be checked before
+    /// the write lands.
+    ///
+    /// A fresh fork reports 0 no matter how large the template is, because it
+    /// allocated nothing. A database created from scratch has a base of 0, so
+    /// this equals its logical size and the ceiling behaves exactly as before.
+    ///
+    /// Known limitation: overwriting an inherited document with one of the same
+    /// or smaller size allocates a new record without growing the logical
+    /// total, so it is not counted here. The figure is therefore a lower bound
+    /// on what a branch added, never an over-estimate — it cannot make a
+    /// ceiling fire for work that did not happen. The RSS backstop
+    /// (`--rss-limit-mb`) and the runtime ceiling remain the real-memory guards.
+    pub(crate) fn own_bytes_locked(
+        &self,
+        db_name: &str,
+        db: &DatabaseState,
+        override_coll: Option<(&str, usize)>,
+    ) -> usize {
+        // One read of the base map for the whole database: the per-collection
+        // helper re-acquired this process-wide lock once per collection, and
+        // this runs under a database write guard on the update paths.
+        let bases = self.fork_base_bytes.read();
+        let bases = bases.get(db_name);
+        let mut total: usize = 0;
+        let mut saw_override = false;
+        for (name, c) in db.collections.iter() {
+            let logical = match override_coll {
+                Some((n, projected)) if n == name.as_str() => {
+                    saw_override = true;
+                    projected
+                }
+                _ => c.estimated_bytes(),
+            };
+            let base = bases.and_then(|m| m.get(name)).copied().unwrap_or(0);
+            total = total.saturating_add(logical.saturating_sub(base));
+        }
+        // A collection that does not exist YET contributes its whole projected
+        // size: it has no fork base, and skipping it would let the FIRST batch
+        // into a new collection bypass the ceiling entirely. Writing fresh
+        // collection names in a loop would then write unbounded data.
+        if let Some((_, projected)) = override_coll {
+            if !saw_override {
+                total = total.saturating_add(projected);
+            }
+        }
+        total
+    }
+
+    /// Own bytes of every collection in `db` except `exclude`.
+    ///
+    /// Lets a caller that already holds a mutable borrow of one collection
+    /// still project the database total: add the collection's own bytes back
+    /// from the value it is about to reach.
+    pub(crate) fn own_bytes_excluding(
+        &self,
+        db_name: &str,
+        db: &DatabaseState,
+        exclude: &str,
+    ) -> usize {
+        let bases = self.fork_base_bytes.read();
+        let bases = bases.get(db_name);
+        db.collections
+            .iter()
+            .filter(|(name, _)| name.as_str() != exclude)
+            .map(|(name, c)| {
+                let base = bases.and_then(|m| m.get(name)).copied().unwrap_or(0);
+                c.estimated_bytes().saturating_sub(base)
+            })
+            .sum()
+    }
+
+    /// A database's own bytes from a state the caller already holds, clamped
+    /// per collection. The transaction commit path projects a whole database
+    /// at once and needs the same arithmetic every other write path uses.
+    pub(crate) fn own_bytes_of_state(&self, db_name: &str, db: &DatabaseState) -> usize {
+        self.own_bytes_locked(db_name, db, None)
+    }
+
+    /// Bytes this database added beyond its fork base — the quantity a
+    /// per-database memory ceiling is enforced against.
+    pub fn estimate_db_own_bytes(&self, db_name: &str) -> usize {
+        // Observational, like `estimate_db_bytes`: reading a branch's size must
+        // not extend its TTL, so avoid get_handle's activity touch.
+        let handle = self.databases.read().get(db_name).cloned();
+        match handle {
+            Some(h) => {
+                let db = h.read();
+                self.own_bytes_locked(db_name, &db, None)
+            }
+            None => 0,
+        }
+    }
+
+    /// Bytes one collection added beyond its fork base.
+    pub fn estimate_collection_own_bytes(&self, db_name: &str, coll_name: &str) -> usize {
+        let handle = self.databases.read().get(db_name).cloned();
+        match handle {
+            Some(h) => {
+                let db = h.read();
+                db.get_collection(coll_name)
+                    .map(|c| {
+                        c.estimated_bytes()
+                            .saturating_sub(self.fork_base_of(db_name, coll_name))
+                    })
+                    .unwrap_or(0)
+            }
+            None => 0,
+        }
+    }
+
+    /// Sum of every database's own bytes: what each SURVIVING database added
+    /// beyond its fork base.
+    ///
+    /// While the template is alive this counts the shared data once (the
+    /// template's own bytes) plus each branch's divergence. Once the template
+    /// is dropped its own bytes leave the sum while every branch's base still
+    /// nets out what it inherited, so the shared data is then counted ZERO
+    /// times and this under-reports. Use
+    /// [`Engine::estimate_resident_bytes`] for a figure that survives that.
+    ///
+    /// O(number of databases). This is a reporting and transaction-commit
+    /// figure; it is deliberately NOT on the per-write path, because at agent
+    /// scale taking one lock per branch per insert is itself a defect.
+    pub fn estimate_runtime_own_bytes(&self) -> usize {
+        let handles: Vec<(String, Arc<RwLock<DatabaseState>>)> = {
+            let g = self.databases.read();
+            g.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        };
+        handles
+            .iter()
+            .map(|(name, h)| {
+                let db = h.read();
+                self.own_bytes_locked(name, &db, None)
+            })
+            .sum()
+    }
+
+    /// Estimated **resident** document bytes: what the process actually holds,
+    /// with copy-on-write structural sharing counted once.
+    ///
+    /// Every branch of a template shares the template's collections by `Arc`,
+    /// and a diverged collection still shares the `im` tree nodes and the
+    /// `Arc<StoredDoc>` records it did not touch. This walks the whole runtime
+    /// and counts each distinct collection, and each distinct record, once.
+    ///
+    /// **Cost is O(total documents across all databases)** — at 10M documents
+    /// expect a few hundred milliseconds. It is a cold-path reporting figure
+    /// for `runtimeStatus` / `ls --status` and must never be called from a
+    /// write path.
+    ///
+    /// This counts document bytes only. It does not model allocator overhead,
+    /// index structures, tree nodes, or the process baseline, so it is not a
+    /// prediction of RSS — compare it against the RSS *delta* a workload causes,
+    /// not against absolute RSS.
+    pub fn estimate_resident_bytes(&self) -> usize {
+        // Every `DatabaseState` handle is held for the whole walk, so no
+        // database can be freed mid-scan. A COLLECTION removed by a concurrent
+        // `drop_collection` between iterations can still be freed, and an
+        // address already in `seen_records` could then be reused — a bounded
+        // under-count on a reporting figure, not a correctness guarantee.
+        let handles: Vec<Arc<RwLock<DatabaseState>>> = {
+            let g = self.databases.read();
+            g.values().cloned().collect()
+        };
+        let mut seen_collections: HashSet<usize> = HashSet::new();
+        let mut seen_records: HashSet<usize> = HashSet::new();
+        let mut total: usize = 0;
+        for h in &handles {
+            let db = h.read();
+            for coll in db.collections.values() {
+                // An untouched fork shares this exact collection: count once.
+                if !seen_collections.insert(Arc::as_ptr(coll) as usize) {
+                    continue;
+                }
+                // A diverged collection has its own `Arc` but still shares most
+                // records with the state it forked from.
+                for record in coll.documents.values() {
+                    if seen_records.insert(Arc::as_ptr(record) as usize) {
+                        total = total.saturating_add(record.wire_len());
+                    }
                 }
             }
         }
-        if self.mem_limit_runtime > 0 {
-            let new_rt = cur_rt.saturating_sub(before).saturating_add(after);
-            if new_rt > self.mem_limit_runtime {
+        total
+    }
+
+    /// Enforce the per-database ceiling against the bytes a mutation is about to
+    /// leave the database holding beyond its fork base.
+    fn check_db_memory(&self, db_name: &str, projected_own: usize) -> Result<(), EngineError> {
+        if self.mem_limit_db > 0 || !self.db_limits.read().is_empty() {
+            let limit = self.db_memory_limit(db_name);
+            if limit > 0 && projected_own > limit {
                 return Err(EngineError::OutOfMemory(format!(
-                    "runtime memory limit exceeded ({} -> {} > {})",
-                    cur_rt, new_rt, self.mem_limit_runtime
+                    "database {} memory limit exceeded ({} > {})",
+                    db_name, projected_own, limit
                 )));
             }
         }
         Ok(())
     }
 
-    /// Estimated dirty bytes across the whole runtime.
+    /// Enforce the runtime ceiling, which is a real-memory (process RSS) cap.
+    ///
+    /// At agent scale no sum of logical sizes describes what the process holds:
+    /// a thousand branches of one template report a thousand times the template
+    /// while costing one copy. RSS is the only honest measure, and it is O(1) —
+    /// where the old logical sum took one lock per database on every insert.
+    ///
+    /// `rss_bytes()` returns 0 off Linux, which disables this check rather than
+    /// guessing — the same documented behaviour as the `--rss-limit-mb`
+    /// backstop. See `docs/readiness.md`.
+    fn check_runtime_memory(&self, add: usize) -> Result<(), EngineError> {
+        if self.mem_limit_runtime > 0 {
+            let rss = Self::rss_bytes();
+            if rss > 0 && rss.saturating_add(add) > self.mem_limit_runtime {
+                return Err(EngineError::OutOfMemory(format!(
+                    "runtime memory limit exceeded ({} + {} > {})",
+                    rss, add, self.mem_limit_runtime
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Estimated **logical** bytes across the whole runtime: every database's
+    /// collections summed, counting each fork's inherited collections in full.
+    ///
+    /// At N branches over one template this reports roughly N × the template
+    /// while the process holds about one copy, so it is a reporting figure
+    /// only (the `runtimeBytes` field of `runtimeStatus` / `serverStatus`).
+    /// It is **not** used to enforce any ceiling: `--mem-limit-runtime` is
+    /// checked against process RSS, and per-database ceilings against
+    /// [`Engine::estimate_db_own_bytes`].
+    ///
+    /// O(number of databases) — deliberately off every write path.
     pub fn estimate_runtime_bytes(&self) -> usize {
         let handles: Vec<Arc<RwLock<DatabaseState>>> = {
             let g = self.databases.read();
@@ -708,7 +1105,14 @@ impl Engine {
     /// Returns estimated bytes of new docs would add to one collection. Used for pre-insert cap checks.
     fn estimate_docs_bytes(docs: &[Document]) -> usize {
         docs.iter()
-            .map(|d| (bson::to_vec(d).map(|v| v.len()).unwrap_or(200) + 64) as usize)
+            .map(|d| {
+                let mut counter = ByteCounter::default();
+                let len = match d.to_writer(&mut counter) {
+                    Ok(()) => counter.written,
+                    Err(_) => 200,
+                };
+                len + 64
+            })
             .sum()
     }
 
@@ -733,10 +1137,203 @@ impl Engine {
         drop(g);
         if handle.is_some() {
             // Activity extends a database's TTL: any work through the engine
-            // keeps a live branch alive.
+            // keeps a live branch alive. It also cancels a pending
+            // session-end grace: the branch is being used again.
             self.touch_ttl(name);
+            self.cancel_grace(name);
         }
         handle
+    }
+
+    /// Seal a database: its contents can no longer be changed, so one agent
+    /// cannot corrupt the base every future branch inherits. Reads and forks
+    /// stay allowed. Returns false when the database does not exist.
+    ///
+    /// This is a KryptonDB product choice, not MongoDB parity: mongod has no
+    /// sealed database and its `forkDatabase` leaves the source writable.
+    pub fn seal_database(&self, db_name: &str) -> bool {
+        if self.get_handle(db_name).is_none() {
+            return false;
+        }
+        self.sealed.write().insert(db_name.to_string());
+        true
+    }
+
+    /// Unseal a database, so its contents can be changed again.
+    pub fn unseal_database(&self, db_name: &str) -> bool {
+        self.sealed.write().remove(db_name)
+    }
+
+    pub fn is_sealed(&self, db_name: &str) -> bool {
+        self.sealed.read().contains(db_name)
+    }
+
+    pub fn sealed_databases(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.sealed.read().iter().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// The write gate for a sealed database.
+    ///
+    /// A sealed database answers a write with a MongoDB-shaped error
+    /// (`Unauthorized`, code 13) — the shape a driver already knows how to
+    /// read and back off from.
+    pub fn check_sealed(&self, db_name: &str) -> Result<(), EngineError> {
+        if self.is_sealed(db_name) {
+            return Err(EngineError::QueryPlan {
+                code: 13,
+                message: format!("not authorized to write to sealed database '{db_name}'"),
+            });
+        }
+        Ok(())
+    }
+
+    /// Note that a logical session touched a database, so the session's end
+    /// can release the branch it used.
+    ///
+    /// The fast path takes only a READ lock: drivers send an `lsid` on
+    /// nearly every command, so a write lock here would be a process-wide
+    /// write lock on the per-command path (§6.4's acceptance row forbids
+    /// exactly that). Only a NEW session, or a NEW database for a known
+    /// session, takes the write lock.
+    pub fn note_session_db(&self, sid: &str, db_name: &str) {
+        {
+            let dbs = self.session_dbs.read();
+            if dbs.get(sid).is_some_and(|set| set.contains(db_name)) {
+                return;
+            }
+        }
+        {
+            let mut dbs = self.session_dbs.write();
+            dbs.entry(sid.to_string())
+                .or_default()
+                .insert(db_name.to_string());
+        }
+        self.db_sessions
+            .write()
+            .entry(db_name.to_string())
+            .or_default()
+            .insert(sid.to_string());
+    }
+
+    /// The databases a session touched, and the session's own record of them.
+    ///
+    /// A database is returned only when NO other session still holds it: a
+    /// branch another live session is using must not be released when this
+    /// session ends.
+    pub fn take_session_dbs(&self, sid: &str) -> Vec<String> {
+        let dbs = match self.session_dbs.write().remove(sid) {
+            Some(dbs) => dbs,
+            None => return Vec::new(),
+        };
+        let mut holders = self.db_sessions.write();
+        let mut released = Vec::new();
+        for db in dbs {
+            let Some(sessions) = holders.get_mut(&db) else {
+                released.push(db);
+                continue;
+            };
+            sessions.remove(sid);
+            if sessions.is_empty() {
+                holders.remove(&db);
+                released.push(db);
+            }
+        }
+        released
+    }
+
+    /// The sessions that are holding a database.
+    ///
+    /// The scoped counterpart of `killAllSessions`: a caller that wants to
+    /// clean up ONE branch's sessions — a killed agent's, say — asks for
+    /// the sessions that hold that database instead of ending every
+    /// session on the server, which would reach into every other agent's
+    /// work.
+    pub fn sessions_for_database(&self, db_name: &str) -> Vec<String> {
+        let holders = self.db_sessions.read();
+        let Some(sessions) = holders.get(db_name) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = sessions.iter().cloned().collect();
+        ids.sort();
+        ids
+    }
+
+    /// Schedule a branch for discard after `grace`, the way a killed agent's
+    /// branch is released rather than waiting out the whole TTL. The
+    /// deadline is a GRACE, not a TTL: it is independent of the branch's
+    /// sliding TTL.
+    ///
+    /// A branch that carries its OWN grace (a project that configured one)
+    /// uses it; the caller's value is the default.
+    ///
+    /// Only a BRANCH gets one: a database that carries a TTL (a minted
+    /// branch, or an explicit `forkDatabase --ttl`). An ordinary database
+    /// is never discarded — drivers send `endSessions` on every client
+    /// close, and dropping the user's database then would be a data-loss
+    /// bug. A sealed database (a template) is never discarded either.
+    pub fn schedule_grace(&self, db_name: &str, grace: std::time::Duration) {
+        if is_system_db(db_name) || self.is_sealed(db_name) {
+            return;
+        }
+        if self.is_pinned(db_name) {
+            // A PINNED database is never dropped, TTL or grace.
+            return;
+        }
+        if !self.ttl_durations.read().contains_key(db_name) {
+            // Not a branch: no TTL, so nothing to release.
+            return;
+        }
+        let grace = self
+            .grace_overrides
+            .read()
+            .get(db_name)
+            .copied()
+            .unwrap_or(grace);
+        self.grace_deadlines
+            .write()
+            .insert(db_name.to_string(), std::time::Instant::now() + grace);
+    }
+
+    /// Give a branch its own grace: how long it survives after its last
+    /// session ends.
+    ///
+    /// A project that configures a grace sets it on the branch it forks,
+    /// so the project's policy travels with the branch instead of being
+    /// a server-wide default the project cannot see.
+    pub fn set_grace(&self, db_name: &str, grace: std::time::Duration) {
+        self.grace_overrides
+            .write()
+            .insert(db_name.to_string(), grace);
+    }
+
+    /// Cancel a pending grace deadline: the branch is in use again.
+    ///
+    /// The fast path takes only a READ lock and only writes when a deadline
+    /// is actually pending: `get_handle` runs on every command, so a
+    /// process-wide write lock here would be a global write lock on the
+    /// per-command path (§6.4's acceptance row forbids exactly that).
+    pub fn cancel_grace(&self, db_name: &str) {
+        if !self.grace_deadlines.read().contains_key(db_name) {
+            return;
+        }
+        self.grace_deadlines.write().remove(db_name);
+    }
+
+    /// The branches whose grace deadline has passed. The caller drops them.
+    pub fn grace_expired(&self) -> Vec<String> {
+        let now = std::time::Instant::now();
+        let mut deadlines = self.grace_deadlines.write();
+        let expired: Vec<String> = deadlines
+            .iter()
+            .filter(|(_, deadline)| **deadline <= now)
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in &expired {
+            deadlines.remove(name);
+        }
+        expired
     }
 
     /// Extend a database's TTL deadline to `now + ttl`, but only for databases
@@ -2538,6 +3135,38 @@ pub fn is_system_db(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pre-insert memory estimate must not change when the per-document
+    /// `Vec` allocation is removed: the value feeds `check_insert_memory`,
+    /// so the counting writer has to produce exactly the length
+    /// `bson::to_vec` produced.
+    #[test]
+    fn the_memory_estimate_matches_the_serialized_length() {
+        let shapes = vec![
+            doc! { "_id": 1_i32 },
+            doc! { "_id": "a", "x": 1_i32 },
+            doc! { "_id": "a", "s": "héllo".to_string() },
+            doc! { "_id": 2_i32, "nested": { "a": 1_i32, "b": [1_i32, 2_i32, 3_i32] } },
+            doc! { "_id": 3_i32, "arr": [1_i32, "two", 3.5_f64, null, true] },
+            doc! { "_id": 4_i32, "long": "x".repeat(1000) },
+            doc! { "_id": 5_i32, "bin": bson::Binary { subtype: bson::spec::BinarySubtype::Generic, bytes: vec![7_u8; 64] } },
+        ];
+        for d in shapes {
+            let mut counter = ByteCounter::default();
+            d.to_writer(&mut counter).unwrap();
+            assert_eq!(
+                counter.written,
+                bson::to_vec(&d).unwrap().len(),
+                "length mismatch for {d:?}"
+            );
+            let expected = bson::to_vec(&d).unwrap().len() + 64;
+            assert_eq!(
+                Engine::estimate_docs_bytes(std::slice::from_ref(&d)),
+                expected,
+                "estimate mismatch for {d:?}"
+            );
+        }
+    }
 
     /// The byte patch applies to a plain operator update on top-level
     /// fields, and to nothing else. This is what the update path decides

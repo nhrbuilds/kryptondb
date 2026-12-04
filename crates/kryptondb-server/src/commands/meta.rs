@@ -385,6 +385,7 @@ pub fn handle_list_commands() -> Document {
         "dropDatabase",
         "dropIndexes",
         "endSessions",
+        "endSessionsForDatabase",
         "explain",
         "filemd5",
         "find",
@@ -451,6 +452,8 @@ pub fn handle_list_commands() -> Document {
         "whatsmyuri",
         "pingDatabase",
         "pinDatabase",
+        "sealDatabase",
+        "unsealDatabase",
     ];
     let mut commands = Document::new();
     for name in COMMANDS {
@@ -536,33 +539,113 @@ pub fn handle_connection_status(body: &Document) -> Document {
 /// guard, so an answer that omits the field breaks the connect (probed on
 /// mongod 8.3.9: `{"featureCompatibilityVersion":{"version":"8.3"},"ok":1}`).
 pub fn handle_get_parameter(body: &Document, engine: &Engine) -> Document {
+    // mongod refuses the command outside the admin database (probed 8.3.9).
+    if !is_admin_db(body) {
+        return admin_only_error("getParameter");
+    }
+    // The `getParameter: {name: 1}` document form is NOT a way to ask for
+    // several parameters: mongod rejects it as an unknown field, naming the
+    // first key (probed 8.3.9: 40415 IDLUnknownField).
+    if let Some(Bson::Document(spec)) = body.get("getParameter") {
+        let first = spec.keys().next().map(|k| k.as_str()).unwrap_or("");
+        return doc! {
+            "ok": 0.0,
+            "errmsg": format!("BSON field 'getParameter.{first}' is an unknown field."),
+            "code": 40415_i32,
+            "codeName": "IDLUnknownField",
+        };
+    }
+    // `getParameter: "*"` asks for everything (probed 8.3.9).
+    let wants_all = matches!(body.get("getParameter"), Some(Bson::String(s)) if s == "*");
     let mut reply = Document::new();
-    if body.contains_key("featureCompatibilityVersion") {
-        reply.insert("featureCompatibilityVersion", doc! { "version": "8.3" });
+    let mut asked = 0usize;
+    let mut any_unknown = false;
+    for name in body.keys() {
+        // The command's own field and every driver metadata key (`comment`,
+        // `maxTimeMS`, `readConcern`, `writeConcern`, `apiVersion`, any
+        // `$`-prefixed key, …) are not parameter names. The router owns that
+        // list; using it here is what keeps a driver that attaches `comment`
+        // from being told its parameter does not exist. mongod reads the NAME
+        // and ignores the value's shape.
+        if name == "getParameter" || crate::router::is_metadata_key(name) {
+            continue;
+        }
+        asked += 1;
+        match parameter_value(engine, name) {
+            Some(v) => {
+                reply.insert(name.clone(), v);
+            }
+            // mongod refuses the whole command when any name is unknown.
+            None => any_unknown = true,
+        }
     }
-    if body.contains_key("trafficRecordingDirectory") {
-        reply.insert(
-            "trafficRecordingDirectory",
-            engine.traffic_recording_directory(),
-        );
-    }
-    if body.contains_key("logComponentVerbosity") {
-        // mongosh reads this to tell whether a component is set (probed on
-        // mongod 8.3.9: the root verbosity plus one entry per component, each
-        // at -1 when it is not set). kryptondb names the subsystems it logs from.
-        reply.insert(
-            "logComponentVerbosity",
-            doc! {
-                "verbosity": 0_i32,
-                "command": { "verbosity": -1_i32 },
-                "query": { "verbosity": -1_i32 },
-                "network": { "verbosity": -1_i32 },
-                "storage": { "verbosity": -1_i32 },
-            },
-        );
+    if wants_all {
+        for name in KNOWN_PARAMETERS {
+            if let Some(v) = parameter_value(engine, name) {
+                reply.insert(name.to_string(), v);
+            }
+        }
+    } else if any_unknown || asked == 0 {
+        // An unknown name and `{getParameter: 1}` with no names at all are the
+        // same refusal (probed 8.3.9: 72 InvalidOptions).
+        return doc! {
+            "ok": 0.0,
+            "errmsg": "no option found to get",
+            "code": 72_i32,
+            "codeName": "InvalidOptions",
+        };
     }
     reply.insert("ok", 1.0);
     reply
+}
+
+/// Every parameter `getParameter` can answer. `parameter_value` is the single
+/// source of truth; this list only drives `getParameter: "*"`.
+pub(crate) const KNOWN_PARAMETERS: [&str; 4] = [
+    "featureCompatibilityVersion",
+    "trafficRecordingDirectory",
+    "logComponentVerbosity",
+    "logLevel",
+];
+
+/// The value of one parameter, or `None` when kryptondb does not have it.
+fn parameter_value(engine: &Engine, name: &str) -> Option<Bson> {
+    Some(match name {
+        "featureCompatibilityVersion" => doc! { "version": "8.3" }.into(),
+        "trafficRecordingDirectory" => engine.traffic_recording_directory().into(),
+        // mongosh reads this to tell whether a component is set (probed on
+        // mongod 8.3.9: the root verbosity plus one entry per component, each
+        // at -1 when it is not set). kryptondb names the subsystems it logs from.
+        "logComponentVerbosity" => doc! {
+            "verbosity": 0_i32,
+            "command": { "verbosity": -1_i32 },
+            "query": { "verbosity": -1_i32 },
+            "network": { "verbosity": -1_i32 },
+            "storage": { "verbosity": -1_i32 },
+        }
+        .into(),
+        "logLevel" => 0_i32.into(),
+        _ => return None,
+    })
+}
+
+/// mongod's refusal for `getParameter` / `setParameter` outside the admin
+/// database (probed 8.3.9: 13 Unauthorized).
+fn admin_only_error(command: &str) -> Document {
+    doc! {
+        "ok": 0.0,
+        "errmsg": format!("{command} may only be run against the admin database."),
+        "code": 13_i32,
+        "codeName": "Unauthorized",
+    }
+}
+
+fn is_admin_db(body: &Document) -> bool {
+    // A missing or non-string `$db` is NOT admin. This is a privilege check, so
+    // the safe direction is to refuse: the router always supplies `$db` for
+    // OP_MSG and `connection.rs` injects one for OP_QUERY, so a command
+    // without it is hand-built and should not be granted the admin database.
+    matches!(body.get("$db"), Some(Bson::String(db)) if db == "admin")
 }
 
 pub fn handle_host_info() -> Document {
@@ -713,9 +796,73 @@ pub fn handle_top() -> Document {
     doc! { "totals": { "note": "all times in microseconds" }, "ok": 1.0 }
 }
 
+/// The parameters `setParameter` accepts.
+pub(crate) const KNOWN_SETTABLE_PARAMETERS: [&str; 2] = ["logLevel", "trafficRecordingDirectory"];
+
 pub fn handle_set_parameter(engine: &Engine, body: &Document) -> Document {
-    if let Some(v) = body.get("trafficRecordingDirectory") {
-        let Bson::String(dir) = v else {
+    if !is_admin_db(body) {
+        return admin_only_error("setParameter");
+    }
+    // mongod's refusal when nothing recognisable was named, including the
+    // `{setParameter: {...}}` document form (probed 8.3.9: 72 InvalidOptions).
+    let nothing_to_set = || {
+        doc! {
+            "ok": 0.0,
+            "errmsg": "no option found to set, use help:true to see options ",
+            "code": 72_i32,
+            "codeName": "InvalidOptions",
+        }
+    };
+    if matches!(body.get("setParameter"), Some(Bson::Document(_))) {
+        return nothing_to_set();
+    }
+    // `help: true` is what the unrecognised-parameter message points at, so it
+    // must answer rather than be treated as a parameter name.
+    if body.get_bool("help").unwrap_or(false) {
+        return doc! {
+            "help": {
+                "setParameter": Bson::Array(
+                    KNOWN_SETTABLE_PARAMETERS
+                        .iter()
+                        .map(|p| Bson::String(p.to_string()))
+                        .collect()
+                ),
+            },
+            "ok": 1.0,
+        };
+    }
+    // Every named field that is not the command itself or driver metadata.
+    // The router owns the metadata list; using it here is what keeps a driver
+    // that attaches `comment`/`maxTimeMS`/`readConcern` from being told its
+    // parameter does not exist.
+    let names: Vec<&String> = body
+        .keys()
+        .filter(|k| {
+            k.as_str() != "setParameter"
+                && k.as_str() != "help"
+                && !crate::router::is_metadata_key(k)
+        })
+        .collect();
+    if names.is_empty() {
+        return nothing_to_set();
+    }
+    // Validate EVERY name before applying any. Returning from inside the loop
+    // made the outcome depend on BSON field order: a driver that serialised
+    // `comment` before the real parameter had its set silently refused.
+    for name in &names {
+        if !KNOWN_SETTABLE_PARAMETERS.contains(&name.as_str()) {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": format!(
+                    "attempted to set unrecognized parameter [{name}], use help:true to see options "
+                ),
+                "code": 72_i32,
+                "codeName": "InvalidOptions",
+            };
+        }
+    }
+    if let Some(dir) = body.get("trafficRecordingDirectory") {
+        let Bson::String(dir) = dir else {
             return doc! {
                 "ok": 0.0,
                 "errmsg": "Failed validating trafficRecordingDirectory: Unable to coerce value to correct type",
@@ -734,6 +881,9 @@ pub fn handle_set_parameter(engine: &Engine, body: &Document) -> Document {
         let was = engine.set_traffic_recording_directory(dir);
         return doc! { "was": was, "ok": 1.0 };
     }
+    // `logLevel` is a real mongod parameter; kryptondb has no equivalent knob,
+    // so it accepts the call and reports the level it is already at.
+    // `admin_8x.rs` pins this answer.
     doc! { "was": 0_i32, "ok": 1.0 }
 }
 

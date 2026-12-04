@@ -89,6 +89,17 @@ fn main() {
         e.estimate_runtime_bytes(),
         rss_mb()
     );
+    // The logical sum above counts every branch's inherited collections in
+    // full, so it over-reports by roughly the branch count. The resident
+    // estimate deduplicates by `Arc` identity and counts each shared record
+    // once. O(total documents), so it is printed here and never used on a
+    // write path.
+    println!(
+        "  resident bytes={} (logical sum over-reports {}x) rss={}MB",
+        e.estimate_resident_bytes(),
+        e.estimate_runtime_bytes() / e.estimate_resident_bytes().max(1),
+        rss_mb()
+    );
 
     // Phase 2: per-branch divergence (10 docs each)
     let t0 = Instant::now();
@@ -105,6 +116,12 @@ fn main() {
         "divergence: 10 docs/branch in {}ms, est bytes={} rss={}MB",
         t0.elapsed().as_millis(),
         e.estimate_runtime_bytes(),
+        rss_mb()
+    );
+    println!(
+        "  resident bytes={} own bytes={} rss={}MB",
+        e.estimate_resident_bytes(),
+        e.estimate_runtime_own_bytes(),
         rss_mb()
     );
 

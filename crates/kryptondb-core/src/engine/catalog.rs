@@ -145,6 +145,9 @@ impl Engine {
     ) -> Result<bool, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // A SEALED database (a template) refuses changes to its contents:
+        // an index built on it changes what every future branch inherits.
+        self.check_sealed(db_name)?;
         // mongod renders the spec (or the key) in error messages the way
         // E11000 prints a document.
         let spec_echo = |d: &Document| crate::collection::render_mongod_spec(d);
@@ -483,6 +486,10 @@ impl Engine {
     ) -> Result<(), EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // A SEALED database (a template) refuses changes to its contents:
+        // a collection created on it would be inherited by every future
+        // branch.
+        self.check_sealed(db_name)?;
         // mongod: create over an existing VIEW name is 48.
         if self.is_view(db_name, coll_name) {
             return Err(EngineError::QueryPlan {
@@ -611,6 +618,8 @@ impl Engine {
     ) -> Result<Option<(i64, i64)>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // A SEALED database (a template) refuses changes to its contents.
+        self.check_sealed(db_name)?;
         let handle = self.get_handle(db_name).ok_or_else(|| {
             EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
         })?;
@@ -705,6 +714,10 @@ impl Engine {
         validate_coll_name(from_coll)?;
         validate_db_name(to_db)?;
         validate_coll_name(to_coll)?;
+        // A SEALED database (a template) refuses changes to its contents:
+        // a rename moves data out of (or into) it.
+        self.check_sealed(from_db)?;
+        self.check_sealed(to_db)?;
         // mongod treats a time-series collection as a view over its buckets:
         // renaming one fails with the view rename error, and renaming ONTO
         // one hits the view-catalog NamespaceExists (probed 14/14c on 8.3.9).
@@ -762,6 +775,11 @@ impl Engine {
         drop(tdb);
         let h = self.get_or_create_handle(from_db);
         h.write().remove_collection(from_coll);
+        // Carry the fork base across the rename: inside one database the bytes
+        // keep their owner, so the branch keeps its inherited credit; across
+        // databases both entries are dropped and the destination is charged in
+        // full.
+        self.rename_fork_base(from_db, from_coll, to_db, to_coll);
         // The rename event names the source and the destination, like
         // mongod's change-stream event.
         let from_ns = std::sync::Arc::<str>::from(format!("{}.{}", from_db, from_coll));
@@ -981,6 +999,8 @@ impl Engine {
         coll_name: &str,
         spec: crate::collection::TimeSeriesSpec,
     ) -> Result<(), EngineError> {
+        // A SEALED database (a template) refuses changes to its contents.
+        self.check_sealed(db_name)?;
         let handle = self
             .get_handle(db_name)
             .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
@@ -1145,6 +1165,8 @@ impl Engine {
     ) -> Result<usize, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // A SEALED database (a template) refuses changes to its contents.
+        self.check_sealed(db_name)?;
         let handle = self
             .get_handle(db_name)
             .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;

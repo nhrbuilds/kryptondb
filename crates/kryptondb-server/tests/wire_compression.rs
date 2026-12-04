@@ -144,9 +144,16 @@ async fn live_connection_negotiates_and_compresses_replies() {
     assert_eq!(op_code, 2012, "the hello reply is compressed");
     let reply = decode_op_compressed(&frame).expect("decode hello reply");
     assert_eq!(reply.body.get_f64("ok").map(|v| v as i32), Ok(1));
+    // mongod echoes the client's list FILTERED to the names the server
+    // supports, in client order — not the single negotiated compressor.
+    // Probed 8.3.9: `["zstd","zlib"]` comes back as both names. See
+    // `scripts/perf-campaign/results/2026-12-04/hello-compression-probe.md`.
     assert_eq!(
         reply.body.get_array("compression").unwrap(),
-        &[Bson::String("zstd".to_string())]
+        &[
+            Bson::String("zstd".to_string()),
+            Bson::String("zlib".to_string())
+        ]
     );
 
     // A later request (also compressed) gets a compressed reply.
@@ -179,11 +186,56 @@ async fn plain_connection_stays_uncompressed() {
     let mut codec = MsgCodec;
     let reply = codec.decode(&mut buf).expect("decode").expect("msg");
     assert_eq!(reply.body.get_f64("ok").map(|v| v as i32), Ok(1));
-    // The compression field names an empty list (nothing negotiated).
-    let compression = reply
-        .body
-        .get_array("compression")
-        .expect("compression field");
-    assert!(compression.is_empty(), "{compression:?}");
+    // mongod OMITS `compression` entirely when nothing in the client's list is
+    // supported — it does not answer an empty array. Probed 8.3.9; see
+    // `scripts/perf-campaign/results/2026-12-04/hello-compression-probe.md`.
+    assert!(
+        !reply.body.contains_key("compression"),
+        "the key must be absent, got {:?}",
+        reply.body.get("compression")
+    );
     let _ = Document::new();
+}
+
+/// The reply's `compression` is the client's list filtered to the supported
+/// names, order- and duplicate-preserving, and `noop` never survives.
+#[tokio::test]
+async fn the_hello_reply_filters_the_clients_list_to_supported_names() {
+    use kryptondb_protocol::compression::hello_compression_field;
+
+    let names = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.to_string()).collect() };
+    let field = |v: &[&str]| hello_compression_field(&names(v));
+
+    // Every row probed against mongod 8.3.9.
+    for (client, expected) in [
+        (vec!["zlib"], Some(vec!["zlib"])),
+        (vec!["zstd", "zlib"], Some(vec!["zstd", "zlib"])),
+        (vec!["zlib", "snappy"], Some(vec!["zlib", "snappy"])),
+        (vec!["zlib", "zlib"], Some(vec!["zlib", "zlib"])),
+        (vec!["zlib", "bogus"], Some(vec!["zlib"])),
+        (vec!["bogus", "zlib"], Some(vec!["zlib"])),
+        (
+            vec!["zstd", "bogus", "snappy"],
+            Some(vec!["zstd", "snappy"]),
+        ),
+        (vec!["zlib", "noop"], Some(vec!["zlib"])),
+        (vec!["noop", "snappy", "zlib"], Some(vec!["snappy", "zlib"])),
+        (vec!["bogus"], None),
+        (vec!["noop"], None),
+        (vec!["ZSTD", "ZLIB"], None),
+        (vec![], None),
+    ] {
+        let got = field(&client);
+        match expected {
+            None => assert!(got.is_none(), "{client:?} must omit the key, got {got:?}"),
+            Some(want) => {
+                let arr = got.expect("key present").as_array().unwrap().clone();
+                let got_names: Vec<String> = arr
+                    .iter()
+                    .map(|b| b.as_str().unwrap().to_string())
+                    .collect();
+                assert_eq!(got_names, want, "client list {client:?}");
+            }
+        }
+    }
 }

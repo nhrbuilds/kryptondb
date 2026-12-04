@@ -2154,13 +2154,297 @@ fn ixscan_stage(
     ix
 }
 
+/// The stage that reads the documents a filter selects: an IXSCAN under a
+/// FETCH when an index serves the filter, a COLLSCAN otherwise.
+///
+/// Every explain shares this stage; the command-specific stage (`COUNT`,
+/// `UPDATE`, `BATCHED_DELETE`) wraps it, and `distinct` reports it directly.
+/// The stage a `count` runs: `COUNT_SCAN` when an index serves the whole
+/// filter and nothing is left for the matcher, because the engine then counts
+/// index entries without fetching a document (`count_via_index` in
+/// `collection/queries.rs`). Otherwise the read stage, which is what the
+/// engine actually does.
+///
+/// Claiming `FETCH` for an index-only count would tell an ORM the count is
+/// expensive when it is not.
+fn count_input_stage(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    ns: &str,
+    filter: Option<&Document>,
+    snapshot: Option<&kryptondb_core::DatabaseState>,
+) -> Result<Document, EngineError> {
+    // Plan ONCE: the fallback used to re-plan the identical query.
+    let plan = engine.explain_find_in(db, coll, filter, snapshot)?;
+    if let (Some(name), Some(key)) = (&plan.index_name, &plan.index_key) {
+        if plan.residual_filter.is_none() {
+            // mongod's COUNT_SCAN names the same index fields as IXSCAN and
+            // reports the bounds as an explicit start/end key pair rather than
+            // a rendered range (probed 8.3.9).
+            let mut ix = ixscan_stage(
+                ns,
+                name,
+                key.clone(),
+                plan.index_shape.as_ref(),
+                "forward",
+                plan.index_bounds.clone(),
+            );
+            ix.insert("stage", "COUNT_SCAN");
+            ix.remove("direction");
+            return Ok(ix);
+        }
+    }
+    Ok(read_stage_from_plan(&plan, ns))
+}
+
+fn base_read_stage(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    ns: &str,
+    filter: Option<&Document>,
+    snapshot: Option<&kryptondb_core::DatabaseState>,
+) -> Result<Document, EngineError> {
+    let plan = engine.explain_find_in(db, coll, filter, snapshot)?;
+    Ok(read_stage_from_plan(&plan, ns))
+}
+
+/// The read stage a plan describes: an IXSCAN under a FETCH when an index
+/// serves the filter, a COLLSCAN otherwise.
+fn read_stage_from_plan(plan: &kryptondb_core::collection::FindPlan, ns: &str) -> Document {
+    match (&plan.index_name, &plan.index_key) {
+        (Some(name), Some(key)) => {
+            let ixscan = ixscan_stage(
+                ns,
+                name,
+                key.clone(),
+                plan.index_shape.as_ref(),
+                "forward",
+                plan.index_bounds.clone(),
+            );
+            let mut stage = doc! { "stage": "FETCH" };
+            if let Some(f) = &plan.residual_filter {
+                stage.insert("filter", f.clone());
+            }
+            stage.insert("nss", ns.to_string());
+            stage.insert("inputStage", ixscan);
+            stage
+        }
+        _ => {
+            let mut s = doc! { "stage": "COLLSCAN", "nss": ns.to_string(), "direction": "forward" };
+            if let Some(f) = &plan.residual_filter {
+                s.insert("filter", f.clone());
+            }
+            s
+        }
+    }
+}
+
+/// `explain` for everything except `find`: `count`, `distinct`, `aggregate`,
+/// `update` and `delete` (probed 8.3.9 — all five are explainable, and each
+/// wraps the same read stage in a stage of its own).
+///
+/// Returns `None` when the inner command is not one of these, so the caller
+/// can fall through to the `find` path or answer mongod's refusal.
+fn explain_non_find(
+    engine: &Engine,
+    body: &Document,
+    inner: &Document,
+    db: &str,
+    verbosity: &str,
+) -> Option<Document> {
+    // The command name the way the router finds it: skipping metadata keys
+    // wherever they appear, so `{explain: {$db: "t", count: "c"}}` is a count.
+    let name = crate::router::extract_command_key(inner);
+    if name.is_empty() {
+        return None;
+    }
+    let name: &str = &name;
+    // The collection is the value of the command's own field, except for
+    // `aggregate: 1` (a database-level aggregation), which has none.
+    let coll = match inner.get(name) {
+        Some(Bson::String(s)) => s.clone(),
+        _ => String::new(),
+    };
+    let ns = format!("{db}.{coll}");
+    let snapshot = snapshot_for(engine, body, db);
+    let as_doc = |v: Option<&Bson>| -> Option<Document> {
+        match v {
+            Some(Bson::Document(d)) => Some(d.clone()),
+            _ => None,
+        }
+    };
+    // The filter each command selects by, and the stage that wraps the read.
+    let (filter, wrapper, optimized_pipeline): (Option<Document>, Option<&str>, bool) = match name {
+        "count" => (as_doc(inner.get("query")), Some("COUNT"), false),
+        "distinct" => (as_doc(inner.get("query")), None, false),
+        "aggregate" => {
+            // The head `$match` is what the planner sees; a pipeline
+            // without one reads everything.
+            let head = match inner.get("pipeline") {
+                Some(Bson::Array(stages)) => stages
+                    .first()
+                    .and_then(|s| s.as_document())
+                    .and_then(|s| s.get_document("$match").ok())
+                    .cloned(),
+                _ => None,
+            };
+            (head, None, true)
+        }
+        "update" | "delete" => {
+            let key = if name == "update" {
+                "updates"
+            } else {
+                "deletes"
+            };
+            let stmts: Option<&Vec<Bson>> = match inner.get(key) {
+                Some(Bson::Array(a)) => Some(a),
+                _ => None,
+            };
+            // mongod refuses a multi-statement write batch (probed 8.3.9).
+            if let Some(s) = stmts {
+                if s.len() != 1 {
+                    return Some(doc! {
+                        "ok": 0.0,
+                        "errmsg": "explained write batches must be of size 1",
+                        "code": 16_i32,
+                        "codeName": "InvalidLength",
+                    });
+                }
+            }
+            let q = stmts
+                .and_then(|s| s.first())
+                .and_then(|s| s.as_document())
+                .and_then(|s| s.get_document("q").ok())
+                .cloned();
+            let stage = if name == "update" {
+                "UPDATE"
+            } else {
+                "BATCHED_DELETE"
+            };
+            (q, Some(stage), false)
+        }
+        _ => return None,
+    };
+    if coll.is_empty() {
+        return Some(doc! {
+            "ok": 0.0,
+            "errmsg": format!("Cannot explain cmd: {name}"),
+            "code": 20_i32,
+            "codeName": "IllegalOperation",
+        });
+    }
+    let base = if name == "count" {
+        count_input_stage(engine, db, &coll, &ns, filter.as_ref(), snapshot.as_deref())
+    } else {
+        base_read_stage(engine, db, &coll, &ns, filter.as_ref(), snapshot.as_deref())
+    };
+    // Propagate the planner's own error: a malformed filter must answer the
+    // filter error, not a fabricated "CollectionNotFound".
+    let base = match base {
+        Ok(b) => b,
+        Err(e) => return Some(map_engine_error(e)),
+    };
+    let mut winning = doc! { "isCached": false };
+    match wrapper {
+        Some(stage) => {
+            winning.insert("stage", stage);
+            winning.insert("inputStage", base);
+        }
+        None => {
+            // `distinct` and `aggregate` report the read stage directly.
+            for (k, v) in base {
+                winning.insert(k, v);
+            }
+        }
+    }
+    let mut qp = query_planner_doc(&ns, parsed_query(filter.as_ref()), winning);
+    if optimized_pipeline {
+        qp.insert("optimizedPipeline", true);
+    }
+    let mut out = explain_document(inner, db, qp, None);
+    // mongod omits `queryShapeHash` from a WRITE explain but keeps it for
+    // `count` (probed 8.3.9).
+    if matches!(name, "update" | "delete") {
+        out.remove("queryShapeHash");
+    }
+    if verbosity == "executionStats" {
+        // A real measurement, not a guess: how many documents the filter
+        // selects on this namespace right now.
+        let matches = engine
+            .count_matching_in(db, &coll, filter.as_ref(), None, None, snapshot.as_deref())
+            .ok()
+            .flatten()
+            .unwrap_or(0);
+        out.insert(
+            "executionStats",
+            doc! {
+                "nReturned": matches as i64,
+                "totalKeysExamined": matches as i64,
+                "totalDocsExamined": matches as i64,
+                "executionSuccess": true,
+            },
+        );
+    }
+    Some(out)
+}
+
 pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
     // explain: { explain: { find: coll, filter, sort, ... }, verbosity }.
     // The reported plan comes from the engine's planner, so it always
     // describes what a real find on this namespace would do.
     let Some(Bson::Document(inner)) = body.get("explain") else {
-        return doc! { "ok": 0.0, "errmsg": "explain requires a command document", "code": 2_i32 };
+        // mongod's refusal for a non-document `explain` (probed 8.3.9).
+        let got = match body.get("explain") {
+            Some(v) => crate::commands::aggregation::bson_type_name(v),
+            None => "missing",
+        };
+        return doc! {
+            "ok": 0.0,
+            "errmsg": format!("BSON field 'explain.explain' is the wrong type '{got}', expected type 'object'"),
+            "code": 14_i32,
+            "codeName": "TypeMismatch",
+        };
     };
+    // $db rides on the outer body for drivers; fall back to the inner document
+    // for hand-rolled OP_QUERY-style explains.
+    let db = match body.get("$db") {
+        Some(Bson::String(s)) => s.clone(),
+        _ => get_db_from_body(inner),
+    };
+    let verbosity = match body.get("verbosity") {
+        Some(Bson::String(s)) if s == "executionStats" || s == "allPlansExecution" => {
+            "executionStats"
+        }
+        _ => "queryPlanner",
+    };
+    // Everything except `find` shares one path.
+    if !inner.contains_key("find") {
+        if let Some(reply) = explain_non_find(engine, body, inner, &db, verbosity) {
+            return reply;
+        }
+        // Not a command this engine can explain.
+        let name = inner
+            .iter()
+            .next()
+            .map(|(k, _)| k.clone())
+            .unwrap_or_default();
+        return match name.as_str() {
+            "insert" => doc! {
+                "ok": 0.0,
+                "errmsg": "Cannot explain cmd: insert",
+                "code": 20_i32,
+                "codeName": "IllegalOperation",
+            },
+            other => doc! {
+                "ok": 0.0,
+                "errmsg": format!("Explain failed due to unknown command: {other}"),
+                "code": 59_i32,
+                "codeName": "CommandNotFound",
+            },
+        };
+    }
     let coll = match inner.get("find") {
         Some(Bson::String(s)) => s.clone(),
         _ => {
@@ -2172,12 +2456,6 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
             }
         }
     };
-    // $db rides on the outer body for drivers; fall back to the inner document
-    // for hand-rolled OP_QUERY-style explains.
-    let db = match body.get("$db") {
-        Some(Bson::String(s)) => s.clone(),
-        _ => get_db_from_body(inner),
-    };
     let filter = inner.get("filter").and_then(|v| match v {
         Bson::Document(d) => Some(d.clone()),
         _ => None,
@@ -2186,12 +2464,6 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
         Bson::Document(d) => Some(d.clone()),
         _ => None,
     });
-    let verbosity = match body.get("verbosity") {
-        Some(Bson::String(s)) if s == "executionStats" || s == "allPlansExecution" => {
-            "executionStats"
-        }
-        _ => "queryPlanner",
-    };
     let snapshot = snapshot_for(engine, body, &db);
     // TIME-SERIES: mongod explains the BUCKETS namespace, an IXSCAN on the
     // buckets auto-index for a metaField equality, a COLLSCAN otherwise,

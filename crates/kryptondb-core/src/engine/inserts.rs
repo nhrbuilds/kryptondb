@@ -3,6 +3,172 @@
 use super::*;
 
 impl Engine {
+    /// Enforce every configured memory ceiling for a batch of `add` estimated
+    /// bytes about to be written to `coll_name` in `db_name`.
+    ///
+    /// Called by `insert_documents_checked` and `insert_documents_reporting`
+    /// — the latter carries every wire `insert` and previously enforced none
+    /// of these, so an operator's `--mem-limit-db`, `--mem-limit-runtime` and
+    /// `--rss-limit-mb` silently did nothing for ordinary inserts.
+    ///
+    /// NOT covered here: the time-series path, which returns to
+    /// `insert_timeseries` before this runs and is checked by
+    /// [`Self::check_timeseries_memory`] against the buckets collection.
+    ///
+    /// Gated on the limits actually being configured for THIS database: with
+    /// none set (the default, and the configuration every benchmark runs) it
+    /// costs one `db_limits` read and nothing else.
+    fn check_insert_memory(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        add: usize,
+    ) -> Result<(), EngineError> {
+        // Hard RSS backstop: real RSS ceiling, checked with a ~75% watermark
+        // so estimator slack cannot false-trip.
+        if self.rss_limit > 0 {
+            let rss = Self::rss_bytes();
+            let watermark = self.rss_limit * 3 / 4;
+            if rss > 0 && rss.saturating_add(add) > watermark {
+                return Err(EngineError::OutOfMemory(format!(
+                    "RSS limit exceeded ({} + {} > {} @75% watermark of {})",
+                    rss, add, watermark, self.rss_limit
+                )));
+            }
+        }
+        // Gate on THIS database's ceiling. `!db_limits.is_empty()` is global:
+        // one minted branch with its own allowance would turn the whole block
+        // on for every insert on every database, and a global read lock is
+        // taken on every insert even when nothing is configured.
+        if self.mem_limit_db == 0
+            && self.mem_limit_runtime == 0
+            && self.db_memory_limit(db_name) == 0
+        {
+            return Ok(());
+        }
+        // One handle lookup for the whole block. Each `get_handle` extends the
+        // branch's TTL, and extending a sliding TTL takes the process-wide
+        // `ttl` write lock — so the three lookups this used to do charged three
+        // global write-lock acquisitions to every insert.
+        let existing = self.get_handle(db_name);
+        let cur_coll_logical = existing
+            .as_ref()
+            .map(|h| {
+                let db = h.read();
+                db.get_collection(coll_name)
+                    .map(|c| c.estimated_bytes())
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        let coll_base = self.fork_base_of(db_name, coll_name);
+
+        // Per-collection hard cap: the bytes THIS database added to the
+        // collection, not its inherited size, so a branch of a large template
+        // can still write to the collection it inherited.
+        let cur_coll_own = cur_coll_logical.saturating_sub(coll_base);
+        if cur_coll_own + add > 100_000_000 {
+            // 100MB hard ceiling per collection unless capped collection enforces lower FIFO cap.
+            let capped_lower = existing
+                .as_ref()
+                .and_then(|h| {
+                    h.read()
+                        .get_collection(coll_name)
+                        .map(|c| c.options.capped.clone())
+                })
+                .flatten()
+                .map(|c| c.max_bytes)
+                .unwrap_or(0);
+            if capped_lower == 0 {
+                return Err(EngineError::OutOfMemory(format!(
+                    "per-collection hard cap exceeded ({} + {} > 100MB); use capped collection or smaller docs",
+                    cur_coll_own, add
+                )));
+            }
+        }
+
+        // Per-database ceiling, charged against what this database added beyond
+        // its fork base. `own_bytes_locked` subtracts each collection's base
+        // itself, so it is given the LOGICAL projected total here — passing an
+        // already-netted figure would subtract the base twice and let the
+        // ceiling never fire.
+        let projected_own = existing
+            .as_ref()
+            .map(|h| {
+                let db = h.read();
+                self.own_bytes_locked(
+                    db_name,
+                    &db,
+                    Some((coll_name, cur_coll_logical.saturating_add(add))),
+                )
+            })
+            .unwrap_or(add.saturating_sub(coll_base));
+        self.check_db_memory(db_name, projected_own)?;
+
+        // Runtime ceiling: real memory, not a sum of logical sizes.
+        self.check_runtime_memory(add)
+    }
+
+    /// Enforce the memory ceilings for a time-series insert, against the
+    /// BUCKETS collection the bytes actually land in.
+    ///
+    /// [`Self::check_insert_memory`] cannot serve here, for two reasons. It
+    /// reads `db.get_collection(coll_name)`, which for a time-series
+    /// collection is the empty user-facing collection — every byte lives in
+    /// `system.buckets.<coll>`. And it calls `get_handle`, which would deadlock
+    /// against the write lock `insert_timeseries` already holds.
+    ///
+    /// `projected` is the buckets collection's logical size after the batch and
+    /// `before` its size before, so the delta is exact rather than estimated.
+    /// The caller checks BEFORE publishing, so a refusal leaves the state
+    /// untouched — no rollback needed.
+    ///
+    /// Gated on the limits actually being configured for THIS database, so the
+    /// default configuration (the one every benchmark runs) pays nothing.
+    pub(crate) fn check_timeseries_memory(
+        &self,
+        db_name: &str,
+        buckets_name: &str,
+        db: &DatabaseState,
+        before: usize,
+        projected: usize,
+    ) -> Result<(), EngineError> {
+        let add = projected.saturating_sub(before);
+        // Hard RSS backstop, the same ~75% watermark as the ordinary insert
+        // path so estimator slack cannot false-trip.
+        if self.rss_limit > 0 {
+            let rss = Self::rss_bytes();
+            let watermark = self.rss_limit * 3 / 4;
+            if rss > 0 && rss.saturating_add(add) > watermark {
+                return Err(EngineError::OutOfMemory(format!(
+                    "RSS limit exceeded ({} + {} > {} @75% watermark of {})",
+                    rss, add, watermark, self.rss_limit
+                )));
+            }
+        }
+        if self.mem_limit_db == 0
+            && self.mem_limit_runtime == 0
+            && self.db_memory_limit(db_name) == 0
+        {
+            return Ok(());
+        }
+        // Per-collection hard cap, on the bytes THIS database added to the
+        // buckets collection beyond its fork base — a branch of a large
+        // template can still write to the buckets it inherited.
+        let base = self.fork_base_of(db_name, buckets_name);
+        let own = projected.saturating_sub(base);
+        if own > 100_000_000 {
+            return Err(EngineError::OutOfMemory(format!(
+                "per-collection hard cap exceeded ({own} > 100MB); use capped collection or smaller docs"
+            )));
+        }
+        // Per-database ceiling. `own_bytes_locked` subtracts each collection's
+        // base itself, so it is given the LOGICAL projected total here.
+        let projected_own = self.own_bytes_locked(db_name, db, Some((buckets_name, projected)));
+        self.check_db_memory(db_name, projected_own)?;
+        // Runtime ceiling: real memory, not a sum of logical sizes.
+        self.check_runtime_memory(add)
+    }
+
     pub fn insert_documents(
         &self,
         db_name: &str,
@@ -29,6 +195,10 @@ impl Engine {
     ) -> Result<InsertOutcome, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // A SEALED database (a template) refuses writes. The wire insert
+        // path is the one that matters: it is how an agent would corrupt
+        // the base every future branch inherits.
+        self.check_sealed(db_name)?;
         // mongod: an insert onto a VIEW fails every document as a writeError
         // (ordered stops after the first); the catalog itself is a command
         // error.
@@ -77,6 +247,11 @@ impl Engine {
         if docs.len() > 100_000 {
             return Err(EngineError::BatchTooLarge { got: docs.len() });
         }
+        // Memory ceilings. This path carries every wire `insert` and used to
+        // enforce none of them, so `--mem-limit-db` / `--mem-limit-runtime` /
+        // `--rss-limit-mb` were silently inert for ordinary inserts.
+        let add: usize = docs.iter().map(|d| d.wire_len() + 64).sum();
+        self.check_insert_memory(db_name, coll_name, add)?;
         let handle = self.get_or_create_handle(db_name);
         let mut db = handle.write();
         // mongod's all-rejected batch leaves no collection behind: the
@@ -92,16 +267,32 @@ impl Engine {
             let created_now = existing.is_none();
             let empty_state = CollectionState::new();
             let view: &CollectionState = existing.as_deref().unwrap_or(&empty_state);
-            let unique_specs: Vec<crate::collection::IndexSpec> = view
+            // The index specifications are the SAME for every document of
+            // the batch: the unique specs, the text indexes' language
+            // override fields and the hashed specs are read off the
+            // specifications ONCE, not once per document.
+            let unique_specs: Vec<&crate::collection::IndexSpec> =
+                view.index_specs.values().filter(|s| s.unique).collect();
+            let text_language_fields: Vec<&str> = view
                 .index_specs
                 .values()
-                .filter(|s| s.unique)
-                .cloned()
+                .filter_map(|s| s.text.as_ref().and_then(|t| t.language_override.as_deref()))
+                .collect();
+            let hashed_specs: Vec<&crate::collection::IndexSpec> = view
+                .index_specs
+                .values()
+                .filter(|s| s.hashed_field.is_some())
                 .collect();
             let mut outcome = InsertOutcome::default();
             let mut whole_command_error: Option<EngineError> = None;
-            let mut batch_unique_keys: std::collections::HashSet<(String, Vec<Vec<u8>>)> =
-                std::collections::HashSet::new();
+            // The keys claimed inside this batch, ONE SET PER UNIQUE INDEX
+            // (the set's position is the spec's): a key is a path's byte
+            // components and the set owns it, so a batch never builds a
+            // string or a path copy per key.
+            let mut batch_unique_keys: Vec<std::collections::HashSet<Vec<Vec<u8>>>> = unique_specs
+                .iter()
+                .map(|_| std::collections::HashSet::new())
+                .collect();
             let mut accepted: Vec<(usize, IdKey, Bson, crate::raw::StoredDoc, u64)> = Vec::new();
             for (index, mut stored) in docs.into_iter().enumerate() {
                 match self.prepare_stored(
@@ -111,6 +302,8 @@ impl Engine {
                     coll_name,
                     &unique_specs,
                     &mut batch_unique_keys,
+                    &text_language_fields,
+                    &hashed_specs,
                     ordered,
                     index,
                 ) {
@@ -233,8 +426,10 @@ impl Engine {
         stored: &mut crate::raw::StoredDoc,
         db_name: &str,
         coll_name: &str,
-        unique_specs: &[crate::collection::IndexSpec],
-        batch_unique_keys: &mut std::collections::HashSet<(String, Vec<Vec<u8>>)>,
+        unique_specs: &[&crate::collection::IndexSpec],
+        batch_unique_keys: &mut [std::collections::HashSet<Vec<Vec<u8>>>],
+        text_language_fields: &[&str],
+        hashed_specs: &[&crate::collection::IndexSpec],
         ordered: bool,
         insert_index: usize,
     ) -> Result<(IdKey, Bson, u64), EngineError> {
@@ -243,14 +438,11 @@ impl Engine {
             return Err(EngineError::DocTooLargeInsert { size: bytes });
         }
         // mongod's FTSSpec reads a text index's language override on EVERY
-        // document (probed 15c), the same check, off the bytes.
-        for spec in state.index_specs.values() {
-            let Some(text) = &spec.text else {
-                continue;
-            };
-            let Some(field) = &text.language_override else {
-                continue;
-            };
+        // document (probed 15c), the same check, off the bytes. The
+        // overrides are the same for every document of the batch, so the
+        // fields are read off the specifications once, not once per
+        // document.
+        for &field in text_language_fields {
             match crate::raw::find_element(stored.as_bytes(), field).and_then(|e| e.to_bson()) {
                 Some(Bson::String(language)) => {
                     if !crate::text::is_supported_language(&language) {
@@ -305,16 +497,34 @@ impl Engine {
         let key = IdKey::of(&id);
         // A unique index rejects a second document with the same key,
         // including a second document inside this same batch. Key
-        // extraction reads the record's bytes; the conflict document is
-        // only built on the error path.
-        for spec in unique_specs {
+        // extraction reads the record's bytes ONCE per index: the paths
+        // answer both the collection's own entries and the batch's keys,
+        // so the same key is never extracted twice. The conflict document
+        // is only built on the error path.
+        for (spec_index, &spec) in unique_specs.iter().enumerate() {
             let stored_bytes = stored.as_bytes();
             let paths = crate::collection::index_paths_raw(spec, stored_bytes);
-            let mut dup = state.unique_conflict_raw(spec, stored_bytes, None);
+            // The collection's own entries: the same lookup
+            // `unique_conflict_raw` makes, on the paths already extracted.
+            let mut dup: Option<Document> = None;
+            if let Some(paths) = &paths {
+                if let Some(entry) = state.indexes.get(&spec.name) {
+                    for path in paths {
+                        if !entry.ids_at_path(path).is_empty() {
+                            let doc =
+                                crate::raw::materialize_document(stored_bytes).unwrap_or_default();
+                            dup = Some(crate::collection::dup_key_document(spec, &doc));
+                            break;
+                        }
+                    }
+                }
+            }
+            // The keys this batch already claimed.
+            let batch_keys = &mut batch_unique_keys[spec_index];
             if dup.is_none() {
                 if let Some(paths) = &paths {
                     for path in paths {
-                        if batch_unique_keys.contains(&(spec.name.clone(), path.clone())) {
+                        if batch_keys.contains(path) {
                             dup = Some(crate::collection::dup_key_document(spec, stored.parse()));
                             break;
                         }
@@ -324,7 +534,7 @@ impl Engine {
             if let Some(dup) = dup {
                 if let Some(paths) = paths {
                     for path in paths {
-                        batch_unique_keys.insert((spec.name.clone(), path));
+                        batch_keys.insert(path);
                     }
                 }
                 return Err(EngineError::DuplicateKeyIndex {
@@ -337,7 +547,7 @@ impl Engine {
             }
             if let Some(paths) = paths {
                 for path in paths {
-                    batch_unique_keys.insert((spec.name.clone(), path));
+                    batch_keys.insert(path);
                 }
             }
         }
@@ -346,17 +556,17 @@ impl Engine {
         Self::check_write_doc_raw(state, stored.as_bytes(), insert_index)?;
         // A hashed index cannot key array values: mongod fails the whole
         // ordered write (16766), while an unordered batch inserts the
-        // document but leaves the hashed entry out (probed on 8.3.9).
-        for spec in state.index_specs.values() {
-            if spec.hashed_field.is_some() {
-                if let Err((code, message)) =
-                    crate::collection::index_paths_checked_raw(spec, stored.as_bytes())
-                {
-                    if ordered {
-                        return Err(EngineError::QueryPlan { code, message });
-                    }
-                    break;
+        // document but leaves the hashed entry out (probed on 8.3.9). The
+        // hashed specs are the same for every document of the batch, so
+        // they are read off the specifications once.
+        for &spec in hashed_specs {
+            if let Err((code, message)) =
+                crate::collection::index_paths_checked_raw(spec, stored.as_bytes())
+            {
+                if ordered {
+                    return Err(EngineError::QueryPlan { code, message });
                 }
+                break;
             }
         }
         Ok((key, id, bytes))
@@ -370,21 +580,30 @@ impl Engine {
         bytes: &[u8],
         insert_index: usize,
     ) -> Result<(), EngineError> {
-        let depth = crate::raw::max_depth(bytes);
-        if depth > crate::document::MAX_INSERT_DOC_DEPTH {
-            // mongod names the violating element from its byte walk, the
-            // path never costs a parse (serde's deserializer recursion
-            // cannot carry a legal-depth record on a default stack).
-            let path =
-                crate::raw::depth_violation_raw(bytes, crate::document::MAX_INSERT_DOC_DEPTH)
-                    .unwrap_or_default();
-            return Err(EngineError::BsonDepthInsert {
-                index: insert_index,
-                path,
-            });
-        }
-        if depth > crate::document::MAX_USER_DOC_DEPTH {
-            return Err(EngineError::BsonDepthUserStorage);
+        // The depth limits are answered off a byte walk, a full pass over
+        // the record. A record of `len` bytes nests no deeper than
+        // `len / 5` levels (every container level costs its own length
+        // prefix and terminator), so a record small enough to sit under
+        // BOTH limits is answered by that bound and never walked. The
+        // walk still runs for the records that CAN break a limit, and the
+        // error and its path are unchanged.
+        if crate::raw::depth_bound(bytes.len()) > crate::document::MAX_USER_DOC_DEPTH {
+            let depth = crate::raw::max_depth(bytes);
+            if depth > crate::document::MAX_INSERT_DOC_DEPTH {
+                // mongod names the violating element from its byte walk, the
+                // path never costs a parse (serde's deserializer recursion
+                // cannot carry a legal-depth record on a default stack).
+                let path =
+                    crate::raw::depth_violation_raw(bytes, crate::document::MAX_INSERT_DOC_DEPTH)
+                        .unwrap_or_default();
+                return Err(EngineError::BsonDepthInsert {
+                    index: insert_index,
+                    path,
+                });
+            }
+            if depth > crate::document::MAX_USER_DOC_DEPTH {
+                return Err(EngineError::BsonDepthUserStorage);
+            }
         }
         let opts = &state.options;
         if opts.validation_level == crate::collection::ValidationLevel::Off {
@@ -456,8 +675,10 @@ impl Engine {
     }
 
     /// mongod's write gate: a view namespace rejects writes with 166 and the
-    /// view catalog rejects writes with 73 (both probed on 8.3.9).
+    /// view catalog rejects writes with 73 (both probed on 8.3.9). A SEALED
+    /// database — a template — rejects writes too, with 13 (Unauthorized).
     pub(crate) fn check_writable(&self, db_name: &str, coll_name: &str) -> Result<(), EngineError> {
+        self.check_sealed(db_name)?;
         if coll_name == crate::views::VIEW_CATALOG {
             return Err(EngineError::QueryPlan {
                 code: 73,
@@ -638,9 +859,13 @@ impl Engine {
         original: &[u8],
         updated: &[u8],
     ) -> Result<(), EngineError> {
-        let depth = crate::raw::max_depth(updated);
-        if depth > crate::document::MAX_USER_DOC_DEPTH {
-            return Err(EngineError::BsonDepth(crate::document::MAX_USER_DOC_DEPTH));
+        // The same bound as the insert path: a record that cannot nest
+        // past the limit is never walked.
+        if crate::raw::depth_bound(updated.len()) > crate::document::MAX_USER_DOC_DEPTH {
+            let depth = crate::raw::max_depth(updated);
+            if depth > crate::document::MAX_USER_DOC_DEPTH {
+                return Err(EngineError::BsonDepth(crate::document::MAX_USER_DOC_DEPTH));
+            }
         }
         let opts = &state.options;
         if opts.validation_level == crate::collection::ValidationLevel::Off {
@@ -694,82 +919,15 @@ impl Engine {
             let key = IdKey::of(&id);
             prepared.push((key, doc, generated));
         }
-        // Hard RSS backstop: real RSS ceiling, checked with a ~75% watermark
-        // so estimator slack cannot false-trip.
-        if self.rss_limit > 0 {
-            let add = prepared
-                .iter()
-                .map(|(_, d, _)| Self::estimate_docs_bytes(std::slice::from_ref(d)))
-                .sum::<usize>();
-            let rss = Self::rss_bytes();
-            let watermark = self.rss_limit * 3 / 4;
-            if rss > 0 && rss.saturating_add(add) > watermark {
-                return Err(EngineError::OutOfMemory(format!(
-                    "RSS limit exceeded ({} + {} > {} @75% watermark of {})",
-                    rss, add, watermark, self.rss_limit
-                )));
-            }
-        }
-        // Memory cap pre-check: fail with an error instead of letting the
-        // kernel OOM-kill the process.
-        let has_db_override = !self.db_limits.read().is_empty();
-        if self.mem_limit_db > 0 || self.mem_limit_runtime > 0 || has_db_override {
-            // Per-collection hard cap: estimated collection size beyond this is
-            // rejected as a soft in-process guard.
-            let cur_coll = self
-                .get_handle(db_name)
-                .and_then(|h| {
-                    h.read()
-                        .get_collection(coll_name)
-                        .map(|c| c.estimated_bytes())
-                })
-                .unwrap_or(0);
-            let add = prepared
-                .iter()
-                .map(|(_, d, _)| Self::estimate_docs_bytes(std::slice::from_ref(d)))
-                .sum::<usize>();
-            if cur_coll + add > 100_000_000 {
-                // 100MB hard ceiling per collection unless capped collection enforces lower FIFO cap.
-                let capped_lower = self
-                    .get_handle(db_name)
-                    .and_then(|h| {
-                        h.read()
-                            .get_collection(coll_name)
-                            .map(|c| c.options.capped.clone())
-                    })
-                    .flatten()
-                    .map(|c| c.max_bytes)
-                    .unwrap_or(0);
-                if capped_lower == 0 {
-                    return Err(EngineError::OutOfMemory(format!(
-                        "per-collection hard cap exceeded ({} + {} > 100MB); use capped collection or smaller docs",
-                        cur_coll, add
-                    )));
-                }
-            }
-
-            let add = prepared
-                .iter()
-                .map(|(_, d, _)| Self::estimate_docs_bytes(std::slice::from_ref(d)))
-                .sum::<usize>();
-            let cur_db = self.estimate_db_bytes(db_name);
-            let db_limit = self.db_memory_limit(db_name);
-            if db_limit > 0 && cur_db + add > db_limit {
-                return Err(EngineError::OutOfMemory(format!(
-                    "database {} memory limit exceeded ({} + {} > {})",
-                    db_name, cur_db, add, db_limit
-                )));
-            }
-            if self.mem_limit_runtime > 0 {
-                let cur_rt = self.estimate_runtime_bytes();
-                if cur_rt + add > self.mem_limit_runtime {
-                    return Err(EngineError::OutOfMemory(format!(
-                        "runtime memory limit exceeded ({} + {} > {})",
-                        cur_rt, add, self.mem_limit_runtime
-                    )));
-                }
-            }
-        }
+        // Memory ceilings. Every insert path goes through this, including the
+        // wire's `insert_documents_reporting`, which previously enforced none
+        // of them — an operator's `--mem-limit-db` / `--mem-limit-runtime` /
+        // `--rss-limit-mb` silently did nothing for ordinary wire inserts.
+        let add: usize = prepared
+            .iter()
+            .map(|(_, d, _)| Self::estimate_docs_bytes(std::slice::from_ref(d)))
+            .sum();
+        self.check_insert_memory(db_name, coll_name, add)?;
         let handle = self.get_or_create_handle(db_name);
         let mut db = handle.write();
         // mongod's all-rejected batch leaves no collection behind: checks run
@@ -792,9 +950,14 @@ impl Engine {
                 .collect();
             let mut batch = Vec::with_capacity(prepared.len());
             let mut batch_ids: std::collections::HashSet<IdKey> = std::collections::HashSet::new();
-            // Keys already claimed inside this batch, per unique index.
-            let mut batch_unique_keys: std::collections::HashSet<(String, Vec<Vec<u8>>)> =
-                std::collections::HashSet::new();
+            // Keys already claimed inside this batch, ONE SET PER UNIQUE
+            // INDEX (the set's position is the spec's): a key is a path's
+            // byte components and the set owns it, so a batch never builds
+            // a string or a path copy per key.
+            let mut batch_unique_keys: Vec<std::collections::HashSet<Vec<Vec<u8>>>> = unique_specs
+                .iter()
+                .map(|_| std::collections::HashSet::new())
+                .collect();
             for (key, doc, _generated) in prepared {
                 // Duplicate detection covers the collection and the batch
                 // itself, so a batch is all-or-nothing.
@@ -811,13 +974,31 @@ impl Engine {
                     return Err(Self::duplicate_id_error(db_name, coll_name, stored_id));
                 }
                 // A unique index rejects a second document with the same key,
-                // including a second document inside this same batch.
-                for spec in &unique_specs {
-                    let mut dup = view.unique_conflict(spec, &doc, None);
+                // including a second document inside this same batch. The
+                // key paths are extracted ONCE per index: they answer both
+                // the collection's own entries and the batch's keys.
+                for (spec_index, spec) in unique_specs.iter().enumerate() {
+                    let paths = crate::collection::index_paths(spec, &doc);
+                    // The collection's own entries: the same lookup
+                    // `unique_conflict` makes, on the paths already
+                    // extracted.
+                    let mut dup: Option<Document> = None;
+                    if let Some(paths) = &paths {
+                        if let Some(entry) = view.indexes.get(&spec.name) {
+                            for path in paths {
+                                if !entry.ids_at_path(path).is_empty() {
+                                    dup = Some(crate::collection::dup_key_document(spec, &doc));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    // The keys this batch already claimed.
+                    let batch_keys = &mut batch_unique_keys[spec_index];
                     if dup.is_none() {
-                        if let Some(paths) = crate::collection::index_paths(spec, &doc) {
-                            for path in &paths {
-                                if batch_unique_keys.contains(&(spec.name.clone(), path.clone())) {
+                        if let Some(paths) = &paths {
+                            for path in paths {
+                                if batch_keys.contains(path) {
                                     dup = Some(crate::collection::dup_key_document(spec, &doc));
                                     break;
                                 }
@@ -825,9 +1006,9 @@ impl Engine {
                         }
                     }
                     if let Some(dup) = dup {
-                        if let Some(paths) = crate::collection::index_paths(spec, &doc) {
+                        if let Some(paths) = paths {
                             for path in paths {
-                                batch_unique_keys.insert((spec.name.clone(), path));
+                                batch_keys.insert(path);
                             }
                         }
                         return Err(EngineError::DuplicateKeyIndex {
@@ -840,9 +1021,9 @@ impl Engine {
                             key_value: Box::new(dup.clone()),
                         });
                     }
-                    if let Some(paths) = crate::collection::index_paths(spec, &doc) {
+                    if let Some(paths) = paths {
                         for path in paths {
-                            batch_unique_keys.insert((spec.name.clone(), path));
+                            batch_keys.insert(path);
                         }
                     }
                 }
@@ -907,5 +1088,161 @@ impl Engine {
             );
         }
         Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bson::doc;
+
+    fn stored(docs: Vec<Document>) -> Vec<crate::raw::StoredDoc> {
+        docs.into_iter()
+            .filter_map(crate::raw::StoredDoc::from_document)
+            .collect()
+    }
+
+    /// A document nested `levels` deep: every level is a document under
+    /// the field "a", so the record nests `levels + 2` container levels.
+    fn nested(levels: usize) -> Document {
+        let mut inner = Document::new();
+        for _ in 0..levels {
+            inner.insert("a", inner.clone());
+        }
+        let mut doc = Document::new();
+        doc.insert("a", inner);
+        doc
+    }
+
+    /// A unique index on "email", the way mongod names it.
+    fn unique_email(engine: &Engine, coll: &str) {
+        engine
+            .create_index_with_raw_spec(
+                "t",
+                coll,
+                &doc! { "email": 1_i32 },
+                None,
+                None,
+                None,
+                true,
+                false,
+                None,
+                None,
+                None,
+            )
+            .expect("create unique index");
+    }
+
+    #[test]
+    fn a_unique_index_rejects_a_duplicate_inside_the_same_batch() {
+        let engine = Engine::new();
+        unique_email(&engine, "c");
+        let outcome = engine
+            .insert_documents_reporting(
+                "t",
+                "c",
+                stored(vec![
+                    doc! { "_id": 1_i32, "email": "a@x.io" },
+                    doc! { "_id": 2_i32, "email": "b@x.io" },
+                    doc! { "_id": 3_i32, "email": "a@x.io" },
+                ]),
+                true,
+            )
+            .expect("batch");
+        // The ordered batch stops at the duplicate: the two documents
+        // before it are written, the one after it is never attempted.
+        assert_eq!(outcome.inserted, 2, "{outcome:?}");
+        assert_eq!(outcome.errors.len(), 1, "{outcome:?}");
+        assert_eq!(outcome.errors[0].0, 2, "{outcome:?}");
+        match &outcome.errors[0].1 {
+            EngineError::DuplicateKeyIndex {
+                collection,
+                index,
+                key,
+                key_pattern,
+                key_value,
+            } => {
+                assert_eq!(collection, "t.c");
+                assert_eq!(index, "email_1");
+                assert_eq!(key, r#"{ email: "a@x.io" }"#);
+                assert_eq!(**key_pattern, doc! { "email": 1_i32 });
+                assert_eq!(**key_value, doc! { "email": "a@x.io" });
+            }
+            other => panic!("expected a duplicate-key error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_unique_index_rejects_a_duplicate_of_a_stored_document() {
+        let engine = Engine::new();
+        unique_email(&engine, "c");
+        engine
+            .insert_documents_reporting(
+                "t",
+                "c",
+                stored(vec![doc! { "_id": 1_i32, "email": "a@x.io" }]),
+                true,
+            )
+            .expect("first insert");
+        let outcome = engine
+            .insert_documents_reporting(
+                "t",
+                "c",
+                stored(vec![doc! { "_id": 2_i32, "email": "a@x.io" }]),
+                true,
+            )
+            .expect("second insert");
+        assert_eq!(outcome.inserted, 0, "{outcome:?}");
+        assert_eq!(outcome.errors.len(), 1, "{outcome:?}");
+        match &outcome.errors[0].1 {
+            EngineError::DuplicateKeyIndex { index, key, .. } => {
+                assert_eq!(index, "email_1");
+                assert_eq!(key, r#"{ email: "a@x.io" }"#);
+            }
+            other => panic!("expected a duplicate-key error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_document_nested_past_the_parse_limit_fails_the_whole_command() {
+        let engine = Engine::new();
+        let err = engine
+            .insert_documents_reporting("t", "c", stored(vec![nested(250)]), true)
+            .expect_err("a document past the parse limit fails the command");
+        assert!(
+            matches!(err, EngineError::BsonDepthInsert { index: 0, .. }),
+            "expected the parse-limit error, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_document_nested_past_the_storage_limit_fails_the_document() {
+        let engine = Engine::new();
+        let outcome = engine
+            .insert_documents_reporting("t", "c", stored(vec![nested(190)]), true)
+            .expect("the command succeeds");
+        // The storage limit fails the DOCUMENT, not the command.
+        assert_eq!(outcome.inserted, 0, "{outcome:?}");
+        assert_eq!(outcome.errors.len(), 1, "{outcome:?}");
+        assert!(
+            matches!(outcome.errors[0].1, EngineError::BsonDepthUserStorage),
+            "expected the storage-limit error, got {:?}",
+            outcome.errors[0].1
+        );
+    }
+
+    #[test]
+    fn a_document_inside_the_limits_is_written() {
+        let engine = Engine::new();
+        let outcome = engine
+            .insert_documents_reporting(
+                "t",
+                "c",
+                stored(vec![doc! { "_id": 1_i32, "v": "a" }, nested(150)]),
+                true,
+            )
+            .expect("batch");
+        assert_eq!(outcome.inserted, 2, "{outcome:?}");
+        assert!(outcome.errors.is_empty(), "{outcome:?}");
     }
 }

@@ -581,6 +581,9 @@ impl Engine {
             .get_collection(&bname)
             .map(|c| (*c).clone())
             .unwrap_or_else(CollectionState::new);
+        // The buckets collection's size before the batch, so the memory check
+        // can charge an exact delta rather than an estimate.
+        let before = buckets.estimated_bytes();
         let mut outcome = InsertOutcome::default();
         for (index, doc) in docs.into_iter().enumerate() {
             match append_measurement(&mut buckets, spec, &doc) {
@@ -593,6 +596,13 @@ impl Engine {
                 }
             }
         }
+        // Memory ceilings, checked BEFORE publishing. `buckets` is a local
+        // clone that only reaches the database through `set_collection` below,
+        // so refusing here leaves the state exactly as it was — no rollback.
+        //
+        // The write lock is already held, so this must not call `get_handle`;
+        // `check_timeseries_memory` works on the `db` borrow instead.
+        self.check_timeseries_memory(db_name, &bname, &db, before, buckets.estimated_bytes())?;
         db.set_collection(&bname, Arc::new(buckets));
         Ok(outcome)
     }

@@ -33,7 +33,14 @@ pub fn instance_uuid() -> &'static str {
     })
 }
 
-pub fn hello_response(request_has_hello_ok: bool) -> Document {
+/// mongod's hello reply.
+///
+/// `isWritablePrimary` and `ismaster` are MUTUALLY EXCLUSIVE: `hello` answers
+/// the former, the legacy `isMaster`/`ismaster`/`isMasterShell` spellings answer
+/// the latter (probed 8.3.9 — see
+/// `scripts/perf-campaign/results/2026-12-03/driver-shape-probe.md`). Returning
+/// both tells a driver two things about the same node.
+pub fn hello_response(request_has_hello_ok: bool, legacy: bool) -> Document {
     // The processId must stay stable for the process lifetime (drivers use
     // topologyVersion changes to detect restarts); the connection id is a
     // per-reply counter like mongod's.
@@ -42,9 +49,6 @@ pub fn hello_response(request_has_hello_ok: bool) -> Document {
     let process_id = *PROCESS_ID.get_or_init(bson::oid::ObjectId::new);
     let connection_id = CONNECTION_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut reply = doc! {
-        "isWritablePrimary": true,
-        // Legacy shells and old drivers look for the boolean form.
-        "ismaster": true,
         "maxBsonObjectSize": 16777216_i32,
         // Truthful: frames larger than this close the connection as a
         // protocol error, so the handshake must not promise more than is
@@ -65,6 +69,13 @@ pub fn hello_response(request_has_hello_ok: bool) -> Document {
         "readOnly": false,
         "ok": 1.0,
     };
+    // The one field that differs: mongod names it after the command that asked.
+    // `hello` is the modern spelling; the legacy ones keep `ismaster`.
+    if legacy {
+        reply.insert("ismaster", true);
+    } else {
+        reply.insert("isWritablePrimary", true);
+    }
     // mongod echoes helloOk only when the request carried it (probed).
     if request_has_hello_ok {
         reply.insert("helloOk", true);
@@ -75,6 +86,8 @@ pub fn hello_response(request_has_hello_ok: bool) -> Document {
 /// BuildInfo matching mongod 8.3.9's version surface for driver probing:
 /// drivers read version/versionArray and refuse a server whose version
 /// contradicts the advertised wire protocol (probed 8.3.9).
+///
+/// `sysinfo` is a STRING in mongod ("deprecated"), not a document.
 pub fn buildinfo_response() -> Document {
     doc! {
         "version": "8.3.9",
@@ -83,7 +96,34 @@ pub fn buildinfo_response() -> Document {
         "modules": [],
         "allocator": "tcmalloc-google",
         "javascriptEngine": "mozjs",
-        "sysinfo": { "deprecated": true },
+        "sysinfo": "deprecated",
+        // mongod reports the OpenSSL it runs against and was built against.
+        // KryptonDB links no TLS (see SECURITY.md), so both are honest
+        // "not applicable" rather than a fabricated version.
+        "openssl": { "running": "not applicable", "compiled": "not applicable" },
+        // The build environment mongod reports is its own toolchain. KryptonDB
+        // is a Rust workspace, so these name this build rather than mongod's.
+        "buildEnvironment": {
+            "distmod": "kryptondb",
+            "distarch": std::env::consts::ARCH,
+            "target_arch": std::env::consts::ARCH,
+            "target_os": std::env::consts::OS,
+            "cppdefines": "",
+        },
+        "bits": (usize::BITS as i32),
+        "debug": cfg!(debug_assertions),
+        "maxBsonObjectSize": 16777216_i64,
+        // KryptonDB keeps everything in memory; there is no pluggable engine,
+        // and `devnull` is the honest name for a store that does not persist.
+        //
+        // mongod 8.3.9 answers `["devnull","wiredTiger"]`. The omission is
+        // DELIBERATE and must not be "fixed": claiming `wiredTiger` would tell
+        // a tool that reads this field that the server has journaling,
+        // checkpoints and crash durability, none of which exist here (the WAL
+        // is experimental and not restart-safe). `devnull` is one of mongod's
+        // own engine names, so this is already the minimum honest claim.
+        // See `docs/mongodb-parity-research-9.0.md` §4a.
+        "storageEngines": ["devnull"],
         "ok": 1.0,
     }
 }

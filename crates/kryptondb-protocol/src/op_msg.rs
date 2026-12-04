@@ -223,8 +223,25 @@ fn parse_op_msg(raw: &[u8]) -> Result<OpMsg, OpMsgError> {
             kind
         )));
     }
-    let (body, consumed) = read_bson_doc(raw, offset)?;
+    let (mut body, consumed) = read_bson_doc(raw, offset)?;
     offset += consumed;
+    // A filter that names the same field twice: mongod ANDs the two
+    // predicates, a map keeps only the last one. The bytes are patched into
+    // the explicit `$and` form before the command is parsed, so the rest of
+    // the server sees the filter mongod's matcher would see.
+    //
+    // `filter` carries the predicate of `find`, `update` and `delete`;
+    // `query` carries the predicate of `count`, `distinct` and
+    // `findAndModify`.
+    let body_start = offset - consumed;
+    if let Some(patched) = kryptondb_core::dupkeys::normalize_command_filters(
+        &raw[body_start..offset],
+        &["filter", "query"],
+    ) {
+        if let Some(parsed) = kryptondb_core::raw::materialize_document(&patched) {
+            body = parsed;
+        }
+    }
 
     let mut sequences = Vec::new();
     while offset < end {

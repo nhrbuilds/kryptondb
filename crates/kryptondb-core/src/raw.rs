@@ -567,6 +567,30 @@ fn validate_value(bytes: &[u8], pos: &mut usize, ty: u8, depth: usize) -> Result
     Ok(())
 }
 
+/// The smallest number of bytes a container level costs: its i32 length
+/// prefix and its terminator. Every level of a document's container tree
+/// carries its own five bytes, and they are distinct bytes (a nested
+/// container's framing sits inside its parent's payload, never in the
+/// parent's own framing), so a document of `len` bytes nests no deeper
+/// than `len / 5` levels.
+///
+/// The insert path uses this bound to skip the depth walk for the records
+/// that cannot possibly break a depth limit (see
+/// [`depth_bound`]), the walk itself being a full pass over the record.
+pub const BYTES_PER_DEPTH_LEVEL: usize = 5;
+
+/// The deepest container nesting a buffer of `len` bytes can possibly
+/// hold: `len / 5`, the per-level byte cost of [`BYTES_PER_DEPTH_LEVEL`].
+///
+/// A depth limit above this bound cannot be broken by the buffer, so the
+/// limit check can be answered without walking the bytes. The bound is
+/// exact for the shapes that matter (a document's height never exceeds
+/// its byte count divided by five) and it is CONSERVATIVE in the safe
+/// direction: a bound that over-estimates the depth only costs the walk.
+pub fn depth_bound(len: usize) -> usize {
+    len / BYTES_PER_DEPTH_LEVEL
+}
+
 /// The deepest container nesting of a stored document, the same number
 /// [`crate::document::bson_depth_doc`] reports for the parsed form (mongod
 /// counts container levels; scalars sit at their container's depth). The
@@ -1472,6 +1496,37 @@ mod tests {
         let element = encode_element("a", &Bson::Int32(3)).expect("encode");
         assert!(patch_top_level(&bytes, "a", &element).is_none());
         assert!(remove_top_level(&bytes, "a").is_none());
+    }
+
+    #[test]
+    fn the_depth_bound_covers_the_observed_depth() {
+        // The insert path answers the depth limits from the bound when it
+        // can: the bound must never be BELOW the depth the walk reports,
+        // or a deep record would slip past the limits.
+        for levels in [1_usize, 2, 5, 17, 64, 199, 220] {
+            let mut inner = Document::new();
+            for _ in 0..levels {
+                inner.insert("a", inner.clone());
+            }
+            let mut doc = Document::new();
+            doc.insert("a", inner);
+            let bytes = bson::to_vec(&doc).expect("encode");
+            let observed = max_depth(&bytes);
+            assert!(
+                depth_bound(bytes.len()) >= observed,
+                "levels {levels}: bound {} < observed {observed}",
+                depth_bound(bytes.len())
+            );
+        }
+        // A wide record holds one level and bounds many: the bound is an
+        // over-estimate there, which is the safe direction.
+        let mut wide = Document::new();
+        for i in 0..500 {
+            wide.insert(format!("k{i}"), i);
+        }
+        let bytes = bson::to_vec(&wide).expect("encode");
+        assert_eq!(max_depth(&bytes), 1);
+        assert!(depth_bound(bytes.len()) > 1);
     }
 
     #[test]
