@@ -1779,14 +1779,9 @@ fn raw_numeric_match(el: crate::raw::Element<'_>, expected: &Bson) -> Option<boo
         return None;
     }
     let (op, operand) = ops.iter().next()?;
-    let operand = match operand {
-        Bson::Int32(i) => crate::raw_num::RawNumber::Int(*i as i64),
-        Bson::Int64(i) => crate::raw_num::RawNumber::Int(*i),
-        Bson::Double(d) => crate::raw_num::RawNumber::Double(*d),
-        _ => return None,
-    };
+    let operand = crate::raw_num::raw_number_of_bson(operand)?;
     let actual = crate::raw_num::raw_number_of(el)?;
-    let ord = crate::raw_num::cmp_raw_numbers(actual, operand);
+    let ord = crate::raw_num::cmp_raw_numbers(&actual, &operand);
     Some(match op.as_str() {
         "$eq" => ord == Ordering::Equal,
         "$ne" => ord != Ordering::Equal,

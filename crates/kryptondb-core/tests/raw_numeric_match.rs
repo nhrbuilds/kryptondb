@@ -8,6 +8,7 @@
 
 use bson::{doc, Bson, Document};
 use kryptondb_core::document;
+use std::str::FromStr;
 
 /// A deterministic generator: the corpus is fixed, so a failure is
 /// reproducible.
@@ -56,6 +57,15 @@ fn numbers() -> Vec<Bson> {
         Bson::Double(f64::NEG_INFINITY),
         Bson::Double(f64::NAN),
         Bson::Double(9_007_199_254_740_992.0),
+        Bson::Decimal128(bson::Decimal128::from_str("0").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("1.25").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("-1.25").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("1.250").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("5000.25").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("-5000.25").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("0.00").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("1E+3").unwrap()),
+        Bson::Decimal128(bson::Decimal128::from_str("1E-3").unwrap()),
     ]
 }
 

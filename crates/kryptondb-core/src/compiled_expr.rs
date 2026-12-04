@@ -309,6 +309,27 @@ fn numeric_operand(node: &Node, source: &Source<'_>) -> Option<Bson> {
     }
 }
 
+/// The numeric value of a node, read off the record's bytes and not
+/// boxed.
+///
+/// The same value [`numeric_operand`] reads, without the `Bson`: the
+/// comparison path never needs one.
+fn numeric_raw_operand(node: &Node, source: &Source<'_>) -> Option<crate::raw_num::RawNumber> {
+    let Node::Field(parts) = node else {
+        return None;
+    };
+    let el = match source {
+        Source::Raw(raw) => resolve_raw(raw, parts)?,
+        Source::Doc(_) => {
+            // The parsed source resolves the path the same way, but the
+            // fast path is for the byte lane: the parsed one keeps the
+            // general path.
+            return None;
+        }
+    };
+    crate::raw_num::raw_number_of(el)
+}
+
 /// Whether a value is one of the numeric BSON types the fast paths answer.
 fn is_numeric_bson(v: &Bson) -> bool {
     matches!(v, Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_))
@@ -330,20 +351,15 @@ fn cmp_numeric_fast(
     let Node::Lit(literal) = lit else {
         return None;
     };
-    if !is_numeric_bson(literal) {
-        return None;
-    }
-    let value = numeric_operand(field, source)?;
-    if !is_numeric_bson(&value) {
-        return None;
-    }
+    let literal_number = crate::raw_num::raw_number_of_bson(literal)?;
+    let actual = numeric_raw_operand(field, source)?;
     // The operands keep the order the expression gave them: the literal
     // on the left compares the other way round, and $cmp answers the sign
     // of that order.
     let ord = if reversed {
-        crate::document::cmp_values_total(literal, &value)
+        crate::raw_num::cmp_raw_numbers(&literal_number, &actual)
     } else {
-        crate::document::cmp_values_total(&value, literal)
+        crate::raw_num::cmp_raw_numbers(&actual, &literal_number)
     };
     Some(match op {
         CmpOp::Eq => Bson::Boolean(ord.is_eq()),
@@ -369,11 +385,57 @@ fn arith_numeric_fast(name: &str, field: &Node, lit: &Node, source: &Source<'_>)
     if !is_numeric_bson(literal) {
         return None;
     }
+    // The `$mod` lane: an integer field and an integer divisor, decided on
+    // the record's bytes.
+    if name == "$mod" {
+        if let Some(v) = arith_mod_fast(field, literal, source) {
+            return Some(v);
+        }
+    }
     let value = numeric_operand(field, source)?;
     if !is_numeric_bson(&value) {
         return None;
     }
     apply_arith(name, &[value, literal.clone()]).ok()
+}
+
+/// The `$mod` of an integer field and an integer divisor, decided on
+/// the record's bytes.
+///
+/// The remainder is mongod's: the division truncates toward zero, and the
+/// result is an `int32` unless one side is an `int64`. A divisor of zero
+/// is left to the general path, which raises mongod's error.
+fn arith_mod_fast(field: &Node, literal: &Bson, source: &Source<'_>) -> Option<Bson> {
+    let Node::Field(parts) = field else {
+        return None;
+    };
+    let el = match source {
+        Source::Raw(raw) => resolve_raw(raw, parts)?,
+        Source::Doc(_) => return None,
+    };
+    let (x, x_long) = match el.ty() {
+        0x10 => (
+            i64::from(i32::from_le_bytes(el.raw_value().try_into().ok()?)),
+            false,
+        ),
+        0x12 => (i64::from_le_bytes(el.raw_value().try_into().ok()?), true),
+        _ => return None,
+    };
+    let (y, y_long) = match literal {
+        Bson::Int32(i) => (*i as i64, false),
+        Bson::Int64(i) => (*i, true),
+        _ => return None,
+    };
+    if y == 0 {
+        return None;
+    }
+    // `i64::MIN % -1` overflows in Rust; the mathematical remainder is 0.
+    let rem = if y == -1 { 0 } else { x % y };
+    Some(if x_long || y_long {
+        Bson::Int64(rem)
+    } else {
+        Bson::Int32(rem as i32)
+    })
 }
 
 /// Evaluate one comparison operand, keeping "the path resolved to nothing"
