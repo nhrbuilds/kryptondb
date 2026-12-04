@@ -268,11 +268,9 @@ impl Engine {
             let empty_state = CollectionState::new();
             let view: &CollectionState = existing.as_deref().unwrap_or(&empty_state);
             // The index specifications are the SAME for every document of
-            // the batch: the unique specs, the text indexes' language
-            // override fields and the hashed specs are read off the
-            // specifications ONCE, not once per document.
-            let unique_specs: Vec<&crate::collection::IndexSpec> =
-                view.index_specs.values().filter(|s| s.unique).collect();
+            // the batch: the text indexes' language override fields and the
+            // hashed specs are read off the specifications ONCE, not once per
+            // document.
             let text_language_fields: Vec<&str> = view
                 .index_specs
                 .values()
@@ -285,23 +283,11 @@ impl Engine {
                 .collect();
             let mut outcome = InsertOutcome::default();
             let mut whole_command_error: Option<EngineError> = None;
-            // The keys claimed inside this batch, ONE SET PER UNIQUE INDEX
-            // (the set's position is the spec's): a key is a path's byte
-            // components and the set owns it, so a batch never builds a
-            // string or a path copy per key.
-            let mut batch_unique_keys: Vec<std::collections::HashSet<Vec<Vec<u8>>>> = unique_specs
-                .iter()
-                .map(|_| std::collections::HashSet::new())
-                .collect();
             let mut accepted: Vec<(usize, IdKey, Bson, crate::raw::StoredDoc, u64)> = Vec::new();
             for (index, mut stored) in docs.into_iter().enumerate() {
                 match self.prepare_stored(
                     view,
                     &mut stored,
-                    db_name,
-                    coll_name,
-                    &unique_specs,
-                    &mut batch_unique_keys,
                     &text_language_fields,
                     &hashed_specs,
                     ordered,
@@ -364,17 +350,40 @@ impl Engine {
             // collection, the `_id_` index and the offending key, with the
             // STORED document's `_id` as the key value (probed 8.3.9:
             // inserting 1.0 against a stored 1 prints `{ _id: 1 }`).
-            for (batch_index, existing_rid) in conflicts {
-                let stored_id = new_state
-                    .documents
-                    .get(&existing_rid)
-                    .and_then(|doc| doc.id_element())
-                    .and_then(|e| e.to_bson())
-                    .unwrap_or(Bson::Null);
-                outcome.errors.push((
-                    batch_index,
-                    Self::duplicate_id_error(db_name, coll_name, stored_id),
-                ));
+            for (batch_index, conflict) in conflicts {
+                match conflict {
+                    crate::collection::BatchConflict::Id(existing_rid) => {
+                        let stored_id = new_state
+                            .documents
+                            .get(&existing_rid)
+                            .and_then(|doc| doc.id_element())
+                            .and_then(|e| e.to_bson())
+                            .unwrap_or(Bson::Null);
+                        outcome.errors.push((
+                            batch_index,
+                            Self::duplicate_id_error(db_name, coll_name, stored_id),
+                        ));
+                    }
+                    crate::collection::BatchConflict::Unique { index, key } => {
+                        // The unique index refused the document: mongod's
+                        // E11000, with the key the document carries.
+                        let key_pattern = new_state
+                            .index_specs
+                            .get(&index)
+                            .map(|spec| crate::collection::spec_key_pattern(&spec.fields))
+                            .unwrap_or_default();
+                        outcome.errors.push((
+                            batch_index,
+                            EngineError::DuplicateKeyIndex {
+                                collection: format!("{db_name}.{coll_name}"),
+                                index,
+                                key: crate::collection::render_dup_key(&key),
+                                key_pattern: Box::new(key_pattern),
+                                key_value: Box::new(key),
+                            },
+                        ));
+                    }
+                }
             }
             // mongod's writeErrors are in batch order, and an ordered batch
             // stops at the FIRST failure, so only the lowest-index error
@@ -419,15 +428,10 @@ impl Engine {
     ///
     /// The duplicate `_id` is NOT checked here: the insert into the unique
     /// index IS the check (mongod), and it happens in the write phase.
-    #[allow(clippy::too_many_arguments)]
     fn prepare_stored(
         &self,
         state: &CollectionState,
         stored: &mut crate::raw::StoredDoc,
-        db_name: &str,
-        coll_name: &str,
-        unique_specs: &[&crate::collection::IndexSpec],
-        batch_unique_keys: &mut [std::collections::HashSet<Vec<Vec<u8>>>],
         text_language_fields: &[&str],
         hashed_specs: &[&crate::collection::IndexSpec],
         ordered: bool,
@@ -495,62 +499,11 @@ impl Engine {
             .and_then(|e| e.to_bson())
             .unwrap_or(Bson::Null);
         let key = IdKey::of(&id);
-        // A unique index rejects a second document with the same key,
-        // including a second document inside this same batch. Key
-        // extraction reads the record's bytes ONCE per index: the paths
-        // answer both the collection's own entries and the batch's keys,
-        // so the same key is never extracted twice. The conflict document
-        // is only built on the error path.
-        for (spec_index, &spec) in unique_specs.iter().enumerate() {
-            let stored_bytes = stored.as_bytes();
-            let paths = crate::collection::index_paths_raw(spec, stored_bytes);
-            // The collection's own entries: the same lookup
-            // `unique_conflict_raw` makes, on the paths already extracted.
-            let mut dup: Option<Document> = None;
-            if let Some(paths) = &paths {
-                if let Some(entry) = state.indexes.get(&spec.name) {
-                    for path in paths {
-                        if !entry.ids_at_path(path).is_empty() {
-                            let doc =
-                                crate::raw::materialize_document(stored_bytes).unwrap_or_default();
-                            dup = Some(crate::collection::dup_key_document(spec, &doc));
-                            break;
-                        }
-                    }
-                }
-            }
-            // The keys this batch already claimed.
-            let batch_keys = &mut batch_unique_keys[spec_index];
-            if dup.is_none() {
-                if let Some(paths) = &paths {
-                    for path in paths {
-                        if batch_keys.contains(path) {
-                            dup = Some(crate::collection::dup_key_document(spec, stored.parse()));
-                            break;
-                        }
-                    }
-                }
-            }
-            if let Some(dup) = dup {
-                if let Some(paths) = paths {
-                    for path in paths {
-                        batch_keys.insert(path);
-                    }
-                }
-                return Err(EngineError::DuplicateKeyIndex {
-                    collection: format!("{db_name}.{coll_name}"),
-                    index: spec.name.clone(),
-                    key: crate::collection::render_dup_key(&dup),
-                    key_pattern: Box::new(crate::collection::spec_key_pattern(&spec.fields)),
-                    key_value: Box::new(dup.clone()),
-                });
-            }
-            if let Some(paths) = paths {
-                for path in paths {
-                    batch_keys.insert(path);
-                }
-            }
-        }
+        // A unique index rejects a second document with the same key, and
+        // the rejection IS the index insert (mongod's model): the write
+        // phase extracts the record's keys once and asks the index whether
+        // it already holds them, so no key is extracted twice and no key is
+        // copied into a per-batch set.
         // The collection validator and the depth limits apply per document,
         // off the bytes.
         Self::check_write_doc_raw(state, stored.as_bytes(), insert_index)?;

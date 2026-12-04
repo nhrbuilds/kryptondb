@@ -314,7 +314,7 @@ impl CollectionState {
     pub(crate) fn insert_fresh_batch(&mut self, docs: Vec<FreshDoc>, ordered: bool) -> FreshBatch {
         let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
         let mut out = Vec::with_capacity(docs.len());
-        let mut conflicts: Vec<(usize, u64)> = Vec::new();
+        let mut conflicts: Vec<(usize, BatchConflict)> = Vec::new();
         for (batch_index, dk, id, stored, bytes) in docs {
             self.next_rid += 1;
             let rid = self.next_rid;
@@ -325,7 +325,7 @@ impl CollectionState {
                 // The key is already in the index: put the mapping back and
                 // leave the document unwritten.
                 self.id_index.insert(dk, existing);
-                conflicts.push((batch_index, existing));
+                conflicts.push((batch_index, BatchConflict::Id(existing)));
                 if ordered {
                     // mongod stops at the first failure.
                     break;
@@ -337,7 +337,22 @@ impl CollectionState {
                 self.id_keys_simple = false;
             }
             let arc = Arc::new(stored);
-            self.index_insert_fresh(rid, dk.as_bytes(), &arc, &specs);
+            // The secondary unique indexes are the duplicate check too
+            // (mongod): the index insert IS the check. The keys are
+            // extracted once, and the extraction answers both the check and
+            // the entries.
+            if let Err(conflict) = self.index_insert_fresh(rid, dk.as_bytes(), &arc, &specs) {
+                // The document is not written, so the `_id` it claimed is
+                // released: mongod keeps the `_id` free for the documents
+                // that follow.
+                self.id_index.remove(&dk);
+                conflicts.push((batch_index, conflict));
+                if ordered {
+                    // mongod stops at the first failure.
+                    break;
+                }
+                continue;
+            }
             self.total_bytes = self.total_bytes.saturating_add(bytes);
             self.documents.insert(rid, Arc::clone(&arc));
             // The log records the DOCUMENT, not the batch (mongod's journal is
@@ -586,23 +601,56 @@ impl CollectionState {
     /// Insert a fresh record's secondary index entries without constructing
     /// the old-state vector used by updates. A bulk insert always has a new
     /// RecordId, so there is no prior key set to diff against.
+    ///
+    /// The document's keys are extracted ONCE, and the extraction answers
+    /// both the duplicate check and the entries: a unique index refuses a
+    /// second document with the same key (mongod's model, the index insert
+    /// IS the check), and the check runs before ANY entry is added, so a
+    /// refused document leaves no entry behind.
     fn index_insert_fresh(
         &mut self,
         rid: u64,
         dk: &[u8],
         stored: &crate::raw::StoredDoc,
         specs: &[IndexSpec],
-    ) {
+    ) -> Result<(), BatchConflict> {
         let parsed = specs
             .iter()
             .any(|spec| spec.text.is_some())
             .then(|| stored.parse());
-        for spec in specs {
+        // The keys, once per index.
+        let keys: Vec<_> = specs
+            .iter()
+            .map(|spec| index_paths_checked_raw(spec, stored.as_bytes()))
+            .collect();
+        // The duplicate check, before anything is written. The index's own
+        // entries are the answer: the first document with the key put them
+        // there, whether it came from an earlier batch or from this one.
+        for (spec, keys) in specs.iter().zip(keys.iter()) {
+            if !spec.unique {
+                continue;
+            }
+            let Ok(Some(paths)) = keys else {
+                continue;
+            };
+            let Some(entry) = self.indexes.get(&spec.name) else {
+                continue;
+            };
+            for path in paths {
+                if !entry.ids_at_path(path).is_empty() {
+                    return Err(BatchConflict::Unique {
+                        index: spec.name.clone(),
+                        key: dup_key_document(spec, stored.parse()),
+                    });
+                }
+            }
+        }
+        for (spec, keys) in specs.iter().zip(keys.iter()) {
             if let Some(text) = &spec.text {
                 let doc = parsed.expect("a text index parses the document");
                 self.add_text_postings(&spec.name, text, dk, doc);
             }
-            match index_paths_checked_raw(spec, stored.as_bytes()) {
+            match keys {
                 Ok(Some(new_paths)) => {
                     let multikey =
                         new_paths.len() > 1 || doc_holds_indexed_array_raw(spec, stored.as_bytes());
@@ -622,7 +670,7 @@ impl CollectionState {
                             }
                         }
                     }
-                    for path in &new_paths {
+                    for path in new_paths.iter() {
                         self.add_index_entry(&spec.name, path, rid);
                     }
                 }
@@ -632,6 +680,7 @@ impl CollectionState {
                 }
             }
         }
+        Ok(())
     }
 
     /// Enforce capped limits after insert (synchronous). Returns number evicted.

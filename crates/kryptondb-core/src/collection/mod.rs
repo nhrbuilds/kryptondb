@@ -2996,12 +2996,20 @@ impl crate::database::FreeInBatches for CollectionState {
 /// encoded `_id` key, the `_id` value, the stored record and its size.
 pub(crate) type FreshDoc = (usize, IdKey, Bson, crate::raw::StoredDoc, u64);
 
-/// What a fresh batch wrote: the records it stored, and the documents whose
-/// `_id` was already taken, the document's position in the batch and the
-/// record id that holds the duplicate.
+/// What a fresh batch wrote: the records it stored, and the documents that
+/// were refused, with the document's position in the batch and the reason.
 pub(crate) struct FreshBatch {
     pub written: Vec<(Bson, u64, Arc<crate::raw::StoredDoc>)>,
-    pub conflicts: Vec<(usize, u64)>,
+    pub conflicts: Vec<(usize, BatchConflict)>,
+}
+
+/// Why a document of a fresh batch was refused.
+pub(crate) enum BatchConflict {
+    /// The `_id` index already held the key: the record id that holds it.
+    Id(u64),
+    /// A unique index already held the key: the index's name and the key
+    /// the document carries, the payload mongod's E11000 reports.
+    Unique { index: String, key: Document },
 }
 
 mod indexes;
