@@ -5,7 +5,18 @@ node_modules/
 *.log
 .DS_Store
 
+# The local editor's session state, and the Python bytecode the perf-campaign
+# probes leave behind.
+.zcode/
+__pycache__/
+
 # Launch and social media material: not part of the kryptondb source distribution.
 # The render scripts and demo fixture live here too, but the videos and any
 # generated frame dumps stay untracked.
 assets/launch/
+
+# The agent surface's runtime state: which database the project's git
+# branch currently maps to. The project CONFIG (.kryptondb/agent.json) is
+# meant to be committed — it carries names and durations only — but this
+# file is per-machine state.
+.kryptondb/state.json

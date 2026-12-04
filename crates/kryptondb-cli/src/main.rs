@@ -2,6 +2,7 @@
 
 use clap::Parser;
 
+mod agent;
 mod cli;
 mod commands;
 mod seed;
@@ -34,5 +35,15 @@ async fn real_main() {
         Cmd::Ls(args) => commands::list_databases(args).await,
         Cmd::Url(args) => commands::print_url(args).await,
         Cmd::Bench(args) => commands::benchmark(args).await,
+        Cmd::Agent(args) => match args.cmd {
+            cli::AgentCmd::Setup(args) => commands::agent_setup(args).await,
+            cli::AgentCmd::Exec(args) => commands::agent_exec(args).await,
+            cli::AgentCmd::Doctor(args) => commands::agent_doctor(args).await,
+            cli::AgentCmd::Retire(args) => commands::agent_retire(args).await,
+            cli::AgentCmd::GitBranch(args) => commands::agent_git_branch(args).await,
+            cli::AgentCmd::GitSync => commands::agent_git_sync().await,
+            cli::AgentCmd::Hook(args) => commands::agent_hook(args).await,
+            cli::AgentCmd::Uninstall(args) => commands::agent_uninstall(args).await,
+        },
     }
 }

@@ -1,12 +1,16 @@
 //! CLI command implementations. Each command module handles one user operation.
 
+mod agent;
 mod bench;
 mod branch;
 mod database;
 mod inspect;
 mod run;
 
-use crate::cli::{BenchArgs, BranchArgs, DropArgs, ForkArgs, LsArgs, RunArgs, UrlArgs};
+use crate::cli::{
+    AgentDoctorArgs, AgentExecArgs, AgentGitArgs, AgentHookArgs, AgentRetireArgs, AgentSetupArgs,
+    AgentUninstallArgs, BenchArgs, BranchArgs, DropArgs, ForkArgs, LsArgs, RunArgs, UrlArgs,
+};
 
 async fn client_from_uri(uri: &str, what: &str) -> mongodb::Client {
     match mongodb::options::ClientOptions::parse(uri).await {
@@ -50,4 +54,36 @@ pub(super) async fn benchmark(args: BenchArgs) {
 
 pub(super) async fn run(args: RunArgs) {
     run::run(args).await
+}
+
+pub(super) async fn agent_setup(args: AgentSetupArgs) {
+    agent::setup(args).await
+}
+
+pub(super) async fn agent_exec(args: AgentExecArgs) {
+    agent::exec(args).await
+}
+
+pub(super) async fn agent_doctor(args: AgentDoctorArgs) {
+    agent::doctor(args).await
+}
+
+pub(super) async fn agent_retire(args: AgentRetireArgs) {
+    agent::retire(args).await
+}
+
+pub(super) async fn agent_git_branch(args: AgentGitArgs) {
+    agent::git_branch(args).await
+}
+
+pub(super) async fn agent_git_sync() {
+    agent::git_sync().await
+}
+
+pub(super) async fn agent_hook(args: AgentHookArgs) {
+    agent::hook(args).await
+}
+
+pub(super) async fn agent_uninstall(args: AgentUninstallArgs) {
+    agent::uninstall(args).await
 }

@@ -119,6 +119,26 @@ pub(super) async fn run(args: RunArgs) {
             }
         }
     }
+    // Seal the templates the operator named: their contents can no longer
+    // be changed, so one agent cannot corrupt the base every future branch
+    // inherits. Sealing happens AFTER the seed is loaded, so a template
+    // can be seeded and then sealed.
+    for db in &args.seal_template {
+        if !engine.seal_database(db) {
+            eprintln!(
+                "kryptondb: cannot seal '{}': no such database (seed it first?)",
+                db
+            );
+            std::process::exit(2);
+        }
+    }
+    if !args.seal_template.is_empty() {
+        println!(
+            "kryptondb: sealed {} template database(s): {:?}",
+            args.seal_template.len(),
+            args.seal_template
+        );
+    }
     let ip: std::net::IpAddr = args.bind.parse().unwrap_or_else(|_| {
         eprintln!(
             "kryptondb: invalid --bind {} (expected an IP address)",
@@ -150,7 +170,7 @@ pub(super) async fn run(args: RunArgs) {
         connection_wait: std::time::Duration::from_secs(5),
         // The per-branch connection cap: one agent's connection mix must
         // not take the whole process-wide budget.
-        branch_max_connections: kryptondb_server::ServerOptions::default().branch_max_connections,
+        branch_max_connections: args.branch_max_connections,
         io_timeout: std::time::Duration::from_secs(args.io_timeout_secs),
         idle_timeout: std::time::Duration::from_secs(args.idle_timeout_secs),
         cursor_ttl: std::time::Duration::from_secs(args.cursor_ttl_secs),

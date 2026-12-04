@@ -32,6 +32,130 @@ pub(super) enum Cmd {
     Url(UrlArgs),
     /// In-memory benchmark.
     Bench(BenchArgs),
+    /// The agent surface: a disposable database branch per agent session.
+    Agent(AgentArgs),
+}
+
+/// The agent surface's commands.
+#[derive(Args, Debug)]
+pub(super) struct AgentArgs {
+    #[command(subcommand)]
+    pub(super) cmd: AgentCmd,
+}
+
+#[derive(Subcommand, Debug)]
+pub(super) enum AgentCmd {
+    /// Prepare a project for agent use (idempotent, self-proving).
+    Setup(AgentSetupArgs),
+    /// Run a command with the branch's environment injected.
+    Exec(AgentExecArgs),
+    /// Report the agent surface's state.
+    Doctor(AgentDoctorArgs),
+    /// End a branch's sessions and drop it.
+    Retire(AgentRetireArgs),
+    /// Print the database branch for the current git branch.
+    GitBranch(AgentGitArgs),
+    /// Point the project at the git branch that is checked out.
+    GitSync,
+    /// The hook entry points the installers wire into an agent tool.
+    Hook(AgentHookArgs),
+    /// Remove the hooks this installer owns.
+    Uninstall(AgentUninstallArgs),
+}
+
+#[derive(Args, Debug)]
+pub(super) struct AgentSetupArgs {
+    /// The template database every branch is forked from.
+    #[arg(long)]
+    pub(super) template: Option<String>,
+    /// How long a branch lives (for example 30m).
+    #[arg(long)]
+    pub(super) ttl: Option<String>,
+    /// The server address, host:port. Never credentials: the config is committed.
+    #[arg(long)]
+    pub(super) server: Option<String>,
+    /// The project root (defaults to the nearest git or .kryptondb directory).
+    #[arg(long)]
+    pub(super) project_root: Option<String>,
+    /// Do not install the agent-tool hooks.
+    #[arg(long)]
+    pub(super) no_hooks: bool,
+    /// Do not install the git hooks.
+    #[arg(long)]
+    pub(super) no_git_hooks: bool,
+    /// Do not seal the template database.
+    ///
+    /// A sealed template refuses every write, which is what keeps an
+    /// agent from corrupting the base every future branch inherits. Seed
+    /// the template BEFORE `setup`, or unseal it, if you need to keep
+    /// writing to it.
+    #[arg(long)]
+    pub(super) no_seal: bool,
+    /// Print the report as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct AgentExecArgs {
+    /// The tool session this command belongs to.
+    #[arg(long)]
+    pub(super) session: Option<String>,
+    /// The agent this command belongs to.
+    #[arg(long)]
+    pub(super) agent: Option<String>,
+    /// The command to run, after `--`.
+    #[arg(trailing_var_arg = true, required = true)]
+    pub(super) program: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct AgentDoctorArgs {
+    /// Print the report as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct AgentRetireArgs {
+    /// The branch to retire (defaults to this identity's branch).
+    #[arg(long)]
+    pub(super) branch: Option<String>,
+    /// The tool session this command belongs to.
+    #[arg(long)]
+    pub(super) session: Option<String>,
+    /// The agent this command belongs to.
+    #[arg(long)]
+    pub(super) agent: Option<String>,
+    /// Print the report as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct AgentGitArgs {
+    /// The git branch to map (defaults to the checked-out one).
+    #[arg(long)]
+    pub(super) git_branch: Option<String>,
+    /// The project root (defaults to the nearest git or .kryptondb directory).
+    #[arg(long)]
+    pub(super) project_root: Option<String>,
+    /// Print the mapping as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct AgentUninstallArgs {
+    /// Print the report as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct AgentHookArgs {
+    /// The event: subagent-start, pre-tool-use or subagent-stop.
+    pub(super) event: String,
 }
 
 #[derive(Args, Debug)]
@@ -72,10 +196,23 @@ pub(super) struct RunArgs {
     pub(super) bind: String,
     #[arg(
         long,
-        default_value_t = 256,
+        default_value_t = 1024,
         help = "Max concurrent connections across TCP and the local socket in this process"
     )]
     pub(super) max_connections: usize,
+    #[arg(
+        long,
+        default_value_t = 64,
+        help = "Max connections one branch may hold at once (0 = no per-branch cap)"
+    )]
+    pub(super) branch_max_connections: usize,
+    #[arg(
+        long,
+        value_name = "DB",
+        help = "Seal a template database: its contents cannot be changed, so an agent cannot \
+                corrupt the base every future branch inherits (repeatable)"
+    )]
+    pub(super) seal_template: Vec<String>,
     #[arg(
         long,
         default_value_t = 30,

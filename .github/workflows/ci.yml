@@ -21,7 +21,8 @@ jobs:
       # examples and tests that a bare --all-targets would miss.
       - run: cargo check --workspace --all-targets --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # The workspace has 92 integration-test targets; keeping full test
+      # The workspace has 101 integration-test targets (110 test binaries
+      # with the unit and doc tests); keeping full test
       # debuginfo plus incremental caches can exhaust GitHub's 14 GB runners.
       - name: Run tests
         run: cargo test --workspace --locked

@@ -77,6 +77,23 @@ kryptondb drop test-1
 
 KryptonDB also removes an idle branch when its time limit expires. See the [user guide](docs/using-kryptondb.md) for loading your own data, using branches in tests and CI, and working in PowerShell.
 
+### For coding agents
+
+Each agent can get its own disposable database, with no manual steps:
+
+```bash
+cd your-project
+kryptondb agent setup          # prepare the project (idempotent, self-proving)
+kryptondb agent exec -- npm test   # run a command inside the agent's own branch
+```
+
+`setup` gives the project a sealed template (seed the template **before**
+you run it — a sealed template refuses writes), wires the agent-tool hooks,
+and maps each git branch to its own database. `exec` runs the command with
+`MONGODB_URI` (and `DATABASE_URL`) pointing at the agent's branch; if that
+branch cannot be created, the command is refused rather than run against
+another database. See the [agent surface guide](docs/agent-surface.md).
+
 ## What to know before you use it
 
 - KryptonDB is for temporary development and test data. It is not a replacement for MongoDB or Atlas.
