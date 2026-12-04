@@ -84,17 +84,38 @@ fn random_doc(rng: &mut Lcg, id: i32) -> Document {
     d
 }
 
+/// A filter OPERAND may not be a BSON `undefined`: mongod refuses it before it
+/// compares anything (probed 8.3.9 — code 2 BadValue, "cannot compare to
+/// undefined" for the comparison family and `$all`, "cannot insert undefined
+/// into InListData" for an `$in`/`$nin` element). A differential test over a
+/// query mongod rejects has no right answer to compare the two matchers
+/// against, so the generator keeps `undefined` out of OPERAND position.
+///
+/// The DOCUMENTS still hold undefined values — that is what exercises the
+/// matcher's handling of them, and it is unaffected.
+fn legal_operand(rng: &mut Lcg, value: &Bson) -> Bson {
+    let mut v = value.clone();
+    while matches!(v, Bson::Undefined) {
+        v = random_bson(rng, 1);
+    }
+    v
+}
+
 fn random_operator(rng: &mut Lcg, value: &Bson) -> Bson {
+    let value = legal_operand(rng, value);
     match rng.below(9) {
-        0 => Bson::Document(doc! { "$eq": value.clone() }),
-        1 => Bson::Document(doc! { "$ne": value.clone() }),
-        2 => Bson::Document(doc! { "$gt": value.clone() }),
-        3 => Bson::Document(doc! { "$gte": value.clone() }),
-        4 => Bson::Document(doc! { "$lt": value.clone() }),
-        5 => Bson::Document(doc! { "$lte": value.clone() }),
-        6 => Bson::Document(doc! { "$in": [value.clone(), random_bson(rng, 1)] }),
+        0 => Bson::Document(doc! { "$eq": value }),
+        1 => Bson::Document(doc! { "$ne": value }),
+        2 => Bson::Document(doc! { "$gt": value }),
+        3 => Bson::Document(doc! { "$gte": value }),
+        4 => Bson::Document(doc! { "$lt": value }),
+        5 => Bson::Document(doc! { "$lte": value }),
+        6 => {
+            let second = random_bson(rng, 1);
+            Bson::Document(doc! { "$in": [value, legal_operand(rng, &second)] })
+        }
         7 => Bson::Document(doc! { "$exists": rng.below(2) == 0 }),
-        _ => Bson::Document(doc! { "$nin": [value.clone()] }),
+        _ => Bson::Document(doc! { "$nin": [value] }),
     }
 }
 

@@ -115,6 +115,41 @@ pub fn eval_expression(doc: &Document, expr: &Bson) -> Result<Bson, String> {
     eval_expression_ctx(&ctx, expr)
 }
 
+/// Evaluate one `$lookup` `let` expression against a local document.
+///
+/// `Ok(None)` means the expression is a field path that resolved to nothing on
+/// `doc` — mongod binds that to **missing**, not to `null`. Probed 8.3.9: with
+/// `let:{v:"$k"}` and `k` absent, `{$expr:{$eq:["$k","$$v"]}}` matches only a
+/// foreign document whose `k` is also absent, and `{$type:"$$v"}` is
+/// `"missing"`. Every other expression yields a value, an explicit `null`
+/// included. See
+/// `scripts/perf-campaign/results/2026-12-04/let-and-distinct-probe.md`.
+///
+/// This must not reuse [`eval_expression`]'s `unwrap_or(Bson::Null)` collapse,
+/// which is exactly the distinction the caller needs.
+pub fn eval_let_binding(doc: &Document, expr: &Bson) -> Result<Option<Bson>, String> {
+    let Bson::String(s) = expr else {
+        return eval_expression(doc, expr).map(Some);
+    };
+    let Some(path) = s.strip_prefix('$') else {
+        return Ok(Some(expr.clone()));
+    };
+    if path.is_empty() {
+        return Err("empty field path".into());
+    }
+    // `$$ROOT.path` and `$$CURRENT.path` resolve against the same document a
+    // `$lookup` `let` sees, so they carry the same missing-ness. A system
+    // variable with no sub-path is an ordinary value.
+    let path = match path.strip_prefix('$') {
+        Some(var) => match var.split_once('.') {
+            Some(("ROOT" | "CURRENT", sub)) => sub,
+            _ => return eval_expression(doc, expr).map(Some),
+        },
+        None => path,
+    };
+    Ok(resolve_doc_path(doc, path).cloned())
+}
+
 /// Evaluate an expression with a full context (`$$ROOT`, `let` vars, `$$NOW`).
 pub fn eval_expression_ctx(ctx: &EvalContext<'_>, expr: &Bson) -> Result<Bson, String> {
     match expr {
@@ -171,8 +206,18 @@ pub fn eval_expression_ctx(ctx: &EvalContext<'_>, expr: &Bson) -> Result<Bson, S
     }
 }
 
-/// Resolve `$$name` / `$$name.path`.
+/// Resolve `$$name` / `$$name.path`, collapsing a sub-path that resolves to
+/// nothing to `null` — what every operator except the comparison family and
+/// `$type` expects.
+///
+/// The body lives in [`resolve_variable_opt`] so the two cannot drift.
 fn resolve_variable(ctx: &EvalContext<'_>, var: &str) -> Result<Bson, String> {
+    resolve_variable_opt(ctx, var).map(|v| v.unwrap_or(Bson::Null))
+}
+
+/// Resolve `$$name` / `$$name.path` for a caller that must distinguish a path
+/// that resolved to nothing from `null`.
+fn resolve_variable_opt(ctx: &EvalContext<'_>, var: &str) -> Result<Option<Bson>, String> {
     let (name, sub) = match var.split_once('.') {
         Some((n, s)) => (n, Some(s)),
         None => (var, None),
@@ -186,16 +231,17 @@ fn resolve_variable(ctx: &EvalContext<'_>, var: &str) -> Result<Bson, String> {
         // harmless elsewhere since they are plain strings).
         "DESCEND" | "PRUNE" | "KEEP" => {
             return Ok(match sub {
-                None => Bson::String(format!("$${}", name)),
-                Some(_) => Bson::Null,
-            })
+                None => Some(Bson::String(format!("$${}", name))),
+                // A sub-path on a system verdict resolves to nothing.
+                Some(_) => None,
+            });
         }
         // Marker: the caller strips it from literals. A bare `$$REMOVE`
         // outside a literal becomes null.
         "REMOVE" => {
             return Ok(match sub {
-                None => Bson::MinKey,
-                Some(_) => Bson::Null,
+                None => Some(Bson::MinKey),
+                Some(_) => None,
             })
         }
         other => ctx
@@ -206,8 +252,10 @@ fn resolve_variable(ctx: &EvalContext<'_>, var: &str) -> Result<Bson, String> {
             .ok_or_else(|| format!("Use of undefined variable: {other}"))?,
     };
     match sub {
-        None => Ok(value),
-        Some(path) => Ok(resolve_path_on(&value, path).cloned().unwrap_or(Bson::Null)),
+        None => Ok(Some(value)),
+        // `None` here is a sub-path that resolved to nothing, which the
+        // comparison family must see as missing rather than as `null`.
+        Some(path) => Ok(resolve_path_on(&value, path).cloned()),
     }
 }
 
@@ -257,7 +305,6 @@ const UNARY: &[&str] = &[
     "$abs",
     "$acos",
     "$acosh",
-    "$arrayElemAt",
     "$asin",
     "$asinh",
     "$atan",
@@ -305,6 +352,7 @@ const UNARY: &[&str] = &[
 
 /// Operators that take exactly two arguments.
 const BINARY: &[&str] = &[
+    "$arrayElemAt",
     "$atan2",
     "$cmp",
     "$divide",
@@ -318,8 +366,18 @@ const BINARY: &[&str] = &[
     "$setIsSubset",
     "$mod",
     "$ne",
+    "$split",
+    "$strcasecmp",
     "$subtract",
 ];
+
+/// Operators that take exactly three arguments.
+///
+/// These used to sit in `VARIADIC`, which skips the arity check entirely, so a
+/// short argument list reached the body and indexed `args[1]` / `args[2]` out of
+/// bounds — a panic on malformed input, not an error reply. Found by fuzzing
+/// every operator's arity.
+const TERNARY: &[&str] = &["$substr", "$substrBytes", "$substrCP"];
 
 /// Operators that take one or more arguments.
 const VARIADIC: &[&str] = &[
@@ -344,11 +402,6 @@ const VARIADIC: &[&str] = &[
     "$setEquals",
     "$setIntersection",
     "$setUnion",
-    "$split",
-    "$strcasecmp",
-    "$substr",
-    "$substrBytes",
-    "$substrCP",
     "$round",
     "$sum",
     "$trunc",
@@ -431,7 +484,7 @@ const SPECIAL: &[&str] = &[
     "$zip",
 ];
 
-/// Every operator this engine implements, the union of the four tables
+/// Every operator this engine implements, the union of the tables
 /// above. The namespace stays closed: anything not in one of them is an
 /// error, never a value.
 pub const EXPRESSION_OPERATORS: &[&str] = &[
@@ -440,7 +493,11 @@ pub const EXPRESSION_OPERATORS: &[&str] = &[
 
 /// True when `op` is an operator this engine implements.
 pub fn is_known_operator(op: &str) -> bool {
-    SPECIAL.contains(&op) || UNARY.contains(&op) || BINARY.contains(&op) || VARIADIC.contains(&op)
+    SPECIAL.contains(&op)
+        || UNARY.contains(&op)
+        || BINARY.contains(&op)
+        || TERNARY.contains(&op)
+        || VARIADIC.contains(&op)
 }
 
 /// Variadic operators that own their zero-argument behavior instead of the
@@ -448,6 +505,241 @@ pub fn is_known_operator(op: &str) -> bool {
 /// least 1 arguments, and at most N" (probed 8.3.9); `$sum`/`$avg` of an
 /// empty array are legal, 0 and null (probed).
 const OWNS_ZERO_ARG_ARITY: &[&str] = &["$round", "$trunc", "$sum", "$avg"];
+
+/// The comparison operators. Every one of them is `BINARY`, and every one of
+/// them must distinguish a path that resolved to nothing from `null`.
+const COMPARISON_OPS: &[&str] = &["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$cmp", "$in"];
+
+/// An operand of a comparison operator.
+///
+/// mongod treats a path that resolves to nothing as a value of its own: it
+/// equals only another missing path, sorts STRICTLY BELOW `null`, and is never
+/// `$in` an array. Probed against 8.3.9 — see
+/// `scripts/perf-campaign/results/2026-12-03/introspection-and-null-missing-probe.md`.
+///
+/// `null` and `undefined` are NOT one value: an explicit `undefined` and an
+/// explicit `null` compare unequal, and `undefined` sorts strictly BELOW
+/// `null`. An explicit `undefined` DOES equal a missing path, though, and
+/// mongod's `$type` reports `"undefined"`, `"null"` and `"missing"` for the
+/// three. Probed 8.3.9 with a raw OP_MSG client on 2026-12-04.
+///
+/// Every OTHER operator still collapses a missing path to `null`: this is
+/// scoped to comparisons so `$toDecimal: "$missing"` → `null`, a bare missing
+/// path is omitted from a `$project`, and a missing path stays falsy.
+#[derive(Debug, Clone)]
+pub(crate) enum CmpOperand {
+    Value(Bson),
+    Missing,
+}
+
+/// Equality with mongod's missing semantics.
+///
+/// A path that resolved to nothing compares as **`undefined`**, not as
+/// `null`. Probed 8.3.9 with a raw OP_MSG client (mongosh serialises
+/// JavaScript `undefined` as BSON null, so no shell probe reaches this): on a
+/// corpus holding an explicit undefined, an explicit null and a missing
+/// field, `{$eq: ["$s", undefined]}` was TRUE for both the undefined document
+/// and the missing one, while `{$eq: ["$s", null]}` was true only for the null
+/// one — a missing field does NOT match `null` in an aggregation expression,
+/// even though the QUERY `{s: null}` does match a missing field.
+pub(crate) fn cmp_equal(a: &CmpOperand, b: &CmpOperand) -> bool {
+    match (a, b) {
+        (CmpOperand::Missing, CmpOperand::Missing) => true,
+        (CmpOperand::Missing, CmpOperand::Value(Bson::Undefined))
+        | (CmpOperand::Value(Bson::Undefined), CmpOperand::Missing) => true,
+        (CmpOperand::Missing, _) | (_, CmpOperand::Missing) => false,
+        (CmpOperand::Value(x), CmpOperand::Value(y)) => bson_equal_ordered(x, y),
+    }
+}
+
+/// mongod's total order, with missing placed where `undefined` sits —
+/// strictly below `null` (probed 8.3.9, same raw client).
+pub(crate) fn cmp_ordering(a: &CmpOperand, b: &CmpOperand) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    match (a, b) {
+        (CmpOperand::Missing, CmpOperand::Missing) => Equal,
+        (CmpOperand::Missing, CmpOperand::Value(Bson::Undefined))
+        | (CmpOperand::Value(Bson::Undefined), CmpOperand::Missing) => Equal,
+        (CmpOperand::Missing, CmpOperand::Value(_)) => Less,
+        (CmpOperand::Value(_), CmpOperand::Missing) => Greater,
+        (CmpOperand::Value(x), CmpOperand::Value(y)) => cmp_values_total(x, y),
+    }
+}
+
+/// The comparison operators, as values.
+///
+/// The compiled evaluator (crate::compiled_expr) and the reference
+/// evaluator share this table and compare_operands, so the two cannot
+/// drift apart.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CmpOp {
+    Eq,
+    Ne,
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+    Cmp,
+}
+
+/// The comparison operator an operator name stands for.
+pub(crate) fn cmp_op(op: &str) -> Option<CmpOp> {
+    Some(match op {
+        "$eq" => CmpOp::Eq,
+        "$ne" => CmpOp::Ne,
+        "$gt" => CmpOp::Gt,
+        "$gte" => CmpOp::Gte,
+        "$lt" => CmpOp::Lt,
+        "$lte" => CmpOp::Lte,
+        "$cmp" => CmpOp::Cmp,
+        _ => return None,
+    })
+}
+
+/// The comparison family's answer, given its two operands.
+///
+/// Shared with the compiled evaluator: one implementation, one answer.
+pub(crate) fn compare_operands(op: CmpOp, lhs: &CmpOperand, rhs: &CmpOperand) -> Bson {
+    let ord = cmp_ordering(lhs, rhs);
+    match op {
+        CmpOp::Eq => Bson::Boolean(cmp_equal(lhs, rhs)),
+        CmpOp::Ne => Bson::Boolean(!cmp_equal(lhs, rhs)),
+        CmpOp::Gt => Bson::Boolean(ord.is_gt()),
+        CmpOp::Gte => Bson::Boolean(ord.is_ge()),
+        CmpOp::Lt => Bson::Boolean(ord.is_lt()),
+        CmpOp::Lte => Bson::Boolean(ord.is_le()),
+        CmpOp::Cmp => Bson::Int32(match ord {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        }),
+    }
+}
+
+/// Evaluate one comparison operand, preserving "the path resolved to nothing".
+///
+/// Anything that is not a field path or a variable is an ordinary expression
+/// and cannot be missing.
+fn eval_cmp_operand(ctx: &EvalContext<'_>, expr: &Bson) -> Result<CmpOperand, String> {
+    let Bson::String(s) = expr else {
+        return eval_expression_ctx(ctx, expr).map(CmpOperand::Value);
+    };
+    let Some(path) = s.strip_prefix('$') else {
+        return Ok(CmpOperand::Value(expr.clone()));
+    };
+    if path.is_empty() {
+        return Err("empty field path".into());
+    }
+    if let Some(var) = path.strip_prefix('$') {
+        // `$$REMOVE` is mongod's MISSING, not `MinKey`. Probed 8.3.9:
+        // `{$eq:["$$REMOVE",MinKey()]}` is false and `{$type:"$$REMOVE"}` is
+        // `"missing"`, while a real `MinKey()` literal stays `"minKey"` and
+        // `{$eq:[MinKey(),null]}` stays false. Detecting the REFERENCE rather
+        // than the resolved `Bson::MinKey` value is what keeps a real `MinKey`
+        // literal correct — see
+        // `scripts/perf-campaign/results/2026-12-04/let-and-distinct-probe.md`.
+        //
+        // A sub-path on `$$REMOVE` resolves to nothing, so it is missing too.
+        if var == "REMOVE" || var.starts_with("REMOVE.") {
+            return Ok(CmpOperand::Missing);
+        }
+        return Ok(match resolve_variable_opt(ctx, var)? {
+            Some(v) => CmpOperand::Value(v),
+            None => CmpOperand::Missing,
+        });
+    }
+    Ok(match resolve_doc_path(ctx.current, path) {
+        Some(v) => CmpOperand::Value(v.clone()),
+        None => CmpOperand::Missing,
+    })
+}
+
+/// `$in`'s haystack, with mongod's missing handling.
+///
+/// An array literal drops `$$REMOVE` elements the way every array literal does,
+/// but `$in` is asymmetric: the NEEDLE keeps missing (a missing needle is in
+/// nothing) while a missing HAYSTACK element counts as `null`. Probed 8.3.9 —
+/// `{$in:["$k",["$$v"]]}` with a missing `$$v` matches a foreign `null` and
+/// `undefined`, and `{$in:[null,["$k"]]}` matches a foreign field that is
+/// absent. So the elements are evaluated directly, letting the `MinKey` marker
+/// survive the literal's drop, and then folded to `null`.
+///
+/// Only a literal array can carry the marker (a stored value never holds
+/// `$$REMOVE`), so anything else delegates to the ordinary evaluator.
+fn eval_in_haystack(ctx: &EvalContext<'_>, expr: &Bson) -> Result<Bson, String> {
+    let Bson::Array(items) = expr else {
+        return eval_expression_ctx(ctx, expr);
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let v = eval_expression_ctx(ctx, item)?;
+        out.push(if v == Bson::MinKey { Bson::Null } else { v });
+    }
+    Ok(Bson::Array(out))
+}
+
+/// `$type` with mongod's missing handling: a path that resolved to nothing is
+/// `"missing"`, distinct from `"null"`. Probed against 8.3.9 — see
+/// `scripts/perf-campaign/results/2026-12-03/introspection-and-null-missing-probe.md`.
+///
+/// `$type` takes exactly one argument, so an array argument is an arity error
+/// exactly as it is for every other unary operator here.
+fn apply_type(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
+    let items: Vec<&Bson> = match arg {
+        Bson::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    if items.len() != 1 {
+        return Err(format!(
+            "Expression $type takes exactly 1 arguments. {} were passed in.",
+            items.len()
+        ));
+    }
+    Ok(Bson::String(match eval_cmp_operand(ctx, items[0])? {
+        CmpOperand::Missing => "missing".to_string(),
+        // An explicit `undefined` reports `"undefined"`, not `"null"`.
+        // Probed 8.3.9 with a raw OP_MSG client — mongosh serialises
+        // JavaScript `undefined` as BSON null, so no shell probe reaches this:
+        // `$type` over a corpus holding undefined / null / missing answered
+        // `"undefined"` / `"null"` / `"missing"`. An earlier comment here had
+        // it report `"null"`.
+        CmpOperand::Value(v) => type_name(&v).to_string(),
+    }))
+}
+
+/// The comparison family. All eight take exactly two arguments.
+fn apply_comparison(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, String> {
+    let items: Vec<&Bson> = match arg {
+        Bson::Array(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    if items.len() != 2 {
+        // mongod's phrasing (probed): "Expression $sin takes exactly 1
+        // arguments. 2 were passed in."
+        return Err(format!(
+            "Expression {op} takes exactly 2 arguments. {} were passed in.",
+            items.len()
+        ));
+    }
+    let lhs = eval_cmp_operand(ctx, items[0])?;
+    if op == "$in" {
+        // $in(value, array): a missing value is in nothing, and the haystack
+        // elements are ordinary values (probed: a missing needle is never in
+        // `[null]`, nor in `[]`).
+        let hay = match eval_in_haystack(ctx, items[1])? {
+            Bson::Array(items) => items,
+            _ => return Err("$in requires an array as its second argument".into()),
+        };
+        let needle = &lhs;
+        return Ok(Bson::Boolean(
+            hay.iter()
+                .any(|v| cmp_equal(needle, &CmpOperand::Value(v.clone()))),
+        ));
+    }
+    let rhs = eval_cmp_operand(ctx, items[1])?;
+    let cmp = cmp_op(op).ok_or_else(|| format!("unknown comparison operator: {op}"))?;
+    Ok(compare_operands(cmp, &lhs, &rhs))
+}
 
 // ---------------------------------------------------------------------------
 // Evaluation
@@ -459,13 +751,32 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
     if SPECIAL.contains(&op) {
         return apply_special(ctx, op, arg);
     }
+    // The comparison family is the only one that must see a path which
+    // resolved to nothing as a value of its own rather than as `null`.
+    if COMPARISON_OPS.contains(&op) {
+        return apply_comparison(ctx, op, arg);
+    }
+    // `$type` is the one unary operator with the same need: mongod reports
+    // `"missing"` for a path that resolved to nothing, not `"null"` (probed
+    // 8.3.9).
+    if op == "$type" {
+        return apply_type(ctx, arg);
+    }
 
     let args = eval_args(ctx, arg)?;
     // `None` means "one or more" (variadic). Otherwise the exact arity.
+    //
+    // Every operator that indexes `args[N]` must be in a table whose arity
+    // covers `N`, or a short argument list reaches the body and panics. The
+    // tables are the guard; `VARIADIC` and `SPECIAL` skip the exact-arity
+    // check, so an operator that needs a fixed count must not live there
+    // unless it checks `args.len()` itself.
     let expected: Option<usize> = if UNARY.contains(&op) {
         Some(1)
     } else if BINARY.contains(&op) {
         Some(2)
+    } else if TERNARY.contains(&op) {
+        Some(3)
     } else if VARIADIC.contains(&op) {
         None
     } else {
@@ -488,93 +799,20 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
 
     match op {
         // ---- comparison ----
-        "$eq" => Ok(Bson::Boolean(bson_equal_ordered(&args[0], &args[1]))),
-        "$ne" => Ok(Bson::Boolean(!bson_equal_ordered(&args[0], &args[1]))),
-        "$gt" => Ok(Bson::Boolean(cmp_values_total(&args[0], &args[1]).is_gt())),
-        "$gte" => Ok(Bson::Boolean(cmp_values_total(&args[0], &args[1]).is_ge())),
-        "$lt" => Ok(Bson::Boolean(cmp_values_total(&args[0], &args[1]).is_lt())),
-        "$lte" => Ok(Bson::Boolean(cmp_values_total(&args[0], &args[1]).is_le())),
-        "$cmp" => Ok(Bson::Int32(match cmp_values_total(&args[0], &args[1]) {
-            std::cmp::Ordering::Less => -1,
-            std::cmp::Ordering::Equal => 0,
-            std::cmp::Ordering::Greater => 1,
-        })),
-        "$in" => {
-            // $in(value, array)
-            let needle = &args[0];
-            let hay = match &args[1] {
-                Bson::Array(items) => items.clone(),
-                _ => return Err("$in requires an array as its second argument".into()),
-            };
-            Ok(Bson::Boolean(
-                hay.iter().any(|v| bson_equal_ordered(v, needle)),
-            ))
+        // The eight comparison operators are answered by `apply_comparison`
+        // before the arguments are evaluated: they must see a path that
+        // resolved to nothing as distinct from `null`. Reaching here would mean
+        // an operator was dropped from `COMPARISON_OPS` and silently reverted
+        // to collapsing missing to null.
+        "$eq" | "$ne" | "$gt" | "$gte" | "$lt" | "$lte" | "$cmp" | "$in" => {
+            unreachable!("{op} is intercepted by apply_comparison")
         }
 
         // ---- arithmetic ----
         // mongod date arithmetic: $add accepts exactly one Date among numbers
         // (Date + n millis → Date), $subtract supports Date − number → Date and
         // Date − Date → millis. number − Date is an error.
-        "$add" => {
-            let mut dates = args.iter().filter(|a| matches!(a, Bson::DateTime(_)));
-            if let Some(date) = dates.next() {
-                if dates.next().is_some() {
-                    return Err("only one date allowed in an $add expression".into());
-                }
-                let mut millis = date
-                    .as_datetime()
-                    .map(|d| d.timestamp_millis())
-                    .unwrap_or(0);
-                for a in &args {
-                    if matches!(a, Bson::DateTime(_)) {
-                        continue;
-                    }
-                    let Some(v) = as_f64(a) else {
-                        return Err("expression requires numeric or date arguments".into());
-                    };
-                    millis += v as i64;
-                }
-                Ok(Bson::DateTime(bson::DateTime::from_millis(millis)))
-            } else {
-                // mongod's `AddState`: one long lane that decides its type at
-                // the end. A null operand makes the whole expression null and
-                // a non-numeric operand is an error (mongod evaluates the
-                // operands left to right).
-                for v in &args {
-                    if matches!(v, Bson::Null) {
-                        return Ok(Bson::Null);
-                    }
-                    if !is_numeric_bson(v) {
-                        return Err(format!(
-                            "$add only supports numeric or date types, not {}",
-                            bson_type_word(v)
-                        ));
-                    }
-                }
-                mongod_add_fold(&args)
-            }
-        }
-        "$multiply" => arith_fold(&args, ArithOp::Mul),
-        "$subtract" => match (&args[0], &args[1]) {
-            (Bson::DateTime(d1), Bson::DateTime(d2)) => {
-                Ok(Bson::Int64(d1.timestamp_millis() - d2.timestamp_millis()))
-            }
-            (Bson::DateTime(d), n) => {
-                let Some(v) = as_f64(n) else {
-                    return Err("cant subtract a non-numeric value from a date".into());
-                };
-                Ok(Bson::DateTime(bson::DateTime::from_millis(
-                    d.timestamp_millis() - v as i64,
-                )))
-            }
-            (_, Bson::DateTime(_)) => Err("cant subtract a date from a non-date value".into()),
-            _ => arith_binop(&args[0], &args[1], ArithOp::Sub),
-        },
-        // mongod: a non-decimal division is ALWAYS a double, even when it
-        // is exact (`$divide [4, 2]` is the double 2.0); a decimal
-        // division stays decimal.
-        "$divide" => arith_binop(&args[0], &args[1], ArithOp::Div),
-        "$mod" => arith_binop(&args[0], &args[1], ArithOp::Mod),
+        "$add" | "$multiply" | "$subtract" | "$divide" | "$mod" => apply_arith(op, &args),
         "$abs" => match &args[0] {
             Bson::Null => Ok(Bson::Null),
             Bson::Int32(i) => match i.checked_abs() {
@@ -759,33 +997,9 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         }
 
         // ---- boolean ----
-        "$and" => {
-            for a in &args {
-                match a {
-                    Bson::Boolean(b) => {
-                        if !b {
-                            return Ok(Bson::Boolean(false));
-                        }
-                    }
-                    _ => return Err("$and requires boolean arguments".into()),
-                }
-            }
-            Ok(Bson::Boolean(true))
-        }
-        "$or" => {
-            for a in &args {
-                match a {
-                    Bson::Boolean(b) => {
-                        if *b {
-                            return Ok(Bson::Boolean(true));
-                        }
-                    }
-                    _ => return Err("$or requires boolean arguments".into()),
-                }
-            }
-            Ok(Bson::Boolean(false))
-        }
-        "$not" => Ok(Bson::Boolean(!truthy(&args[0]))),
+        "$and" => apply_and(&args),
+        "$or" => apply_or(&args),
+        "$not" => apply_not(&args),
         // mongod takes exactly one array argument; anything else is an error.
         "$allElementsTrue" | "$anyElementTrue" => {
             if args.len() != 1 {
@@ -827,7 +1041,8 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                 Ok(items[idx as usize].clone())
             }
         }
-        "$type" => Ok(Bson::String(type_name(&args[0]).to_string())),
+        // `$type` is answered by `apply_type` before the arguments are
+        // evaluated: it needs to see a missing path as distinct from `null`.
         "$isNumber" => Ok(Bson::Boolean(matches!(
             args[0],
             Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_)
@@ -2000,6 +2215,74 @@ fn eval_args(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Vec<Bson>, String> {
     }
 }
 
+/// The arithmetic operators, over already evaluated arguments.
+///
+/// Shared with the compiled evaluator, so the two cannot drift.
+pub(crate) fn apply_arith(op: &str, args: &[Bson]) -> Result<Bson, String> {
+    match op {
+        "$add" => {
+            let mut dates = args.iter().filter(|a| matches!(a, Bson::DateTime(_)));
+            if let Some(date) = dates.next() {
+                if dates.next().is_some() {
+                    return Err("only one date allowed in an $add expression".into());
+                }
+                let mut millis = date
+                    .as_datetime()
+                    .map(|d| d.timestamp_millis())
+                    .unwrap_or(0);
+                for a in args {
+                    if matches!(a, Bson::DateTime(_)) {
+                        continue;
+                    }
+                    let Some(v) = as_f64(a) else {
+                        return Err("expression requires numeric or date arguments".into());
+                    };
+                    millis += v as i64;
+                }
+                Ok(Bson::DateTime(bson::DateTime::from_millis(millis)))
+            } else {
+                // mongod's `AddState`: one long lane that decides its type at
+                // the end. A null operand makes the whole expression null and
+                // a non-numeric operand is an error (mongod evaluates the
+                // operands left to right).
+                for v in args {
+                    if matches!(v, Bson::Null) {
+                        return Ok(Bson::Null);
+                    }
+                    if !is_numeric_bson(v) {
+                        return Err(format!(
+                            "$add only supports numeric or date types, not {}",
+                            bson_type_word(v)
+                        ));
+                    }
+                }
+                mongod_add_fold(args)
+            }
+        }
+        "$multiply" => arith_fold(args, ArithOp::Mul),
+        "$subtract" => match (&args[0], &args[1]) {
+            (Bson::DateTime(d1), Bson::DateTime(d2)) => {
+                Ok(Bson::Int64(d1.timestamp_millis() - d2.timestamp_millis()))
+            }
+            (Bson::DateTime(d), n) => {
+                let Some(v) = as_f64(n) else {
+                    return Err("cant subtract a non-numeric value from a date".into());
+                };
+                Ok(Bson::DateTime(bson::DateTime::from_millis(
+                    d.timestamp_millis() - v as i64,
+                )))
+            }
+            (_, Bson::DateTime(_)) => Err("cant subtract a date from a non-date value".into()),
+            _ => arith_binop(&args[0], &args[1], ArithOp::Sub),
+        },
+        // mongod: a non-decimal division is ALWAYS a double, even when it
+        // is exact (`$divide [4, 2]` is the double 2.0); a decimal
+        // division stays decimal.
+        "$divide" => arith_binop(&args[0], &args[1], ArithOp::Div),
+        "$mod" => arith_binop(&args[0], &args[1], ArithOp::Mod),
+        _ => Err(format!("unknown arithmetic operator: {op}")),
+    }
+}
 /// MongoDB truthiness: false, 0, null and missing are false; everything else
 /// (including empty strings, arrays and documents) is true.
 fn truthy(v: &Bson) -> bool {
@@ -2011,6 +2294,46 @@ fn truthy(v: &Bson) -> bool {
         Bson::Double(d) => *d != 0.0,
         _ => true,
     }
+}
+/// `$and`: every argument must be `true`.
+///
+/// Shared with the compiled evaluator, so the two cannot drift.
+pub(crate) fn apply_and(args: &[Bson]) -> Result<Bson, String> {
+    for a in args {
+        match a {
+            Bson::Boolean(b) => {
+                if !b {
+                    return Ok(Bson::Boolean(false));
+                }
+            }
+            _ => return Err("$and requires boolean arguments".into()),
+        }
+    }
+    Ok(Bson::Boolean(true))
+}
+
+/// `$or`: at least one argument must be `true`.
+///
+/// Shared with the compiled evaluator, so the two cannot drift.
+pub(crate) fn apply_or(args: &[Bson]) -> Result<Bson, String> {
+    for a in args {
+        match a {
+            Bson::Boolean(b) => {
+                if *b {
+                    return Ok(Bson::Boolean(true));
+                }
+            }
+            _ => return Err("$or requires boolean arguments".into()),
+        }
+    }
+    Ok(Bson::Boolean(false))
+}
+
+/// `$not`: the argument must be falsy.
+///
+/// Shared with the compiled evaluator, so the two cannot drift.
+pub(crate) fn apply_not(args: &[Bson]) -> Result<Bson, String> {
+    Ok(Bson::Boolean(!truthy(&args[0])))
 }
 
 fn as_array_args(args: &[Bson], op: &str) -> Result<Vec<Vec<Bson>>, String> {
@@ -2651,7 +2974,11 @@ fn eval_if_null(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     }
     for item in &items[..items.len() - 1] {
         let value = eval_expression_ctx(ctx, item)?;
-        if value != Bson::Null {
+        // `$$REMOVE` resolves to the `MinKey` marker, which is mongod's
+        // MISSING; `$ifNull` treats missing as nullish (probed 8.3.9:
+        // `{$ifNull:["$$REMOVE","dflt"]}` is `"dflt"`). A missing field path
+        // already arrives here as `null`.
+        if value != Bson::Null && value != Bson::MinKey {
             return Ok(value);
         }
     }
@@ -4531,6 +4858,11 @@ fn type_name(v: &Bson) -> &'static str {
         Bson::Timestamp(_) => "timestamp",
         Bson::MinKey => "minKey",
         Bson::MaxKey => "maxKey",
+        // Probed 8.3.9 with a raw OP_MSG client: aggregation `$type` reports
+        // an explicit `undefined` as `"undefined"`. mongosh cannot send one
+        // (it serialises JavaScript `undefined` as null), so no shell probe
+        // reaches this.
+        Bson::Undefined => "undefined",
         _ => "unknown",
     }
 }

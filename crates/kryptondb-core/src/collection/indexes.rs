@@ -500,7 +500,7 @@ impl CollectionState {
             let Some(doc) = self.documents.get(rid) else {
                 continue;
             };
-            if !filter_matches_bytes(doc.as_bytes(), filter, None) {
+            if !filter_matches_bytes(doc.as_bytes(), filter, None, None) {
                 continue;
             }
             if matched >= skip {

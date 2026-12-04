@@ -52,7 +52,7 @@ impl CollectionState {
                     }
                     if let Some(doc) = self.documents.get(rid) {
                         docs_examined += 1;
-                        if filter_matches_bytes(doc.as_bytes(), f, None) {
+                        if filter_matches_bytes(doc.as_bytes(), f, None, None) {
                             n_returned += 1;
                         }
                     }
@@ -101,7 +101,7 @@ impl CollectionState {
             plan.n_returned = self
                 .documents
                 .values()
-                .filter(|doc| filter_matches_bytes(doc.as_bytes(), f, None))
+                .filter(|doc| filter_matches_bytes(doc.as_bytes(), f, None, None))
                 .count();
             // A collection scan runs the whole predicate as its filter.
             plan.residual_filter = crate::explain_filter::normalize_filter(f);
@@ -316,7 +316,7 @@ impl CollectionState {
     /// The index whose key is exactly this sort pattern (same fields in the
     /// same order with the same directions) and whose collation the query
     /// accepts. Walking that index yields the requested order directly.
-    pub(super) fn index_matching_sort(
+    pub(crate) fn index_matching_sort(
         &self,
         sort: &Document,
         collation: Option<&Arc<MongodCollator>>,

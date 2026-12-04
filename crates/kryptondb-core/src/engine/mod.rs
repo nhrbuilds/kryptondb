@@ -1511,10 +1511,13 @@ impl Engine {
             None => return Ok(Some(Vec::new())),
         };
         if key == "_id" {
-            // Each document IS one distinct value; materialize in key order.
+            // Each document IS one distinct value; read the `_id` element out
+            // of the stored bytes instead of materializing the whole record.
             let mut out = Vec::with_capacity(coll.len());
             for doc in coll.documents.values() {
-                if let Some(v) = doc.parse().get("_id").cloned() {
+                if let Some(v) =
+                    crate::raw::find_element(doc.as_bytes(), "_id").and_then(|el| el.to_bson())
+                {
                     out.push(v);
                 }
             }
@@ -1541,6 +1544,30 @@ impl Engine {
         // A collated index's byte order is its collation's, not the simple
         // order a collation-less distinct walks; only simple indexes serve it.
         if spec.collation.is_some() {
+            return Ok(None);
+        }
+        // The four index kinds whose keys are not the field's own values, or
+        // whose document set is not the collection's. mongod answers every one
+        // of them with a COLLSCAN (probed 8.3.9 — see
+        // `scripts/perf-campaign/results/2026-12-04/let-and-distinct-probe.md`),
+        // so the index lane must decline and the scan answers.
+        //
+        // * hashed — the keys are `encoded_key(Int64(hash_value(v)))`, so
+        //   walking them returns HASH VALUES, not the field's.
+        // * partial — only documents matching `partialFilterExpression` are
+        //   indexed, so the answer would be short.
+        // * text / geo — `index_entry_is_flat` makes these `Tree` entries, and
+        //   `level_iter` yields only the top component.
+        //
+        // A SPARSE index is deliberately NOT here: mongod uses DISTINCT_SCAN on
+        // one, and this engine's sparse index already omits the same documents,
+        // so the index-lane answer matches. Declining would only cost the fast
+        // path.
+        if spec.hashed_field.is_some()
+            || spec.partial_filter.is_some()
+            || spec.text.is_some()
+            || spec.geo.is_some()
+        {
             return Ok(None);
         }
         let Some(entry) = coll.indexes.get(&spec.name) else {
@@ -1575,10 +1602,23 @@ impl Engine {
                 }
                 _ => {}
             }
-            // Representative: first doc under this encoded value.
+            // Representative: first doc under this encoded value. The path is
+            // read out of the record's BYTES rather than by materializing the
+            // whole document — `get_path_values_raw` resolves "exactly the way
+            // `get_path_values` resolves one against a parsed document", and
+            // `Element::to_bson` decodes one element at a time, so the stored
+            // numeric type survives. That is what a key decoder could not do:
+            // `Int32(5)`, `Int64(5)`, `Double(5.0)` and `Decimal128("5.00")`
+            // all encode to byte-identical keys by design.
+            //
+            // Avoiding `parse()` also avoids pinning a parsed copy of the
+            // record for its lifetime, which on a high-cardinality field is
+            // one retained document per distinct value.
             if let Some(dk) = leaf.keys().next() {
                 if let Some(doc) = coll.documents.get(&dk) {
-                    for v in crate::document::get_path_values(doc.parse(), key) {
+                    for el in crate::raw::get_path_values_raw(doc.as_bytes(), key) {
+                        let Some(v) = el.to_bson() else { continue };
+                        let v = &v;
                         let expanded: Vec<&Bson> = match v {
                             Bson::Array(items) if items.is_empty() => {
                                 // The empty array keyed as undefined,
@@ -1610,13 +1650,15 @@ impl Engine {
             }
         }
         // A distinct read observed one document per distinct key value.
+        // `id_key_of_stored` reads the `_id` element out of the record's bytes
+        // and encodes it, which is what this pass needs — it used to
+        // re-walk the whole index and re-parse every representative document.
         if self.read_log.is_some() {
             let dks = entry
                 .level_iter()
                 .filter_map(|(_ek, leaf)| leaf.keys().next())
                 .filter_map(|rid| coll.documents.get(&rid))
-                .filter_map(|d| d.parse().get("_id").cloned())
-                .map(|id| crate::document::id_key(&id));
+                .filter_map(|d| crate::raw::id_key_of_stored(d.as_bytes()));
             self.record_read_ids(db_name, coll_name, dks);
         }
         // Already in encoded-key order; re-sort by real BSON ordering for cross-type fidelity.

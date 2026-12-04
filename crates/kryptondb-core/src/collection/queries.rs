@@ -2,6 +2,87 @@
 
 use super::*;
 
+/// What a `$regex` predicate asks an index for: mongod's two intervals, the
+/// string range over the literal prefix and the regex-VALUE range.
+struct RegexBounds {
+    /// The literal prefix after `^`.
+    prefix: String,
+    /// The pattern ends in `$`, so the string interval is a point, not a range.
+    anchored_end: bool,
+    /// True when the pattern is nothing but `^` plus the literal (and at most
+    /// a closing `$`), so the intervals answer exactly and no document has to
+    /// be read.
+    exact: bool,
+    /// The query regex itself, for the regex-value interval.
+    regex: Bson,
+}
+
+/// The literal prefix of a regex pattern, and the byte offset where the rest
+/// begins.
+///
+/// Stops at the first unescaped metacharacter. An escaped metacharacter IS a
+/// literal (probed 8.3.9: `/^v\.1/` bounds `["v.1", "v.2")`), while any other
+/// escape — a class like `\d`, an assertion like `\b`, a backreference — is
+/// not, so the prefix ends before the backslash.
+fn literal_prefix(pattern: &str) -> (String, usize) {
+    let mut out = String::new();
+    let mut it = pattern.char_indices();
+    while let Some((i, c)) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some((_, esc)) if is_regex_meta(esc) || esc == '\\' => out.push(esc),
+                _ => return (out, i),
+            }
+            continue;
+        }
+        if is_regex_meta(c) {
+            return (out, i);
+        }
+        out.push(c);
+    }
+    (out, pattern.len())
+}
+
+/// The regex metacharacters that end a literal prefix.
+fn is_regex_meta(c: char) -> bool {
+    matches!(
+        c,
+        '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '^' | '$'
+    )
+}
+
+/// The smallest string greater than every string that has `prefix` as a
+/// prefix: `prefix` with its last CODE POINT incremented.
+///
+/// mongod's bound is over code points, not bytes — probed 8.3.9: `/^é/` gives
+/// `["é", "ê")`. Carrying into the previous code point is sound because the
+/// comparison is decided inside the prefix: every string with the prefix
+/// shares it up to the incremented position.
+///
+/// `None` when no such string exists (the prefix is empty, or every code
+/// point is the maximum), so the caller declines rather than guessing.
+fn string_successor(prefix: &str) -> Option<String> {
+    let mut chars: Vec<char> = prefix.chars().collect();
+    while let Some(last) = chars.pop() {
+        let mut next = last as u32 + 1;
+        // A surrogate is not a scalar value and cannot appear in valid UTF-8,
+        // so skip the range rather than producing a string that could not be
+        // stored.
+        if (0xD800..=0xDFFF).contains(&next) {
+            next = 0xE000;
+        }
+        if next > 0x10FFFF {
+            // No successor for this code point: carry into the previous one.
+            continue;
+        }
+        if let Some(c) = char::from_u32(next) {
+            chars.push(c);
+            return Some(chars.into_iter().collect());
+        }
+    }
+    None
+}
+
 impl CollectionState {
     /// A sorted find served entirely by the sort-matching index's own order
     /// (mongod's index scan, backward for a descending sort, the tie order
@@ -59,7 +140,7 @@ impl CollectionState {
     /// lane's ordered walk. Same admission gates, same order, same cap.
     /// The counts are what the walk read, fetched and returned, the numbers
     /// mongod's `executionStats` report for the plan.
-    pub(super) fn find_via_ordered_index_arcs(
+    pub(crate) fn find_via_ordered_index_arcs(
         &self,
         filter: Option<&Document>,
         spec: &IndexSpec,
@@ -157,7 +238,7 @@ impl CollectionState {
                 };
                 fetched += 1;
                 if let Some(f) = filter {
-                    if !filter_matches_bytes(doc.as_bytes(), f, spec.collation.as_deref()) {
+                    if !filter_matches_bytes(doc.as_bytes(), f, spec.collation.as_deref(), None) {
                         continue;
                     }
                 }
@@ -342,6 +423,9 @@ impl CollectionState {
         if extras.text.is_some() || extras.geo.is_some() {
             return None;
         }
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
+
         if sort.is_none() {
             if let Some(f) = filter {
                 if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
@@ -399,7 +483,7 @@ impl CollectionState {
                     let Some(doc) = self.documents.get(&rid) else {
                         continue;
                     };
-                    if !filter_matches_bytes(doc.as_bytes(), f, None) {
+                    if !filter_matches_bytes(doc.as_bytes(), f, None, compiled_exprs.as_ref()) {
                         continue;
                     }
                     matched += 1;
@@ -423,7 +507,13 @@ impl CollectionState {
                 break;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, &extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    None,
+                    &extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }
@@ -490,6 +580,9 @@ impl CollectionState {
             }
             (f, _) => f,
         };
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
+
         // Index-ordered top-N: when the requested sort is exactly an index's
         // key pattern, the index walk IS the sort, stop at skip+limit
         // instead of materializing and sorting every match. A collated query
@@ -545,7 +638,12 @@ impl CollectionState {
                             break;
                         }
                         if let Some(doc) = self.documents.get(&rid) {
-                            if filter_matches_bytes(doc.as_bytes(), f, coll) {
+                            if filter_matches_bytes(
+                                doc.as_bytes(),
+                                f,
+                                coll,
+                                compiled_exprs.as_ref(),
+                            ) {
                                 docs.push(materialize_stored(doc, proj));
                             }
                         }
@@ -633,7 +731,13 @@ impl CollectionState {
                 break;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, coll, extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    coll,
+                    extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }
@@ -735,6 +839,9 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
         extras: &QueryExtras,
     ) -> Vec<Document> {
+        // The index-candidates lane filters with the ORIGINAL filter, so
+        // its `$expr` predicates are compiled from it.
+        let compiled_original = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
         // The no-limit find path shares `find_filtered`'s indexed fast
         // path, an equality query rides the best index (a hashed index's
         // empty bounds then return nothing, exactly like mongod), but it
@@ -752,7 +859,13 @@ impl CollectionState {
                             break;
                         }
                         if let Some(doc) = self.documents.get(&rid) {
-                            if filter_matches_extras_bytes(doc.as_bytes(), f, coll, extras) {
+                            if filter_matches_extras_bytes(
+                                doc.as_bytes(),
+                                f,
+                                coll,
+                                extras,
+                                compiled_original.as_ref(),
+                            ) {
                                 out.push(doc.parse().clone());
                             }
                         }
@@ -770,24 +883,41 @@ impl CollectionState {
             }
             (f, _) => f,
         };
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
+
         let mut out = Vec::new();
-        let scan: Box<dyn Iterator<Item = &Document> + '_> = match &extras.text {
+        // Same byte-lane shape as `count_matching_extras`: the filter is
+        // answered over the record's bytes, so only a MATCH is materialized.
+        // A non-matching record costs one byte scan instead of a full BSON
+        // decode plus a `OnceLock` entry retained for the record's lifetime.
+        let scan: Box<dyn Iterator<Item = &Arc<crate::raw::StoredDoc>> + '_> = match &extras.text {
             Some(plan) if plan.candidates.is_some() => {
                 let cands = plan.candidates.as_ref().expect("candidates");
-                Box::new(cands.iter().filter_map(|dk| self.get_by_dk(dk)))
+                Box::new(cands.iter().filter_map(|dk| {
+                    self.id_index
+                        .get(dk.as_slice())
+                        .and_then(|rid| self.documents.get(rid))
+                }))
             }
-            _ => Box::new(self.documents.values().map(|d| d.parse())),
+            _ => Box::new(self.documents.values()),
         };
         for doc in scan {
             if crate::deadline::exceeded() {
                 break;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras(doc, f, coll, extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    coll,
+                    extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }
-            out.push(doc.clone());
+            out.push(doc.parse().clone());
         }
         if let Some(plan) = &extras.text {
             for doc in out.iter_mut() {
@@ -810,6 +940,8 @@ impl CollectionState {
         sort: &Document,
         extras: &QueryExtras,
     ) -> Option<Vec<std::sync::Arc<crate::raw::StoredDoc>>> {
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
         let dirs: std::sync::Arc<[bool]> = sort
             .iter()
             .map(|(_, dir)| match dir {
@@ -826,7 +958,13 @@ impl CollectionState {
                 break;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    None,
+                    extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }
@@ -853,7 +991,7 @@ impl CollectionState {
     /// document) or a value the byte reader could not encode.
     ///
     /// Collation-free by construction, like [`Self::find_sorted_bytes`].
-    fn page_sorted_handles(
+    pub(crate) fn page_sorted_handles(
         &self,
         filter: Option<&Document>,
         sort: &Document,
@@ -861,6 +999,9 @@ impl CollectionState {
         skip_count: usize,
         want: Option<usize>,
     ) -> Option<Vec<Arc<crate::raw::StoredDoc>>> {
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
+
         // Every sort value must be a plain direction: anything else (a
         // `$meta` term above all) stays on the parsed lane.
         let dirs: std::sync::Arc<[bool]> = sort
@@ -877,22 +1018,35 @@ impl CollectionState {
         let mut heap: std::collections::BinaryHeap<TopKEntry> = std::collections::BinaryHeap::new();
         let mut all: Vec<TopKEntry> = Vec::new();
         let mut seq: u64 = 0;
+        // ONE key buffer for the whole scan: the keys of a candidate are
+        // computed into it, and copied only for the entries that are kept.
+        // A scan of 500k candidates that keeps a hundred entries would
+        // otherwise allocate and drop 500k key buffers.
+        let mut scratch: Vec<Vec<u8>> = Vec::with_capacity(sort.len());
+        let mut cand: Vec<u8> = Vec::new();
         for doc in self.documents.values() {
             if crate::deadline::exceeded() {
                 break;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    None,
+                    extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }
-            let keys = sort_keys_bytes(doc.as_bytes(), sort, &dirs)?;
-            let entry = TopKEntry {
-                keys,
-                doc: doc.clone(),
-                seq,
-                dirs: dirs.clone(),
-            };
+            crate::collection::sort_keys_bytes_into(
+                doc.as_bytes(),
+                sort,
+                &dirs,
+                &mut scratch,
+                &mut cand,
+            )?;
+            let my_seq = seq;
             seq += 1;
             if let Some(k) = topk {
                 if heap.len() == k {
@@ -901,14 +1055,30 @@ impl CollectionState {
                     // among equals the latest inserted). Anything that does
                     // not strictly beat it is dropped, so ties keep the
                     // earlier document, like the stable sort.
-                    let worse = entry.cmp(heap.peek().expect("full"));
+                    //
+                    // The comparison reads the SCRATCH keys, so a candidate
+                    // that is dropped never pays for a copy of them.
+                    let root = heap.peek().expect("full");
+                    let worse = crate::collection::cmp_encoded_keys(&scratch, &root.keys, &dirs)
+                        .then(my_seq.cmp(&root.seq));
                     if worse != std::cmp::Ordering::Less {
                         continue;
                     }
                     heap.pop();
                 }
-                heap.push(entry);
+                heap.push(TopKEntry {
+                    keys: scratch.clone(),
+                    doc: doc.clone(),
+                    seq: my_seq,
+                    dirs: dirs.clone(),
+                });
             } else {
+                let entry = TopKEntry {
+                    keys: scratch.clone(),
+                    doc: doc.clone(),
+                    seq: my_seq,
+                    dirs: dirs.clone(),
+                };
                 all.push(entry);
             }
         }
@@ -950,6 +1120,9 @@ impl CollectionState {
         want: usize,
         proj: Option<&ParsedProjection>,
     ) -> Option<Vec<Document>> {
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
+
         let dirs: std::sync::Arc<[bool]> = sort
             .iter()
             .map(|(_, dir)| match dir {
@@ -968,7 +1141,13 @@ impl CollectionState {
                 break;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, None, extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    None,
+                    extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }
@@ -1085,6 +1264,101 @@ impl CollectionState {
             let Some(entry) = self.indexes.get(&spec.name) else {
                 continue;
             };
+            // A PREFIX `$regex` (or a bare regex) over a clean single-field
+            // index: mongod's two intervals — the string range plus the
+            // regex-VALUE range — counted from entries, no document read.
+            // Probed 8.3.9: `count({s:{$regex:/^v1/}})` plans as
+            // `COUNT > IXSCAN bounds=["[\"v1\", \"v2\")", "[/^v1/, /^v1/]"]`
+            // with no FETCH and no residual.
+            //
+            // Only an EXACT pattern is claimed (`^` plus a literal, at most a
+            // closing `$`): anything with more pattern after the literal makes
+            // the range a superset the matcher must re-check. Only a CLEAN
+            // index (one entry per document) and only when no key was ever
+            // fallback-encoded — a range over raw BSON bytes can start with
+            // any byte and would leak other types in.
+            if filter.len() == 1 && spec.fields.len() == 1 && !spec.multikey && !spec.fallback_keys
+            {
+                if let Some(predicate) = filter.get(&spec.fields[0].0) {
+                    if let Some(bounds) = Self::count_regex_bounds(predicate) {
+                        if bounds.exact {
+                            let lower =
+                                crate::document::encoded_key(&Bson::String(bounds.prefix.clone()));
+                            let string_constraint = if bounds.anchored_end {
+                                ComponentConstraint::Exact(lower)
+                            } else {
+                                let Some(succ) = string_successor(&bounds.prefix) else {
+                                    continue;
+                                };
+                                ComponentConstraint::Range {
+                                    lower: Bound::Included(lower),
+                                    upper: Bound::Excluded(crate::document::encoded_key(
+                                        &Bson::String(succ),
+                                    )),
+                                }
+                            };
+                            let regex_constraint = ComponentConstraint::Exact(
+                                crate::document::encoded_key(&bounds.regex),
+                            );
+                            let n = match entry {
+                                IndexEntry::Tree(tree) => {
+                                    count_entries_at(tree, std::slice::from_ref(&string_constraint))
+                                        + count_entries_at(
+                                            tree,
+                                            std::slice::from_ref(&regex_constraint),
+                                        )
+                                }
+                                IndexEntry::Flat(map) => {
+                                    count_entries_flat(map, &[string_constraint])
+                                        + count_entries_flat(map, &[regex_constraint])
+                                }
+                            };
+                            if best.as_ref().map(|(d, _)| 1 > *d).unwrap_or(true) {
+                                best = Some((1, n));
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
+            // A COMPLEMENT (`$ne`/`$nin`) over a clean single-field index:
+            // every entry under the index minus the entries at the excluded
+            // keys. Probed 8.3.9 — mongod answers `count({f:{$ne:v}})` with
+            // `COUNT > IXSCAN` on the two-interval bounds `[MinKey, v) ∪
+            // (v, MaxKey]` and NO fetch, and `$nin` of n values with n+1
+            // intervals, so the entry count is the answer.
+            //
+            // Only a CLEAN index: a multikey index holds one entry per array
+            // element, so "all entries minus the excluded keys" would
+            // over-count a document that holds the excluded value alongside
+            // others. Only a SINGLE-FIELD index, for the same reason a
+            // multi-component complement is left alone — the subtraction is
+            // exact at the root of the tree and nowhere else.
+            if filter.len() == 1 && spec.fields.len() == 1 && !spec.multikey {
+                if let Some(predicate) = filter.get(&spec.fields[0].0) {
+                    if let Some(exclude) = Self::count_complement(predicate) {
+                        let excluded = |key: &Vec<u8>| {
+                            let one = [ComponentConstraint::Exact(key.clone())];
+                            match entry {
+                                IndexEntry::Tree(tree) => count_entries_at(tree, &one),
+                                IndexEntry::Flat(map) => count_entries_flat(map, &one),
+                            }
+                        };
+                        let total = match entry {
+                            IndexEntry::Tree(tree) => count_entries_at(tree, &[]),
+                            IndexEntry::Flat(map) => count_entries_flat(map, &[]),
+                        };
+                        let excluded_total: usize = exclude.iter().map(excluded).sum();
+                        // `exclude` is sorted and deduplicated, so no key is
+                        // subtracted twice and the sum cannot exceed `total`.
+                        let n = total.saturating_sub(excluded_total);
+                        if best.as_ref().map(|(d, _)| 1 > *d).unwrap_or(true) {
+                            best = Some((1, n));
+                        }
+                        continue;
+                    }
+                }
+            }
             let mut constraints: Vec<ComponentConstraint> = Vec::new();
             for (field, _) in &spec.fields {
                 let Some(predicate) = filter.get(field) else {
@@ -1133,6 +1407,136 @@ impl CollectionState {
             }
         }
         best.map(|(_, n)| n)
+    }
+
+    /// What a `$regex` (or bare-regex) predicate asks an index for, or `None`
+    /// when the pattern has no usable literal prefix.
+    ///
+    /// mongod's bounds for a prefix regex are **two** intervals (probed 8.3.9
+    /// for `{$regex: /^v1/}`): the string range `["v1", "v2")` **and** a
+    /// regex-VALUE range `[/^v1/, /^v1/]`. The second is what lets a field
+    /// holding a regex value match, which `regex_query_matches` requires.
+    ///
+    /// `exact` is true when the pattern is nothing but `^` and a literal (with
+    /// at most a closing `$`), so the string interval IS the answer and no
+    /// document has to be read. A pattern with anything after the literal
+    /// (`/^v1[0-9]/`) makes the interval a superset, so the caller must
+    /// re-check with the matcher and this lane declines it.
+    fn count_regex_bounds(predicate: &Bson) -> Option<RegexBounds> {
+        let (pattern, options) = match predicate {
+            Bson::RegularExpression(r) => (r.pattern.as_str(), r.options.as_str()),
+            Bson::Document(d) => {
+                // `$options` beside `$regex` would change what the pattern
+                // means; this lane claims only the plain form.
+                if d.len() != 1 {
+                    return None;
+                }
+                match d.get("$regex")? {
+                    Bson::String(p) => (p.as_str(), ""),
+                    Bson::RegularExpression(r) => (r.pattern.as_str(), r.options.as_str()),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        // mongod keeps the tight range under `$options: "s"` and `"x"` and
+        // loses it under `"i"` and `"m"` (probed 8.3.9). This lane claims only
+        // the no-options case: `x` ignores whitespace inside the pattern, so
+        // the literal prefix would have to be extracted differently, and `m`
+        // changes what `^` means. Everything else falls back to the scan.
+        if !options.is_empty() {
+            return None;
+        }
+        let rest = pattern.strip_prefix('^')?;
+        let (prefix, tail_at) = literal_prefix(rest);
+        if prefix.is_empty() {
+            return None;
+        }
+        let tail = &rest[tail_at..];
+        Some(RegexBounds {
+            anchored_end: tail == "$",
+            exact: tail.is_empty() || tail == "$",
+            prefix,
+            // The regex-VALUE interval is keyed by the REGEX, whichever
+            // spelling the query used: `{$regex: "^v1"}` and `{$regex: /^v1/}`
+            // and a bare `/^v1/` all have to reach a field holding `/^v1/`.
+            // Keying a string pattern as a string would look up the literal
+            // text "^v1" instead and silently drop the stored regex.
+            regex: Bson::RegularExpression(bson::Regex {
+                pattern: pattern.to_string(),
+                options: options.to_string(),
+            }),
+        })
+    }
+
+    /// The keys a `$ne`/`$nin` predicate excludes, or `None` when the
+    /// predicate is not a complement over count-safe scalars.
+    ///
+    /// mongod's `$ne`/`$nin` index bounds are the GAPS between the sorted
+    /// excluded keys — `[MinKey, v) ∪ (v, MaxKey]` for `$ne`, n+1 intervals
+    /// for `$nin` of n values — so on an index holding one entry per document
+    /// the answer is "every entry minus the entries at these keys".
+    ///
+    /// **A `null` operand excludes the null KEY and nothing else.** Probed
+    /// 8.3.9 on a corpus holding an explicit `undefined`, an explicit `null`
+    /// and a missing field: `{s:{$ne:null}}` returned the undefined document
+    /// and the string, excluding only the null and the missing one. This
+    /// engine keys a missing field as `encoded_key(Null)`
+    /// (`index_paths_checked_raw`), so excluding the null key covers both —
+    /// and it must NOT also exclude the undefined key, or the count would be
+    /// one short.
+    ///
+    /// An `undefined` OPERAND is refused by mongod outright (code 2,
+    /// "cannot compare to undefined"), so `validate_filter` rejects it before
+    /// it reaches here; declining keeps the planner honest if it ever does.
+    ///
+    /// Arrays and documents stay off the path: a whole-array equality is not
+    /// a multikey lookup (mongod COLLSCANs `{$ne:["v0"]}`), and document
+    /// equality ignores field order while the encoded key does not. A regex
+    /// operand is refused by `validate_filter` too.
+    fn count_complement(predicate: &Bson) -> Option<Vec<Vec<u8>>> {
+        fn count_safe(v: &Bson) -> bool {
+            matches!(
+                v,
+                Bson::Int32(_)
+                    | Bson::Int64(_)
+                    | Bson::Double(_)
+                    | Bson::Decimal128(_)
+                    | Bson::String(_)
+                    | Bson::ObjectId(_)
+                    | Bson::Boolean(_)
+                    | Bson::DateTime(_)
+                    | Bson::Null
+            )
+        }
+        let Bson::Document(d) = predicate else {
+            return None;
+        };
+        // Only the bare single-operator forms. A complement ANDed with
+        // another operator on the same field would need an intersection the
+        // subtraction cannot express.
+        if d.len() != 1 {
+            return None;
+        }
+        let values: Vec<&Bson> = if let Some(v) = d.get("$ne") {
+            vec![v]
+        } else if let Some(Bson::Array(items)) = d.get("$nin") {
+            items.iter().collect()
+        } else {
+            return None;
+        };
+        let mut keys: Vec<Vec<u8>> = Vec::with_capacity(values.len());
+        for v in values {
+            if !count_safe(v) {
+                return None;
+            }
+            keys.push(crate::document::encoded_key(v));
+        }
+        // Deduplicated so no key is subtracted twice; an empty `$nin: []`
+        // excludes nothing, which is mongod's own fast-count answer.
+        keys.sort();
+        keys.dedup();
+        Some(keys)
     }
 
     /// The COUNT_SCAN constraint for one filter predicate, or `None` when
@@ -1295,17 +1699,13 @@ impl CollectionState {
         seen_keys: &mut HashSet<Vec<u8>>,
         numeric_reps: &mut std::collections::HashMap<u64, Vec<Bson>>,
     ) {
-        // A collection scan's distinct folds undefined into null (probed
-        // 8.3.9: distinct over a field holding `undefined` yields null),
-        // while the INDEXED distinct keeps undefined and null apart, the
-        // index holds them under two different keys.
-        let folded;
-        let item = if matches!(item, Bson::Undefined) {
-            folded = Bson::Null;
-            &folded
-        } else {
-            item
-        };
+        // A collection scan's distinct keeps `undefined` and `null` APART.
+        // Probed 8.3.9 with a raw OP_MSG client — mongosh serialises
+        // JavaScript `undefined` as BSON null, so no shell probe reaches
+        // this: over a corpus holding an explicit undefined and an explicit
+        // null, `distinct` returned both. An earlier comment here folded
+        // undefined into null; that was wrong, and it made the unindexed lane
+        // disagree with the indexed one, which already keyed them apart.
         if let (Some(c), Bson::String(s)) = (coll, item) {
             let dup = seen.iter().any(|prev| match prev {
                 Bson::String(p) => c.compare_strs(p, s) == std::cmp::Ordering::Equal,
@@ -1372,6 +1772,8 @@ impl CollectionState {
         extras: &QueryExtras,
         want_reads: bool,
     ) -> (Vec<Bson>, Vec<u64>) {
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
         let mut seen_keys: HashSet<Vec<u8>> = HashSet::new();
         let mut numeric_reps: std::collections::HashMap<u64, Vec<Bson>> =
             std::collections::HashMap::new();
@@ -1387,7 +1789,13 @@ impl CollectionState {
                 break;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras_bytes(doc.as_bytes(), f, coll, extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    coll,
+                    extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }
@@ -1483,6 +1891,9 @@ impl CollectionState {
             }
             (f, _) => f,
         };
+        // The filter's `$expr` predicates, compiled once for this scan.
+        let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
+
         let skip_n = skip_n(skip);
         let want = want_count(limit);
         // mongod's COUNT_SCAN: a filter fully covered by one index's leading
@@ -1517,7 +1928,7 @@ impl CollectionState {
                         let Some(doc) = self.documents.get(&rid) else {
                             continue;
                         };
-                        if !filter_matches_bytes(doc.as_bytes(), f, coll) {
+                        if !filter_matches_bytes(doc.as_bytes(), f, coll, compiled_exprs.as_ref()) {
                             continue;
                         }
                         if skipped < skip_n {
@@ -1535,19 +1946,40 @@ impl CollectionState {
                 }
             }
         }
-        let scan: Box<dyn Iterator<Item = &Document> + '_> = match &extras.text {
+        // The full-scan fallback. This used to parse every record and run the
+        // parsed matcher, which on a collection with no usable index cost a
+        // full BSON decode per document AND pinned a parsed copy of every one
+        // of them for the record's lifetime (`StoredDoc::parse` caches into a
+        // `OnceLock<Box<Document>>`). The byte matcher answers the same
+        // question over the record's bytes and materializes only when the
+        // filter actually needs the document (`$text`, a geo predicate).
+        //
+        // The parsed and byte matchers carry identical guards (`depth > 32`,
+        // `filter.len() > 64`, `key.len() > 256`), so the answers agree; see
+        // `tests/scan_bytes_match.rs`.
+        let scan: Box<dyn Iterator<Item = &Arc<crate::raw::StoredDoc>> + '_> = match &extras.text {
             Some(plan) if plan.candidates.is_some() => {
                 let cands = plan.candidates.as_ref().expect("candidates");
-                Box::new(cands.iter().filter_map(|dk| self.get_by_dk(dk)))
+                Box::new(cands.iter().filter_map(|dk| {
+                    self.id_index
+                        .get(dk.as_slice())
+                        .and_then(|rid| self.documents.get(rid))
+                }))
             }
-            _ => Box::new(self.documents.values().map(|d| d.parse())),
+            _ => Box::new(self.documents.values()),
         };
         for doc in scan {
             if crate::deadline::exceeded() {
                 return count;
             }
             if let Some(f) = filter {
-                if !filter_matches_extras(doc, f, coll, extras) {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    coll,
+                    extras,
+                    compiled_exprs.as_ref(),
+                ) {
                     continue;
                 }
             }

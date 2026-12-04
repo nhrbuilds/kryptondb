@@ -161,9 +161,14 @@ async fn the_sorted_stream_pages_the_parsed_order() {
     }
 }
 
-/// The probed edge rules hold through the stream: MinKey first, the null
-/// group tied, arrays riding their extreme, MaxKey last, ascending and
-/// descending, over pages of two.
+/// The probed edge rules hold through the stream: MinKey first, then the
+/// undefined group (the field's own empty array and the explicit `undefined`
+/// TIE), then the null group (the explicit `null` and the MISSING field
+/// TIE), arrays riding their extreme, MaxKey last, ascending and descending,
+/// over pages of two.
+///
+/// The order is mongod 8.3.9's, probed with a raw OP_MSG client on
+/// 2026-12-04 (`scripts/perf-campaign/probe_sort_edge_order.py`).
 #[tokio::test]
 async fn the_edge_corpus_streams_in_the_parsed_order() {
     let router = router_with(edge_corpus());
@@ -174,7 +179,7 @@ async fn the_edge_corpus_streams_in_the_parsed_order() {
         ),
         (
             doc! { "a": -1_i32 },
-            vec![15_i32, 14, 12, 11, 10, 9, 13, 8, 7, 6, 3, 4, 5, 2, 1],
+            vec![15_i32, 14, 12, 11, 10, 9, 13, 8, 7, 6, 4, 5, 2, 3, 1],
         ),
     ] {
         let (streamed, pages, _) = drain(&router, doc! { "sort": sort.clone() }, 2).await;

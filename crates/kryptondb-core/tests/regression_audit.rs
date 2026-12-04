@@ -785,17 +785,25 @@ fn indexed_descending_ties_reverse_record_order() {
 
 /// mongod's key-set parity (probed 8.3.9): a non-sparse index keys an empty
 /// array as UNDEFINED (distinct: undefined first, below null's key), keeps
-/// {a: []} in a SPARSE index too (the field exists), {a: null} matches
-/// undefined + null + missing through the index, and the two orders mongod
-/// keeps apart are reproduced:
+/// {a: []} in a SPARSE index too (the field exists), and the two orders
+/// mongod keeps apart are reproduced:
 ///
 /// - the INDEX order (undefined and null are DISTINCT keys, the empty array
 ///   shares undefined's key): `sort {a: 1}` gives
 ///   [11, 1, 2, 3, 4, 10, 5, 8, 12, 9, 6, 7] and `sort {a: -1}` reverses it
 ///   (the backward scan reverses an equal-key leaf, so the null key comes
 ///   before the reversed undefined leaf: 3, 2, 1);
-/// - the VALUE order (undefined TIES null, the empty array sorts strictly
-///   below both): the in-memory sort puts the empty array last descending.
+/// - the VALUE order (the empty array TIES with an explicit `undefined`, and
+///   that pair sorts strictly BELOW the null group): `sort {a: -1}` gives
+///   [..., 4, 3, 1, 2, 11] — the null key first, then the undefined group in
+///   INSERTION order (1, 2), because a tie keeps the insertion order in both
+///   directions.
+///
+/// Both vectors were re-probed against mongod 8.3.9 with a raw OP_MSG client
+/// on 2026-12-04 (`scripts/perf-campaign/probe_sort_edge_order.py`); the value
+/// order used
+/// to put `undefined` where mongod puts `null`, because the sort encoded
+/// `undefined` as null.
 #[test]
 fn index_key_set_parity_undefined_null_empty_array() {
     let docs: Vec<Document> = vec![
@@ -826,9 +834,10 @@ fn index_key_set_parity_undefined_null_empty_array() {
     };
     assert_eq!(ids("ci", doc! { "a": 1 }), asc, "indexed sort asc");
     assert_eq!(ids("ci", doc! { "a": -1 }), desc, "indexed sort desc");
-    // The same corpus without an index sorts by VALUE order: undefined ties
-    // null (the tie keeps the scan order) and the empty array sorts strictly
-    // below both, so descending ends with the empty array.
+    // The same corpus without an index sorts by VALUE order: the empty array
+    // TIES with the explicit `undefined` (the tie keeps the scan order) and
+    // that pair sorts strictly BELOW the null group, so descending puts the
+    // null key first and the undefined group last.
     let e2 = Engine::new();
     e2.insert_documents("u", "c2", docs.clone()).unwrap();
     let unindexed = |sort: Document| -> Vec<i32> {
@@ -845,11 +854,12 @@ fn index_key_set_parity_undefined_null_empty_array() {
     );
     assert_eq!(
         unindexed(doc! { "a": -1 }),
-        vec![7, 6, 9, 12, 8, 5, 10, 4, 2, 3, 1, 11],
+        vec![7, 6, 9, 12, 8, 5, 10, 4, 3, 1, 2, 11],
         "unindexed sort desc"
     );
-    // Nullish equality matches undefined + null (the index probes both
-    // keys); the empty array stays out.
+    // The index probes BOTH nullish keys, and the matcher re-checks the
+    // candidates: `{a: null}` keeps the explicit null and drops the explicit
+    // undefined, which is mongod's answer. The empty array stays out of both.
     let eq = |f: Document| -> Vec<i32> {
         let mut v: Vec<i32> = e
             .find_documents("u", "ci", Some(&f), None, None)
@@ -860,8 +870,18 @@ fn index_key_set_parity_undefined_null_empty_array() {
         v.sort_unstable();
         v
     };
-    assert_eq!(eq(doc! { "a": Bson::Null }), vec![2, 3]);
-    assert_eq!(eq(doc! { "a": Bson::Undefined }), vec![2, 3]);
+    // `{a: null}` matches the explicit null and NOT the explicit undefined.
+    // Probed 8.3.9 with a raw OP_MSG client — mongosh serialises JavaScript
+    // `undefined` as BSON null, so no shell probe reaches this. It used to
+    // answer `[2, 3]` because core BSON equality treated the two as equal.
+    assert_eq!(eq(doc! { "a": Bson::Null }), vec![3]);
+    // An `undefined` OPERAND is refused by mongod before it compares anything
+    // (same raw probe): code 2 BadValue, "cannot compare to undefined".
+    assert!(
+        e.find_documents("u", "ci", Some(&doc! { "a": Bson::Undefined }), None, None)
+            .is_err(),
+        "a bare undefined operand must be refused"
+    );
     // The empty array and the array holding one both carry the undefined
     // key, so the index serves them to the matcher.
     assert_eq!(eq(doc! { "a": Bson::Array(vec![]) }), vec![1]);
@@ -903,13 +923,18 @@ fn index_key_set_parity_undefined_null_empty_array() {
         ],
         "indexed distinct order {dv:?}"
     );
-    // Unindexed distinct (probed 8.3.9): a collection scan, so undefined
-    // folds into null, the empty array contributes nothing, and an array
-    // yields its elements (the nested array yields the inner array).
+    // Unindexed distinct (probed 8.3.9 with a raw OP_MSG client — mongosh
+    // serialises JavaScript `undefined` as BSON null, so no shell probe
+    // reaches this): a collection scan, but `undefined` and `null` stay APART,
+    // exactly like the indexed lane. This used to fold undefined into null.
     let dv2 = e2.distinct("u", "c2", "a", None, None).unwrap();
     assert!(
-        !dv2.iter().any(|v| matches!(v, Bson::Undefined)),
-        "unindexed distinct folds undefined into null"
+        dv2.iter().any(|v| matches!(v, Bson::Undefined)),
+        "unindexed distinct keeps undefined {dv2:?}"
+    );
+    assert!(
+        dv2.iter().any(|v| matches!(v, Bson::Null)),
+        "unindexed distinct keeps null {dv2:?}"
     );
     assert!(
         !dv2.iter()

@@ -122,20 +122,27 @@ pub fn get_path_values<'a>(doc: &'a Document, path: &str) -> Vec<&'a Bson> {
 }
 
 /// Numeric-aware equality across Int32/Int64/Double.
-/// NOTE: real MongoDB equality is type-sensitive for Int64 values > 2^53
-/// queried as Double and vice-versa; we use f64 EPSILON comparison like the
-/// original scratchpad, which is wrong for huge ints but acceptable for
-/// ephemeral testing. The index key encoding (see encoded_key) is exact.
+///
+/// MongoDB's equality is type-sensitive across the numeric types, and this
+/// is EXACT: a double and an integer are equal only when they denote the
+/// same exact number, so 9007199254740993 (int64) and 9007199254740992.0
+/// (double) are NOT equal. An earlier note here said the comparison used an
+/// f64 EPSILON and was "wrong for huge ints but acceptable for ephemeral
+/// testing"; it no longer does — `numeric_eq_exact` is exact, and the index
+/// key encoding (see `encoded_key`) agrees with it.
 pub fn bson_equal(a: &Bson, b: &Bson) -> bool {
     if a == b {
         return true;
     }
-    // Null and undefined are equal values to MongoDB's matcher: {a: null}
-    // matches {a: undefined} and {a: undefined} matches {a: null} (probed
-    // 8.3.9, both queries return the same document set).
-    if matches!(a, Bson::Null | Bson::Undefined) && matches!(b, Bson::Null | Bson::Undefined) {
-        return true;
-    }
+    // `undefined` and `null` are NOT equal, and an earlier comment here said
+    // they were. Probed 8.3.9 with a raw OP_MSG client — mongosh serialises
+    // JavaScript `undefined` as BSON **null**, so no shell probe can reach
+    // this: on a corpus holding an explicit undefined, an explicit null and a
+    // missing field, `{s: null}` returned the null and the missing one and NOT
+    // the undefined, and `{$ne: null}` returned the undefined. The index
+    // already keys them apart (`null_undef_keys`), so the matcher and the
+    // index now agree.
+    //
     // Numeric cross-type: exact comparison, as MongoDB does. A double and an
     // integer are equal only when they denote the same exact number, so
     // 9007199254740993 (int64) and 9007199254740992.0 (double) are NOT equal.
@@ -145,8 +152,9 @@ pub fn bson_equal(a: &Bson, b: &Bson) -> bool {
 /// mongod's equality for a QUERY's value: an embedded document compares
 /// field by field IN ORDER (probed 8.3.9: a query for `{x: 1, y: 2}` does
 /// not match a document whose field is `{y: 2, x: 1}`), and an array
-/// compares element by element. Numbers compare across their types, and
-/// null equals undefined, exactly as [`bson_equal`] has it.
+/// compares element by element. Numbers compare across their types, exactly
+/// as [`bson_equal`] has it — and so do `null` and `undefined` NOT: an
+/// explicit `undefined` and an explicit `null` are different values.
 pub fn bson_equal_ordered(a: &Bson, b: &Bson) -> bool {
     match (a, b) {
         (Bson::Document(x), Bson::Document(y)) => {
@@ -522,17 +530,28 @@ pub fn cmp_values(a: &Bson, b: &Bson) -> Option<Ordering> {
             value_bytes(&Bson::Document(x.clone())).cmp(&value_bytes(&Bson::Document(y.clone()))),
         ),
         (Bson::Array(x), Bson::Array(y)) => {
-            Some(value_bytes(&Bson::Array(x.clone())).cmp(&value_bytes(&Bson::Array(y.clone()))))
+            // mongod compares two arrays ELEMENT BY ELEMENT, and a prefix is
+            // the smaller one. Probed 8.3.9: `[undefined]` sorted before
+            // `[undefined, null]`. This used to compare the arrays' raw BSON
+            // bytes, which orders them by their type tag instead.
+            for (a, b) in x.iter().zip(y.iter()) {
+                match cmp_values_total(a, b) {
+                    Ordering::Equal => continue,
+                    other => return Some(other),
+                }
+            }
+            Some(x.len().cmp(&y.len()))
         }
         (Bson::RegularExpression(x), Bson::RegularExpression(y)) => {
             Some((&x.pattern, &x.options).cmp(&(&y.pattern, &y.options)))
         }
         (Bson::Null, Bson::Null) => Some(Ordering::Equal),
-        // Null and undefined tie in the value order (canonicalizeBSONType
-        // 0 vs 5 with the matcher treating them equal); the INDEX keeps them
-        // as distinct keys, but sorts see one value.
-        (Bson::Null, Bson::Undefined) | (Bson::Undefined, Bson::Null) => Some(Ordering::Equal),
         (Bson::Undefined, Bson::Undefined) => Some(Ordering::Equal),
+        // `undefined` sorts strictly BEFORE `null` (probed 8.3.9 with a raw
+        // OP_MSG client; an earlier comment here had them tie). The index
+        // already ordered them this way, so sorts and index walks now agree.
+        (Bson::Undefined, Bson::Null) => Some(Ordering::Less),
+        (Bson::Null, Bson::Undefined) => Some(Ordering::Greater),
         _ => None,
     }
 }
@@ -667,6 +686,12 @@ pub fn cmp_values_total(a: &Bson, b: &Bson) -> Ordering {
     if let Some(o) = cmp_values(a, b) {
         return o;
     }
+    // An array against a NON-array ranks by TYPE, not by its smallest element.
+    // Probed 8.3.9 on `$cmp`: `[1,2]` against `null` and against `1` both
+    // answered `1` (the array is greater), while two arrays compare element by
+    // element (see `cmp_values`). mongod's SORT does order an array where its
+    // minimum element sits; that is a different rule, the sort path orders by
+    // encoded key, and this comparator is not the place for it.
     // Both non-comparable: order by discriminant rank like Mongo's BSON sort order.
     fn rank(v: &Bson) -> u8 {
         bson_type_rank(v)
@@ -685,22 +710,25 @@ pub fn cmp_values_total(a: &Bson, b: &Bson) -> Ordering {
 pub fn bson_type_rank(v: &Bson) -> u8 {
     match v {
         Bson::MinKey => 0,
-        // Undefined ties null in the VALUE order (canonicalizeBSONType
-        // Undefined=0 < Null=5 with the matcher equating them); the index
-        // keeps them as distinct keys (KeyString kUndefined < kNullish).
-        Bson::Undefined | Bson::Null => 1,
-        Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_) => 2,
-        Bson::String(_) => 3,
-        Bson::Document(_) => 4,
-        Bson::Array(_) => 5,
-        Bson::Binary(_) => 6,
-        Bson::ObjectId(_) => 7,
-        Bson::Boolean(_) => 8,
-        Bson::DateTime(_) => 9,
-        Bson::Timestamp(_) => 10,
-        Bson::RegularExpression(_) => 11,
-        Bson::MaxKey => 12,
-        _ => 13,
+        // `undefined` sorts strictly BEFORE `null` and they are not equal.
+        // Probed 8.3.9 with a raw OP_MSG client — mongosh serialises
+        // JavaScript `undefined` as null, so no shell probe reaches this.
+        // The index already ordered them this way (`null_undef_keys`), so
+        // value sorts and index walks now agree.
+        Bson::Undefined => 1,
+        Bson::Null => 2,
+        Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_) => 3,
+        Bson::String(_) => 4,
+        Bson::Document(_) => 5,
+        Bson::Array(_) => 6,
+        Bson::Binary(_) => 7,
+        Bson::ObjectId(_) => 8,
+        Bson::Boolean(_) => 9,
+        Bson::DateTime(_) => 10,
+        Bson::Timestamp(_) => 11,
+        Bson::RegularExpression(_) => 12,
+        Bson::MaxKey => 13,
+        _ => 14,
     }
 }
 
@@ -796,7 +824,34 @@ fn cmp_coll(coll: Option<&MongodCollator>, a: &Bson, b: &Bson) -> Option<CmpOrde
             return Some(c.compare_strs(x, y));
         }
     }
-    cmp_values(a, b)
+    if let Some(o) = cmp_values(a, b) {
+        return Some(o);
+    }
+    // MinKey is below every value and MaxKey above every value, so a range
+    // bound naming one orders against anything. `cmp_values` has no arm for
+    // them, and without this `{$gte: MinKey}`, `{$gt: MinKey}` and
+    // `{$lt: MaxKey}` answered NOTHING where mongod answers every document
+    // (probed 8.3.9 — a silent wrong answer the randomised differential
+    // found).
+    //
+    // The rule is ASYMMETRIC, and only the OPERAND side gets it. `b` is the
+    // query operand and `a` the document's field value (see
+    // `op_matches_collated`), and mongod's comparison is TYPE-BRACKETED: an
+    // ordinary bound compares only against fields of its own type. Probed
+    // 8.3.9 on a corpus holding MinKey, MaxKey, an int, a string, null and a
+    // missing field:
+    //
+    //   `{$gte: 5}`   -> the int only        (NOT the MaxKey field)
+    //   `{$lt: 5}`    -> nothing             (NOT the MinKey field)
+    //   `{$gte: MinKey}` -> every document   (the operand IS the minimum)
+    //   `{$lte: MaxKey}` -> every document  (the operand IS the maximum)
+    //
+    // So a document whose FIELD is MinKey/MaxKey does not match an ordinary
+    // bound — only a bound naming MinKey/MaxKey compares against it.
+    if matches!(b, Bson::MinKey | Bson::MaxKey) {
+        return Some(cmp_values_total(a, b));
+    }
+    None
 }
 
 fn eq_coll(coll: Option<&MongodCollator>, a: &Bson, b: &Bson) -> bool {
@@ -821,13 +876,17 @@ fn op_matches_collated(
     // $exists needs presence check, not element unwrap
     if op == "$exists" {
         // MongoDB coerces the operand to bool: any truthy value means
-        // "must exist", not just literal 1.
+        // "must exist", not just literal 1. `undefined` coerces to FALSE
+        // (probed 8.3.9: on a corpus holding undefined, null and missing,
+        // `{$exists: undefined}` matched only the missing document), which is
+        // why `$exists` is the one operator that still accepts an undefined
+        // operand while every comparison refuses it.
         let want = match expected {
             Bson::Boolean(b) => *b,
             Bson::Int32(n) => *n != 0,
             Bson::Int64(n) => *n != 0,
             Bson::Double(n) => *n != 0.0,
-            Bson::Null => false,
+            Bson::Null | Bson::Undefined => false,
             _ => true,
         };
         return actual_opt.is_some() == want;
@@ -836,6 +895,28 @@ fn op_matches_collated(
         // MongoDB's missing-field rules are null-aware: {a: null},
         // {a: {$eq: null}} and {a: {$in: [null, ...]}} match missing fields,
         // and their negations ($ne null, $nin [null, ...]) exclude them.
+        //
+        // `$all` matches a missing field only when EVERY element is nullish
+        // (probed 8.3.9: `{$all: [null]}` returns the missing document while
+        // `{$all: [null, "v0"]}` returns nothing, and `{$all: []}` returns
+        // nothing). A nullish element is `null` alone — an `undefined` operand
+        // is refused by `validate_filter` before it reaches here.
+        //
+        // A COMPARISON against a missing field compares it as NULL. Probed
+        // 8.3.9 on a corpus holding an int, an explicit null and a missing
+        // field: `{$gte: null}` and `{$lte: null}` match the missing
+        // document, `{$gt: null}` and `{$lt: null}` do not, `{$gte: MinKey}`
+        // and `{$gt: MinKey}` match it (null is above MinKey), `{$lt:
+        // MaxKey}` and `{$lte: MaxKey}` match it, and NO ordinary bound does
+        // — `{$gte: 5}`, `{$lte: 5}`, `{$gte: "s"}` and `{$gte: <date>}` all
+        // skip it, because MongoDB's comparison is TYPE-BRACKETED: a null
+        // never compares against a number, a string or a date.
+        //
+        // `cmp_coll` already implements that bracketing for a PRESENT value
+        // (`cmp_values` has no cross-type arm, so a null field does not match
+        // a numeric bound either). Comparing the missing field AS a null
+        // therefore needs no new rule — only the missing field to be handed
+        // to the same comparator.
         return match op {
             "$eq" => expected == &Bson::Null,
             "$ne" => expected != &Bson::Null,
@@ -844,6 +925,20 @@ fn op_matches_collated(
                 Bson::Array(arr) => !arr.iter().any(|e| e == &Bson::Null),
                 _ => true,
             },
+            "$all" => match expected {
+                Bson::Array(arr) => !arr.is_empty() && arr.iter().all(|e| matches!(e, Bson::Null)),
+                _ => false,
+            },
+            "$gt" => cmp_coll(coll, &Bson::Null, expected) == Some(Ordering::Greater),
+            "$gte" => matches!(
+                cmp_coll(coll, &Bson::Null, expected),
+                Some(Ordering::Greater) | Some(Ordering::Equal)
+            ),
+            "$lt" => cmp_coll(coll, &Bson::Null, expected) == Some(Ordering::Less),
+            "$lte" => matches!(
+                cmp_coll(coll, &Bson::Null, expected),
+                Some(Ordering::Less) | Some(Ordering::Equal)
+            ),
             _ => false,
         };
     };
@@ -873,7 +968,10 @@ fn op_matches_collated(
                 if arr.len() > 1000 {
                     return false;
                 }
-                scalar_or_array_any(actual, |a| arr.iter().any(|e| eq_coll(coll, a, e)))
+                scalar_or_array_any(actual, |a| {
+                    arr.iter()
+                        .any(|e| in_element_matches(a, e, |x, y| eq_coll(coll, x, y)))
+                })
             } else {
                 false
             }
@@ -899,8 +997,11 @@ fn op_matches_collated(
                             .any(|item| elem_matches_collated(item, c, coll))
                     });
                 }
-                arr.iter()
-                    .all(|e| scalar_or_array_any(actual, |a| eq_coll(coll, a, e)))
+                arr.iter().all(|e| {
+                    scalar_or_array_any(actual, |a| {
+                        in_element_matches(a, e, |x, y| eq_coll(coll, x, y))
+                    })
+                })
             } else {
                 false
             }
@@ -915,7 +1016,10 @@ fn op_matches_collated(
                 if arr.len() > 1000 {
                     return true;
                 }
-                !scalar_or_array_any(actual, |a| arr.iter().any(|e| bson_equal_ordered(a, e)))
+                !scalar_or_array_any(actual, |a| {
+                    arr.iter()
+                        .any(|e| in_element_matches(a, e, bson_equal_ordered))
+                })
             } else {
                 true
             }
@@ -926,7 +1030,7 @@ fn op_matches_collated(
                 Bson::RegularExpression(r) => (r.pattern.as_str(), r.options.as_str()),
                 _ => return false,
             };
-            scalar_or_array_any(actual, |a| regex_matches(a, pattern, options))
+            scalar_or_array_any(actual, |a| regex_query_matches(a, pattern, options))
         }
         "$elemMatch" => {
             let Bson::Document(spec) = expected else {
@@ -1011,7 +1115,9 @@ fn spec_matches_value(
             };
             let opts = options.unwrap_or(inline);
             match actual_opt {
-                Some(actual) => scalar_or_array_any(actual, |a| regex_matches(a, pattern, opts)),
+                Some(actual) => {
+                    scalar_or_array_any(actual, |a| regex_query_matches(a, pattern, opts))
+                }
                 None => false,
             }
         } else {
@@ -1163,6 +1269,40 @@ fn regex_matches(actual: &Bson, pattern: &str, options: &str) -> bool {
     matched
 }
 
+/// One candidate value against a query regex.
+///
+/// A field holding a regex **value** matches when the stored pattern and
+/// options equal the query's; a string matches when the pattern matches it.
+/// Probed 8.3.9 on a document with `s: /^v1/`: `{s: {$regex: /^v1/}}` and
+/// `{s: /^v1/}` both return it, while `{s: {$regex: /^v1$/}}`,
+/// `{s: {$regex: /v1/}}` and `{s: {$regex: /^v1/, $options: "i"}}` do not —
+/// the stored pattern and options must be identical.
+///
+/// [`regex_matches`] alone cannot express this: it returns `false` for
+/// anything but a string, which is why the `$regex` OPERATOR form used to
+/// miss a stored regex that the bare form found.
+fn regex_query_matches(actual: &Bson, pattern: &str, options: &str) -> bool {
+    match actual {
+        Bson::String(_) => regex_matches(actual, pattern, options),
+        Bson::RegularExpression(stored) => stored.pattern == pattern && stored.options == options,
+        _ => false,
+    }
+}
+
+/// One `$in`/`$nin`/`$all` element against one candidate value: a regex
+/// element is a MATCH EXPRESSION, everything else is the caller's equality.
+///
+/// Probed 8.3.9: `{$in: [/^v1/]}` returns the strings the pattern matches
+/// (plus a stored regex of the same pattern+options), so `$nin` of the same
+/// list excludes them. `$eq` is deliberately NOT routed through here — it
+/// keeps regex VALUE equality, `{$eq: /^v1/}` returning only a stored regex.
+fn in_element_matches(actual: &Bson, element: &Bson, eq: impl Fn(&Bson, &Bson) -> bool) -> bool {
+    match element {
+        Bson::RegularExpression(re) => regex_query_matches(actual, &re.pattern, &re.options),
+        other => eq(actual, other),
+    }
+}
+
 fn bson_type_code(v: &Bson) -> i32 {
     match v {
         Bson::Double(_) => 1,
@@ -1276,6 +1416,12 @@ fn validate_type_code(value: &Bson) -> Result<(), String> {
         Bson::String(name) => {
             if type_name_code(name).is_some() {
                 Ok(())
+            } else if name == "missing" {
+                // mongod names the one alias it does not accept and points at
+                // the operator that answers it instead (probed 8.3.9).
+                Err("'missing' is not a legal type name. To query for \
+                     non-existence of a field, use {$exists:false}."
+                    .to_string())
             } else {
                 Err(format!("Unknown type name alias: {name}"))
             }
@@ -1389,24 +1535,38 @@ pub fn matches_collated(doc: &Document, filter: &Document, coll: Option<&MongodC
 /// Only the fields a predicate touches are materialized (numeric scalars
 /// are stack values), and every operator hands off to the same comparison
 /// helpers the parsed matcher uses, so the semantics are shared, not
-/// duplicated. Filters that need the whole document at once, a collation,
-/// `$expr`, `$where`, `$text`, `$jsonSchema`, `$sampleRate`, fall back to
-/// [`matches_collated`] over the parsed record.
+/// duplicated. A collation compares the STRINGS it touches on the bytes
+/// (a collation changes how two strings compare and nothing else); the
+/// filters that need the whole document at once, `$expr`, `$where`,
+/// `$text`, `$jsonSchema`, `$sampleRate`, fall back to [`matches_collated`]
+/// over the parsed record.
 pub fn matches_raw(raw: &[u8], filter: &Document) -> bool {
-    matches_raw_collated(raw, filter, None)
+    matches_raw_compiled(raw, filter, None, None)
 }
 
-/// [`matches_raw`] with a query collation. A collation compares strings
-/// under ICU rules, which the byte walk does not implement; the predicate
-/// is answered by the parsed matcher.
+/// [`matches_raw`] with a query collation. The collation compares the
+/// strings the predicate touches, under ICU rules, on the record's
+/// bytes; everything the byte walk cannot answer falls back to the
+/// parsed matcher.
 pub fn matches_raw_collated(raw: &[u8], filter: &Document, coll: Option<&MongodCollator>) -> bool {
+    matches_raw_compiled(raw, filter, coll, None)
+}
+
+/// [`matches_raw_collated`] with the filter's compiled `$expr` predicates.
+///
+/// A compiled `$expr` is answered over the record's own bytes, so the
+/// record is never decoded; an expression the compiled form declined falls
+/// back to the parsed matcher, exactly as before.
+pub fn matches_raw_compiled(
+    raw: &[u8],
+    filter: &Document,
+    coll: Option<&MongodCollator>,
+    compiled: Option<&crate::compiled_expr::CompiledExprs>,
+) -> bool {
     if crate::deadline::exceeded() {
         return false;
     }
-    if coll.is_some() {
-        return matches_raw_fallback(raw, filter, coll);
-    }
-    matches_raw_inner(raw, filter, 0)
+    matches_raw_inner_collated(raw, filter, 0, coll, compiled)
 }
 
 /// The byte matcher's escape hatch: the parsed matcher sees the same
@@ -1418,7 +1578,16 @@ fn matches_raw_fallback(raw: &[u8], filter: &Document, coll: Option<&MongodColla
     }
 }
 
-fn matches_raw_inner(raw: &[u8], filter: &Document, depth: usize) -> bool {
+/// The byte walk, with the query's collation when it has one: the
+/// collation reaches the string comparison and the parsed fallback, and
+/// nothing else in the walk changes.
+fn matches_raw_inner_collated(
+    raw: &[u8],
+    filter: &Document,
+    depth: usize,
+    coll: Option<&MongodCollator>,
+    compiled: Option<&crate::compiled_expr::CompiledExprs>,
+) -> bool {
     if depth > 32 {
         return false;
     }
@@ -1435,7 +1604,9 @@ fn matches_raw_inner(raw: &[u8], filter: &Document, depth: usize) -> bool {
                     return false;
                 }
                 let hit = |v: &Bson| match v {
-                    Bson::Document(d) => matches_raw_inner(raw, d, depth + 1),
+                    Bson::Document(d) => {
+                        matches_raw_inner_collated(raw, d, depth + 1, coll, compiled)
+                    }
                     _ => false,
                 };
                 let ok = match key.as_str() {
@@ -1451,14 +1622,35 @@ fn matches_raw_inner(raw: &[u8], filter: &Document, depth: usize) -> bool {
                 let Bson::Document(inner) = expected else {
                     return false;
                 };
-                if matches_raw_inner(raw, inner, depth + 1) {
+                if matches_raw_inner_collated(raw, inner, depth + 1, coll, compiled) {
                     return false;
                 }
             }
             // Evaluators that read the whole document: the parsed matcher's
             // answer, on the same bytes.
-            "$jsonSchema" | "$where" | "$text" | "$sampleRate" | "$expr" => {
-                return matches_raw_fallback(raw, filter, None);
+            "$jsonSchema" | "$where" | "$text" | "$sampleRate" => {
+                return matches_raw_fallback(raw, filter, coll);
+            }
+            // A compiled `$expr` is answered over the record's own bytes,
+            // with no document decoded. An expression the compiled form
+            // declined falls back to the parsed matcher, exactly as before.
+            "$expr" => {
+                if let Some(set) = compiled {
+                    if let Some(expr) = set.get(expected) {
+                        match expr.eval_raw(raw) {
+                            Ok(value) => {
+                                if !expr_truthy(&value) {
+                                    return false;
+                                }
+                            }
+                            Err(_) => return false,
+                        }
+                        // The `$expr` is answered; the filter's other
+                        // predicates still apply.
+                        continue;
+                    }
+                }
+                return matches_raw_fallback(raw, filter, coll);
             }
             // Stripped before matching, like the parsed matcher's arm.
             "$comment" => {}
@@ -1470,20 +1662,41 @@ fn matches_raw_inner(raw: &[u8], filter: &Document, depth: usize) -> bool {
                 // path reaches must be tried, and a path that reaches
                 // nothing keeps missing-field semantics, the same resolver
                 // shape as the parsed matcher's `get_path_values`.
-                let values = crate::raw::get_path_values_raw(raw, key);
-                let matched = if values.is_empty() {
-                    value_matches_collated(None, expected, None)
-                } else {
-                    let owned: Vec<Bson> = values.iter().filter_map(|e| e.to_bson()).collect();
-                    if owned.len() != values.len() {
-                        // An element that cannot materialize cannot happen
-                        // in validated bytes; defer to the parsed matcher
-                        // rather than guess.
-                        return matches_raw_fallback(raw, filter, None);
+                let matched = if key.contains('.') {
+                    // A dotted path can resolve to several elements.
+                    let values = crate::raw::get_path_values_raw(raw, key);
+                    if values.is_empty() {
+                        value_matches_collated(None, expected, coll)
+                    } else {
+                        let mut hit = false;
+                        for el in values.iter().copied() {
+                            match raw_element_matches(el, expected, coll) {
+                                Some(true) => {
+                                    hit = true;
+                                    break;
+                                }
+                                Some(false) => {}
+                                None => {
+                                    // An element that cannot materialize
+                                    // cannot happen in validated bytes;
+                                    // defer to the parsed matcher rather
+                                    // than guess.
+                                    return matches_raw_fallback(raw, filter, coll);
+                                }
+                            }
+                        }
+                        hit
                     }
-                    owned
-                        .iter()
-                        .any(|v| value_matches_collated(Some(v), expected, None))
+                } else {
+                    // The common shape: a path with no dot resolves to at
+                    // most ONE element, and no vector is built for it.
+                    match crate::raw::find_element(raw, key) {
+                        None => value_matches_collated(None, expected, coll),
+                        Some(el) => match raw_element_matches(el, expected, coll) {
+                            Some(matched) => matched,
+                            None => return matches_raw_fallback(raw, filter, coll),
+                        },
+                    }
                 };
                 if !matched {
                     return false;
@@ -1492,6 +1705,93 @@ fn matches_raw_inner(raw: &[u8], filter: &Document, depth: usize) -> bool {
         }
     }
     true
+}
+
+/// The predicate's answer for one element, read off the record's bytes.
+///
+/// A STRING value compared with a string operand is decided on the
+/// element's bytes: no allocation and no parsed document. Anything else
+/// materializes the value and asks the parsed matcher, so the two lanes
+/// answer the same question.
+///
+/// `None` when the element cannot be answered at all: the caller defers
+/// to the parsed matcher over the whole document.
+fn raw_element_matches(
+    el: crate::raw::Element<'_>,
+    expected: &Bson,
+    coll: Option<&MongodCollator>,
+) -> Option<bool> {
+    if let Some(r) = raw_string_match(el, expected, coll) {
+        return Some(r);
+    }
+    let v = el.to_bson()?;
+    Some(value_matches_collated(Some(&v), expected, coll))
+}
+
+/// A STRING value compared with a string operand, decided on the
+/// element's bytes.
+///
+/// A collation changes how two strings compare and nothing else, so the
+/// comparison is the collator's when there is one and the byte order
+/// when there is not: `cmp_values` orders two strings byte-wise, and
+/// `bson_equal_ordered` compares them byte-wise.
+///
+/// `None` when the predicate is not one this fast path answers: the
+/// caller materializes the value and hands the whole predicate to the
+/// parsed matcher.
+fn raw_string_match(
+    el: crate::raw::Element<'_>,
+    expected: &Bson,
+    coll: Option<&MongodCollator>,
+) -> Option<bool> {
+    let actual = el.as_str()?;
+    let order = |want: &str| match coll {
+        Some(c) => c.compare_strs(actual, want),
+        None => actual.cmp(want),
+    };
+    match expected {
+        Bson::String(want) => Some(order(want) == CmpOrdering::Equal),
+        Bson::Document(ops) if is_operator_doc(ops) => {
+            let mut all = true;
+            for (op, val) in ops {
+                let r = match op.as_str() {
+                    "$eq" | "$ne" | "$gt" | "$gte" | "$lt" | "$lte" => {
+                        let want = val.as_str()?;
+                        let ord = order(want);
+                        match op.as_str() {
+                            "$eq" => ord == CmpOrdering::Equal,
+                            "$ne" => ord != CmpOrdering::Equal,
+                            "$gt" => ord == CmpOrdering::Greater,
+                            "$gte" => ord != CmpOrdering::Less,
+                            "$lt" => ord == CmpOrdering::Less,
+                            _ => ord != CmpOrdering::Greater,
+                        }
+                    }
+                    "$in" => {
+                        let arr = val.as_array()?;
+                        if arr.len() > 1000 {
+                            return None;
+                        }
+                        let mut any = false;
+                        for e in arr {
+                            // A regex in the list is a match expression,
+                            // not an equality: not a string comparison.
+                            let want = e.as_str()?;
+                            if order(want) == CmpOrdering::Equal {
+                                any = true;
+                                break;
+                            }
+                        }
+                        any
+                    }
+                    _ => return None,
+                };
+                all &= r;
+            }
+            Some(all)
+        }
+        _ => None,
+    }
 }
 
 /// One draw from `$sampleRate`'s uniform [0,1) distribution. A small
@@ -1521,7 +1821,7 @@ fn sample_rate_hit(p: f64) -> bool {
 
 /// MongoDB truthiness for an evaluated `$expr` result: false, 0, null and
 /// missing are false; everything else is true.
-fn expr_truthy(v: &Bson) -> bool {
+pub fn expr_truthy(v: &Bson) -> bool {
     match v {
         Bson::Boolean(b) => *b,
         Bson::Null => false,
@@ -2261,6 +2561,70 @@ pub fn apply_let_variables(expr: &Bson, vars: &Document) -> Bson {
     }
 }
 
+/// [`apply_let_variables`] for a caller that must distinguish a sub-path that
+/// resolved to nothing from `null`.
+///
+/// mongod resolves `$$v.sub` to **missing** when `sub` is absent — or when `v`
+/// itself is absent. Probed 8.3.9: `{$type:"$$v.b"}` is `"missing"`,
+/// `{$eq:["$$v.b",null]}` is false, `{$eq:["$$v.b","$nope"]}` is true, and
+/// `{$project:{v:"$$v.b"}}` omits the field. See
+/// `scripts/perf-campaign/results/2026-12-04/let-and-distinct-probe.md`.
+///
+/// The substitution emits the `$$REMOVE` **reference**, which every consumer
+/// already reads as mongod's missing: the comparison family sees
+/// `CmpOperand::Missing`, `$type` reports `"missing"`, a projection omits the
+/// field, and `$in`'s haystack / `$ifNull` fold it to `null`.
+///
+/// `missing` names variables bound to missing outright; a reference to one is
+/// replaced whole, sub-path included, because `$$v.sub` on a missing `v` is
+/// missing too.
+///
+/// This is deliberately NOT what [`apply_let_variables`] does. That one feeds
+/// plain (non-`$expr`) query predicates through `bind_let`, where a
+/// `$$REMOVE` string would be compared as a literal value — and mongod does not
+/// substitute a `$$var` in a plain predicate at all (it matches nothing, probed
+/// 8.3.9), so neither answer is right there and the safer `null` stays.
+pub fn apply_let_variables_missing(expr: &Bson, vars: &Document, missing: &[&str]) -> Bson {
+    match expr {
+        Bson::String(s) => {
+            let Some(rest) = s.strip_prefix("$$") else {
+                return expr.clone();
+            };
+            let (name, path) = match rest.split_once('.') {
+                Some((n, p)) => (n, Some(p)),
+                None => (rest, None),
+            };
+            if missing.contains(&name) {
+                return Bson::String("$$REMOVE".to_string());
+            }
+            let Some(bound) = vars.get(name) else {
+                return expr.clone();
+            };
+            match path {
+                None => bound.clone(),
+                Some(path) => match resolve_var_path(bound, path) {
+                    Some(v) => v,
+                    None => Bson::String("$$REMOVE".to_string()),
+                },
+            }
+        }
+        Bson::Document(d) => {
+            let mut out = Document::new();
+            for (k, v) in d {
+                out.insert(k.clone(), apply_let_variables_missing(v, vars, missing));
+            }
+            Bson::Document(out)
+        }
+        Bson::Array(items) => Bson::Array(
+            items
+                .iter()
+                .map(|v| apply_let_variables_missing(v, vars, missing))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 fn resolve_var_path(value: &Bson, path: &str) -> Option<Bson> {
     let mut cur = value;
     for part in path.split('.') {
@@ -2370,6 +2734,12 @@ fn validate_filter_inner(filter: &Document, depth: usize) -> Result<(), String> 
         if let Bson::RegularExpression(r) = expected {
             compile_query_regex(&r.pattern, &r.options)?;
         }
+        // A BSON `undefined` in the plain-value position is refused by mongod
+        // before it compares anything (probed 8.3.9: code 2 BadValue,
+        // "cannot compare to undefined"), the same as an `$eq` operand.
+        if matches!(expected, Bson::Undefined) {
+            return Err("cannot compare to undefined".to_string());
+        }
         let Bson::Document(spec) = expected else {
             continue;
         };
@@ -2381,8 +2751,6 @@ fn validate_filter_inner(filter: &Document, depth: usize) -> Result<(), String> 
     Ok(())
 }
 
-/// Validate a field-level operator document (also used for `$elemMatch`/`$not`
-/// operator forms).
 /// True when a path's `$` usage is a legal positional form: `$` (first
 /// match), `$[]` (all elements) or `$[identifier]` (arrayFilters).
 pub fn is_positional_path(path: &str) -> bool {
@@ -2549,7 +2917,48 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
         if !QUERY_OPERATORS.contains(&op.as_str()) {
             return Err(format!("unknown operator: {op}"));
         }
+        // A BSON `undefined` OPERAND is refused by mongod before it compares
+        // anything (probed 8.3.9, code 2 BadValue): "cannot compare to
+        // undefined" for the comparison family and for an `$all` element, and
+        // "cannot insert undefined into InListData" for an `$in`/`$nin`
+        // element. KryptonDB used to answer every one of these, treating
+        // undefined as null.
+        //
+        // `$exists` is the exception — it coerces its operand to a bool, so
+        // `$exists: undefined` answers like `$exists: false` (probed: on a
+        // corpus holding undefined, null and missing, it matched only the
+        // missing document). `$not`, `$elemMatch`, `$type`, `$size` and
+        // `$mod` reject the shape with their own messages, which the arms
+        // below already produce, so they are left alone.
+        let undefined_operand = match op.as_str() {
+            "$eq" | "$ne" | "$gt" | "$gte" | "$lt" | "$lte" => {
+                matches!(arg, Bson::Undefined)
+            }
+            "$in" | "$nin" | "$all" => arg
+                .as_array()
+                .is_some_and(|a| a.iter().any(|v| matches!(v, Bson::Undefined))),
+            _ => false,
+        };
+        if undefined_operand {
+            return Err(if matches!(op.as_str(), "$in" | "$nin") {
+                // mongod's exact casing (probed 8.3.9): capital C here, lower
+                // case for the comparison family.
+                "Cannot insert undefined into InListData".to_string()
+            } else {
+                "cannot compare to undefined".to_string()
+            });
+        }
         match op.as_str() {
+            "$ne" => {
+                // mongod refuses a regex operand outright (probed 8.3.9: code
+                // 2 BadValue, "Can't have regex as arg to $ne."), at any
+                // depth — plain, inside `$not`, and inside `$elemMatch`.
+                // Every other operator takes one: `$eq` as a value equality,
+                // `$in`/`$nin`/`$all`/bare as a match expression.
+                if matches!(arg, Bson::RegularExpression(_)) {
+                    return Err("Can't have regex as arg to $ne.".to_string());
+                }
+            }
             "$in" | "$nin" => {
                 let arr = arg
                     .as_array()

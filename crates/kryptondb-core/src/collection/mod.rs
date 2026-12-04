@@ -1332,9 +1332,23 @@ fn component_constraint_collated(
         if matches!(predicate, Bson::Array(_)) {
             return None;
         }
-        // {a: null} and {a: undefined} match null AND undefined values
-        // (probed: both queries return the undefined, null and missing
-        // documents), which the index holds under two distinct keys.
+        // A regex in the value position is a MATCH EXPRESSION, not an
+        // equality (probed 8.3.9: `{s: /^v1/}` returns the strings the
+        // pattern matches). `encoded_key` of a regex names the KEY a stored
+        // regex value sits under, so an `Exact` lookup here returns only the
+        // documents whose field holds an equal regex and drops every string
+        // the pattern matches — a wrong answer, and one the re-check cannot
+        // recover. Decline and let the matcher answer over a scan.
+        if matches!(predicate, Bson::RegularExpression(_)) {
+            return None;
+        }
+        // A nullish predicate probes BOTH index keys — an explicit
+        // `undefined` sits under the undefined key, and an explicit `null`
+        // and a MISSING field both sit under the null key — and the matcher
+        // re-checks the candidates. That is what makes `{a: null}` keep the
+        // null and the missing document and drop the explicit `undefined`:
+        // mongod's answer, probed 8.3.9 with a raw OP_MSG client on
+        // 2026-12-04.
         if matches!(predicate, Bson::Null | Bson::Undefined) {
             let keys = null_undef_keys();
             return Some(ComponentConstraint::OneOf(vec![keys.0, keys.1]));
@@ -1372,11 +1386,17 @@ fn component_constraint_collated(
             "$in" => match val {
                 Bson::Array(arr) => {
                     // Whole-array equality inside $in is not a multikey lookup,
-                    // and an embedded document is not encodable.
-                    if arr
-                        .iter()
-                        .any(|v| matches!(v, Bson::Array(_) | Bson::Document(_)))
-                    {
+                    // an embedded document is not encodable, and a regex
+                    // element is a match expression rather than a key
+                    // (probed 8.3.9: `{$in:[/^v1/]}` returns the strings the
+                    // pattern matches plus a stored regex of the same
+                    // pattern+options), so none of them can be looked up.
+                    if arr.iter().any(|v| {
+                        matches!(
+                            v,
+                            Bson::Array(_) | Bson::Document(_) | Bson::RegularExpression(_)
+                        )
+                    }) {
                         return None;
                     }
                     // A nullish $in element admits BOTH keys (undefined
@@ -1467,12 +1487,13 @@ fn hashed_query_key(v: &Bson, coll: Option<&MongodCollator>) -> Vec<u8> {
     encoded_key(&Bson::Int64(hashed))
 }
 
-/// The null and undefined hash buckets: a null-equality query matches both
-/// (the matcher treats null, undefined and missing alike, so the index must
-/// surface both buckets, mongod's own bounds are hash(null) only, which
-/// would silently drop explicit `undefined` values).
-/// The two index keys a nullish equality admits: undefined sorts below
-/// null (mongod's KeyString kUndefined < kNullish).
+/// The null and undefined hash buckets: a null-equality query probes both
+/// (mongod's own bounds are hash(null) only, which would silently drop an
+/// explicit `undefined` value, so the index must surface both buckets).
+/// The two index keys a nullish predicate admits: undefined sorts below
+/// null (mongod's KeyString kUndefined < kNullish). The matcher then
+/// re-checks the candidates, so `{a: null}` keeps the null and the missing
+/// document and drops the explicit `undefined` — mongod's answer.
 fn null_undef_keys() -> (Vec<u8>, Vec<u8>) {
     (encoded_key(&Bson::Undefined), encoded_key(&Bson::Null))
 }
@@ -1511,6 +1532,12 @@ fn component_constraint_hashed(
         }
         Bson::Document(_) => {}
         scalar => {
+            // A regex in the value position is a match expression, not an
+            // equality (see `component_constraint_collated`), so no hashed
+            // bucket names it.
+            if matches!(scalar, Bson::RegularExpression(_)) {
+                return None;
+            }
             if matches!(scalar, Bson::Null | Bson::Undefined) {
                 return Some(ComponentConstraint::OneOf(hashed_null_keys()));
             }
@@ -1538,6 +1565,9 @@ fn component_constraint_hashed(
                             Bson::Null | Bson::Undefined => buckets.extend(hashed_null_keys()),
                             Bson::Array(_) => buckets.push(encoded_key(item)),
                             Bson::Document(_) => return None,
+                            // A regex element is a match expression, not a
+                            // hashed value (see the scalar arm above).
+                            Bson::RegularExpression(_) => return None,
                             scalar => buckets.push(hashed_query_key(scalar, coll)),
                         }
                     }
@@ -3105,10 +3135,15 @@ fn filter_matches(doc: &Document, filter: &Document, coll: Option<&MongodCollato
 ///
 /// A scan that filters therefore materializes only the documents it
 /// returns: the ones the filter rejects never become a `Document` at all.
-fn filter_matches_bytes(bytes: &[u8], filter: &Document, coll: Option<&MongodCollator>) -> bool {
+fn filter_matches_bytes(
+    bytes: &[u8],
+    filter: &Document,
+    coll: Option<&MongodCollator>,
+    compiled: Option<&crate::compiled_expr::CompiledExprs>,
+) -> bool {
     match coll {
-        Some(c) => crate::document::matches_raw_collated(bytes, filter, Some(c)),
-        None => crate::document::matches_raw(bytes, filter),
+        Some(c) => crate::document::matches_raw_compiled(bytes, filter, Some(c), compiled),
+        None => crate::document::matches_raw_compiled(bytes, filter, None, compiled),
     }
 }
 
@@ -3710,6 +3745,7 @@ pub fn filter_matches_extras_bytes(
     filter: &Document,
     coll: Option<&MongodCollator>,
     extras: &QueryExtras,
+    compiled: Option<&crate::compiled_expr::CompiledExprs>,
 ) -> bool {
     // Deadline passed: stop matching (the router answers mongod's 50).
     if crate::deadline::exceeded() {
@@ -3723,7 +3759,7 @@ pub fn filter_matches_extras_bytes(
     }
     // No full-text or geospatial predicate: the plain matcher answers over
     // the record's bytes.
-    filter_matches_bytes(bytes, filter, coll)
+    filter_matches_bytes(bytes, filter, coll, compiled)
 }
 
 /// Whether the filter carries a predicate that reads the whole document,
@@ -4005,23 +4041,41 @@ pub fn apply_sort_collated(
     docs
 }
 
-/// The encoded key of a field whose own value is an empty array: MinKey's
-/// tag followed by the smallest payload, so the marker sorts strictly
-/// between MinKey (`[TAG_MIN_KEY]`, one byte) and undefined
-/// (`[TAG_UNDEFINED]`), the probed rule (`{a: []}` sorts before
-/// `{a: undefined}` ascending) that no value encoding expresses, because
-/// an empty array as an ELEMENT encodes in the array group.
-static EMPTY_ARRAY_SORT_KEY: [u8; 2] = [crate::document::TAG_MIN_KEY, 0x01];
+/// The encoded key of a field whose own value is an empty array.
+///
+/// It is `[TAG_UNDEFINED]` — the SAME key an explicit `undefined` gets, so
+/// the two TIE. Probed 8.3.9 with a raw OP_MSG client on 2026-12-04 over two
+/// corpora that insert the empty array and the `undefined` in OPPOSITE
+/// orders: both answer in insertion order, so the two tie rather than the
+/// empty array having a key of its own.
+static EMPTY_ARRAY_SORT_KEY: [u8; 1] = [crate::document::TAG_UNDEFINED];
 
-/// The encoded sort key of one candidate element. Undefined ties null in
-/// the VALUE order, the matcher and every sort treat them as one value,
-/// so the sort encodes it as null, even though the index encoding keeps
-/// the two apart.
-fn sort_key_of_element(el: &crate::raw::Element<'_>) -> Option<Vec<u8>> {
-    if el.ty() == 0x06 {
-        return Some(vec![crate::document::TAG_NULL]);
-    }
-    crate::raw::encoded_key_of_element(el)
+/// The encoded sort key of one candidate element.
+///
+/// `undefined` keeps its OWN key, `[TAG_UNDEFINED]`, which sorts strictly
+/// below null's `[TAG_NULL]`. It used to be encoded as null, on the belief
+/// that the value order ties the two — probed 8.3.9 (raw OP_MSG, 2026-12-04)
+/// says otherwise: mongod sorts `undefined` strictly BELOW the null group,
+/// and the only tie in that group is between an explicit `null` and a MISSING
+/// field. An `undefined` collapsed into null sorted on the wrong side of it.
+/// The encoded sort key of one candidate element, written into `cand`.
+///
+/// `undefined` keeps its OWN key, `[TAG_UNDEFINED]`, which sorts strictly
+/// below null's `[TAG_NULL]`. It used to be encoded as null, on the belief
+/// that the value order ties the two — probed 8.3.9 (raw OP_MSG, 2026-12-04)
+/// says otherwise: mongod sorts `undefined` strictly BELOW the null group,
+/// and the only tie in that group is between an explicit `null` and a MISSING
+/// field. An `undefined` collapsed into null sorted on the wrong side of it.
+///
+/// The key bytes come from [`crate::document::write_key`], the single
+/// encoder the whole engine uses: the numeric canonicalisation, the tags
+/// and the binary/regex/code shapes are decided there, so the sort order
+/// proven against mongod cannot drift here.
+fn sort_key_of_element(el: &crate::raw::Element<'_>, cand: &mut Vec<u8>) -> Option<()> {
+    cand.clear();
+    let v = el.to_bson()?;
+    crate::document::write_key(&v, cand);
+    Some(())
 }
 
 /// One ascending encoded sort key per sort field, read off a stored
@@ -4033,51 +4087,87 @@ fn sort_key_of_element(el: &crate::raw::Element<'_>) -> Option<Vec<u8>> {
 /// instead of once per comparison. `None` when a value cannot be read off
 /// the bytes (the caller falls back to the parsed lane).
 fn sort_keys_bytes(doc: &[u8], sort: &Document, dirs: &[bool]) -> Option<Vec<Vec<u8>>> {
-    debug_assert_eq!(sort.len(), dirs.len());
     let mut out = Vec::with_capacity(sort.len());
-    for ((field, _), &desc) in sort.iter().zip(dirs) {
-        let mut best: Option<Vec<u8>> = None;
+    let mut cand = Vec::new();
+    sort_keys_bytes_into(doc, sort, dirs, &mut out, &mut cand)?;
+    Some(out)
+}
+
+/// The same keys, written into buffers the caller owns.
+///
+/// A top-k scan computes the keys of every candidate but keeps only a
+/// handful, so the keys are computed into buffers that are reused across
+/// candidates and copied only for the entries that are kept. Without the
+/// reuse the scan allocates a key buffer per candidate — at 500k
+/// candidates that is 500k allocations for keys that are thrown away.
+///
+/// `out` holds one reusable buffer per sort field (its length must be
+/// `sort.len()`); `cand` is the scratch a candidate's key is written into
+/// before it is compared against the field's running extreme.
+pub(crate) fn sort_keys_bytes_into(
+    doc: &[u8],
+    sort: &Document,
+    dirs: &[bool],
+    out: &mut Vec<Vec<u8>>,
+    cand: &mut Vec<u8>,
+) -> Option<()> {
+    debug_assert_eq!(sort.len(), dirs.len());
+    if out.len() != sort.len() {
+        out.clear();
+        out.resize(sort.len(), Vec::new());
+    }
+    for (slot, ((field, _), &desc)) in out.iter_mut().zip(sort.iter().zip(dirs)) {
+        slot.clear();
         for el in crate::raw::get_path_values_raw(doc, field.as_str()) {
             if el.ty() == 0x04 {
                 let arr = el.raw_value();
                 if arr.len() == 5 {
-                    best = pick_extreme(best, EMPTY_ARRAY_SORT_KEY.to_vec(), desc);
+                    cand.clear();
+                    cand.extend_from_slice(&EMPTY_ARRAY_SORT_KEY);
+                    take_if_extreme(slot, cand, desc);
                     continue;
                 }
                 for item in crate::raw::RawIter::new(arr) {
-                    let key = sort_key_of_element(&item)?;
-                    best = pick_extreme(best, key, desc);
+                    sort_key_of_element(&item, cand)?;
+                    take_if_extreme(slot, cand, desc);
                 }
             } else {
-                let key = sort_key_of_element(&el)?;
-                best = pick_extreme(best, key, desc);
+                sort_key_of_element(&el, cand)?;
+                take_if_extreme(slot, cand, desc);
             }
         }
-        out.push(best.unwrap_or_else(|| vec![crate::document::TAG_NULL]));
+        if slot.is_empty() {
+            // Nothing resolved: the field sorts as null, mongod's rule for
+            // a missing field.
+            slot.push(crate::document::TAG_NULL);
+        }
     }
-    Some(out)
+    Some(())
 }
 
-/// The running extreme of encoded sort keys: the minimum for an ascending
-/// field, the maximum for a descending one.
-fn pick_extreme(best: Option<Vec<u8>>, key: Vec<u8>, desc: bool) -> Option<Vec<u8>> {
-    match best {
-        None => Some(key),
-        Some(b) => {
-            let take = if desc {
-                key.as_slice() > b.as_slice()
-            } else {
-                key.as_slice() < b.as_slice()
-            };
-            Some(if take { key } else { b })
-        }
+/// Keeps the running extreme of the encoded sort keys: the minimum for an
+/// ascending field, the maximum for a descending one. `cand` is the
+/// candidate's key; `slot` holds the extreme so far.
+fn take_if_extreme(slot: &mut Vec<u8>, cand: &[u8], desc: bool) {
+    if slot.is_empty() {
+        slot.extend_from_slice(cand);
+        return;
+    }
+    let take = if desc {
+        cand > slot.as_slice()
+    } else {
+        cand < slot.as_slice()
+    };
+    if take {
+        slot.clear();
+        slot.extend_from_slice(cand);
     }
 }
 
 /// The comparison of two documents' encoded sort keys: fields in pattern
 /// order, each compared in the canonical byte order with the descending
 /// fields reversed, the lexicographic order the in-memory sort applies.
-fn cmp_encoded_keys(a: &[Vec<u8>], b: &[Vec<u8>], dirs: &[bool]) -> std::cmp::Ordering {
+pub(crate) fn cmp_encoded_keys(a: &[Vec<u8>], b: &[Vec<u8>], dirs: &[bool]) -> std::cmp::Ordering {
     for ((x, y), &desc) in a.iter().zip(b.iter()).zip(dirs) {
         let mut ord = x.cmp(y);
         if desc {
@@ -4173,12 +4263,11 @@ fn text_score_of(doc: &Document) -> f64 {
 /// A document's sort key along one path.
 ///
 /// mongod draws a distinction the plain value order cannot: an empty array
-/// that is the field's own VALUE sorts BELOW undefined and null (probed
-/// 8.3.9: `{a: []}` sorts before `{a: undefined}` ascending and after it
-/// descending, while undefined and null tie with each other), but an empty
-/// array that is only an ELEMENT of the field's array sorts as an array
-/// (probed: `{a: [[]]}` sorts after `{a: "x"}`). The marker keeps the two
-/// apart.
+/// that is the field's own VALUE sorts with an explicit `undefined` (probed
+/// 8.3.9: `{a: []}` and `{a: undefined}` tie, and the tie keeps the
+/// insertion order in both directions), while an empty array that is only an
+/// ELEMENT of the field's array sorts as an array (probed: `{a: [[]]}` sorts
+/// after `{a: "x"}`). The marker keeps the two apart.
 #[derive(Clone, Copy)]
 enum SortKey<'a> {
     /// The value the sort compares.
@@ -4206,8 +4295,8 @@ impl<'a> SortKey<'a> {
 }
 
 /// The comparison of two sort keys, given each key's shape: a key whose
-/// field's own value is an empty array sorts below undefined and null (and
-/// above MinKey, the global minimum).
+/// field's own value is an empty array TIES with an explicit `undefined` and
+/// sorts below the null group (and above MinKey, the global minimum).
 fn cmp_sort_parts(
     coll: Option<&MongodCollator>,
     a: (bool, &Bson),
@@ -4217,8 +4306,15 @@ fn cmp_sort_parts(
     match (a.0, b.0) {
         (true, true) => Ordering::Equal,
         (true, false) => {
+            // The field's own empty array TIES with an explicit `undefined`
+            // (probed 8.3.9 with a raw OP_MSG client, 2026-12-04: two corpora
+            // that insert the two in opposite orders both answer in
+            // insertion order), and the pair sits strictly BELOW the null
+            // group. MinKey is below both.
             if matches!(b.1, Bson::MinKey) {
                 Ordering::Greater
+            } else if matches!(b.1, Bson::Undefined) {
+                Ordering::Equal
             } else {
                 Ordering::Less
             }
@@ -4226,6 +4322,8 @@ fn cmp_sort_parts(
         (false, true) => {
             if matches!(a.1, Bson::MinKey) {
                 Ordering::Less
+            } else if matches!(a.1, Bson::Undefined) {
+                Ordering::Equal
             } else {
                 Ordering::Greater
             }
@@ -4988,4 +5086,111 @@ pub fn spec_key_pattern(fields: &[(String, bool)]) -> Document {
         out.insert(name.clone(), if *asc { 1_i32 } else { -1_i32 });
     }
     out
+}
+
+#[cfg(test)]
+mod sort_key_tests {
+    use super::*;
+    use bson::doc;
+
+    fn stored(d: Document) -> crate::raw::StoredDoc {
+        crate::raw::StoredDoc::from_document(d).expect("encode")
+    }
+
+    /// The buffer-reusing key builder must produce exactly what a fresh
+    /// build produces, for every shape the sort lane can meet: a scalar, an
+    /// array expanded per element, an empty array, a missing field, a
+    /// dotted path into an array of documents, and mixed types.
+    ///
+    /// The reuse is the risky part: the buffers keep their contents between
+    /// candidates, so a stale byte surviving into the next candidate would
+    /// silently change the order. The sort order was proven against mongod
+    /// in Stage 2b and must not drift here.
+    #[test]
+    fn the_reused_key_buffers_match_a_fresh_build() {
+        let shapes = vec![
+            doc! { "_id": 1_i32, "s": "hello" },
+            doc! { "_id": 2_i32, "s": ["b", "a", "c"] },
+            doc! { "_id": 3_i32, "s": [] },
+            doc! { "_id": 4_i32 },
+            doc! { "_id": 5_i32, "s": 42_i32 },
+            doc! { "_id": 6_i32, "s": 1.5_f64 },
+            doc! { "_id": 7_i32, "s": Bson::Null },
+            doc! { "_id": 8_i32, "s": Bson::Undefined },
+            doc! { "_id": 9_i32, "s": true },
+            doc! { "_id": 10_i32, "s": [1_i32, "x", null] },
+            doc! { "_id": 11_i32, "sub": { "a": 1_i32 } },
+            doc! { "_id": 12_i32, "arr": [ { "a": 1_i32 }, { "a": 2_i32 } ] },
+        ];
+        let sorts = vec![
+            doc! { "s": 1_i32 },
+            doc! { "s": -1_i32 },
+            doc! { "sub.a": 1_i32 },
+            doc! { "arr.a": -1_i32 },
+        ];
+        for sort in &sorts {
+            let dirs: Vec<bool> = sort
+                .iter()
+                .map(|(_, d)| matches!(d, Bson::Int32(v) if *v < 0))
+                .collect();
+            // ONE pair of buffers, reused across every shape: the stale
+            // contents are the hazard.
+            let mut out: Vec<Vec<u8>> = Vec::new();
+            let mut cand: Vec<u8> = Vec::new();
+            for d in &shapes {
+                let stored = stored(d.clone());
+                let fresh = sort_keys_bytes(stored.as_bytes(), sort, &dirs).expect("keys encode");
+                sort_keys_bytes_into(stored.as_bytes(), sort, &dirs, &mut out, &mut cand)
+                    .expect("keys encode");
+                assert_eq!(out, fresh, "sort {sort:?} on {d:?}");
+            }
+        }
+    }
+
+    /// The key bytes the builder writes must be the bytes the whole engine
+    /// encodes: `raw::encoded_key_of_element` is the reference, and it is
+    /// the path mongod's order was proven against. The builder writes
+    /// through `document::write_key` instead, so the two must agree.
+    #[test]
+    fn the_written_key_bytes_are_the_engines_key_bytes() {
+        let shapes = vec![
+            doc! { "s": "hello" },
+            doc! { "s": 42_i32 },
+            doc! { "s": 1.5_f64 },
+            doc! { "s": Bson::Null },
+            doc! { "s": Bson::Undefined },
+            doc! { "s": true },
+            doc! { "s": Bson::ObjectId(bson::oid::ObjectId::from_bytes([7_u8; 12])) },
+            doc! { "s": bson::DateTime::from_millis(1_700_000_000_000) },
+            doc! { "s": [1_i32, 2_i32] },
+            doc! { "s": { "a": 1_i32 } },
+        ];
+        for d in shapes {
+            let stored = stored(d.clone());
+            let mut cand = Vec::new();
+            let el = crate::raw::find_element(stored.as_bytes(), "s").expect("element");
+            sort_key_of_element(&el, &mut cand).expect("key encodes");
+            let reference = crate::raw::encoded_key_of_element(&el).expect("key encodes");
+            assert_eq!(cand, reference, "key mismatch for {d:?}");
+        }
+    }
+
+    /// The key of a missing field is null's key, and an empty array's is
+    /// undefined's: mongod's two rules, kept apart since Stage 2b.
+    #[test]
+    fn a_missing_field_and_an_empty_array_key_apart() {
+        let sort = doc! { "s": 1_i32 };
+        let dirs = vec![false];
+        let missing = stored(doc! { "_id": 1_i32 });
+        let empty = stored(doc! { "_id": 2_i32, "s": [] });
+        let null = stored(doc! { "_id": 3_i32, "s": Bson::Null });
+        let undefined = stored(doc! { "_id": 4_i32, "s": Bson::Undefined });
+        let keys = |d: &crate::raw::StoredDoc| {
+            sort_keys_bytes(d.as_bytes(), &sort, &dirs).expect("keys encode")
+        };
+        assert_eq!(keys(&missing), vec![vec![crate::document::TAG_NULL]]);
+        assert_eq!(keys(&null), vec![vec![crate::document::TAG_NULL]]);
+        assert_eq!(keys(&empty), vec![vec![crate::document::TAG_UNDEFINED]]);
+        assert_eq!(keys(&undefined), vec![vec![crate::document::TAG_UNDEFINED]]);
+    }
 }

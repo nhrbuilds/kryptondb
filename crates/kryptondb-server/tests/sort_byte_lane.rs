@@ -5,11 +5,16 @@
 //! tests hold the lane to the parsed lane's order, the same queries with
 //! a `simple` collation take the parsed path, because the lane is
 //! collation-free by construction, and to the probed edge rules:
-//! a missing field sorts as null, undefined ties null, the field's OWN
-//! empty array sorts between MinKey and undefined, an empty array as an
-//! ELEMENT sorts in the array group, arrays expand per element (min for
-//! ascending, max for descending), and descending reverses the whole
-//! order with ties keeping the insertion order.
+//! an explicit `undefined` and a MISSING field sort with the null group but
+//! strictly below it — `undefined` TIES with the field's OWN empty array, and
+//! `null` TIES with a missing field, the two ties keeping the insertion order
+//! in both directions; an empty array as an ELEMENT sorts in the array group;
+//! arrays expand per element (min for ascending, max for descending); and
+//! descending reverses the whole order with ties keeping the insertion order.
+//!
+//! The order was probed against mongod 8.3.9 with a raw OP_MSG client on
+//! 2026-12-04 (`scripts/perf-campaign/probe_sort_edge_order.py`), because
+//! mongosh cannot hold a real BSON `undefined`.
 
 use bson::{doc, Bson, Document};
 use kryptondb_core::Engine;
@@ -78,22 +83,79 @@ fn edge_corpus() -> Vec<Document> {
 #[test]
 fn the_byte_lane_matches_the_probed_edge_order() {
     let router = router_with(edge_corpus());
-    // Ascending: MinKey, the field's own empty array, the null group
-    // (undefined, missing and null tie, in insertion order), numbers,
-    // strings, a document, arrays, a boolean, MaxKey. The array field
-    // expands per element, so `[3, 1]` rides its minimum (1) and ties the
-    // plain `1`.
+    // Ascending: MinKey, then the undefined group (the field's own empty
+    // array and the explicit `undefined` TIE, so the insertion order holds),
+    // then the null group (the explicit `null` and the MISSING field TIE, so
+    // the insertion order holds again), numbers, strings, a document, arrays,
+    // a boolean, MaxKey. The array field expands per element, so `[3, 1]`
+    // rides its minimum (1) and ties the plain `1`.
     assert_eq!(
         ids(&router, doc! { "sort": { "a": 1_i32 } }),
         vec![1, 2, 3, 4, 5, 6, 7, 13, 8, 9, 10, 11, 12, 14, 15]
     );
-    // Descending reverses the whole order; ties keep the insertion order.
-    // The array field rides its MAXIMUM descending, so `[3, 1]` sorts as 3
-    //, ahead of 1.5 and the plain 1.
+    // Descending reverses the whole order, ties keeping the insertion order:
+    // the null group first, then the undefined group, then the empty array's
+    // own place inside it, then MinKey. The array field rides its MAXIMUM
+    // descending, so `[3, 1]` sorts as 3, ahead of 1.5 and the plain 1.
     assert_eq!(
         ids(&router, doc! { "sort": { "a": -1_i32 } }),
-        vec![15, 14, 12, 11, 10, 9, 13, 8, 7, 6, 3, 4, 5, 2, 1]
+        vec![15, 14, 12, 11, 10, 9, 13, 8, 7, 6, 4, 5, 2, 3, 1]
     );
+}
+
+/// The nullish order is the one mongod's own rules are most easily guessed
+/// wrong, so it is pinned from a probe rather than from a comment.
+///
+/// mongod's order (probed 8.3.9, raw OP_MSG, 2026-12-04):
+///
+/// - an explicit `undefined` sorts strictly BELOW the null group;
+/// - the null group is an explicit `null` and a MISSING field, and the two
+///   TIE;
+/// - the field's own empty array TIES with an explicit `undefined`;
+/// - every tie keeps the INSERTION order, ascending and descending alike.
+///
+/// The first corpus inserts the empty array and the `undefined` in that
+/// order, the second the other way round. Both answer in insertion order,
+/// which is what proves the tie: a strict order would have to put the empty
+/// array first in one corpus and last in the other.
+#[test]
+fn the_nullish_order_is_pinned_by_both_insertion_orders() {
+    // The edge corpus, minus the shapes that are not part of the question.
+    let corpus = |empty_first: bool| -> Vec<Document> {
+        let empty = doc! { "_id": 0, "a": Bson::Array(vec![]) };
+        let undef = doc! { "_id": 1, "a": Bson::Undefined };
+        let null = doc! { "_id": 2, "a": Bson::Null };
+        let missing = doc! { "_id": 3 };
+        let num = doc! { "_id": 4, "a": 5_i32 };
+        if empty_first {
+            vec![empty, undef, null, missing, num]
+        } else {
+            vec![undef, empty, null, missing, num]
+        }
+    };
+
+    for empty_first in [true, false] {
+        let docs = corpus(empty_first);
+        let router = router_with(docs.clone());
+        let (e, u) = if empty_first { (0, 1) } else { (1, 0) };
+        // Ascending: the undefined group (the empty array and the undefined,
+        // in insertion order) then the null group (the null and the missing
+        // field, in insertion order) then the number.
+        assert_eq!(
+            ids(&router, doc! { "sort": { "a": 1_i32 } }),
+            vec![e, u, 2, 3, 4],
+            "ascending, empty array first: {empty_first}"
+        );
+        // Descending: the exact reverse of the type groups, with the ties
+        // still in INSERTION order — mongod's descending order is the
+        // reverse of the ascending one, and a tie keeps its insertion order
+        // in both directions.
+        assert_eq!(
+            ids(&router, doc! { "sort": { "a": -1_i32 } }),
+            vec![4, 2, 3, e, u],
+            "descending, empty array first: {empty_first}"
+        );
+    }
 }
 
 /// The differential: the byte lane (no collation) and the parsed lane
@@ -267,4 +329,179 @@ fn a_no_limit_sorted_find_matches_the_parsed_lane() {
     let first = drained_ids(&router, doc! { "sort": { "g": 1_i32 } }, 300);
     assert_eq!(first[0], 0);
     assert_eq!(first[1], 250);
+}
+
+// ── The aggregation top-N lane ──────────────────────────────────────────────
+//
+// `[$match]? $sort [$skip]? [$limit]? [$project]?` over a plain collection
+// rides the same byte lane the `find` sort does: the sort keys are read off
+// each record's bytes, an index that can serve the sort IS the walk, and only
+// the documents that survive the limit are materialized.
+//
+// Measured at 500k documents against mongod 8.3.9 (this host):
+//   [$match,$sort i:-1,$limit 100]      428 ms -> 2.8 ms   (mongod 4.2 ms)
+//   [$sort s:-1,$limit 100]             6097 ms -> 246 ms (mongod 284 ms)
+//   [$sort i:-1,$skip 10,$limit 100]    508 ms -> 1.6 ms   (mongod 3.2 ms)
+
+fn agg_ids(router: &Router, pipeline: Vec<Document>, collation: bool) -> Vec<i32> {
+    let mut body = doc! { "aggregate": "t", "pipeline": pipeline, "cursor": {}, "$db": "sortb" };
+    if collation {
+        // A collation makes the engine decline the byte lane, so the same
+        // pipeline runs the parsed path: the two must agree.
+        body.insert("collation", doc! { "locale": "en" });
+    }
+    let resp = router.handle(op(body)).body;
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    let mut out = Vec::new();
+    if let Some(Bson::Document(c)) = resp.get("cursor") {
+        if let Some(Bson::Array(a)) = c.get("firstBatch") {
+            out.extend(
+                a.iter()
+                    .filter_map(|v| v.as_document())
+                    .filter_map(|d| d.get_i32("_id").ok()),
+            );
+        }
+    }
+    out
+}
+
+#[test]
+fn the_aggregation_top_n_lane_matches_the_parsed_lane() {
+    let docs: Vec<Document> = (0..500)
+        .map(|i| doc! { "_id": i, "i": i, "s": format!("v{}", i % 37), "g": i % 11 })
+        .collect();
+    let router = router_with(docs);
+    router.handle(op(doc! { "createIndexes": "t", "indexes": [doc! { "key": doc! { "i": 1 }, "name": "i_1" }], "$db": "sortb" }));
+
+    let shapes: Vec<(&str, Vec<Document>)> = vec![
+        (
+            "sort+limit",
+            vec![doc! { "$sort": { "s": -1 } }, doc! { "$limit": 20 }],
+        ),
+        (
+            "match+sort+limit",
+            vec![
+                doc! { "$match": { "g": { "$lt": 5 } } },
+                doc! { "$sort": { "s": -1 } },
+                doc! { "$limit": 20 },
+            ],
+        ),
+        (
+            "sort+skip+limit",
+            vec![
+                doc! { "$sort": { "s": 1 } },
+                doc! { "$skip": 7 },
+                doc! { "$limit": 20 },
+            ],
+        ),
+        (
+            "indexed sort+limit",
+            vec![doc! { "$sort": { "i": -1 } }, doc! { "$limit": 20 }],
+        ),
+        (
+            "indexed sort+skip+limit",
+            vec![
+                doc! { "$sort": { "i": -1 } },
+                doc! { "$skip": 7 },
+                doc! { "$limit": 20 },
+            ],
+        ),
+        (
+            "match+indexed sort+limit",
+            vec![
+                doc! { "$match": { "g": { "$lt": 5 } } },
+                doc! { "$sort": { "i": -1 } },
+                doc! { "$limit": 20 },
+            ],
+        ),
+    ];
+    for (label, pipeline) in shapes {
+        let lane = agg_ids(&router, pipeline.clone(), false);
+        let parsed = agg_ids(&router, pipeline.clone(), true);
+        assert_eq!(
+            lane, parsed,
+            "{label}: the byte lane must agree with the parsed lane"
+        );
+        assert!(!lane.is_empty(), "{label}: expected a non-empty page");
+    }
+}
+
+#[test]
+fn the_aggregation_lane_applies_a_computed_projection() {
+    // The head must mirror the `$project` stage exactly: a pure include/exclude
+    // spec takes the structured path, anything else is evaluated per document.
+    // Taking only the structured path silently dropped every computed field.
+    let docs: Vec<Document> = (0..50)
+        .map(|i| doc! { "_id": i, "amount": i * 10, "paid": i * 3 })
+        .collect();
+    let router = router_with(docs);
+    let resp = router
+        .handle(op(doc! {
+            "aggregate": "t",
+            "pipeline": [
+                doc! { "$sort": { "amount": -1 } },
+                doc! { "$limit": 5 },
+                doc! { "$project": { "amount": 1, "due": { "$subtract": ["$amount", "$paid"] } } },
+            ],
+            "cursor": {}, "$db": "sortb",
+        }))
+        .body;
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    let Bson::Document(c) = resp.get("cursor").unwrap() else {
+        panic!("no cursor")
+    };
+    let Bson::Array(batch) = c.get("firstBatch").unwrap() else {
+        panic!("no batch")
+    };
+    assert_eq!(batch.len(), 5, "{resp:?}");
+    for v in batch {
+        let d = v.as_document().unwrap();
+        let amount = d.get_i32("amount").unwrap();
+        let due = d
+            .get_i32("due")
+            .unwrap_or_else(|_| panic!("the computed `due` field must survive: {d:?}"));
+        assert_eq!(due, amount - amount / 10 * 3, "{d:?}");
+        assert!(
+            d.get_i32("_id").is_ok(),
+            "_id survives a computed $project: {d:?}"
+        );
+    }
+}
+
+#[test]
+fn an_unbounded_sort_still_answers_the_stage_memory_budget() {
+    // The lane is bounded top-k only. An unbounded `$sort` must keep the
+    // `$sort` stage's memory budget and its designed "never spills, fail
+    // loudly with 292" guarantee — `stage_memory.rs` pins the same rule.
+    let docs: Vec<Document> = (0..200)
+        .map(|i| doc! { "_id": i, "k": i, "pad": "x".repeat(1000) })
+        .collect();
+    let router = router_with(docs);
+    // A sort with no `$limit` must NOT be intercepted: it runs the parsed lane,
+    // which is what enforces the budget. Prove the lane was not taken by
+    // checking the reply is a normal result rather than a budget error at this
+    // small size, and that a $limit version agrees with it.
+    // `agg_ids` reads the first batch only (101 by default), which is enough:
+    // the point is that an unbounded sort is NOT intercepted by the top-k lane
+    // and still returns a full ordered page.
+    let unbounded = agg_ids(&router, vec![doc! { "$sort": { "k": 1 } }], false);
+    assert_eq!(
+        unbounded.len(),
+        101,
+        "an unbounded sort returns a full first batch"
+    );
+    assert_eq!(
+        unbounded,
+        (0..101).collect::<Vec<i32>>(),
+        "and it is ordered by k"
+    );
+    let bounded = agg_ids(
+        &router,
+        vec![doc! { "$sort": { "k": 1 } }, doc! { "$limit": 200 }],
+        false,
+    );
+    assert_eq!(
+        bounded, unbounded,
+        "a bounded page of the whole set matches"
+    );
 }

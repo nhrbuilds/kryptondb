@@ -40,10 +40,31 @@ fn agg(r: &Router, db: &str, coll: Option<&str>, stage: Document) -> Document {
     r.handle(op(body)).body
 }
 
+/// A multi-stage pipeline. The single-stage `agg` above cannot express a
+/// trailing stage, which is exactly why the tail bug had no coverage.
+fn agg_pipeline(r: &Router, db: &str, coll: Option<&str>, stages: Vec<Document>) -> Document {
+    let body = match coll {
+        Some(c) => doc! { "aggregate": c, "pipeline": stages, "cursor": {}, "$db": db },
+        None => doc! { "aggregate": 1_i32, "pipeline": stages, "cursor": {}, "$db": db },
+    };
+    r.handle(op(body)).body
+}
+
+fn msg(body: &Document) -> String {
+    body.get_str("errmsg").unwrap_or("").to_string()
+}
+
 fn code(body: &Document) -> i32 {
     body.get("code")
         .and_then(|c| c.as_i64().or_else(|| c.as_i32().map(|i| i as i64)))
         .unwrap_or(0) as i32
+}
+
+/// An integer field whatever BSON width it arrived as.
+fn num(d: &Document, key: &str) -> i64 {
+    d.get(key)
+        .and_then(|v| v.as_i64().or_else(|| v.as_i32().map(|i| i as i64)))
+        .unwrap_or_else(|| panic!("missing or non-integer {key} in {d:?}"))
 }
 
 #[test]
@@ -189,4 +210,433 @@ fn session_and_op_stages_enforce_their_namespaces() {
     assert!(batch(&resp).is_empty());
     let resp = agg(&r, "t", Some("c"), doc! { "$listSampledQueries": {} });
     assert_eq!(code(&resp), 20);
+}
+
+// ── The rest of the pipeline after an introspection stage ───────────────────
+//
+// mongod applies it (probed 8.3.9). KryptonDB used to hand only
+// `pipeline.first()` to the introspection dispatcher and return, silently
+// dropping every trailing stage — a wrong answer, not an error.
+// Probe record: `scripts/perf-campaign/results/2026-12-03/introspection-and-null-missing-probe.md`
+
+#[test]
+fn a_trailing_project_is_applied_to_index_stats() {
+    let r = router();
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        Some("c"),
+        vec![
+            doc! { "$indexStats": {} },
+            doc! { "$project": { "name": 1 } },
+        ],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    let docs = batch(&resp);
+    assert_eq!(docs.len(), 2, "two indexes: _id_ and a_1");
+    for d in &docs {
+        assert_eq!(
+            d.keys().collect::<Vec<_>>(),
+            vec!["name"],
+            "the trailing $project must be applied, got {d:?}"
+        );
+    }
+}
+
+#[test]
+fn a_trailing_project_is_applied_to_coll_stats() {
+    let r = router();
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        Some("c"),
+        vec![doc! { "$collStats": {} }, doc! { "$project": { "ns": 1 } }],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    let docs = batch(&resp);
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].get_str("ns").unwrap(), "t.c");
+    assert_eq!(docs[0].len(), 1, "only the projected field: {:?}", docs[0]);
+}
+
+#[test]
+fn every_ordinary_trailing_stage_is_applied() {
+    let r = router();
+    type Check = Box<dyn Fn(&[Document])>;
+    let cases: Vec<(&str, Vec<Document>, Check)> = vec![
+        (
+            "limit",
+            vec![doc! { "$indexStats": {} }, doc! { "$limit": 1 }],
+            Box::new(|d| assert_eq!(d.len(), 1, "limit")),
+        ),
+        (
+            "skip",
+            vec![doc! { "$indexStats": {} }, doc! { "$skip": 1 }],
+            Box::new(|d| assert_eq!(d.len(), 1, "skip")),
+        ),
+        (
+            "match",
+            vec![
+                doc! { "$indexStats": {} },
+                doc! { "$match": { "name": "_id_" } },
+            ],
+            Box::new(|d| {
+                assert_eq!(d.len(), 1, "match");
+                assert_eq!(d[0].get_str("name").unwrap(), "_id_");
+            }),
+        ),
+        (
+            "count",
+            vec![doc! { "$indexStats": {} }, doc! { "$count": "n" }],
+            Box::new(|d| {
+                assert_eq!(d.len(), 1, "count");
+                assert_eq!(num(&d[0], "n"), 2);
+            }),
+        ),
+        (
+            "sort",
+            vec![doc! { "$indexStats": {} }, doc! { "$sort": { "name": -1 } }],
+            Box::new(|d| {
+                assert_eq!(d.len(), 2, "sort");
+                assert_eq!(d[0].get_str("name").unwrap(), "a_1", "descending first");
+            }),
+        ),
+        (
+            "addFields",
+            vec![
+                doc! { "$indexStats": {} },
+                doc! { "$addFields": { "z": 1 } },
+            ],
+            Box::new(|d| {
+                assert_eq!(d.len(), 2, "addFields");
+                for x in d {
+                    assert_eq!(num(x, "z"), 1);
+                }
+            }),
+        ),
+        (
+            "group",
+            vec![
+                doc! { "$indexStats": {} },
+                doc! { "$group": { "_id": Bson::Null, "n": { "$sum": 1 } } },
+            ],
+            Box::new(|d| {
+                assert_eq!(d.len(), 1, "group");
+                assert_eq!(num(&d[0], "n"), 2);
+            }),
+        ),
+    ];
+    for (label, stages, check) in cases {
+        let resp = agg_pipeline(&r, "t", Some("c"), stages);
+        assert_eq!(
+            resp.get_f64("ok").unwrap_or(0.0),
+            1.0,
+            "{label} must succeed: {resp:?}"
+        );
+        check(&batch(&resp));
+    }
+}
+
+#[test]
+fn an_unknown_trailing_stage_is_refused_not_dropped() {
+    let r = router();
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        Some("c"),
+        vec![doc! { "$indexStats": {} }, doc! { "$bogus": 1 }],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(1.0), 0.0, "{resp:?}");
+    assert_eq!(code(&resp), 40324, "{resp:?}");
+    assert!(
+        msg(&resp).contains("Unrecognized pipeline stage name: '$bogus'"),
+        "{resp:?}"
+    );
+}
+
+#[test]
+fn a_trailing_out_writes() {
+    let r = router();
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        Some("c"),
+        vec![doc! { "$indexStats": {} }, doc! { "$out": "sink" }],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    // mongod really writes (probed: the sink collection ends up with 2 docs).
+    let sink = r.handle(op(doc! {
+        "aggregate": "sink", "pipeline": [], "cursor": {}, "$db": "t"
+    }));
+    assert_eq!(batch(&sink.body).len(), 2, "the $out must have written");
+}
+
+#[test]
+fn a_trailing_documents_or_geo_near_is_refused() {
+    let r = router();
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        Some("c"),
+        vec![
+            doc! { "$indexStats": {} },
+            doc! { "$documents": [doc! { "x": 1 }] },
+        ],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(1.0), 0.0, "{resp:?}");
+    assert_eq!(code(&resp), 40602, "{resp:?}");
+    assert!(
+        msg(&resp).contains("$documents is only valid as the first stage"),
+        "{resp:?}"
+    );
+
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        Some("c"),
+        vec![
+            doc! { "$indexStats": {} },
+            doc! { "$geoNear": { "near": [0.0, 0.0], "distanceField": "d", "spherical": true } },
+        ],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(1.0), 0.0, "{resp:?}");
+    assert_eq!(code(&resp), 40603, "{resp:?}");
+    assert!(
+        msg(&resp).contains("$geoNear was not the first stage"),
+        "{resp:?}"
+    );
+}
+
+#[test]
+fn an_introspection_stage_after_the_first_is_refused_with_40602() {
+    let r = router();
+    // This used to answer a misleading 40324 "Unrecognized pipeline stage name".
+    for (label, stages) in [
+        (
+            "indexStats",
+            vec![doc! { "$match": {} }, doc! { "$indexStats": {} }],
+        ),
+        (
+            "collStats",
+            vec![doc! { "$limit": 1 }, doc! { "$collStats": {} }],
+        ),
+        (
+            "second indexStats",
+            vec![doc! { "$indexStats": {} }, doc! { "$indexStats": {} }],
+        ),
+    ] {
+        let resp = agg_pipeline(&r, "t", Some("c"), stages);
+        assert_eq!(resp.get_f64("ok").unwrap_or(1.0), 0.0, "{label}: {resp:?}");
+        assert_eq!(code(&resp), 40602, "{label}: {resp:?}");
+        assert!(
+            msg(&resp).contains("is only valid as the first stage in a pipeline"),
+            "{label}: {resp:?}"
+        );
+    }
+}
+
+#[test]
+fn the_position_list_and_the_dispatcher_agree() {
+    // `INTROSPECTION_STAGES` exists so a position check does not have to run a
+    // stage to know it is one. If a name is added to the dispatcher but not the
+    // list, a non-first introspection stage would silently fall through to
+    // `run_pipeline`'s 40324 again. Every listed name must therefore be claimed
+    // by the dispatcher at position 0.
+    let r = router();
+    for name in [
+        "$collStats",
+        "$indexStats",
+        "$planCacheStats",
+        "$listSessions",
+        "$listLocalSessions",
+        "$listCatalog",
+        "$listClusterCatalog",
+        "$listSampledQueries",
+        "$querySettings",
+        "$queryStats",
+        "$currentOp",
+    ] {
+        let stage = doc! { name: {} };
+        // A db-scope stage and a collection-scope stage: one of the two must
+        // claim it, and neither may answer "Unrecognized pipeline stage name".
+        for coll in [Some("c"), None] {
+            let resp = agg(&r, "t", coll, stage.clone());
+            let m = msg(&resp);
+            assert!(
+                !m.contains("Unrecognized pipeline stage name"),
+                "{name} at position 0 must be claimed by the dispatcher (coll={coll:?}), got {resp:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_dispatched_introspection_stage_is_in_the_position_list() {
+    // The reverse direction of the check above. A stage the dispatcher claims
+    // but `INTROSPECTION_STAGES` omits would silently fall through to
+    // `run_pipeline`'s misleading 40324 at a non-first position — exactly the
+    // bug the position list exists to fix — and the list→dispatcher test would
+    // not catch it.
+    let r = router();
+    for name in [
+        "$collStats",
+        "$indexStats",
+        "$planCacheStats",
+        "$listSessions",
+        "$listLocalSessions",
+        "$listCatalog",
+        "$listClusterCatalog",
+        "$listSampledQueries",
+        "$querySettings",
+        "$queryStats",
+        "$currentOp",
+    ] {
+        // At a non-first position the answer must be the position refusal, not
+        // "Unrecognized pipeline stage name".
+        for coll in [Some("c"), None] {
+            let resp = agg_pipeline(
+                &r,
+                "t",
+                coll,
+                vec![doc! { "$match": {} }, doc! { name: {} }],
+            );
+            assert_eq!(code(&resp), 40602, "{name} (coll={coll:?}): {resp:?}");
+            assert!(
+                msg(&resp).contains("is only valid as the first stage"),
+                "{name} (coll={coll:?}): {resp:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_admin_scope_stage_accepts_a_tail_including_match() {
+    let r = router();
+    // `$currentOp` runs with an empty collection name. `$match` used to plan
+    // against the collection and reject the empty name with a bogus 73, which
+    // would have turned a wrong answer into a wrong error.
+    //
+    // KryptonDB keeps no live operations, so `$currentOp` yields no documents
+    // and `$count` over an empty input emits nothing. The point is that the
+    // tail RUNS and no namespace error is produced.
+    let resp = agg_pipeline(
+        &r,
+        "admin",
+        None,
+        vec![doc! { "$currentOp": {} }, doc! { "$count": "n" }],
+    );
+    assert_eq!(
+        resp.get_f64("ok").unwrap_or(0.0),
+        1.0,
+        "the tail must run without a namespace error: {resp:?}"
+    );
+    assert_ne!(code(&resp), 73, "{resp:?}");
+
+    // `$match` filters the supplied documents rather than planning an index.
+    let resp = agg_pipeline(
+        &r,
+        "admin",
+        None,
+        vec![
+            doc! { "$currentOp": {} },
+            doc! { "$match": { "type": "nonexistent" } },
+        ],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    assert!(batch(&resp).is_empty(), "the $match must filter: {resp:?}");
+
+    // And a db-scope stage with real output does apply the tail.
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        None,
+        vec![
+            doc! { "$listClusterCatalog": {} },
+            doc! { "$project": { "ns": 1 } },
+        ],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    let docs = batch(&resp);
+    assert!(
+        !docs.is_empty(),
+        "listClusterCatalog should list t.c: {resp:?}"
+    );
+    for d in &docs {
+        assert_eq!(d.keys().collect::<Vec<_>>(), vec!["ns"], "projected: {d:?}");
+    }
+}
+
+#[test]
+fn a_namespace_error_wins_over_the_tail() {
+    let r = router();
+    // Probed: `[$listSessions, $project]` answers 73, not a projection.
+    let resp = agg_pipeline(
+        &r,
+        "admin",
+        None,
+        vec![
+            doc! { "$listSessions": {} },
+            doc! { "$project": { "_id": 1 } },
+        ],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(1.0), 0.0, "{resp:?}");
+    assert_eq!(code(&resp), 73, "{resp:?}");
+}
+
+#[test]
+fn batch_size_stays_ignored_for_an_introspection_pipeline() {
+    // Probed: mongod returns the whole result in firstBatch with cursor id 0
+    // for an introspection pipeline, with or without a tail. Routing this
+    // through the normal batching tail would be a divergence, not a fix.
+    let r = router();
+    for stages in [
+        vec![doc! { "$indexStats": {} }],
+        vec![
+            doc! { "$indexStats": {} },
+            doc! { "$project": { "name": 1 } },
+        ],
+    ] {
+        let body = doc! {
+            "aggregate": "c", "pipeline": stages, "cursor": { "batchSize": 1 }, "$db": "t"
+        };
+        let resp = r.handle(op(body)).body;
+        assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+        assert_eq!(
+            batch(&resp).len(),
+            2,
+            "batchSize must stay ignored: {resp:?}"
+        );
+        let id = resp
+            .get_document("cursor")
+            .and_then(|c| c.get_i64("id"))
+            .unwrap_or(-1);
+        assert_eq!(id, 0, "cursor must be exhausted: {resp:?}");
+    }
+}
+
+#[test]
+fn documents_not_first_on_a_collection_is_refused() {
+    let r = router();
+    // The guard used to look only at `pipeline.first()`, so this slipped
+    // through on an empty collection.
+    let resp = agg_pipeline(
+        &r,
+        "t",
+        Some("c"),
+        vec![
+            doc! { "$match": {} },
+            doc! { "$documents": [doc! { "x": 1 }] },
+        ],
+    );
+    assert_eq!(resp.get_f64("ok").unwrap_or(1.0), 0.0, "{resp:?}");
+    assert_eq!(code(&resp), 40602, "{resp:?}");
+
+    // First position on a collection is still the namespace refusal.
+    let resp = agg(&r, "t", Some("c"), doc! { "$documents": [doc! { "x": 1 }] });
+    assert_eq!(code(&resp), 73, "{resp:?}");
+
+    // First position on a database still works.
+    let resp = agg(&r, "t", None, doc! { "$documents": [doc! { "x": 1 }] });
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    assert_eq!(batch(&resp).len(), 1);
 }

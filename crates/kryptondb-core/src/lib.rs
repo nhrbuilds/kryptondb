@@ -13,8 +13,10 @@
 //!
 //! # Design
 //!
-//! * `im::OrdMap<Vec<u8>, Document>` per collection (primary `_id` store), `OrdMap` per secondary index.
-//!   Cloning is an `O(1)` refcount bump; writes are path-copying.
+//! * `im::OrdMap<u64, Arc<StoredDoc>>` per collection: the record store, keyed by
+//!   record id, holding each document's canonical wire bytes with a lazily built
+//!   parsed view. `OrdMap` per secondary index. Cloning is an `O(1)` refcount
+//!   bump; writes are path-copying.
 //! * `DatabaseState` = `OrdMap<String, Arc<CollectionState>>`.
 //! * `Engine` = per-DB sharded `RwLock<HashMap<DB, Arc<RwLock<DatabaseState>>>>`.
 //!   `fork_database` clones the inner `DatabaseState` (pointer bump) and inserts a new handle, `~100µs` wire.
@@ -30,14 +32,18 @@
 //!
 //! # Limits
 //!
-//! Ephemeral only: no durability. Multi-document transactions provide
-//! snapshot isolation with write-conflict detection (not serializable) and
-//! live entirely in memory like every other write.
+//! Disposable by design: the default mode keeps everything in memory and a
+//! restart loses it. An opt-in write-ahead log exists (`--data-dir`) but is
+//! experimental - database drops and TTL deadlines are not persisted, so a
+//! recovery can resurrect a dropped database. Multi-document transactions
+//! provide snapshot isolation with write-conflict detection (not serializable)
+//! and live entirely in memory like every other write.
 
 pub mod always_false;
 pub mod catalog;
 pub mod collation;
 pub mod collection;
+pub mod compiled_expr;
 pub mod database;
 pub mod deadline;
 pub mod dec128;

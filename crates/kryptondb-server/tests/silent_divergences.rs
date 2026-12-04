@@ -859,3 +859,326 @@ fn expression_failures_use_mongod_error_codes() {
         Ok("$serializeEJSON expects an object of named arguments but found: string")
     );
 }
+
+// ── $lookup null / missing ──────────────────────────────────────────────────
+//
+// Every row below used to produce a wrong answer. mongod treats `null`,
+// `undefined` and a MISSING path as one nullish join key on both sides of an
+// equality `$lookup`, and treats an EMPTY ARRAY as nullish on the local side
+// only. KryptonDB produced no candidate for a missing local field and no key
+// for a missing foreign field, so a join silently returned fewer documents.
+//
+// Probe record (mongod 8.3.9, with the exact fixture below):
+// `scripts/perf-campaign/results/2026-12-03/introspection-and-null-missing-probe.md`
+// Script: `scripts/perf-campaign/probe_introspection_and_null_missing.js`
+
+fn null_missing_router() -> Router {
+    let e = Arc::new(Engine::new());
+    // Local side: the shapes a `localField` can take.
+    e.insert_documents(
+        "t",
+        "L",
+        vec![
+            doc! { "_id": "miss" },                            // field missing
+            doc! { "_id": "null", "k": Bson::Null },           // explicit null
+            doc! { "_id": "undef", "k": Bson::Undefined },     // explicit undefined
+            doc! { "_id": "empty", "k": Bson::Array(vec![]) }, // empty array
+            doc! { "_id": "arrnull", "k": [Bson::Null] },      // array containing null
+            doc! { "_id": "mixarr", "k": ["a", Bson::Null] },  // value AND null
+            doc! { "_id": "arr", "k": ["a", "b"] },
+            doc! { "_id": "val", "k": "a" },
+        ],
+    )
+    .unwrap();
+    // Foreign side: the shapes a `foreignField` can take.
+    e.insert_documents(
+        "t",
+        "F",
+        vec![
+            doc! { "_id": 1, "k": Bson::Null },          // explicit null
+            doc! { "_id": 2 },                           // field missing
+            doc! { "_id": 3, "k": Bson::Undefined },     // explicit undefined
+            doc! { "_id": 4, "k": Bson::Array(vec![]) }, // empty array: unreachable
+            doc! { "_id": 5, "k": "a" },
+            doc! { "_id": 6, "k": ["a", "c"] },
+        ],
+    )
+    .unwrap();
+    Router::new(e)
+}
+
+/// Run the equality `$lookup` and map each local `_id` to the sorted foreign
+/// `_id`s it joined.
+fn lookup_join_map(r: &Router) -> std::collections::BTreeMap<String, Vec<i32>> {
+    let resp = r.handle(op(doc! {
+        "aggregate": "L",
+        "pipeline": [doc! { "$lookup": { "from": "F", "localField": "k", "foreignField": "k", "as": "j" } }],
+        "cursor": {},
+        "$db": "t",
+    })).body;
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    let mut out = std::collections::BTreeMap::new();
+    for d in drain(r, resp) {
+        let id = d.get_str("_id").unwrap().to_string();
+        let mut joined: Vec<i32> = d
+            .get_array("j")
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_document())
+            .filter_map(|x| x.get_i32("_id").ok())
+            .collect();
+        joined.sort_unstable();
+        out.insert(id, joined);
+    }
+    out
+}
+
+#[test]
+fn lookup_equality_treats_null_undefined_and_missing_as_one_key() {
+    let r = null_missing_router();
+    let got = lookup_join_map(&r);
+
+    // Foreign 1 = null, 2 = missing, 3 = undefined. All three are nullish.
+    // Foreign 4 = [] is NOT: it is unreachable from any probe.
+    let nullish = vec![1, 2, 3];
+    for local in ["miss", "null", "undef", "empty", "arrnull"] {
+        assert_eq!(
+            got.get(local).cloned().unwrap_or_default(),
+            nullish,
+            "local {local:?} must join the nullish foreign keys, got {:?}",
+            got.get(local)
+        );
+    }
+
+    // An array holding both a value and null joins both.
+    assert_eq!(
+        got.get("mixarr").cloned().unwrap_or_default(),
+        vec![1, 2, 3, 5, 6],
+        "mixarr joins the nullish keys AND \"a\""
+    );
+
+    // Plain values are unaffected.
+    assert_eq!(got.get("arr").cloned().unwrap_or_default(), vec![5, 6]);
+    assert_eq!(got.get("val").cloned().unwrap_or_default(), vec![5, 6]);
+
+    // The foreign empty array is never reachable.
+    for (local, joined) in &got {
+        assert!(
+            !joined.contains(&4),
+            "local {local:?} must not reach the foreign empty array: {joined:?}"
+        );
+    }
+}
+
+#[test]
+fn lookup_equality_keeps_foreign_collection_order() {
+    // Probed: the joined array is in foreign collection order, not `_id` order.
+    let e = Arc::new(Engine::new());
+    e.insert_documents("t", "L", vec![doc! { "_id": "x", "k": "a" }])
+        .unwrap();
+    e.insert_documents(
+        "t",
+        "F",
+        vec![
+            doc! { "_id": 9, "k": "a" },
+            doc! { "_id": 1, "k": "a" },
+            doc! { "_id": 5, "k": "a" },
+        ],
+    )
+    .unwrap();
+    let r = Router::new(e);
+    let resp = r.handle(op(doc! {
+        "aggregate": "L",
+        "pipeline": [doc! { "$lookup": { "from": "F", "localField": "k", "foreignField": "k", "as": "j" } }],
+        "cursor": {},
+        "$db": "t",
+    })).body;
+    let docs = drain(&r, resp);
+    let order: Vec<i32> = docs[0]
+        .get_array("j")
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_document())
+        .filter_map(|x| x.get_i32("_id").ok())
+        .collect();
+    assert_eq!(order, vec![9, 1, 5], "foreign collection order");
+}
+
+#[test]
+fn expr_eq_null_does_not_match_a_missing_field() {
+    // Probed 8.3.9 with a raw OP_MSG client — mongosh serialises JavaScript
+    // `undefined` as BSON null, so no shell probe reaches the undefined
+    // operand. On `F` (1 = null, 2 = missing, 3 = undefined):
+    //
+    // * the QUERY `{k: null}` matches null and missing, and NOT undefined;
+    // * `$expr` `$eq: ["$k", null]` matches null ONLY — not missing, and not
+    //   undefined either.
+    let r = null_missing_router();
+    let find = |filter: Document| -> Vec<i32> {
+        let resp = r
+            .handle(op(doc! { "find": "F", "filter": filter, "$db": "t" }))
+            .body;
+        let mut v: Vec<i32> = drain(&r, resp)
+            .iter()
+            .filter_map(|d| d.get_i32("_id").ok())
+            .collect();
+        v.sort_unstable();
+        v
+    };
+
+    // Query semantics: null and missing.
+    assert_eq!(
+        find(doc! { "k": Bson::Null }),
+        vec![1, 2],
+        "query null matches null and missing, not undefined"
+    );
+    // `$expr` semantics: null only.
+    assert_eq!(
+        find(doc! { "$expr": { "$eq": ["$k", Bson::Null] } }),
+        vec![1],
+        "$expr $eq null must match neither a missing field nor undefined"
+    );
+    // A missing path compares as `undefined`, so `$eq` against undefined
+    // matches BOTH the undefined document and the missing one.
+    assert_eq!(
+        find(doc! { "$expr": { "$eq": ["$k", Bson::Undefined] } }),
+        vec![2, 3],
+        "a missing path equals undefined"
+    );
+}
+
+#[test]
+fn the_comparison_family_sees_missing_as_distinct_from_null_everywhere() {
+    // Probed: mongod's missing-vs-null distinction is not `$expr`-only. The
+    // same `$eq` behaves identically in `$project`, `$cond`, `$group` and an
+    // update pipeline, so the fix belongs in the comparison operators rather
+    // than in the `$expr` arm.
+    let r = null_missing_router();
+
+    let resp = r
+        .handle(op(doc! {
+            "aggregate": "F",
+            "pipeline": [doc! { "$project": {
+                "_id": 1,
+                "eq": { "$eq": ["$k", Bson::Null] },
+                "ne": { "$ne": ["$k", Bson::Null] },
+                "cmp": { "$cmp": ["$k", Bson::Null] },
+                "gt": { "$gt": ["$k", Bson::Null] },
+                "lt": { "$lt": ["$k", Bson::Null] },
+                "in": { "$in": ["$k", [Bson::Null]] },
+                "type": { "$type": "$k" },
+            } }],
+            "cursor": {},
+            "$db": "t",
+        }))
+        .body;
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    let by_id = |want: i32| -> Document {
+        drain(&r, resp.clone())
+            .into_iter()
+            .find(|d| d.get_i32("_id").ok() == Some(want))
+            .unwrap_or_else(|| panic!("no _id {want}"))
+    };
+
+    // _id 1 = null, 2 = missing, 3 = undefined, 4 = [], 5 = "a"
+    let null_doc = by_id(1);
+    assert!(null_doc.get_bool("eq").unwrap(), "{null_doc:?}");
+    assert!(!null_doc.get_bool("ne").unwrap(), "{null_doc:?}");
+    assert_eq!(null_doc.get_i32("cmp").unwrap(), 0, "{null_doc:?}");
+    assert!(null_doc.get_bool("in").unwrap(), "{null_doc:?}");
+    assert_eq!(null_doc.get_str("type").unwrap(), "null", "{null_doc:?}");
+
+    let missing = by_id(2);
+    assert!(
+        !missing.get_bool("eq").unwrap(),
+        "missing must not equal null: {missing:?}"
+    );
+    assert!(missing.get_bool("ne").unwrap(), "{missing:?}");
+    assert_eq!(
+        missing.get_i32("cmp").unwrap(),
+        -1,
+        "missing sorts below null: {missing:?}"
+    );
+    assert!(!missing.get_bool("gt").unwrap(), "{missing:?}");
+    assert!(missing.get_bool("lt").unwrap(), "{missing:?}");
+    assert!(
+        !missing.get_bool("in").unwrap(),
+        "a missing needle is in nothing: {missing:?}"
+    );
+    assert_eq!(missing.get_str("type").unwrap(), "missing", "{missing:?}");
+
+    // `undefined` is NOT the same value as null to mongod: it sorts strictly
+    // below null and does not equal it. Probed 8.3.9 with a raw OP_MSG client
+    // (mongosh serialises JavaScript `undefined` as BSON null, so no shell
+    // probe reaches this).
+    let undef = by_id(3);
+    assert!(
+        !undef.get_bool("eq").unwrap(),
+        "undefined must not equal null: {undef:?}"
+    );
+    assert!(undef.get_bool("ne").unwrap(), "{undef:?}");
+    assert_eq!(
+        undef.get_i32("cmp").unwrap(),
+        -1,
+        "undefined sorts below null: {undef:?}"
+    );
+    assert!(undef.get_bool("lt").unwrap(), "{undef:?}");
+    assert!(!undef.get_bool("gt").unwrap(), "{undef:?}");
+    assert!(
+        !undef.get_bool("in").unwrap(),
+        "undefined is not in [null]: {undef:?}"
+    );
+    assert_eq!(undef.get_str("type").unwrap(), "undefined", "{undef:?}");
+
+    // An empty array is neither null nor missing.
+    let empty = by_id(4);
+    assert!(!empty.get_bool("eq").unwrap(), "{empty:?}");
+    assert_eq!(empty.get_i32("cmp").unwrap(), 1, "{empty:?}");
+    assert_eq!(empty.get_str("type").unwrap(), "array", "{empty:?}");
+
+    // Two missing paths equal each other.
+    let resp = r
+        .handle(op(doc! {
+            "aggregate": "F",
+            "pipeline": [doc! { "$project": { "_id": 1, "e": { "$eq": ["$nope", "$alsonope"] } } }],
+            "cursor": {}, "$db": "t",
+        }))
+        .body;
+    for d in drain(&r, resp) {
+        assert!(d.get_bool("e").unwrap(), "missing == missing: {d:?}");
+    }
+}
+
+#[test]
+fn a_missing_path_is_still_omitted_falsy_and_null_to_other_operators() {
+    // The comparison fix is scoped: everything else keeps collapsing a missing
+    // path to `null`, which several pinned behaviours depend on.
+    let r = null_missing_router();
+    let resp = r
+        .handle(op(doc! {
+            "aggregate": "F",
+            "pipeline": [doc! { "$project": {
+                "_id": 1,
+                "m": "$nope",
+                "d": { "$toString": "$nope" },
+                "c": { "$cond": ["$nope", "yes", "no"] },
+                "i": { "$ifNull": ["$nope", "dflt"] },
+            } }],
+            "cursor": {}, "$db": "t",
+        }))
+        .body;
+    assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
+    for d in drain(&r, resp) {
+        assert!(
+            !d.contains_key("m"),
+            "a bare missing path is omitted: {d:?}"
+        );
+        assert_eq!(
+            d.get_str("d").unwrap_or(""),
+            "",
+            "toString of missing: {d:?}"
+        );
+        assert_eq!(d.get_str("c").unwrap(), "no", "missing is falsy: {d:?}");
+        assert_eq!(d.get_str("i").unwrap(), "dflt", "$ifNull: {d:?}");
+    }
+}

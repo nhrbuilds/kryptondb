@@ -337,6 +337,74 @@ fn collated_filters_answer_through_the_fallback() {
     }
 }
 
+/// A missing field compares as NULL, and MongoDB's comparison is
+/// TYPE-BRACKETED: a null never compares against a number, a string or a
+/// date. Probed 8.3.9 on a corpus holding an int, an explicit null and a
+/// missing field — `{$gte: null}` and `{$lte: null}` match the missing
+/// document, `{$gt: null}` and `{$lt: null}` do not, `{$gte: MinKey}` and
+/// `{$gt: MinKey}` match it (null is above MinKey), `{$lt: MaxKey}` and
+/// `{$lte: MaxKey}` match it, and NO ordinary bound does.
+#[test]
+fn a_missing_field_compares_as_null() {
+    use bson::Bson;
+    let cases: Vec<(Document, Document, bool)> = vec![
+        // null bounds: a missing field is null, so it equals null
+        (doc! {}, doc! { "a": { "$gte": Bson::Null } }, true),
+        (doc! {}, doc! { "a": { "$lte": Bson::Null } }, true),
+        (doc! {}, doc! { "a": { "$gt": Bson::Null } }, false),
+        (doc! {}, doc! { "a": { "$lt": Bson::Null } }, false),
+        // MinKey is below null and MaxKey above it
+        (doc! {}, doc! { "a": { "$gte": Bson::MinKey } }, true),
+        (doc! {}, doc! { "a": { "$gt": Bson::MinKey } }, true),
+        (doc! {}, doc! { "a": { "$lte": Bson::MinKey } }, false),
+        (doc! {}, doc! { "a": { "$lt": Bson::MinKey } }, false),
+        (doc! {}, doc! { "a": { "$gte": Bson::MaxKey } }, false),
+        (doc! {}, doc! { "a": { "$gt": Bson::MaxKey } }, false),
+        (doc! {}, doc! { "a": { "$lte": Bson::MaxKey } }, true),
+        (doc! {}, doc! { "a": { "$lt": Bson::MaxKey } }, true),
+        // type bracketing: a null never compares against another type
+        (doc! {}, doc! { "a": { "$gte": 5 } }, false),
+        (doc! {}, doc! { "a": { "$lte": 5 } }, false),
+        (doc! {}, doc! { "a": { "$gt": 5 } }, false),
+        (doc! {}, doc! { "a": { "$lt": 5 } }, false),
+        (doc! {}, doc! { "a": { "$gte": "s" } }, false),
+        (doc! {}, doc! { "a": { "$lte": "s" } }, false),
+        // an EXPLICIT null behaves the same way
+        (
+            doc! { "a": Bson::Null },
+            doc! { "a": { "$gte": Bson::Null } },
+            true,
+        ),
+        (doc! { "a": Bson::Null }, doc! { "a": { "$gte": 5 } }, false),
+        (
+            doc! { "a": Bson::Null },
+            doc! { "a": { "$gte": Bson::MinKey } },
+            true,
+        ),
+        // a present non-null value is unaffected
+        (doc! { "a": 5 }, doc! { "a": { "$gte": 5 } }, true),
+        (doc! { "a": 5 }, doc! { "a": { "$gte": Bson::Null } }, false),
+        (
+            doc! { "a": 5 },
+            doc! { "a": { "$gte": Bson::MinKey } },
+            true,
+        ),
+    ];
+    for (d, filter, expected) in &cases {
+        let bytes = bson::to_vec(d).unwrap();
+        assert_eq!(
+            matches(d, filter),
+            *expected,
+            "parsed: doc {d} filter {filter}"
+        );
+        assert_eq!(
+            matches_raw(&bytes, filter),
+            *expected,
+            "byte lane: doc {d} filter {filter}"
+        );
+    }
+}
+
 /// Deterministic corner cases the fuzz might skim past: nullish equality
 /// through arrays, missing-field negations, $exists on dotted paths, and
 /// multikey array membership.

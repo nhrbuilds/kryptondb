@@ -28,6 +28,99 @@ fn stage_error(code: i32, code_name: &str, msg: String) -> Document {
     doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name }
 }
 
+/// The metadata/introspection stage names, which are only ever valid as the
+/// FIRST stage (probed 8.3.9: anything else is 40602).
+///
+/// `introspection_stage` is the source of truth for what these stages DO; this
+/// list exists only so a position check does not have to run a stage to know it
+/// is one. `the_position_list_and_the_dispatcher_agree` in
+/// `tests/introspection_stages.rs` pins the two together, in BOTH directions.
+pub(crate) const INTROSPECTION_STAGES: [&str; 11] = [
+    "$collStats",
+    "$indexStats",
+    "$planCacheStats",
+    "$listSessions",
+    "$listLocalSessions",
+    "$listCatalog",
+    "$listClusterCatalog",
+    "$listSampledQueries",
+    "$querySettings",
+    "$queryStats",
+    "$currentOp",
+];
+
+/// mongod's refusal for a stage that may only lead a pipeline.
+fn not_first_stage_error(name: &str) -> Document {
+    stage_error(
+        40602,
+        "Location40602",
+        format!("{name} is only valid as the first stage in a pipeline"),
+    )
+}
+
+/// mongod applies the REST of the pipeline to an introspection stage's output
+/// (probed 8.3.9: `[{$indexStats:{}}, {$project:{name:1}}]` projects).
+///
+/// Position-sensitive stages are checked against the whole pipeline here,
+/// because the tail slice would make a trailing `$geoNear` or `$documents` look
+/// like a first stage.
+///
+/// `batchSize` is deliberately NOT honoured: mongod returns the whole result in
+/// `firstBatch` with cursor id 0 for an introspection pipeline, with or without
+/// a tail, and `stage_reply` already matches that.
+fn apply_introspection_tail(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    ns: &str,
+    reply: Document,
+    tail: &[Document],
+    collation: Option<&MongodCollator>,
+    snapshot: Option<&kryptondb_core::DatabaseState>,
+) -> Document {
+    // An error reply — a namespace refusal, `$listSampledQueries` — has no
+    // cursor. mongod returns it before applying anything (probed:
+    // `[{$listSessions:{}}, {$project:{_id:1}}]` answers 73, not a projection).
+    let Some(batch) = reply
+        .get_document("cursor")
+        .ok()
+        .and_then(|c| c.get_array("firstBatch").ok())
+    else {
+        return reply;
+    };
+    let docs: Vec<Document> = batch
+        .iter()
+        .filter_map(|b| b.as_document().cloned())
+        .collect();
+
+    for stage in tail {
+        let Some((name, _)) = stage.iter().next() else {
+            continue;
+        };
+        match name.as_str() {
+            "$documents" => return not_first_stage_error("$documents"),
+            "$geoNear" => {
+                return stage_error(
+                    40603,
+                    "Location40603",
+                    "$geoNear was not the first stage in the pipeline after optimization. \
+                     Is optimization disabled or inhibited?"
+                        .into(),
+                )
+            }
+            other if INTROSPECTION_STAGES.contains(&other) => return not_first_stage_error(other),
+            _ => {}
+        }
+    }
+
+    // An unknown trailing stage is left to `run_pipeline`, which answers
+    // mongod's 40324 "Unrecognized pipeline stage name" rather than dropping it.
+    match run_pipeline(engine, db, coll, tail, Some(docs), collation, snapshot) {
+        Ok(out) => stage_reply(ns, out),
+        Err(e) => e,
+    }
+}
+
 /// mongod's BSON type name (the words mongod prints in its error messages).
 pub(crate) fn bson_type_name(v: &Bson) -> &'static str {
     match v {
@@ -1035,43 +1128,75 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
             })
             .collect()
     };
-    // mongod only allows `$documents` in a database-level aggregation
-    // (probed 8.3.9: code 73).
-    if !coll.is_empty()
-        && pipeline
-            .first()
-            .map(|stage| stage.contains_key("$documents"))
-            .unwrap_or(false)
-    {
-        return doc! {
-            "ok": 0.0,
-            "errmsg": "'$documents' can only be run with database or cluster-level aggregation {aggregate: 1}",
-            "code": 73_i32,
-            "codeName": "InvalidNamespace",
-        };
+    // `$documents` must lead the pipeline (probed 8.3.9: 40602), and on a
+    // collection it is refused outright (73). Position is checked first: mongod
+    // answers 40602 for `[{$match:{}}, {$documents:[…]}]` on a collection, not 73.
+    for (i, stage) in pipeline.iter().enumerate() {
+        if !stage.contains_key("$documents") {
+            continue;
+        }
+        if i > 0 {
+            return not_first_stage_error("$documents");
+        }
+        if !coll.is_empty() {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "'$documents' can only be run with database or cluster-level aggregation {aggregate: 1}",
+                "code": 73_i32,
+                "codeName": "InvalidNamespace",
+            };
+        }
+    }
+    // An introspection stage after the first is refused with mongod's 40602 —
+    // it used to fall through to `run_pipeline` and answer a misleading 40324
+    // "Unrecognized pipeline stage name".
+    for stage in pipeline.iter().skip(1) {
+        if let Some((name, _)) = stage.iter().next() {
+            if INTROSPECTION_STAGES.contains(&name.as_str()) {
+                return not_first_stage_error(name);
+            }
+        }
     }
     // Every stage's specification is validated up front, with mongod's own
     // codes and messages.
     if let Err(reply) = validate_pipeline_stages(&pipeline) {
         return reply;
     }
+    // The operation's collation (the view's default is swapped in by the
+    // executor's head when the namespace is a view, mismatch is 167).
+    // It is parsed BEFORE the count fast path: a collation changes what a
+    // string matches, so a count under one cannot ride the plain planner.
+    // It is also parsed before the introspection dispatch, because a trailing
+    // stage runs under it.
+    let collation = match super::crud::parse_collation(body) {
+        Ok(c) => c,
+        Err(reply) => return reply,
+    };
+    // An introspection stage produces its own output and reads no collection,
+    // but mongod applies the REST of the pipeline to it (probed 8.3.9). A
+    // single-stage pipeline keeps the fast return.
     if let Some(stage) = pipeline.first() {
         if let Some(reply) = introspection_stage(engine, &db, &coll, stage, &ns) {
-            return reply;
+            if pipeline.len() == 1 {
+                return reply;
+            }
+            let snapshot = snapshot_for(engine, body, &db);
+            return apply_introspection_tail(
+                engine,
+                &db,
+                &coll,
+                &ns,
+                reply,
+                &pipeline[1..],
+                collation.as_deref(),
+                snapshot.as_deref(),
+            );
         }
     }
     if let Some(reply) = change_stream::start_change_stream(engine, store, body, &ns, &pipeline) {
         return reply;
     }
     let snapshot = snapshot_for(engine, body, &db);
-    // The operation's collation (the view's default is swapped in by the
-    // executor's head when the namespace is a view, mismatch is 167).
-    // It is parsed BEFORE the count fast path: a collation changes what a
-    // string matches, so a count under one cannot ride the plain planner.
-    let collation = match super::crud::parse_collation(body) {
-        Ok(c) => c,
-        Err(reply) => return reply,
-    };
     // Fast path ONLY for genuine driver `count_documents` pipelines:
     // `[{$match}? {$skip}? {$limit}? {$group: {_id: null|1, n: {$sum: 1}}} {$project}?]`
     // and for a `$match` in front of a `$count`, a count is a count, and
@@ -1095,13 +1220,31 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
         if !engine.is_view(&db, &coll) {
             // The count runs the collection's own planner, so it only
             // takes a filter the planner understands: an invalid filter
-            // (mongod's BadValue), a text/geo one (which needs the
+            // (mongod's BadValue), a geo one (which needs the
             // collection's indexes) and a collation (which changes what a
             // string matches) all fall through to the pipeline, which
             // answers them the way mongod does.
+            //
+            // A `$text` predicate IS taken: the engine's count plans it
+            // against the collection's text index and answers it from the
+            // postings' candidates, and the pipeline's matcher admits the
+            // same set (collection::filter_matches_extras rejects a
+            // document that is not a candidate), so the count is the
+            // pipeline's count without the collection scan.
+            //
+            // A collection with a DEFAULT collation is not taken: the
+            // planner inherits that collation and a pipeline carries only
+            // the command's, so the two would answer a string comparison
+            // differently.
             let planner_takes_it =
                 match engine.plan_query_extras(&db, &coll, snapshot.as_deref(), filter.as_ref()) {
-                    Ok(extras) => extras.text.is_none() && extras.geo.is_none(),
+                    Ok(extras) => {
+                        extras.geo.is_none()
+                            && (extras.text.is_none()
+                                || engine
+                                    .collection_default_collation(&db, &coll, snapshot.as_deref())
+                                    .is_none())
+                    }
                     Err(_) => false,
                 };
             if planner_takes_it && collation.is_none() {
@@ -1252,12 +1395,28 @@ pub fn run_pipeline(
                 // Only the plain live-collection path takes this (views
                 // recurse above; $documents/sub-pipelines pass input).
                 let head = group_head(pipeline);
-                if let (None, Some((match_filter, gspec, consumed))) = (snapshot, head) {
+                if let (None, Some((match_filter, project, gspec, consumed))) = (snapshot, head) {
                     let coll_state = engine.get_handle(db).and_then(|h| {
                         let g = h.read();
                         g.get_collection(coll)
                     });
                     if let Some(c) = coll_state.filter(|c| c.options.timeseries.is_none()) {
+                        // The streaming head reads the collection straight
+                        // into the hashagg, so it must reject an invalid
+                        // `$match` itself: the `$match` STAGE below validates,
+                        // and every find/count lane validates, but this path
+                        // never did. Probed 8.3.9 — mongod raises the query
+                        // error for an unknown operator, a bad `$regex` flag,
+                        // an invalid pattern, a non-integer `$size`, a zero
+                        // `$mod` divisor and a regex `$ne` operand; this path
+                        // answered each of them (usually 0 documents) instead.
+                        // The driver's `countDocuments` is exactly this
+                        // pipeline, so the gap was reachable from any client.
+                        if let Some(f) = match_filter {
+                            if let Err(e) = kryptondb_core::document::validate_filter(f) {
+                                return Err(crate::commands::common::filter_error_reply(e));
+                            }
+                        }
                         let extras = c
                             .plan_extras(match_filter)
                             .map_err(|e| map_engine_error(e.into()))?;
@@ -1275,7 +1434,7 @@ pub fn run_pipeline(
                         // accumulators, which resolve their field paths out
                         // of the bytes. A document is materialized only for
                         // the expression shapes that need the whole thing.
-                        let grouped = match match_filter {
+                        let grouped = match (match_filter, project) {
                             // The filter reads the record's BYTES: the byte
                             // matcher answers it without building the
                             // document, and the group then reads the same
@@ -1283,13 +1442,18 @@ pub fn run_pipeline(
                             // to materialize every document in the
                             // collection, the whole collection, to read one
                             // field out of each.
-                            Some(f) => {
+                            (Some(f), None) => {
+                                // The `$expr` predicates of the filter,
+                                // compiled once for the whole scan.
+                                let compiled =
+                                    kryptondb_core::compiled_expr::CompiledExprs::for_filter(f);
                                 let filtered = c.documents.values().filter(move |d| {
                                     kryptondb_core::collection::filter_matches_extras_bytes(
                                         d.as_bytes(),
                                         f,
                                         collation,
                                         &extras,
+                                        compiled.as_ref(),
                                     )
                                 });
                                 execute_group_stage_from(
@@ -1298,11 +1462,42 @@ pub fn run_pipeline(
                                     collation,
                                 )
                             }
-                            None => execute_group_stage_from(
+                            (None, None) => execute_group_stage_from(
                                 c.documents.values().map(|d| Src::Bytes(d.as_ref())),
                                 gspec,
                                 collation,
                             ),
+                            // A `$project` in front of the `$group`: the
+                            // projection is evaluated over the record's
+                            // bytes, so the record is never materialized
+                            // and the group reads the projected fields.
+                            (mf, Some(plan)) => {
+                                let compiled = mf.and_then(
+                                    kryptondb_core::compiled_expr::CompiledExprs::for_filter,
+                                );
+                                let mut projected: Vec<Src> = Vec::new();
+                                for d in c.documents.values() {
+                                    if kryptondb_core::deadline::exceeded() {
+                                        break;
+                                    }
+                                    if let Some(f) = mf {
+                                        if !kryptondb_core::collection::filter_matches_extras_bytes(
+                                            d.as_bytes(),
+                                            f,
+                                            collation,
+                                            &extras,
+                                            compiled.as_ref(),
+                                        ) {
+                                            continue;
+                                        }
+                                    }
+                                    match project_record(d.as_bytes(), &plan) {
+                                        Ok(p) => projected.push(Src::Owned(p)),
+                                        Err(e) => return Err(expression_stage_error(e)),
+                                    }
+                                }
+                                execute_group_stage_from(projected.into_iter(), gspec, collation)
+                            }
                         };
                         skip_head = consumed;
                         match grouped {
@@ -1327,13 +1522,70 @@ pub fn run_pipeline(
                         }
                     }
                 } else {
-                    match engine.find_all_documents_in(db, coll, None, snapshot) {
-                        Ok(d) => d,
-                        Err(
-                            kryptondb_core::EngineError::DatabaseNotFound(_)
-                            | kryptondb_core::EngineError::CollectionNotFound(_, _),
-                        ) => Vec::new(),
-                        Err(e) => return Err(map_engine_error(e)),
+                    // The same streaming idea for a top-N. `[$match]? $sort
+                    // [$skip]? [$limit]? [$project]?` reads the sort keys off
+                    // each record's BYTES and keeps only what a top-k heap
+                    // retains, so the documents are materialized AFTER the
+                    // limit rather than before the sort. This is the
+                    // `sort s:-1 limit 100` benchmark row.
+                    //
+                    // The engine answers `None` for every shape the byte lane
+                    // cannot serve (a collation, a `$meta` sort term, a
+                    // text/geo predicate, a time-series collection), and the
+                    // parsed lane below takes those.
+                    let page = match sort_head(pipeline) {
+                        Some((mf, sort, skip, limit, project, consumed)) => {
+                            match engine.find_sorted_page_arcs_in(
+                                db, coll, mf, sort, skip, limit, snapshot, collation,
+                            ) {
+                                Ok(Some(arcs)) => {
+                                    let mut out: Vec<Document> =
+                                        arcs.iter().map(|d| d.parse().clone()).collect();
+                                    // Mirror the `$project` stage exactly: a
+                                    // pure include/exclude spec takes the
+                                    // structured path, anything else is
+                                    // evaluated per document. Using only the
+                                    // structured path silently dropped every
+                                    // COMPUTED field.
+                                    if let Some(p) = project {
+                                        out = if is_pure_include_exclude(p) {
+                                            super::common::apply_projection(out, Some(p))
+                                        } else {
+                                            project_expression(out, p)?
+                                        };
+                                    }
+                                    skip_head = consumed;
+                                    Some(out)
+                                }
+                                _ => None,
+                            }
+                        }
+                        None => None,
+                    };
+                    match page {
+                        Some(d) => d,
+                        None => {
+                            // The `$match` head: the filter is answered by the
+                            // collection's own planner, so only the matches
+                            // are materialized.
+                            match match_head(engine, db, coll, pipeline, snapshot, collation) {
+                                Ok(Some((d, consumed))) => {
+                                    skip_head = consumed;
+                                    d
+                                }
+                                Ok(None) => {
+                                    match engine.find_all_documents_in(db, coll, None, snapshot) {
+                                        Ok(d) => d,
+                                        Err(
+                                            kryptondb_core::EngineError::DatabaseNotFound(_)
+                                            | kryptondb_core::EngineError::CollectionNotFound(_, _),
+                                        ) => Vec::new(),
+                                        Err(e) => return Err(map_engine_error(e)),
+                                    }
+                                }
+                                Err(reply) => return Err(reply),
+                            }
+                        }
                     }
                 }
             }
@@ -1402,11 +1654,23 @@ pub fn run_pipeline(
                     // A `$text` or geospatial predicate needs the
                     // collection's indexes: mongod fails the stage when the
                     // index it needs is missing.
-                    let extras = match engine.plan_query_extras(db, coll, snapshot, Some(m)) {
-                        Ok(e) => e,
-                        Err(e) => return Err(map_engine_error(e)),
+                    //
+                    // A pipeline fed its input has no collection to plan
+                    // against: a db-scope introspection stage (`$currentOp`,
+                    // `$queryStats`, `$listClusterCatalog`, ...) runs with an
+                    // empty collection name, which `plan_query_extras` rejects
+                    // outright. Filter the supplied documents directly.
+                    let extras = if coll.is_empty() {
+                        None
+                    } else {
+                        match engine.plan_query_extras(db, coll, snapshot, Some(m)) {
+                            Ok(e) => Some(e),
+                            Err(e) => return Err(map_engine_error(e)),
+                        }
                     };
-                    let plain = extras.text.is_none() && extras.geo.is_none();
+                    let plain = extras
+                        .as_ref()
+                        .is_none_or(|e| e.text.is_none() && e.geo.is_none());
                     let coll_ref = collation;
                     if plain {
                         docs.retain(|d| kryptondb_core::document::matches_collated(d, m, coll_ref));
@@ -1419,8 +1683,11 @@ pub fn run_pipeline(
                             });
                         }
                     } else {
+                        let extras = extras
+                            .as_ref()
+                            .expect("extras are planned whenever the collection is named");
                         docs.retain(|d| {
-                            kryptondb_core::collection::filter_matches_extras(d, m, None, &extras)
+                            kryptondb_core::collection::filter_matches_extras(d, m, None, extras)
                         });
                         if let Some(err) = kryptondb_core::js::take_where_error() {
                             return Err(doc! {
@@ -2544,6 +2811,23 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
     None
 }
 
+/// The `$project` stage's error shape for an expression that failed.
+fn expression_stage_error(e: String) -> Document {
+    let (code, name) = if kryptondb_core::js::is_js_error(&e) {
+        (139_i32, "JSInterpreterFailure")
+    } else if let Some((c, n)) = expression_error_code(&e) {
+        (c, n)
+    } else {
+        (168_i32, "Location168")
+    };
+    doc! {
+        "ok": 0.0,
+        "errmsg": e,
+        "code": code,
+        "codeName": name,
+    }
+}
+
 /// Computed $project: evaluate every field expression per document. `_id` is
 /// kept unless excluded; `$$REMOVE` and bare field paths resolving to nothing
 /// omit the field.
@@ -2608,19 +2892,7 @@ fn project_expression(docs: Vec<Document>, p: &Document) -> Result<Vec<Document>
                     nd.insert(k.clone(), v);
                 }
                 Err(e) => {
-                    let (code, name) = if kryptondb_core::js::is_js_error(&e) {
-                        (139_i32, "JSInterpreterFailure")
-                    } else if let Some((c, n)) = expression_error_code(&e) {
-                        (c, n)
-                    } else {
-                        (168_i32, "Location168")
-                    };
-                    return Err(doc! {
-                        "ok": 0.0,
-                        "errmsg": e,
-                        "code": code,
-                        "codeName": name,
-                    });
+                    return Err(expression_stage_error(e));
                 }
             }
         }
@@ -2765,12 +3037,65 @@ fn set_bson_at_path(target: &mut Bson, parts: &[&str], val: Bson) {
 /// written into a buffer the caller reuses: a join walks one document per
 /// side, and a fresh vector per document is an allocation per document for
 /// nothing.
+///
+/// This is the `$graphLookup` value set. `$lookup` uses
+/// [`lookup_join_values_into`] instead, which adds mongod's nullish handling.
 fn expanded_path_values_into(doc: &Document, path: &str, out: &mut Vec<Bson>) {
     out.clear();
     for v in kryptondb_core::document::get_path_values(doc, path) {
         match v {
             Bson::Array(items) => out.extend(items.iter().cloned()),
             other => out.push(other.clone()),
+        }
+    }
+}
+
+/// Fold `undefined` onto `null`: mongod's `$lookup` treats them as one nullish
+/// join key (probed 8.3.9 — a local `undefined` matches a foreign `null`, a
+/// foreign missing field, and a foreign `undefined`), while `JoinIndex` keys
+/// them apart. Folding here keeps `JoinIndex` untouched, which
+/// `tests/join_index.rs` pins to the encoded-key map.
+fn nullish_join_value(v: Bson) -> Bson {
+    match v {
+        Bson::Undefined => Bson::Null,
+        other => other,
+    }
+}
+
+/// The join key set for one side of a `$lookup` equality join.
+///
+/// mongod's rules, probed against 8.3.9 (see
+/// `scripts/perf-campaign/results/2026-12-03/introspection-and-null-missing-probe.md`):
+///
+/// * A **missing** path, an explicit `null`, and an explicit `undefined` are one
+///   nullish key on BOTH sides.
+/// * An **empty array** is nullish on the LOCAL side — it probes the nullish
+///   key, it does not match nothing — but contributes NO key on the FOREIGN
+///   side, where it is unreachable from any probe.
+/// * A non-empty array expands one level; a nested array stays a whole-array
+///   value.
+///
+/// `is_foreign` selects the empty-array rule. `$graphLookup` deliberately keeps
+/// the plain value set: its null/missing behaviour is unprobed.
+fn lookup_join_values_into(doc: &Document, path: &str, out: &mut Vec<Bson>, is_foreign: bool) {
+    out.clear();
+    let found = kryptondb_core::document::get_path_values(doc, path);
+    // A path that resolves to nothing is MISSING, which is nullish — distinct
+    // from a present-but-empty array, which `get_path_values` reports as
+    // `[&Array([])]`.
+    if found.is_empty() {
+        out.push(Bson::Null);
+        return;
+    }
+    for v in found {
+        match v {
+            Bson::Array(items) if items.is_empty() => {
+                if !is_foreign {
+                    out.push(Bson::Null);
+                }
+            }
+            Bson::Array(items) => out.extend(items.iter().cloned().map(nullish_join_value)),
+            other => out.push(nullish_join_value(other.clone())),
         }
     }
 }
@@ -2842,7 +3167,7 @@ fn lookup_stage(
     if let (Some(lf), Some(ff)) = (local_field, foreign_field) {
         let _ = lf;
         for (pos, fd) in foreign_docs.iter().enumerate() {
-            expanded_path_values_into(fd, ff, &mut values);
+            lookup_join_values_into(fd, ff, &mut values, true);
             for v in &values {
                 by_key.insert(v, pos, collation);
             }
@@ -2860,7 +3185,7 @@ fn lookup_stage(
         candidates.clear();
         if let (Some(lf), Some(ff)) = (local_field, foreign_field) {
             let _ = ff;
-            expanded_path_values_into(&d, lf, &mut values);
+            lookup_join_values_into(&d, lf, &mut values, false);
             for v in &values {
                 if let Some(positions) = by_key.positions(v, collation) {
                     candidates.extend_from_slice(positions);
@@ -2877,26 +3202,40 @@ fn lookup_stage(
         if !sub_pipeline.is_empty() {
             // `let` is evaluated once per local document; its variables are
             // available inside the sub-pipeline as $$name.
-            let vars = match spec.get("let") {
+            //
+            // A name whose expression is a field path that resolved to nothing
+            // is bound to MISSING, not to `null` (probed 8.3.9). A `let`
+            // expression that ERRORS still falls back to `null`, which is a
+            // separate known divergence — mongod raises it (14 TypeMismatch).
+            let (vars, missing) = match spec.get("let") {
                 Some(Bson::Document(lets)) => {
                     let mut vars = Document::new();
+                    let mut missing: Vec<&str> = Vec::new();
                     for (name, expr) in lets {
-                        let v = eval_agg_expr(&d, expr).unwrap_or(Bson::Null);
-                        vars.insert(name.clone(), v);
+                        match kryptondb_core::expression::eval_let_binding(&d, expr) {
+                            Ok(Some(v)) => {
+                                vars.insert(name.clone(), v);
+                            }
+                            Ok(None) => missing.push(name.as_str()),
+                            Err(_) => {
+                                vars.insert(name.clone(), Bson::Null);
+                            }
+                        }
                     }
-                    vars
+                    (vars, missing)
                 }
-                _ => Document::new(),
+                _ => (Document::new(), Vec::new()),
             };
-            let substituted: Vec<Document> = if vars.is_empty() {
+            let substituted: Vec<Document> = if vars.is_empty() && missing.is_empty() {
                 sub_pipeline.clone()
             } else {
                 sub_pipeline
                     .iter()
                     .filter_map(|st| {
-                        match kryptondb_core::document::apply_let_variables(
+                        match kryptondb_core::document::apply_let_variables_missing(
                             &Bson::Document(st.clone()),
                             &vars,
+                            &missing,
                         ) {
                             Bson::Document(sd) => Some(sd),
                             _ => None,
@@ -3101,6 +3440,13 @@ fn out_write(
     docs: Vec<Document>,
     source_ns: &str,
 ) -> Result<(), Document> {
+    // A SEALED database (a template) refuses $out. The check comes first:
+    // the time-series branch below clears the buckets WITHOUT going through
+    // the insert gate, so a gate placed after it would let a $out rewrite
+    // the contents of a sealed template.
+    if let Err(e) = engine.check_sealed(db) {
+        return Err(map_engine_error(e));
+    }
     // mongod: $out onto a view fails with the aggregate command's ns prefix.
     if engine.is_view(db, coll) {
         return Err(doc! {
@@ -3184,6 +3530,11 @@ fn merge_stage(
             }
         })?;
     let (tdb, tcoll) = out_namespace(default_db, target, "$merge")?;
+    // A SEALED database (a template) refuses $merge, for the same reason
+    // $out is refused: the target's contents must not change.
+    if let Err(e) = engine.check_sealed(&tdb) {
+        return Err(map_engine_error(e));
+    }
     let on: Vec<String> = match spec.get("on") {
         Some(Bson::Array(arr)) => arr
             .iter()
@@ -6041,6 +6392,9 @@ enum Src<'a> {
     Parsed(&'a Document),
     /// A stored record, read through the byte view.
     Bytes(&'a kryptondb_core::raw::StoredDoc),
+    /// A document the pipeline built itself, owned: the projection head
+    /// builds one per record and hands it over.
+    Owned(Document),
 }
 
 /// A field's value: borrowed from the parsed document, or owned because it
@@ -6070,6 +6424,7 @@ impl<'a> Src<'a> {
     ) -> Option<Field<'a>> {
         match self {
             Src::Parsed(d) => d.get(name).map(Field::Borrowed),
+            Src::Owned(d) => d.get(name).cloned().map(Field::Owned),
             Src::Bytes(_) => slot
                 .and_then(|i| values.get(i).copied().flatten())
                 .and_then(|el| el.to_bson())
@@ -6082,6 +6437,7 @@ impl<'a> Src<'a> {
     fn doc(&self) -> &Document {
         match self {
             Src::Parsed(d) => d,
+            Src::Owned(d) => d,
             Src::Bytes(doc) => doc.parse(),
         }
     }
@@ -6160,26 +6516,298 @@ fn execute_group_stage(
 /// followed by `$group`. Returns the match filter (already a filter shape,
 /// `validate_pipeline_stages` ran), the group spec, and the number of head
 /// stages consumed.
-fn group_head(pipeline: &[Document]) -> Option<(Option<&Document>, &Document, usize)> {
+/// The largest page `page_sorted_handles` will keep in a top-k heap. Above it
+/// the engine sorts everything, which is exactly what the `$sort` stage's
+/// memory budget exists to bound.
+const TOP_K_CAP: usize = 4096;
+
+/// A pipeline opening with `[$match]? $sort [$skip]? [$limit]? [$project]?`
+/// where the page is BOUNDED.
+///
+/// This is the top-N shape, and the one that used to materialize every source
+/// document before the sort ran (~1s at 500k inputs). Returns
+/// `(match_filter, sort, skip, limit, project, consumed)`.
+///
+/// An UNBOUNDED `$sort` is deliberately not matched: the engine would sort
+/// every record, bypassing the `$sort` stage's memory budget and its designed
+/// "never spills, fail loudly with 292" guarantee. `stage_memory.rs` pins that.
+/// A bounded top-k heap cannot exceed the budget, so the lane is safe there.
+type SortHead<'a> = (
+    Option<&'a Document>,
+    &'a Document,
+    usize,
+    Option<usize>,
+    Option<&'a Document>,
+    usize,
+);
+
+fn sort_head(pipeline: &[Document]) -> Option<SortHead<'_>> {
+    // A stage's value must be a non-negative integer count.
+    fn count(v: &Bson) -> Option<usize> {
+        match v {
+            Bson::Int32(n) if *n >= 0 => Some(*n as usize),
+            Bson::Int64(n) if *n >= 0 => Some(*n as usize),
+            Bson::Double(n) if *n >= 0.0 && n.fract() == 0.0 => Some(*n as usize),
+            _ => None,
+        }
+    }
+    // The single `(name, spec)` of a well-formed stage.
+    fn one(stage: &Document) -> Option<(&str, &Bson)> {
+        if stage.len() != 1 {
+            return None;
+        }
+        stage.iter().next().map(|(k, v)| (k.as_str(), v))
+    }
+    let mut i = 0usize;
+    let mut match_filter = None;
+    if let Some((name, spec)) = pipeline.get(i).and_then(one) {
+        if name == "$match" {
+            match_filter = Some(spec.as_document()?);
+            i += 1;
+        }
+    }
+    let (name, spec) = pipeline.get(i).and_then(one)?;
+    if name != "$sort" {
+        return None;
+    }
+    let sort = spec.as_document()?;
+    i += 1;
+    let mut skip = 0usize;
+    if let Some((n, v)) = pipeline.get(i).and_then(one) {
+        if n == "$skip" {
+            skip = count(v)?;
+            i += 1;
+        }
+    }
+    let mut limit = None;
+    if let Some((n, v)) = pipeline.get(i).and_then(one) {
+        if n == "$limit" {
+            limit = Some(count(v)?);
+            i += 1;
+        }
+    }
+    // Bounded page only: see the type's doc.
+    match limit {
+        Some(want) if skip.saturating_add(want) <= TOP_K_CAP => {}
+        _ => return None,
+    }
+    let mut project = None;
+    if let Some((n, v)) = pipeline.get(i).and_then(one) {
+        if n == "$project" {
+            project = Some(v.as_document()?);
+            i += 1;
+        }
+    }
+    Some((match_filter, sort, skip, limit, project, i))
+}
+
+/// A pipeline opening with a `$match`: the filter is answered by the
+/// collection's own planner (the index candidates, the byte matcher, the
+/// text index's postings), so only the MATCHING documents are
+/// materialized.
+///
+/// The default source materialized the WHOLE collection and the `$match`
+/// stage filtered it afterwards, which is what the `$text`, collation and
+/// `$expr` rows of the parity profile were measuring.
+///
+/// The head applies only when the effective collation is simple: the
+/// pipeline carries the command's collation, while the planner inherits
+/// the collection's DEFAULT collation as well, so under a default
+/// collation the two paths would answer a string comparison differently.
+///
+/// Returns the matching documents and the number of stages consumed.
+fn match_head(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    pipeline: &[Document],
+    snapshot: Option<&kryptondb_core::DatabaseState>,
+    collation: Option<&MongodCollator>,
+) -> Result<Option<(Vec<Document>, usize)>, Document> {
+    let Some(first) = pipeline.first() else {
+        return Ok(None);
+    };
+    if first.len() != 1 {
+        return Ok(None);
+    }
+    let Some((name, spec)) = first.iter().next() else {
+        return Ok(None);
+    };
+    if name != "$match" {
+        return Ok(None);
+    }
+    let Some(filter) = spec.as_document() else {
+        return Ok(None);
+    };
+    // The stage validates the filter; the head takes the stage's place,
+    // so it validates here (the streaming group head does the same).
+    if let Err(e) = kryptondb_core::document::validate_filter(filter) {
+        return Err(crate::commands::common::filter_error_reply(e));
+    }
+    // A command collation, or a collection default collation, governs a
+    // string comparison; the pipeline carries only the command's.
+    if collation.is_some()
+        || engine
+            .collection_default_collation(db, coll, snapshot)
+            .is_some()
+    {
+        return Ok(None);
+    }
+    match engine.find_all_documents_in(db, coll, Some(filter), snapshot) {
+        Ok(docs) => Ok(Some((docs, 1))),
+        Err(
+            kryptondb_core::EngineError::DatabaseNotFound(_)
+            | kryptondb_core::EngineError::CollectionNotFound(_, _),
+        ) => Ok(Some((Vec::new(), 1))),
+        Err(e) => Err(map_engine_error(e)),
+    }
+}
+
+/// A `$project` stage the streaming head evaluates over the record's BYTES.
+///
+/// The plan is the projection's shape: the fields it carries through, the
+/// fields it computes, and whether `_id` is kept. It exists only for the
+/// shapes the head can prove equivalent to the `$project` stage: an
+/// inclusion, a computed expression the compiled evaluator answers, and
+/// `_id`. Every other shape declines the head, and the ordinary `$project`
+/// stage answers the pipeline.
+struct ProjectPlan {
+    /// The fields carried through, by name.
+    includes: Vec<String>,
+    /// The computed fields, in the spec's order.
+    computes: Vec<(String, kryptondb_core::compiled_expr::CompiledExpr)>,
+    /// Whether `_id` is kept.
+    keep_id: bool,
+}
+
+/// Compile a `$project` spec into the plan the head evaluates over the
+/// record's bytes, or decline it.
+fn compile_project_plan(spec: &Document) -> Option<ProjectPlan> {
+    let mut includes: Vec<String> = Vec::new();
+    let mut computes: Vec<(String, kryptondb_core::compiled_expr::CompiledExpr)> = Vec::new();
+    let mut keep_id = true;
+    for (field, value) in spec {
+        if field.contains('.') {
+            // A dotted output path builds a nested document; the head
+            // does not build one.
+            return None;
+        }
+        match value {
+            Bson::Int32(1) | Bson::Int64(1) | Bson::Boolean(true) => {
+                if field != "_id" {
+                    includes.push(field.clone());
+                }
+            }
+            Bson::Int32(0) | Bson::Int64(0) | Bson::Boolean(false) => {
+                if field != "_id" {
+                    // An exclusion beside an inclusion is the `$project`
+                    // stage's error; the head declines and the stage
+                    // answers it.
+                    return None;
+                }
+                keep_id = false;
+            }
+            expr => {
+                if field == "_id" {
+                    // A computed `_id` is an expression over the record;
+                    // the head does not compute one.
+                    return None;
+                }
+                // A bare field path has its own missing-field rules; the
+                // head declines it and the stage answers it.
+                if let Bson::String(s) = expr {
+                    if s.starts_with('$') && !s.starts_with("$$") {
+                        return None;
+                    }
+                }
+                let compiled = kryptondb_core::compiled_expr::CompiledExpr::compile(expr)?;
+                computes.push((field.clone(), compiled));
+            }
+        }
+    }
+    Some(ProjectPlan {
+        includes,
+        computes,
+        keep_id,
+    })
+}
+
+/// The projection of one record, read out of its bytes.
+///
+/// The field order is mongod's: `_id` first, then the carried-through
+/// fields in the DOCUMENT's field order, then the computed fields in the
+/// spec's order.
+fn project_record(raw: &[u8], plan: &ProjectPlan) -> Result<Document, String> {
+    let mut out = Document::new();
+    if plan.keep_id {
+        if let Some(el) = kryptondb_core::raw::find_element(raw, "_id") {
+            if let Some(v) = el.to_bson() {
+                out.insert("_id", v);
+            }
+        }
+    }
+    if !plan.includes.is_empty() {
+        // The carried-through fields, in the record's own field order.
+        for el in kryptondb_core::raw::RawIter::new(raw) {
+            if !plan.includes.iter().any(|name| name == el.name()) {
+                continue;
+            }
+            if let Some(v) = el.to_bson() {
+                out.insert(el.name().to_string(), v);
+            }
+        }
+    }
+    for (field, expr) in &plan.computes {
+        match expr.eval_raw(raw) {
+            Ok(Bson::MinKey) => {}
+            Ok(v) => {
+                out.insert(field.clone(), v);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
+}
+
+fn group_head(
+    pipeline: &[Document],
+) -> Option<(Option<&Document>, Option<ProjectPlan>, &Document, usize)> {
     let first = pipeline.first()?;
     if first.len() != 1 {
         return None;
     }
     let (name, spec) = first.iter().next()?;
     if name == "$group" {
-        return Some((None, spec.as_document()?, 1));
+        return Some((None, None, spec.as_document()?, 1));
     }
     if name == "$match" {
+        let mf = spec.as_document()?;
         if let Some(second) = pipeline.get(1) {
             if second.len() == 1 {
                 let (n2, s2) = second.iter().next()?;
                 if n2 == "$group" {
-                    let mf = spec.as_document()?;
                     let gs = s2.as_document()?;
-                    return Some((Some(mf), gs, 2));
+                    return Some((Some(mf), None, gs, 2));
+                }
+                // [$match] $project $group: the projection is evaluated
+                // over the record's bytes, so the record is never
+                // materialized.
+                if n2 == "$project" {
+                    let ps = s2.as_document()?;
+                    let plan = compile_project_plan(ps)?;
+                    if let Some(third) = pipeline.get(2) {
+                        if third.len() == 1 {
+                            let (n3, s3) = third.iter().next()?;
+                            if n3 == "$group" {
+                                let gs = s3.as_document()?;
+                                return Some((Some(mf), Some(plan), gs, 3));
+                            }
+                        }
+                    }
                 }
             }
         }
+        return None;
     }
     None
 }
