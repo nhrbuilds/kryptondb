@@ -13,11 +13,12 @@
 //! when its collation equals the index's (mongod's rule).
 
 use std::cmp::Ordering;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The parsed mongod collation spec, kept for index-spec echoing, collation
 /// equality checks, and re-deriving the ICU collator.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CollationSpec {
     pub locale: String,
     pub strength: u32,
@@ -59,10 +60,38 @@ impl CollationSpec {
     }
 }
 
+/// The ASCII characters a collation IGNORES at its strength: one flag per
+/// byte value.
+///
+/// A character the collation ignores contributes nothing to a comparison:
+/// it is a VARIABLE character (its weight sits above the compared levels)
+/// or completely ignorable. The set is DERIVED from the collator itself
+/// (each byte compared against the empty string), so it is exact for the
+/// locale and the options in force: no CLDR variable set is hard-coded
+/// here, and a locale's own tailoring is honoured.
+///
+/// Two ASCII strings are equal under the collation exactly when they are
+/// equal after the ignored characters are removed: the remaining
+/// characters carry the compared levels and the removed ones carry none.
+/// That is what makes the ASCII fast path in
+/// [`MongodCollator::equals_strs`] exact rather than approximate.
+type AsciiIgnorable = [bool; 128];
+
+/// The ignorable sets, one per collation spec. A collation is built per
+/// command and deriving its set costs one ICU comparison per ASCII byte,
+/// so the sets are shared by the specs that ask for the same one.
+fn ascii_ignorable_cache() -> &'static Mutex<HashMap<CollationSpec, AsciiIgnorable>> {
+    static CACHE: OnceLock<Mutex<HashMap<CollationSpec, AsciiIgnorable>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 /// A ready-to-use collator: the ICU collator plus its spec.
 pub struct MongodCollator {
     collator: icu_collator::Collator,
     pub spec: CollationSpec,
+    /// The ASCII characters this collation ignores, when the ASCII fast
+    /// path applies (`None` when it does not).
+    ascii_ignorable: Option<AsciiIgnorable>,
 }
 
 impl std::fmt::Debug for MongodCollator {
@@ -79,10 +108,78 @@ impl PartialEq for MongodCollator {
     }
 }
 
+/// Whether two ASCII byte strings are equal once the ignored characters
+/// are removed.
+fn ascii_stripped_eq(a: &[u8], b: &[u8], ignorable: &AsciiIgnorable) -> bool {
+    let mut ai = a.iter().copied().filter(|b| !ignorable[*b as usize]);
+    let mut bi = b.iter().copied().filter(|b| !ignorable[*b as usize]);
+    loop {
+        match (ai.next(), bi.next()) {
+            (None, None) => return true,
+            (Some(x), Some(y)) => {
+                if x != y {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+}
+
 impl MongodCollator {
     /// mongod comparison semantics for two strings.
     pub fn compare_strs(&self, a: &str, b: &str) -> Ordering {
         self.collator.as_borrowed().compare(a, b)
+    }
+
+    /// Whether two strings are EQUAL under this collation.
+    ///
+    /// The ICU comparison is the reference answer. The ASCII fast path
+    /// short-circuits it only where it can prove the same answer: two
+    /// byte-identical strings are equal under any collation, and two
+    /// ASCII strings are equal exactly when they are equal after the
+    /// characters this collation ignores are removed (the ignored
+    /// characters carry no weight at the compared levels).
+    ///
+    /// The fast path is an EQUALITY answer only: the ORDER of two ASCII
+    /// strings is not their byte order (the collation orders punctuation
+    /// and symbols by their own weights), so the ordering comparisons
+    /// still ask ICU.
+    pub fn equals_strs(&self, a: &str, b: &str) -> bool {
+        if a == b {
+            return true;
+        }
+        if let Some(ignorable) = &self.ascii_ignorable {
+            if a.is_ascii() && b.is_ascii() {
+                return ascii_stripped_eq(a.as_bytes(), b.as_bytes(), ignorable);
+            }
+        }
+        self.collator.as_borrowed().compare(a, b) == Ordering::Equal
+    }
+
+    /// The ASCII characters this collation ignores, derived from the
+    /// collator itself.
+    ///
+    /// `None` when the fast path does not apply: a strength below 3 folds
+    /// the case (and at strength 1 the accents) away, a `caseLevel`
+    /// collation weighs the case separately, and a numeric ordering
+    /// compares digit RUNS by value, so in those the byte comparison of
+    /// the stripped strings is not the collation's answer.
+    fn derive_ascii_ignorable(
+        collator: &icu_collator::Collator,
+        spec: &CollationSpec,
+    ) -> Option<AsciiIgnorable> {
+        if spec.strength != 3 || spec.case_level || spec.numeric_ordering {
+            return None;
+        }
+        let borrowed = collator.as_borrowed();
+        let mut set = [false; 128];
+        for (b, slot) in set.iter_mut().enumerate() {
+            let c = char::from(b as u8);
+            let s = c.to_string();
+            *slot = borrowed.compare(&s, "") == Ordering::Equal;
+        }
+        Some(set)
     }
 
     /// UCA sort key, byte order equals comparison order, so collated
@@ -278,23 +375,112 @@ pub fn parse_collation(
         })?
         .static_to_owned();
 
+    let spec = CollationSpec {
+        locale: locale_str,
+        strength,
+        case_level,
+        case_first,
+        numeric_ordering,
+        alternate,
+        max_variable,
+        backwards,
+    };
+    // The ASCII fast path's ignorable set, derived from the collator
+    // itself and shared by every collator with the same spec.
+    let ascii_ignorable = {
+        let mut cache = ascii_ignorable_cache()
+            .lock()
+            .map_err(|_| "collation cache poisoned".to_string())?;
+        match cache.get(&spec) {
+            Some(set) => Some(*set),
+            None => {
+                let derived = MongodCollator::derive_ascii_ignorable(&collator, &spec);
+                if let Some(set) = derived {
+                    cache.insert(spec.clone(), set);
+                }
+                derived
+            }
+        }
+    };
+
     Ok(Some(Arc::new(MongodCollator {
         collator,
-        spec: CollationSpec {
-            locale: locale_str,
-            strength,
-            case_level,
-            case_first,
-            numeric_ordering,
-            alternate,
-            max_variable,
-            backwards,
-        },
+        spec,
+        ascii_ignorable,
     })))
 }
 
 #[cfg(test)]
 mod tests {
+    /// The ASCII equality fast path must agree with the ICU comparison it
+    /// short-circuits, for every collation the fast path applies to and
+    /// for the ones it does not.
+    ///
+    /// The corpus is random ASCII strings (the whole byte range) and random
+    /// non-ASCII strings, over several locales and option sets.
+    #[test]
+    fn the_ascii_equality_fast_path_agrees_with_icu() {
+        use std::cmp::Ordering;
+
+        let specs = vec![
+            doc! { "locale": "en" },
+            doc! { "locale": "en", "strength": 3_i32 },
+            doc! { "locale": "de" },
+            doc! { "locale": "fr" },
+            doc! { "locale": "sv" },
+            doc! { "locale": "en", "alternate": "non-ignorable" },
+            doc! { "locale": "en", "strength": 2_i32 },
+            doc! { "locale": "en", "strength": 1_i32 },
+            doc! { "locale": "en", "numericOrdering": true },
+            doc! { "locale": "en", "caseLevel": true },
+        ];
+        // A deterministic pseudo-random corpus.
+        let mut seed: u64 = 0x5DEE_CE66_D9E3_779B;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let ascii: Vec<char> = (0x00u8..=0x7f).map(char::from).collect();
+        let wide: Vec<char> = vec!['\u{e9}', '\u{fc}', '\u{4e2d}', '\u{1e9e}', '\u{301}'];
+        for spec in specs {
+            let coll = parse_collation(Some(&spec))
+                .expect("collation parses")
+                .expect("a non-simple collation");
+            let c = coll.as_ref();
+            for round in 0..20_000 {
+                let len_a = (next() % 7) as usize;
+                let len_b = (next() % 7) as usize;
+                let mut a = String::new();
+                let mut b = String::new();
+                for _ in 0..len_a {
+                    if round % 5 == 0 {
+                        a.push(wide[(next() % wide.len() as u64) as usize]);
+                    } else {
+                        a.push(ascii[(next() % ascii.len() as u64) as usize]);
+                    }
+                }
+                for _ in 0..len_b {
+                    if round % 5 == 0 {
+                        b.push(wide[(next() % wide.len() as u64) as usize]);
+                    } else {
+                        b.push(ascii[(next() % ascii.len() as u64) as usize]);
+                    }
+                }
+                let icu = c.compare_strs(&a, &b) == Ordering::Equal;
+                assert_eq!(
+                    c.equals_strs(&a, &b),
+                    icu,
+                    "fast path disagrees with ICU for {:?} vs {:?} under {:?}",
+                    a,
+                    b,
+                    spec
+                );
+            }
+        }
+    }
+
     use super::*;
     use bson::doc;
 

@@ -857,7 +857,7 @@ fn cmp_coll(coll: Option<&MongodCollator>, a: &Bson, b: &Bson) -> Option<CmpOrde
 fn eq_coll(coll: Option<&MongodCollator>, a: &Bson, b: &Bson) -> bool {
     if let Some(c) = coll {
         if let (Some(x), Some(y)) = (a.as_str(), b.as_str()) {
-            return c.compare_strs(x, y) == CmpOrdering::Equal;
+            return c.equals_strs(x, y);
         }
     }
     bson_equal_ordered(a, b)
@@ -1749,18 +1749,34 @@ fn raw_string_match(
         Some(c) => c.compare_strs(actual, want),
         None => actual.cmp(want),
     };
+    // EQUALITY is asked on its own: the collator answers it without the ICU
+    // comparison when it can prove the answer (two ASCII strings are equal
+    // exactly when they are equal once the collation's ignored characters
+    // are removed), and the ORDERING still asks ICU, because the collation
+    // does not order ASCII by byte.
+    let equal = |want: &str| match coll {
+        Some(c) => c.equals_strs(actual, want),
+        None => actual == want,
+    };
     match expected {
-        Bson::String(want) => Some(order(want) == CmpOrdering::Equal),
+        Bson::String(want) => Some(equal(want)),
         Bson::Document(ops) if is_operator_doc(ops) => {
             let mut all = true;
             for (op, val) in ops {
                 let r = match op.as_str() {
-                    "$eq" | "$ne" | "$gt" | "$gte" | "$lt" | "$lte" => {
+                    "$eq" | "$ne" => {
+                        let want = val.as_str()?;
+                        let eq = equal(want);
+                        if op == "$eq" {
+                            eq
+                        } else {
+                            !eq
+                        }
+                    }
+                    "$gt" | "$gte" | "$lt" | "$lte" => {
                         let want = val.as_str()?;
                         let ord = order(want);
                         match op.as_str() {
-                            "$eq" => ord == CmpOrdering::Equal,
-                            "$ne" => ord != CmpOrdering::Equal,
                             "$gt" => ord == CmpOrdering::Greater,
                             "$gte" => ord != CmpOrdering::Less,
                             "$lt" => ord == CmpOrdering::Less,
@@ -1777,7 +1793,7 @@ fn raw_string_match(
                             // A regex in the list is a match expression,
                             // not an equality: not a string comparison.
                             let want = e.as_str()?;
-                            if order(want) == CmpOrdering::Equal {
+                            if equal(want) {
                                 any = true;
                                 break;
                             }
