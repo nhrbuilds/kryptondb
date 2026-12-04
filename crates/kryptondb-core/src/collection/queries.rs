@@ -928,6 +928,101 @@ impl CollectionState {
         out
     }
 
+    /// The records a filter matches, as STORED records: the caller's read
+    /// path answers over the bytes and materializes a document only for the
+    /// shapes that need one.
+    ///
+    /// The INDEX lane comes first: when an index can narrow the filter, only
+    /// its candidates are read and each of them is re-checked with the byte
+    /// matcher, exactly like [`Self::find_all_extras`]. A collection scan
+    /// answers when no index applies.
+    ///
+    /// `index_collation` is the collation the INDEX carries and
+    /// `match_collation` the one the COMPARISON uses. The index lane runs
+    /// only when the two agree: a simple index under a collated comparison
+    /// would miss the documents the collation matches, and a collated index
+    /// under a simple comparison would match the wrong ones. A caller that
+    /// cannot name the index's collation (a pipeline carries only the
+    /// command's) therefore scans.
+    ///
+    /// The records come back as `Arc` handles, so the caller pays a
+    /// refcount bump per record and never copies the document bytes.
+    pub fn matching_records(
+        &self,
+        filter: Option<&Document>,
+        index_collation: Option<&Arc<MongodCollator>>,
+        match_collation: Option<&MongodCollator>,
+        extras: &QueryExtras,
+    ) -> Vec<std::sync::Arc<crate::raw::StoredDoc>> {
+        // The index-candidates lane filters with the ORIGINAL filter, so
+        // its `$expr` predicates are compiled from it.
+        let compiled_original = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
+        let coll = match_collation;
+        let index_ok = match (index_collation, match_collation) {
+            (None, None) => true,
+            (Some(i), Some(m)) => i.as_ref() == m,
+            _ => false,
+        };
+        // A text or geo plan has its own candidate set, and the planner's
+        // index lane does not carry it: the scan below answers those.
+        if index_ok && extras.text.is_none() && extras.geo.is_none() {
+            if let Some(f) = filter {
+                if let Some(mut ids) = self.index_candidates(f, index_collation) {
+                    let mut seen: HashSet<u64> = HashSet::new();
+                    ids.retain(|k| seen.insert(*k));
+                    let mut out = Vec::with_capacity(ids.len());
+                    for rid in ids {
+                        if crate::deadline::exceeded() {
+                            break;
+                        }
+                        if let Some(doc) = self.documents.get(&rid) {
+                            if filter_matches_extras_bytes(
+                                doc.as_bytes(),
+                                f,
+                                coll,
+                                extras,
+                                compiled_original.as_ref(),
+                            ) {
+                                out.push(doc.clone());
+                            }
+                        }
+                    }
+                    return out;
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let scan: Box<dyn Iterator<Item = &Arc<crate::raw::StoredDoc>> + '_> = match &extras.text {
+            Some(plan) if plan.candidates.is_some() => {
+                let cands = plan.candidates.as_ref().expect("candidates");
+                Box::new(cands.iter().filter_map(|dk| {
+                    self.id_index
+                        .get(dk.as_slice())
+                        .and_then(|rid| self.documents.get(rid))
+                }))
+            }
+            _ => Box::new(self.documents.values()),
+        };
+        for doc in scan {
+            if crate::deadline::exceeded() {
+                break;
+            }
+            if let Some(f) = filter {
+                if !filter_matches_extras_bytes(
+                    doc.as_bytes(),
+                    f,
+                    coll,
+                    extras,
+                    compiled_original.as_ref(),
+                ) {
+                    continue;
+                }
+            }
+            out.push(doc.clone());
+        }
+        out
+    }
+
     /// The no-limit sorted scan over stored bytes: every match as a record
     /// handle, ordered by the encoded sort keys, the caller materializes
     /// (and pages) afterwards. `None` falls back to the parsed lane (a

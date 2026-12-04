@@ -1443,21 +1443,14 @@ pub fn run_pipeline(
                             // collection, the whole collection, to read one
                             // field out of each.
                             (Some(f), None) => {
-                                // The `$expr` predicates of the filter,
-                                // compiled once for the whole scan.
-                                let compiled =
-                                    kryptondb_core::compiled_expr::CompiledExprs::for_filter(f);
-                                let filtered = c.documents.values().filter(move |d| {
-                                    kryptondb_core::collection::filter_matches_extras_bytes(
-                                        d.as_bytes(),
-                                        f,
-                                        collation,
-                                        &extras,
-                                        compiled.as_ref(),
-                                    )
-                                });
+                                // The INDEX lane first: when an index can
+                                // narrow the filter, only its candidates are
+                                // read, and each of them is re-checked with
+                                // the byte matcher. A collection scan answers
+                                // when no index applies.
+                                let records = c.matching_records(Some(f), None, collation, &extras);
                                 execute_group_stage_from(
-                                    filtered.map(|d| Src::Bytes(d.as_ref())),
+                                    records.iter().map(|d| Src::Bytes(d.as_ref())),
                                     gspec,
                                     collation,
                                 )
@@ -1472,31 +1465,39 @@ pub fn run_pipeline(
                             // bytes, so the record is never materialized
                             // and the group reads the projected fields.
                             (mf, Some(plan)) => {
-                                let compiled = mf.and_then(
-                                    kryptondb_core::compiled_expr::CompiledExprs::for_filter,
-                                );
-                                let mut projected: Vec<Src> = Vec::new();
-                                for d in c.documents.values() {
-                                    if kryptondb_core::deadline::exceeded() {
-                                        break;
-                                    }
-                                    if let Some(f) = mf {
-                                        if !kryptondb_core::collection::filter_matches_extras_bytes(
-                                            d.as_bytes(),
-                                            f,
-                                            collation,
-                                            &extras,
-                                            compiled.as_ref(),
-                                        ) {
-                                            continue;
+                                let records = c.matching_records(mf, None, collation, &extras);
+                                // The group's fields are resolved out of the
+                                // record's bytes, one by one: the projection
+                                // never builds a document. A group that needs
+                                // the WHOLE document (a `$top`, a
+                                // `$percentile`) gets the materialized
+                                // projection instead.
+                                if group_reads_only_fields(gspec) {
+                                    execute_group_stage_from(
+                                        records.iter().map(|d| Src::Projected {
+                                            raw: d.as_bytes(),
+                                            plan: &plan,
+                                        }),
+                                        gspec,
+                                        collation,
+                                    )
+                                } else {
+                                    let mut projected: Vec<Src> = Vec::new();
+                                    for d in &records {
+                                        if kryptondb_core::deadline::exceeded() {
+                                            break;
+                                        }
+                                        match project_record(d.as_bytes(), &plan) {
+                                            Ok(p) => projected.push(Src::Owned(p)),
+                                            Err(e) => return Err(expression_stage_error(e)),
                                         }
                                     }
-                                    match project_record(d.as_bytes(), &plan) {
-                                        Ok(p) => projected.push(Src::Owned(p)),
-                                        Err(e) => return Err(expression_stage_error(e)),
-                                    }
+                                    execute_group_stage_from(
+                                        projected.into_iter(),
+                                        gspec,
+                                        collation,
+                                    )
                                 }
-                                execute_group_stage_from(projected.into_iter(), gspec, collation)
                             }
                         };
                         skip_head = consumed;
@@ -2809,6 +2810,16 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
         return Some((9, "FailedToParse"));
     }
     None
+}
+
+/// A failed expression inside the streaming head, as a group error.
+fn expression_group_error(e: String) -> GroupError {
+    let code = if kryptondb_core::js::is_js_error(&e) {
+        139_i32
+    } else {
+        expression_error_code(&e).map(|(c, _)| c).unwrap_or(168_i32)
+    };
+    (code, e)
 }
 
 /// The `$project` stage's error shape for an expression that failed.
@@ -6395,6 +6406,13 @@ enum Src<'a> {
     /// A document the pipeline built itself, owned: the projection head
     /// builds one per record and hands it over.
     Owned(Document),
+    /// A stored record read through a `$project` plan: the projected field
+    /// is resolved out of the record's bytes when the group reads it, so
+    /// the projection never builds a document.
+    Projected {
+        raw: &'a [u8],
+        plan: &'a ProjectPlan,
+    },
 }
 
 /// A field's value: borrowed from the parsed document, or owned because it
@@ -6421,24 +6439,32 @@ impl<'a> Src<'a> {
         slot: Option<usize>,
         name: &str,
         values: &[Option<kryptondb_core::raw::Element<'a>>],
-    ) -> Option<Field<'a>> {
+    ) -> Result<Option<Field<'a>>, String> {
         match self {
-            Src::Parsed(d) => d.get(name).map(Field::Borrowed),
-            Src::Owned(d) => d.get(name).cloned().map(Field::Owned),
-            Src::Bytes(_) => slot
+            Src::Parsed(d) => Ok(d.get(name).map(Field::Borrowed)),
+            Src::Owned(d) => Ok(d.get(name).cloned().map(Field::Owned)),
+            Src::Bytes(_) => Ok(slot
                 .and_then(|i| values.get(i).copied().flatten())
                 .and_then(|el| el.to_bson())
-                .map(Field::Owned),
+                .map(Field::Owned)),
+            // The projected field is resolved out of the record's bytes:
+            // the projection never built a document.
+            Src::Projected { raw, plan } => Ok(plan.field(raw, name)?.map(Field::Owned)),
         }
     }
 
     /// The document itself, for the expression shapes that need it. The byte
     /// source materializes it here, and only here.
-    fn doc(&self) -> &Document {
+    fn doc(&self) -> Option<&Document> {
         match self {
-            Src::Parsed(d) => d,
-            Src::Owned(d) => d,
-            Src::Bytes(doc) => doc.parse(),
+            Src::Parsed(d) => Some(d),
+            Src::Owned(d) => Some(d),
+            Src::Bytes(doc) => Some(doc.parse()),
+            // A projected source has no document: the group reads the
+            // projected fields out of the bytes. Only a group that needs
+            // the WHOLE document reaches this, and the head does not hand
+            // it a projected source.
+            Src::Projected { .. } => None,
         }
     }
 }
@@ -6769,6 +6795,92 @@ fn project_record(raw: &[u8], plan: &ProjectPlan) -> Result<Document, String> {
     Ok(out)
 }
 
+impl ProjectPlan {
+    /// The value of a projected field, read out of the record's bytes.
+    ///
+    /// The group reads the fields it names, so the projection resolves them
+    /// one by one: a carried-through field is read off the record, a
+    /// computed field is evaluated. A field the projection does not carry
+    /// is missing, exactly as it is in the projected document.
+    fn field(&self, raw: &[u8], name: &str) -> Result<Option<Bson>, String> {
+        // `_id` is carried through unless the projection excludes it.
+        if self.keep_id && name == "_id" {
+            return Ok(kryptondb_core::raw::find_element(raw, "_id").and_then(|el| el.to_bson()));
+        }
+        if self.includes.iter().any(|n| n == name) {
+            return Ok(kryptondb_core::raw::find_element(raw, name).and_then(|el| el.to_bson()));
+        }
+        for (field, expr) in &self.computes {
+            if field == name {
+                return match expr.eval_raw(raw) {
+                    // A `MinKey` value is left out of the projected
+                    // document, exactly as `project_record` leaves it out.
+                    Ok(Bson::MinKey) => Ok(None),
+                    Ok(v) => Ok(Some(v)),
+                    Err(e) => Err(e),
+                };
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Whether a `$group` reads only top-level fields and literals.
+///
+/// The lazy projection resolves a field out of the record's bytes, so a
+/// group that needs the WHOLE document cannot use it: an accumulator that
+/// takes a document ($top, $bottom, $percentile, $slice) or an expression
+/// that is not a plain field reads the document, not a field.
+fn group_reads_only_fields(gspec: &Document) -> bool {
+    fn field_or_literal(v: &Bson) -> bool {
+        match v {
+            // A top-level field path.
+            Bson::String(s) if s.starts_with('$') && !s.starts_with("$$") => !s[1..].contains('.'),
+            // A literal (a string without `$` is a literal too).
+            Bson::String(_)
+            | Bson::Int32(_)
+            | Bson::Int64(_)
+            | Bson::Double(_)
+            | Bson::Decimal128(_)
+            | Bson::Boolean(_)
+            | Bson::Null
+            | Bson::Undefined
+            | Bson::DateTime(_)
+            | Bson::ObjectId(_)
+            | Bson::RegularExpression(_) => true,
+            // `$count: {}` takes no argument.
+            Bson::Document(d) => d.is_empty(),
+            _ => false,
+        }
+    }
+    let Some(id) = gspec.get("_id") else {
+        return false;
+    };
+    if !field_or_literal(id) {
+        return false;
+    }
+    for (field, acc) in gspec {
+        if field == "_id" {
+            continue;
+        }
+        let Bson::Document(d) = acc else {
+            return false;
+        };
+        if d.len() != 1 {
+            return false;
+        }
+        let (op, arg) = d.iter().next().expect("one entry");
+        // These accumulators take the DOCUMENT, not a field.
+        if matches!(op.as_str(), "$top" | "$bottom" | "$percentile" | "$slice") {
+            return false;
+        }
+        if !field_or_literal(arg) {
+            return false;
+        }
+    }
+    true
+}
+
 fn group_head(
     pipeline: &[Document],
 ) -> Option<(Option<&Document>, Option<ProjectPlan>, &Document, usize)> {
@@ -6922,7 +7034,9 @@ fn execute_group_stage_from<'d>(
                 // The key is read out of the source: from the stored bytes
                 // when the source is a record, from the document when the
                 // pipeline already materialized it.
-                let field = src.slot(fields.key, f, &values);
+                let field = src
+                    .slot(fields.key, f, &values)
+                    .map_err(expression_group_error)?;
                 let null = Bson::Null;
                 let v = field.as_ref().map(|fv| fv.get()).unwrap_or(&null);
                 // Numeric keys: window-bucket, verify exactly against the
@@ -6967,16 +7081,10 @@ fn execute_group_stage_from<'d>(
             }
             CompiledArg::Constant(_) => {
                 if const_idx.is_none() {
-                    let key = eval_agg_expr(src.doc(), id_expr).map_err(|e| {
-                        (
-                            if kryptondb_core::js::is_js_error(&e) {
-                                139_i32
-                            } else {
-                                expression_error_code(&e).map(|(c, _)| c).unwrap_or(168_i32)
-                            },
-                            e,
-                        )
+                    let doc = src.doc().ok_or_else(|| {
+                        expression_group_error("the projected document is unavailable".to_string())
                     })?;
+                    let key = eval_agg_expr(doc, id_expr).map_err(expression_group_error)?;
                     let ek = kryptondb_core::collection::encoded_key_collated(&key, collation);
                     let states = accs
                         .iter()
@@ -6990,16 +7098,10 @@ fn execute_group_stage_from<'d>(
                 const_idx.expect("bucket built above")
             }
             CompiledArg::General => {
-                let key = eval_agg_expr(src.doc(), id_expr).map_err(|e| {
-                    (
-                        if kryptondb_core::js::is_js_error(&e) {
-                            139_i32
-                        } else {
-                            expression_error_code(&e).map(|(c, _)| c).unwrap_or(168_i32)
-                        },
-                        e,
-                    )
+                let doc = src.doc().ok_or_else(|| {
+                    expression_group_error("the projected document is unavailable".to_string())
                 })?;
+                let key = eval_agg_expr(doc, id_expr).map_err(expression_group_error)?;
                 let ek = kryptondb_core::collection::encoded_key_collated(&key, collation);
                 match by_key.get(&ek) {
                     Some(&i) => i,
@@ -7030,13 +7132,20 @@ fn execute_group_stage_from<'d>(
                 // accumulators ($top/$bottom/$percentile families) feed
                 // generally even for compiled args.
                 CompiledArg::TopField(f) if state.accepts_resolved() => {
-                    let field = src.slot(*slot, f, &values);
+                    let field = src
+                        .slot(*slot, f, &values)
+                        .map_err(expression_group_error)?;
                     state.feed_resolved(op, field.as_ref().map(|fv| fv.get()))?
                 }
                 CompiledArg::Constant(v) if state.accepts_resolved() => {
                     state.feed_resolved(op, Some(v))?
                 }
-                _ => state.feed(src.doc(), op, arg)?,
+                _ => {
+                    let doc = src.doc().ok_or_else(|| {
+                        expression_group_error("the projected document is unavailable".to_string())
+                    })?;
+                    state.feed(doc, op, arg)?
+                }
             }
         }
     }
