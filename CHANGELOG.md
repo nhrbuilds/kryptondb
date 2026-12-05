@@ -93,6 +93,17 @@ comparison rules are the reference's own helpers.
   `scripts/perf-campaign/results/2026-12-05/mixed-mp-budget-{8,16}-run{1..6}.md`). That harness is
   CLIENT-BOUND: pymongo spends ~250 us per command against a server cost of ~22 us, so it cannot
   resolve a difference of the size this release made. It is not evidence about the servers.
+  A THIRD round through the same named harness, with BOTH servers restarted, the run order
+  ALTERNATED and the LABELS swapped with the URIs (the harness measures both servers inside one
+  invocation and reports first ÷ second, so a round that measures Phase 0 first reports the
+  inverse), reads the same thing: **0.967x** at 8 workers (per-round 0.879-1.080) and **0.974x** at
+  16 (0.926-1.078), twelve measurements, no refusals
+  (`scripts/perf-campaign/results/2026-12-05/mixed-mp-fresh-{8,16}-{cur-first,p0-first}-run{1..6}.md`).
+  That round also MEASURES the harness's ORDER EFFECT: whichever server it measures first reads
+  SLOWER, by about 4-10% -- the current tree's median is 0.907x first against 1.022x second at 8
+  workers, and 0.971x against 1.007x at 16. **The earlier budget round had a FIXED order** (the
+  current tree is the first row in all twelve of its result files), so its 1.025x at 8 workers is
+  flattered by that much. Same class of artefact the wire round's alternation removes.
   The round that settles the row is at the WIRE, with a raw OP_MSG client built on the
   repository's own encoder, so the client's own cost is a socket read. With ALL THREE SERVERS
   RESTARTED before the round, the run order alternated between rounds, the host quiet and the
@@ -370,9 +381,22 @@ comparison rules are the reference's own helpers.
   `kryptondb` survives untouched. **The rewrite emits `updatedInput` with
   no permission decision** — permissioning stays the user's own rules and
   the installer never writes an allow rule for its own wrapper. A branch
-  that cannot be ensured **denies** the call. **The hooks have never been
-  fired against a live agent tool**; `kryptondb agent doctor` reports that
-  (`"verified": false`).
+  that cannot be ensured **denies** the call. **The hook wiring has since
+  been fired against a LIVE SERVER** (2026-12-05):
+  `scripts/perf-campaign/hook_exercise.py` installs the hooks and then
+  executes the command and argument triple `.claude/settings.json` itself
+  records, feeding each hook the event JSON on stdin the way a tool
+  feeds it — 17 checks, all passing (the branch is created and the
+  server holds it; the REWRITTEN command runs with that branch's
+  environment injected; the branch inherits the template's documents; a
+  write to the sealed template is refused with code 13; the branch is
+  retired by name; a non-Bash call is a no-op; a command already routed
+  through the wrapper is not wrapped twice; **an unreachable server makes
+  the call DENY**; and `uninstall` removes exactly the three entries the
+  installer owns). **What is still unexercised is CLAUDE CODE invoking
+  the hooks** — the script is the contract the tool would drive, not the
+  tool — so `kryptondb agent doctor` still reports the wiring that way
+  (`"verified": false`), and that stays true.
 - **`endSessionsForDatabase`** — a KryptonDB extension that ends only the
   sessions holding a given database. `killAllSessions` reaches every
   agent's cursors on the server; a caller cleaning up one branch asks

@@ -25,7 +25,10 @@ done (2026-12-05), and §6.4 is measured: its first half was NOT met before `bcf
 process-wide write lock — and is met now; its second half is **WON** at the wire (the current tree
 reads **1.241x** of the Phase 0 tree at 8 workers and **1.193x** at 16, medians of six, with the
 servers restarted and the run order alternated), while the named Python harness reads it as level
-because pymongo's own cost buries the server's share. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
+because pymongo's own cost buries the server's share. Phase 2 (the agent surface) is IMPLEMENTED
+(`b2ef195`, all seven items; the hook wiring has since been fired against a live server and passes
+17/17 checks — see §8 — with only Claude Code's own invocation of the hooks still unexercised).
+The release is 1.1.0. Everything is
 committed on `dev`; nothing is pushed.**
 
 **Correctness closeout (Stage 0–2 of the approved plan) landed on `dev` (committed).** The
@@ -579,13 +582,49 @@ from `122c024`):
 | 16 | **0.971×** | 0.910 – 1.048 |
 
 Load at the start of every round was 3.2–4.1 against a 4.8 ceiling
-(`scripts/perf-campaign/results/2026-12-05/mixed-mp-budget-{8,16}-run{1..6}.md`). So the answer
-does not change when the load is taken away: the shortfall is not a load artefact. The 16-worker
+(`scripts/perf-campaign/results/2026-12-05/mixed-mp-budget-{8,16}-run{1..6}.md`). **That round's run
+order was FIXED** — the current tree is the first row in all twelve of its result files, so it was
+measured first every time — and the third round below measures what a fixed order is worth: about
+4–10%, in favour of whichever server goes SECOND. So the 1.025× below is flattered by that much.
+The answer does not change when the load is taken away: the shortfall is not a load artefact. The 16-worker
 row now means 16 client workers on 4 pinned client cores, so it measures client contention as much
 as the server, and it is not compared with the first round's figures. What this harness CANNOT show
 is the difference it is being used to judge: pymongo spends ~250 us per command against the
 server's ~22 us, so the server's share of the round is a few per cent of what the client spends.
 The row is therefore settled by the WIRE round below, not by this one.
+
+**A third round through the SAME named harness, with BOTH servers RESTARTED and the run order
+ALTERNATED — the same answer, and it measures what the order is worth.** The harness measures
+BOTH servers inside one invocation, so alternating the order means swapping the two URI
+arguments, and the LABELS have to swap with them: the harness labels its first row and reports
+its ratio as first ÷ second, so a round that measures Phase 0 first and keeps the labels reports
+the INVERSE ratio. The round above had a FIXED order — the current tree is the first row in all
+twelve of its result files — and two defects had to be fixed before this round could be run at
+all: the order was never alternated (a first attempt ran the harness twice under two names with
+the SAME argument order, which produces two files that are the same measurement under different
+names), and the load was settled once per campaign rather than before every measurement. Both
+servers were then RESTARTED, the order alternated, the labels swapped with it, and the load
+settled before every measurement. Twelve measurements, no refusals:
+
+| Workers | current ÷ Phase 0 (median of 6) | per-round | rounds with current measured FIRST | rounds with Phase 0 measured FIRST |
+|---:|---:|---:|---:|---:|
+| 8 | **0.967×** | 0.879 – 1.080 | 0.879, 0.907, 0.943 | 1.080, 1.022, 0.990 |
+| 16 | **0.974×** | 0.926 – 1.078 | 0.926, 0.978, 0.971 | 1.078, 0.955, 1.007 |
+
+(`scripts/perf-campaign/results/2026-12-05/mixed-mp-fresh-{8,16}-{cur-first,p0-first}-run{1..6}.md`;
+the rows are read by LABEL, never by position. The full record is
+`scripts/perf-campaign/results/2026-12-05/mixed-mp-fresh-order.md`.)
+
+**The named harness reads LEVEL, and its ORDER EFFECT is worth about 4-10%.** Whichever server
+the harness measures FIRST reads SLOWER: at 8 workers the current tree's median is 0.907× when it
+goes first and 1.022× when it goes second, and the two groups do not overlap; at 16 workers they
+are 0.971× and 1.007×. **So the round above's fixed order flatters the current tree by roughly
+that much** — its 1.025× at 8 workers is the order talking, and its 0.971× at 16 is not (there the
+fixed order favours the current tree and the reading was already below 1). The medians here, at
+0.967× and 0.974×, are the same LEVEL as the earlier rounds once the order is alternated. **This
+harness cannot settle the row and this round is not the evidence for it**: pymongo spends ~250 us
+per command against the server's ~22 us, so the server's share of a round is a few per cent of
+what the client spends. The row is settled by the WIRE round below.
 
 **A third round, at the WIRE — the Python harness cannot see this, and the wire can. This is
 the round §6.4's second half is WON on.**
@@ -1160,9 +1199,17 @@ automatically.
 **Recommended first slice:** 1–3 plus 5. **The owner chose the whole menu: all seven items
 (the 2026-12-04 questionnaire answered "all seven").**
 
-**Status: implemented (2026-12-04), with the caveat that the hook wiring has never been fired
-against a live agent tool.** All seven items are in the tree; the guide is
-`docs/agent-surface.md`, the Skill is `skills/kryptondb-agent/SKILL.md`.
+**Status: implemented (2026-12-04). The hook wiring has since been fired against a LIVE
+SERVER (2026-12-05): `scripts/perf-campaign/hook_exercise.py` installs the hooks and then
+executes the command and argument triple `.claude/settings.json` itself records, feeding
+each hook the event JSON on stdin — 17 checks, all passing (the branch is created, the
+rewritten command runs with that branch's environment injected, the sealed template refuses a
+write with code 13, the branch is retired by name, and an unreachable server makes the call
+DENY rather than fall back). What is still unexercised is CLAUDE CODE invoking the hooks:
+the script is the contract the tool would drive, not the tool, so `doctor` still reports
+`"verified": false` and that stays true.** All seven items are in the tree; the guide is
+`docs/agent-surface.md`, the Skill is `skills/kryptondb-agent/SKILL.md`, and the hook
+exercise's result is `scripts/perf-campaign/results/2026-12-05/hook-exercise.md`.
 
 | Item | What landed |
 |---|---|
@@ -1267,10 +1314,10 @@ seeded branch fan-out with `mongosh` 2.14.2.
 | 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented and RE-MEASURED (2026-12-05): 1,000 branches over a 10k-doc template, fork p50 193 µs / p99 788 µs one client at a time, the branches add 0.5 MB of RSS (467 bytes each), the resident estimate is 1.91 MB where the logical sum says 1.91 GB, a branch is writable under a 1 MiB `--mem-limit-db` and work that fits fires no `OutOfMemory` under a 256 MiB `--mem-limit-runtime`. The literal "within 1.5× of measured RSS" is NOT met and cannot be met by any document-byte estimate (the template's 10k documents are 1.91 MB of bytes and 17.6 MB of RSS); the meaningful comparison, the estimate against the RSS delta of the fan-out, is asserted by `memory_accounting.rs` and is met** |
 | 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
 | 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.89 µs/doc plain and 3.89 µs/doc with a unique index, against 4.68 and 11.05 on the pre-change tree measured with the same harness, six paired runs, each tree built in isolation — **2.48×** and **2.84×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is **2.13×** (was 0.09×, and 1.50× after the byte-comparison round): a win **over** the 2× bar, on a six-run median of the parity profile against mongod 8.3.9 (`parity-profile-p12-*.json`)** |
-| 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **BOTH halves are met. The first half was NOT met before `bcf0a4f` — `touch_ttl` wrote the process-wide TTL map under its write lock on every command — and IS met now (a per-database atomic deadline, measured 1.54× at 4 threads). The second half is WON at the wire: with all three servers RESTARTED before the round, the run order ALTERNATED between rounds, the host quiet and the medians over six rounds, the current tree reads **1.241×** of the Phase 0 tree at 8 workers (15,044 against 12,122 cmd/s; ranges 13,795-16,961 against 10,616-13,056) and **1.193×** at 16 (15,032 against 12,602; ranges 14,315-16,022 against 12,184-13,302) — disjoint at both counts — with the READS carrying it at **1.338×** of Phase 0. The named Python harness reads the same comparison as level because pymongo spends ~250 µs per command against the server's ~22 µs cost; the wire instrument (a raw OP_MSG client on the repository's own encoder) is what resolves it. The known remaining gap is to MONGOD on range finds (4.4× slower), located in the server not passing the batch limit down to the engine — the engine answers the same range find in 2.6 µs with a limit against 520 µs without one, a 200× difference; the fix is a cursor-path change and is NOT in 1.1.0** |
+| 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **BOTH halves are met. The first half was NOT met before `bcf0a4f` — `touch_ttl` wrote the process-wide TTL map under its write lock on every command — and IS met now (a per-database atomic deadline, measured 1.54× at 4 threads). The second half is WON at the wire: with all three servers RESTARTED before the round, the run order ALTERNATED between rounds, the host quiet and the medians over six rounds, the current tree reads **1.241×** of the Phase 0 tree at 8 workers (15,044 against 12,122 cmd/s; ranges 13,795-16,961 against 10,616-13,056) and **1.193×** at 16 (15,032 against 12,602; ranges 14,315-16,022 against 12,184-13,302) — disjoint at both counts — with the READS carrying it at **1.338×** of Phase 0. The named Python harness reads the same comparison as level because pymongo spends ~250 µs per command against the server's ~22 µs cost; the wire instrument (a raw OP_MSG client on the repository's own encoder) is what resolves it. A third round through that named harness, with BOTH servers restarted, the run order ALTERNATED and the labels swapped with the URIs (the harness measures both servers inside one invocation and reports first ÷ second), reads **0.967×** at 8 workers (per-round 0.879–1.080) and **0.974×** at 16 (0.926–1.078) — the same answer, LEVEL. That round also MEASURES the harness's ORDER EFFECT: whichever server it measures first reads SLOWER, by about 4–10% (the current tree's median is 0.907× first against 1.022× second at 8 workers, 0.971× against 1.007× at 16), so the earlier round's FIXED order flattered the current tree by that much. The known remaining gap is to MONGOD on range finds (4.4× slower), located in the server not passing the batch limit down to the engine — the engine answers the same range find in 2.6 µs with a limit against 520 µs without one, a 200× difference; the fix is a cursor-path change and is NOT in 1.1.0** |
 | 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
 | 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |
-| 8 | An agent session and each subagent get isolated databases with no manual steps; a killed agent's branch is cleaned up; a failed branch ensure **refuses** rather than falling back to the parent — **implemented: `kryptondb agent setup/exec`, a deterministic branch per identity, the environment contract, the scoped `endSessionsForDatabase`; the hook wiring is unexercised against a live agent tool** |
+| 8 | An agent session and each subagent get isolated databases with no manual steps; a killed agent's branch is cleaned up; a failed branch ensure **refuses** rather than falling back to the parent — **implemented: `kryptondb agent setup/exec`, a deterministic branch per identity, the environment contract, the scoped `endSessionsForDatabase`; the hook wiring is fired against a LIVE SERVER and passes 17/17 checks (`scripts/perf-campaign/hook_exercise.py`, result in `scripts/perf-campaign/results/2026-12-05/hook-exercise.md`), including the denial path; what is still unexercised is CLAUDE CODE invoking the hooks, so `doctor` still reports `"verified": false`** |
 | 8 | Setup is idempotent and self-proving; no credentials in config, logs, or process argument lists — **implemented: setup creates and removes a real branch as proof, a config carrying credentials is refused rather than sanitised, and the injected URI never carries userinfo** |
 | All | Full workspace suite green; `forkDatabase` stays O(1); default in-memory mode byte-identical with a durable mode attached; differential harness shows no new result differences |
 
@@ -1344,7 +1391,11 @@ workload details, and raw results — the repo's own standard.
 
 **Needs the owner:**
 
-- **Phase 2 first slice** — §8 recommends 1–3 plus 5.
+- **Nothing in Phase 0 or Phase 1.** Every row of the acceptance table above is met or is recorded
+  as a located, deliberately-deferred gap.
+- **Phase 2's scope for the release.** §8's whole menu is implemented and shipped in 1.1.0's
+  changelog; the only open Phase 2 item is the hook wiring's live-tool verification, which is now
+  exercised against a live server (see §8).
 
 **Deferred, not blocking:**
 
@@ -1353,6 +1404,7 @@ workload details, and raw results — the repo's own standard.
 - Remaining open perf items in `docs/perf-campaign.md` beyond those in 6.3
 - A non-GIL concurrency client, without which server-side concurrency headroom cannot be measured
 
-**Still unverified:** the TTL lock's cost (A/B inconclusive; §5.6 is code reading, not a
-measurement); whether the 1.26× isolation figure holds with a per-branch cap (none exists yet); M4 is
-client-bound so server concurrency headroom is unknown.
+**Still unverified:** M4 is client-bound, so server concurrency headroom is unknown. (Two items on
+this list are now stale and were corrected in place: the TTL lock's cost was A/B-inconclusive when
+this was written, and is now MEASURED at 1.54× — see §6.4; and the per-branch cap did not exist
+then, and now does, with the neighbour's p99 degradation cut from 2.60× to 1.23× — see §6.5.)
