@@ -967,6 +967,13 @@ impl CollectionState {
         // index lane does not carry it: the scan below answers those.
         if index_ok && extras.text.is_none() && extras.geo.is_none() {
             if let Some(f) = filter {
+                // The exact lane comes first: when the winning index's
+                // bounds answer the predicate, the records under those keys
+                // ARE the matches, and the record's bytes are never read to
+                // decide it.
+                if let Some(out) = self.matching_records_by_exact_index(f, index_collation, coll) {
+                    return out;
+                }
                 if let Some(mut ids) = self.index_candidates(f, index_collation) {
                     let mut seen: HashSet<u64> = HashSet::new();
                     ids.retain(|k| seen.insert(*k));
@@ -1021,6 +1028,91 @@ impl CollectionState {
             out.push(doc.clone());
         }
         out
+    }
+
+    /// The records a filter matches, fetched through the winning index's
+    /// keys, when those keys answer the predicate.
+    ///
+    /// mongod's IXSCAN over a field whose bounds cover the predicate needs
+    /// NO residual filter: probed 8.3.9, `explain` for `{i: {$gte: 10000}}`
+    /// over an indexed `i` shows a FETCH with no filter, and the residual
+    /// filter comes back as soon as the query carries a predicate the
+    /// bounds do not answer (`{i: {$gte: 10000}, s: 'x'}` keeps `s`).
+    ///
+    /// This lane is the COUNT_SCAN's exactness contract applied to a fetch:
+    /// the same [`Self::count_constraint`] bounds (type-bracketed, so no
+    /// other type leaks in) over the same index conditions (a clean,
+    /// non-sparse, non-partial, uncollated, unhashed index that holds every
+    /// document). The records under those keys are the records the matcher
+    /// would return, so the predicate is decided on the INDEX KEY and the
+    /// record's bytes are never read to answer it — the fetch becomes a
+    /// pointer copy per match.
+    ///
+    /// The lane never chooses a different index than the planner does: it
+    /// asks [`Self::best_spec_depth`] for the winner (the planner's own
+    /// choice, without the candidate enumeration) and stands down when that
+    /// winner cannot answer the predicate exactly. The key set it walks is a
+    /// SUBSET of the planner's candidate range (the same bounds, bracketed),
+    /// so the records come back in the same order the planner's lane gives
+    /// them.
+    fn matching_records_by_exact_index(
+        &self,
+        filter: &Document,
+        index_collation: Option<&Arc<MongodCollator>>,
+        match_collation: Option<&MongodCollator>,
+    ) -> Option<Vec<std::sync::Arc<crate::raw::StoredDoc>>> {
+        // One field, one predicate: a second field's predicate is not the
+        // index's business, and the bounds would answer only part of it.
+        if filter.len() != 1 {
+            return None;
+        }
+        // A collated comparison is the collator's, not the encoding's.
+        if match_collation.is_some() {
+            return None;
+        }
+        // The planner's winner, chosen the way the planner chooses it.
+        let (_, spec) = self.best_spec_depth(filter, index_collation)?;
+        // The index must hold every document, one entry per document, and
+        // its keys must be the encoded values (a hashed, wildcard, text or
+        // geospatial index keys something else).
+        if spec.fields.len() != 1
+            || spec.multikey
+            || spec.sparse
+            || spec.partial_filter.is_some()
+            || spec.collation.is_some()
+            || spec.hashed_field.is_some()
+            || spec.wildcard_prefix.is_some()
+            || spec.geo.is_some()
+            || spec.text.is_some()
+        {
+            return None;
+        }
+        let (field, predicate) = filter.iter().next()?;
+        if spec.fields[0].0 != *field {
+            return None;
+        }
+        let constraint = Self::count_constraint(predicate)?;
+        // A range over an index that ever held a fallback-encoded key is
+        // not entry-exact: the fallback's raw BSON bytes can begin with any
+        // byte, so a byte range over them answers a different question.
+        if matches!(constraint, ComponentConstraint::Range { .. }) && spec.fallback_keys {
+            return None;
+        }
+        let entry = self.indexes.get(&spec.name)?;
+        let ids = match entry {
+            IndexEntry::Tree(tree) => walk_index(tree, &[constraint]),
+            IndexEntry::Flat(map) => walk_flat_index(map, &[constraint]),
+        };
+        let mut out = Vec::with_capacity(ids.len());
+        for rid in ids {
+            if crate::deadline::exceeded() {
+                break;
+            }
+            if let Some(doc) = self.documents.get(&rid) {
+                out.push(doc.clone());
+            }
+        }
+        Some(out)
     }
 
     /// The no-limit sorted scan over stored bytes: every match as a record
