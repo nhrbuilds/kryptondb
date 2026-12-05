@@ -101,6 +101,16 @@ def main():
     parser.add_argument("--iterations", type=int, default=500)
     parser.add_argument("--seed-count", type=int, default=1000)
     parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--compare-label",
+        default="MongoDB",
+        help="what the second server is, for the report (it is not always MongoDB)",
+    )
+    parser.add_argument(
+        "--kryptondb-label",
+        default="kryptondb",
+        help="what the first server is, for the report",
+    )
     host_budget.add_arguments(parser)
     args = parser.parse_args()
     if min(args.processes, args.threads, args.iterations, args.seed_count) < 1:
@@ -131,9 +141,10 @@ def main():
         "",
         "| Server | Elapsed (s) | Commands | Commands/s |",
         "|---|---:|---:|---:|",
-        f"| kryptondb | {kryptondb[0]:.3f} | {kryptondb[1]} | {kryptondb[2]:.0f} |",
-        f"| MongoDB | {mongo[0]:.3f} | {mongo[1]} | {mongo[2]:.0f} |",
-        f"| kryptondb / MongoDB throughput | n/a | n/a | {kryptondb[2] / mongo[2]:.3f}x |",
+        f"| {args.kryptondb_label} | {kryptondb[0]:.3f} | {kryptondb[1]} | {kryptondb[2]:.0f} |",
+        f"| {args.compare_label} | {mongo[0]:.3f} | {mongo[1]} | {mongo[2]:.0f} |",
+        f"| {args.kryptondb_label} / {args.compare_label} throughput | n/a | n/a | "
+        f"{kryptondb[2] / mongo[2]:.3f}x |",
         "",
         budget_line,
         "",
