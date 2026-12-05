@@ -18,6 +18,7 @@ Exits non-zero when anything differs, and prints every difference.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
@@ -208,6 +209,12 @@ def build_corpus(rng: Lcg, n: int) -> list[bytes]:
     return out
 
 
+def error_code(message: str):
+    """The error code out of a refusal message, or None when there is none."""
+    match = re.search(r"\((\d+),", message)
+    return int(match.group(1)) if match else None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=400, help="filters to compare")
@@ -234,6 +241,7 @@ def main() -> int:
     filter_rng = Lcg(args.seed)
     diffs = 0
     skipped = 0
+    refused = 0
     for i in range(args.n):
         label, filt = random_filter(filter_rng)
         # Only well-formed BSON is comparable: a filter this harness encodes
@@ -254,13 +262,36 @@ def main() -> int:
                 results[name] = (None, None, str(exc))
 
         m, k = results["mongod"], results["kryptondb"]
+        # A REFUSAL IS NOT A MISMATCH. Two servers that both refuse the
+        # query agree, whatever their wording says; what they must agree on
+        # is the CODE. This is the rule the verification record states
+        # (stage-0-verification.md section 5.1: "a refusal is not counted
+        # as a mismatch - two servers refusing with different wording
+        # agree"), and the harness used to report every both-refused pair
+        # as a difference, which is noise about the WORDING, not about the
+        # behaviour.
+        if m[2] is not None and k[2] is not None:
+            refused += 1
+            m_code = error_code(m[2])
+            k_code = error_code(k[2])
+            if m_code != k_code:
+                diffs += 1
+                print(f"\nDIFF #{i}: {label}")
+                print(f"  both refused, but with different CODES: {m_code} and {k_code}")
+                print(f"  mongod    : {m[2]}")
+                print(f"  kryptondb : {k[2]}")
+            continue
         if m != k:
             diffs += 1
             print(f"\nDIFF #{i}: {label}")
             print(f"  mongod    : ids={m[0]} n={m[1]} err={m[2]}")
             print(f"  kryptondb : ids={k[0]} n={k[1]} err={k[2]}")
 
-    print(f"\n{args.n} filters generated, {skipped} skipped as malformed, {args.n - skipped} compared, {diffs} differ")
+    print(
+        f"\n{args.n} filters generated, {skipped} skipped as malformed, "
+        f"{args.n - skipped} compared, {refused} refused by BOTH servers (agreed), "
+        f"{diffs} differ"
+    )
     for c in servers.values():
         c.close()
     return 1 if diffs else 0
