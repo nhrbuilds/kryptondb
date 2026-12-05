@@ -804,6 +804,17 @@ round is 2.18× for the collated equality, 2.17× for `dec128` and 2.09× for `$
 the `json_schema` row, whose six rounds spread 0.72× to 1.59× — it is sub-millisecond and is
 recorded as noise, not as a ratio.
 
+**A second six-round round, against a FRESHLY RESTARTED mongod, reads 2.09× — and that
+check was run because a focused probe read lower.** After the p12 round, mongod on 27099 was
+restarted, and the focused single-pipeline probe then read **1.77×** (kryptondb 6,145 µs against
+mongod's 10,878 µs) — which would have meant the p12 mongod figure had been inflated. The whole
+parity profile was therefore re-run, six paired rounds, interleaved, against the restarted mongod
+(`parity-profile-p13-{kdb,mongod}-run{1..6}.json`): **the row reads 2.09×** (kryptondb 6,066 µs,
+mongod 12,671 µs), with the six per-round ratios 1.86, 2.12, 2.20, 2.04, 1.87, 2.42. The p12 and
+p13 mongod figures agree (12,749 µs and 12,671 µs), so mongod's speed did not change across the
+restart; the focused probe's 1.77× was probe-level variance, which is why the probe is a
+cross-check and never the record. **The two official six-round rounds read 2.13× and 2.09×.**
+
 **The two rows that moved without being touched, and why that is reported.** `dec128` read 1.87×
 on the three-run round and 2.34× on the six-run round — a path neither mechanism touches. The
 host's load was 4.9–7.4 during the p11 round and 3.6 during p12; a loaded host depresses both

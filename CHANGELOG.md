@@ -63,8 +63,11 @@ comparison rules are the reference's own helpers.
   **2.18x**, a baseline indexed scan **5.73x**, a `$geoNear` **1.12x** and a
   json_schema insert **1.06x** (a sub-millisecond row — noise). The
   `$project`+`$group` row's six paired rounds read 2.13, 2.13, 2.31, 2.06, 1.94 and 2.20 —
-  five of the six over the 2x bar, the one below it a single round and not the median. Nothing
-  was removed to get there.
+  five of the six over the 2x bar, the one below it a single round and not the median. A SECOND
+  six-round round, run against a freshly restarted mongod, reads **2.09x** (per-round 1.86-2.42),
+  and its mongod figure (12,671 us) matches the first round's (12,749 us) — the check was run
+  because a focused probe read 1.77x, which turned out to be probe-level variance. Nothing was
+  removed to get there.
 
 - **The 1,000-branch density measure, re-run on this release's binary.** 1,000
   branches over a 10,000-document template: the fork costs p50 **193 us** and
