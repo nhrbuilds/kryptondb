@@ -4,10 +4,15 @@
 WHAT THIS PROBES. The numeric INDEX KEY buckets a value by its f64
 approximation and then orders it by an exact decimal suffix. A decimal128
 whose magnitude is far below 2^-1022 (about 2.2e-308) underflows that f64
-to zero, so its key collides with the key of zero and the index places it
-on the wrong side of zero. The SCAN lane compares the exact value, so the
-two lanes disagree -- and mongod, which gives a decimal128 its own key
-encoding (KeyString), agrees with the scan lane.
+to zero, so without a rule for it its key collides with the key of zero
+and the index places it on the wrong side of zero. The SCAN lane compares
+the exact value, so the two lanes disagree -- and mongod, which gives a
+decimal128 its own key encoding (KeyString), agrees with the scan lane.
+
+The rule (fixed in 1.1.0) keeps the value's sign through the smallest
+subnormal, so a tiny negative sorts just below zero and a tiny positive
+just above it. THIS PROBE IS THE REGRESSION CHECK FOR THAT RULE: the
+indexed lane must agree with mongod on every row.
 
 The value probed here is the one the differential sweep generated:
 coefficient 9625857827108754835463527271325355 (34 digits), exponent
@@ -50,8 +55,9 @@ def main() -> int:
     )
 
     print("The value: a negative decimal128 of about -9.6e-2479.")
-    print("Its magnitude underflows an f64 to zero, so the numeric index")
-    print("key buckets it with zero.")
+    print("Its magnitude underflows an f64 to zero; the numeric index key")
+    print("keeps its sign through the smallest subnormal, so it must sort")
+    print("just below zero.")
     print()
     for label, filt in filters:
         for indexed in (False, True):

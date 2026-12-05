@@ -2295,16 +2295,46 @@ fn int_key<S: KeySink>(value: i64, out: &mut S) {
     out.push(&suffix);
 }
 
+/// The f64 prefix a decimal128's key carries.
+///
+/// A decimal128 reaches the f64 world through its nearest double. When the
+/// value is finite and non-zero but SMALLER than the smallest double can
+/// hold, that approximation is zero, and the key would land on zero's
+/// prefix: the negative value would sort ABOVE zero and the positive one
+/// BELOW it, each lost from the side of the range it belongs to (probed
+/// against mongod 8.3.9, recorded in
+/// `scripts/perf-campaign/results/2026-12-05/decimal-index-lane.md`).
+///
+/// The prefix therefore keeps the value's sign through the smallest
+/// subnormal, the double closest to zero: a tiny negative sorts just
+/// below zero, a tiny positive just above it, and the exact decimal
+/// suffix resolves the order inside the bucket. Every value whose
+/// approximation is representable keeps the prefix it always had, so the
+/// on-disk index format is unchanged for all normal data.
+fn decimal_prefix(view: &crate::dec128::Dec128) -> f64 {
+    if view.nan {
+        return f64::NAN;
+    }
+    let approx = crate::dec128::dec_to_f64(view);
+    if !view.inf && view.coeff != 0 && approx == 0.0 {
+        // Underflowed to zero: keep the sign, use the closest-to-zero
+        // double there is.
+        let smallest = f64::from_bits(1);
+        return if view.neg { -smallest } else { smallest };
+    }
+    approx
+}
+
 /// The general numeric key: every numeric type through its decimal view.
 fn numeric_key_general<S: KeySink>(v: &Bson, out: &mut S) {
-    use crate::dec128::dec_to_f64;
     let view = numeric_view(v);
     out.reserve(45);
     out.push(&[TAG_NUMBER]);
-    let prefix = if view.nan {
-        f64::NAN
-    } else {
-        dec_to_f64(&view)
+    let prefix = match v {
+        // A decimal128's own prefix, the underflow rule included.
+        Bson::Decimal128(_) => decimal_prefix(&view),
+        _ if view.nan => f64::NAN,
+        _ => crate::dec128::dec_to_f64(&view),
     };
     out.push(&ordered_f64_bits(prefix).to_be_bytes());
     if view.nan {
@@ -2574,8 +2604,10 @@ pub fn numeric_window(v: &Bson) -> u64 {
         Bson::Int64(x) => ordered_f64_bits(*x as f64),
         Bson::Double(x) => ordered_f64_bits(*x),
         _ => {
+            // A decimal128: the same prefix its key carries, the
+            // underflow rule included.
             let view = numeric_view(v);
-            ordered_f64_bits(crate::dec128::dec_to_f64(&view))
+            ordered_f64_bits(decimal_prefix(&view))
         }
     }
 }
