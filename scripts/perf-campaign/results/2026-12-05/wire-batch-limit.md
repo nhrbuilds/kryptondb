@@ -26,19 +26,19 @@ in its own overhead against a server cost of ~22 us per command. The server's
 share was invisible through it: the Python harness read the mixed workload as
 LEVEL against the Phase 0 tree, where the wire reads it 1.24x and 1.19x.
 
-The instrument here is a raw OP_MSG client in Rust
-(`/home/nhrdev/bench-tmp/rawwire.rs`, TEMPORARY, NOT committed — the
-committed numbers are therefore not reproducible from the repository alone),
-built on the repository's own encoder so the frames are exactly what the
-server expects. Its cost per command is a socket read and a memcpy. It
-speaks the same protocol to mongod, so the control is the same client.
+The instrument here is a raw OP_MSG client in Rust,
+`crates/kryptondb-protocol/examples/rawwire.rs` — COMMITTED, so every number
+below is reproducible from the repository. It is built on the repository's own
+encoder so the frames are exactly what the server expects, and its cost per
+command is a socket read and a memcpy. It speaks the same protocol to mongod,
+so the control is the same client.
 
-It does NOT import `host_budget.py` (it is Rust, and the budget is a Python
-module): it is pinned with `taskset -c 0-3` and `nice -n 10` by hand, it has
-no memory guard, and it writes no budget line into its output. The rounds
-were paced by a shell loop that waits for the load to fall to 3.0 before
-each round. A committed harness should carry the same budget the Python ones
-do.
+It does not import `host_budget.py` (it is Rust, and the budget is a Python
+module): it is pinned with `taskset -c 0-3` and `nice -n 10` by hand and has
+no memory guard. Its own header carries the measurement rules it needs —
+restart the servers, alternate the run order, keep the machine quiet, take the
+median of at least six rounds and record the ranges — and the rounds here were
+paced by a shell loop that waits for the load to fall to 3.0 before each one.
 
 ## THE MIXED WORKLOAD, AT THE WIRE
 
