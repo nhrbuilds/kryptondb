@@ -603,9 +603,17 @@ under the range and the server splits off the first batch afterwards
 the `lane_limit.is_none()` branch). mongod stops at the batch limit and keeps
 the scan position. An equality find is 10,376 cmd/s on kryptondb against
 mongod's 6,470 — we are 1.60x faster there — while a range find with a batch of one
-is 5,729 against mongod's 24,986, 4.4x slower. The Phase 0 tree has the same lane, so this
-is not a regression against Phase 0; it is the reason the mixed workload
-cannot beat Phase 0 at the wire, and fixing it is a win over BOTH trees.
+is 5,729 against mongod's 24,986, 4.4x slower.
+
+**What is explained and what is not.** The batch-limit lane explains the gap to
+**mongod** (1.60x faster at an equality find, 4.4x slower at a range find). It
+does NOT explain the gap to the **Phase 0 tree**, which reads 0.569x of Phase 0
+on the same reads: the Phase 0 tree has the SAME materialized lane, so
+something ELSE regressed the read path between the two trees, and that is an
+**open item** — the read regression against Phase 0 is localized to the read
+path but not yet to a mechanism. Fixing the batch limit is still the
+wire-visible win §6.4's second half is asking for, and it is a win over
+mongod and over the Phase 0 tree's own batch behaviour.
 
 **It is NOT fixed in 1.1.0.** The fix is to push the batch limit down for the
 first batch and let `getMore` re-run the query with a skip (the engine's

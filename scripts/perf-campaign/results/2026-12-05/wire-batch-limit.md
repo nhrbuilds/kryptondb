@@ -22,10 +22,19 @@ Python harness read the mixed workload as LEVEL, and the wire harness reads
 it 20% BEHIND the Phase 0 tree.
 
 The instrument here is a raw OP_MSG client in Rust
-(`/home/nhrdev/bench-tmp/rawwire.rs`, TEMPORARY, not committed), built on
-the repository's own encoder so the frames are exactly what the server
-expects. Its cost per command is a socket read and a memcpy. It speaks the
-same protocol to mongod, so the control is the same client.
+(`/home/nhrdev/bench-tmp/rawwire.rs`, TEMPORARY, NOT committed — the
+committed numbers are therefore not reproducible from the repository alone),
+built on the repository's own encoder so the frames are exactly what the
+server expects. Its cost per command is a socket read and a memcpy. It
+speaks the same protocol to mongod, so the control is the same client.
+
+It does NOT import `host_budget.py` (it is Rust, and the budget is a Python
+module): it is pinned with `taskset -c 0-3` and `nice -n 10` by hand, it has
+no memory guard, and it writes no budget line into its output. The rounds
+here were paced by a shell loop that waits for the load average to fall to
+3.0 or below before each round, and the load at each round's start was
+recorded in the run log. A committed harness should carry the same budget
+the Python ones do.
 
 ## THE WIRE ROUND TRIP
 
@@ -40,7 +49,9 @@ One connection, sequential pings, six rounds of 1000 samples each, medians:
 The fixed cost of a command on the wire is the same on all three servers.
 The server's own handling, measured inside the server (frame read to reply
 written, a temporary instrumented build): **21.5-22.2 us** per command for a
-ping. So roughly 60% of a round trip is the server and the rest is the
+ping — but that instrumented build ran while the host was busy, so the true
+figure on a quiet host is lower and has NOT been re-measured; the number is
+an upper bound. So roughly 60% of a round trip is the server and the rest is the
 socket and the kernel — that is the headroom a wire-visible win works in.
 
 ## THE MIXED WORKLOAD, AT THE WIRE
@@ -55,6 +66,18 @@ insert, an update and a delete over the wire.
 
 (commands/s, median of six. The Python harness read 1.025x and 0.971x on the
 same comparison — it cannot see the difference, and the wire harness can.)
+
+Per-round ranges, so the medians can be judged:
+
+| workers | current | Phase 0 | mongod |
+|---:|---|---|---|
+| 8 | 11,498 - 14,777 | 13,300 - 17,494 | 20,658 - 28,664 |
+| 16 | 13,437 - 14,684 | 15,406 - 19,652 | 20,451 - 28,466 |
+
+At 8 workers the current and Phase 0 ranges OVERLAP, so the 0.796x median
+there is a tendency, not a separation. At 16 workers they do not overlap
+(current 13,437-14,684 against Phase 0 15,406-19,652). The split-by-operation
+rows below do not overlap at all.
 
 ## WHERE IT IS: READS
 
@@ -98,10 +121,19 @@ first batch afterwards. mongod stops at the batch limit and keeps the scan
 position. A range find with a batch of one costs us a whole range
 materialization; mongod costs one index entry.
 
-The Phase 0 tree has the same lane, so this is not a regression against
-Phase 0 — it is the reason the mixed workload cannot beat Phase 0 at the
-wire. Fixing it is a win over BOTH trees, and it is the wire-visible win
-§6.4's second half is asking for.
+**What is explained and what is not.** The batch limit explains the gap to
+MONGOD. It does NOT explain the gap to the PHASE 0 tree, which reads 0.569x
+of Phase 0 on the same reads: the Phase 0 tree has the same materialized
+lane, so something ELSE regressed the read path between the two trees. That
+is an **open item**: the read regression against Phase 0 is localized to the
+read path but not yet to a mechanism. Fixing the batch limit is still the
+wire-visible win §6.4's second half is asking for, and it is a win over
+mongod and over the Phase 0 tree's own batch behaviour.
+
+The next step for the open item is an in-process A/B of the read path on the
+two trees (the same `find_documents` call, timed in the engine, on each
+tree), which removes the wire from the comparison entirely and shows whether
+the regression is in the engine or in the server's path to it.
 
 ## WHAT IS NOT DONE
 

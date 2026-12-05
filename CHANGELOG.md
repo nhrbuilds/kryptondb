@@ -101,8 +101,9 @@ comparison rules are the reference's own helpers.
   So the acceptance's "improves on the Phase 0 baseline" is **not**
   demonstrated, and taking the load away does not change that: the shortfall is
   not a load artefact. The workload is client-bound (the Phase 0 baseline
-  records the same caveat), and the engine is ~0.4% of a wire round trip, so
-  this harness cannot resolve a difference of the size the engine work makes.
+  records the same caveat), and pymongo spends ~250 us per command against a
+  server cost of ~22 us, so this harness cannot resolve a difference of the size
+  the engine work makes.
   The 16-worker row now means 16 client workers on 4 pinned client cores, so it
   measures client contention as much as the server; that is why it is not
   compared with the first round's figures.
@@ -114,7 +115,10 @@ comparison rules are the reference's own helpers.
   The gap is READS (0.569x at 16 workers, while the writes are **1.171x** of Phase 0 and 1.424x of
   mongod), and the cause is located: a find that carries only a `batchSize` takes the MATERIALIZED
   lane, so the engine returns every match under the range and the server splits off the first batch
-  afterwards, where mongod stops at the batch limit. An equality find is 10,376 cmd/s against mongod's
+  afterwards, where mongod stops at the batch limit. That lane explains the gap to MONGOD; the gap to
+  PHASE 0 is not yet explained, because the Phase 0 tree has the same lane - the read regression against
+  the Phase 0 tree (0.569x at 16 workers) is located to the read path but not yet to a mechanism, and
+  it is an OPEN ITEM. An equality find is 10,376 cmd/s against mongod's
   6,470 - 1.60x faster than mongod - while a range find with a batch of one is 5,729
   against mongod's 24,986, 4.4x slower. **This is NOT fixed in
   1.1.0** — the fix is a cursor-path change (push the batch limit down and re-query with a skip on
