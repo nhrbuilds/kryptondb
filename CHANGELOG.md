@@ -106,6 +106,21 @@ comparison rules are the reference's own helpers.
   The 16-worker row now means 16 client workers on 4 pinned client cores, so it
   measures client contention as much as the server; that is why it is not
   compared with the first round's figures.
+  A THIRD round, at the WIRE, is where the remaining gap shows: a raw OP_MSG client built on the
+  repository's own encoder removes pymongo's ~250 us per command, which had been hiding every
+  server-side difference. It reads **0.796x** of the Phase 0 tree at 8 workers and **0.811x** at 16 (medians of six, on a
+  quiet host; an earlier round of the same series was taken while an unrelated build saturated
+  the machine and read low across the board).
+  The gap is READS (0.569x at 16 workers, while the writes are **1.171x** of Phase 0 and 1.424x of
+  mongod), and the cause is located: a find that carries only a `batchSize` takes the MATERIALIZED
+  lane, so the engine returns every match under the range and the server splits off the first batch
+  afterwards, where mongod stops at the batch limit. An equality find is 10,376 cmd/s against mongod's
+  6,470 - 1.60x faster than mongod - while a range find with a batch of one is 5,729
+  against mongod's 24,986, 4.4x slower. **This is NOT fixed in
+  1.1.0** — the fix is a cursor-path change (push the batch limit down and re-query with a skip on
+  getMore, or give the cursor a streaming scan position), which is release-risky and belongs in its
+  own change. The full record is
+  `scripts/perf-campaign/results/2026-12-05/wire-batch-limit.md`.
 
 - **A TTL database's deadline no longer takes a process-wide write lock.**
   The deadline was an `Instant` in the engine's process-wide `ttl` map, and
