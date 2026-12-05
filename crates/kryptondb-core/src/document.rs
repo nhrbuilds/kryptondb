@@ -2241,6 +2241,62 @@ pub const TAG_MAX_KEY: u8 = 0x0F;
 /// 0.1-vs-decimal-0.1 semantics included. Negative windows reverse the
 /// suffix (bit-complemented) because magnitude order inverts there.
 fn numeric_key<S: KeySink>(v: &Bson, out: &mut S) {
+    // An integer reaches the same bytes through 64-bit arithmetic, and the
+    // general path is the answer it is pinned against.
+    match v {
+        Bson::Int32(i) => return int_key(*i as i64, out),
+        Bson::Int64(i) => return int_key(*i, out),
+        _ => {}
+    }
+    numeric_key_general(v, out)
+}
+
+/// The key of an integer, computed with 64-bit arithmetic.
+///
+/// The general path reaches the same bytes through the decimal view: the
+/// coefficient's trailing zeros are stripped, the exponent follows, the
+/// coefficient's digits fill the 34-digit buffer, and the leading double
+/// is the value itself. This path does the same with 64-bit divisions,
+/// ONE pass for the digits, and the value's own double — the double of an
+/// integer is the correctly rounded value of that integer, which is what
+/// the general path's exact conversion answers.
+fn int_key<S: KeySink>(value: i64, out: &mut S) {
+    let neg = value < 0;
+    let mut coeff = value.unsigned_abs();
+    let mut exp = 0i32;
+    while coeff != 0 && coeff.is_multiple_of(10) {
+        coeff /= 10;
+        exp += 1;
+    }
+    out.reserve(45);
+    out.push(&[TAG_NUMBER]);
+    out.push(&ordered_f64_bits(value as f64).to_be_bytes());
+    let mut digits = [b'0'; 34];
+    let mut i = 34usize;
+    let mut rest = coeff;
+    while rest > 0 && i > 0 {
+        i -= 1;
+        digits[i] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+    }
+    // The zero's coefficient has one digit, the general path's digit count
+    // counts it the same way.
+    let digit_count = if coeff == 0 { 1 } else { 34 - i };
+    let biased = (digit_count as i32 - 1 + exp + 8192).clamp(0, u16::MAX as i32) as u16;
+    let mut suffix = [0u8; 36];
+    suffix[..2].copy_from_slice(&biased.to_be_bytes());
+    suffix[2..].copy_from_slice(&digits);
+    if neg {
+        // Negative magnitudes: descending (adj, digits) = ascending value.
+        for b in suffix.iter_mut() {
+            *b = !*b;
+        }
+    }
+    out.push(&suffix);
+}
+
+/// The general numeric key: every numeric type through its decimal view.
+fn numeric_key_general<S: KeySink>(v: &Bson, out: &mut S) {
     use crate::dec128::dec_to_f64;
     let view = numeric_view(v);
     out.reserve(45);
@@ -3484,4 +3540,70 @@ pub fn validate_projection(projection: &Document) -> Result<(), String> {
         return Err("cannot mix inclusion and exclusion in projection".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    fn general(v: &Bson) -> Vec<u8> {
+        let mut out = Vec::new();
+        numeric_key_general(v, &mut out);
+        out
+    }
+
+    fn fast(v: &Bson) -> Vec<u8> {
+        let mut out = Vec::new();
+        numeric_key(v, &mut out);
+        out
+    }
+
+    /// The integer key must be the general path's key, byte for byte: the
+    /// cross-type equality of the numeric types (Int64(5), Double(5.0) and
+    /// Decimal128("5.00") are ONE key) and the byte order of the index
+    /// both stand or fall with it.
+    #[test]
+    fn the_integer_key_is_the_general_path_key() {
+        let mut values: Vec<i64> = vec![
+            0,
+            1,
+            -1,
+            2,
+            9,
+            10,
+            -10,
+            99,
+            100,
+            -100,
+            12345,
+            -12345,
+            1_000_000_000,
+            1_000_000_000_000_000_000,
+            i64::MAX,
+            i64::MIN,
+            i64::MAX - 1,
+            i64::MIN + 1,
+            1 << 53,
+            (1 << 53) + 1,
+            -((1 << 53) + 1),
+            3_333_333_333_333_333_333,
+        ];
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        for _ in 0..20_000 {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            values.push(x as i64);
+            values.push(((x >> 3) % 1_000_000_007) as i64);
+        }
+        for v in values {
+            assert_eq!(fast(&Bson::Int64(v)), general(&Bson::Int64(v)), "int64 {v}");
+            let small = v as i32;
+            assert_eq!(
+                fast(&Bson::Int32(small)),
+                general(&Bson::Int32(small)),
+                "int32 {small}"
+            );
+        }
+    }
 }
