@@ -75,6 +75,8 @@ except ImportError as error:  # pragma: no cover - depends on local environment
 
 from bson import Decimal128
 
+import host_budget
+
 DB = "profile"
 COLL = "c"          # twin WITH the secondary indexes (text, 2dsphere)
 FLAT = "c_flat"     # twin WITHOUT any secondary index (unindexed scans)
@@ -387,12 +389,19 @@ def main() -> int:
     parser.add_argument("--docs", type=int, default=DOCS)
     parser.add_argument("--repeats", type=int, default=REPEATS)
     parser.add_argument("--out", type=Path)
+    host_budget.add_arguments(parser)
     args = parser.parse_args()
+
+    # This harness is single-threaded, but it is still pinned and the
+    # machine is still checked: a busy host would put noise into every row.
+    _, _, budget_line = host_budget.start(args, need_mb=512)
 
     client = MongoClient(args.uri, serverSelectionTimeoutMS=10000)
     try:
         seed(client, args.docs)
         result = profile(client, args.repeats)
+        result["host_budget"] = budget_line
+        result["host_load_at_end"] = host_budget.load_after()
     finally:
         client.close()
 

@@ -12,6 +12,8 @@ from time import perf_counter
 
 from pymongo import MongoClient
 
+import host_budget
+
 
 def run(uri, label, workers, iterations, seed_count):
     client = MongoClient(uri, serverSelectionTimeoutMS=3000)
@@ -77,9 +79,14 @@ def main():
     parser.add_argument("--iterations", type=int, default=500)
     parser.add_argument("--seed-count", type=int, default=1000)
     parser.add_argument("--out", type=Path)
+    host_budget.add_arguments(parser)
     args = parser.parse_args()
     if min(args.workers, args.iterations, args.seed_count) < 1:
         parser.error("workers, iterations, and seed-count must be positive")
+
+    # Pin to part of the machine before the worker threads start, so the
+    # host keeps cores to breathe on and the reading is about the servers.
+    _, _, budget_line = host_budget.start(args, need_mb=256)
 
     kryptondb = run(args.kryptondb_uri, "kryptondb", args.workers, args.iterations, args.seed_count)
     mongo = run(args.mongo_uri, "MongoDB", args.workers, args.iterations, args.seed_count)
@@ -102,6 +109,10 @@ def main():
         "| Operation | kryptondb (ms) | MongoDB (ms) |",
         "|---|---:|---:|",
         *[f"| {op} | {kryptondb[3][op]:.3f} | {mongo[3][op]:.3f} |" for op in ("read", "insert", "update", "delete")],
+        "",
+        budget_line,
+        "",
+        host_budget.load_after(),
         "",
     ]
     report = "\n".join(body)
