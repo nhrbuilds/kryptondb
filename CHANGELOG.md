@@ -66,6 +66,31 @@ comparison rules are the reference's own helpers.
   five of the six over the 2x bar, the one below it a single round and not the median. Nothing
   was removed to get there.
 
+- **The 1,000-branch density measure, re-run on this release's binary.** 1,000
+  branches over a 10,000-document template: the fork costs p50 **193 us** and
+  p99 788 us with one client at a time and does not move with the template,
+  the 1,000 branches add **0.5 MB of RSS** (467 bytes each), and the server's
+  own resident estimate is **1.91 MB** where the logical sum says **1.91 GB** —
+  the 1,001x over-report that Phase 1 section 6.1 called a blocker is gone. A
+  branch stays writable under a 1 MiB `--mem-limit-db`, and work that fits
+  fires no `OutOfMemory` under a 256 MiB `--mem-limit-runtime`. The
+  acceptance's literal "within 1.5x of measured RSS" is **not** met and cannot
+  be met by any document-byte estimate (the template's 10,000 documents are
+  1.91 MB of bytes and 17.6 MB of RSS); the meaningful comparison, the estimate
+  against the RSS delta of the fan-out, is asserted by
+  `crates/kryptondb-core/tests/memory_accounting.rs`.
+- **The concurrency A/B against the Phase 0 tree: level, and reported as
+  level.** The Phase 0 tree (`5343840`) was built in isolation with its own
+  target directory, checksum-verified, and run interleaved with this release's
+  binary for six paired rounds at 8 and 16 workers, with mongod 8.3.9 measured
+  inside every run as the control. KryptonDB is ahead of mongod on this
+  workload (median 1.064x at 8 workers, 1.178x at 16), but the current tree is
+  **level** with the Phase 0 tree (median current / Phase 0 = 1.009x and
+  0.984x, per-round spread 0.75x-1.21x), so the acceptance's "improves on the
+  Phase 0 baseline" is **not** demonstrated and is reported as a shortfall. The
+  workload is client-bound (the Phase 0 baseline records the same caveat) and
+  the host was at load 7-12 during the rounds.
+
 - **A numeric key becomes a double without a decimal string.** Every numeric index key turned its value into an `f64` by rendering `"coeffeexp"` into a `String` and parsing it back: a heap allocation, a decimal formatting and a `strtod` per key, paid by every document of every insert whose `_id` is a number. The exact path computes the same nearest `f64` directly — a non-negative exponent scales the coefficient in a `u128` and one conversion rounds it, a negative exponent divides two exact doubles — and it answers only when it can PROVE the result is the double the parser would pick; every other case falls back to the string path. The conversion is pinned bit for bit against the string path over a wide sample of coefficients and exponents (`dec128::tests::exact_f64_agrees_with_the_string_path`).
   Measured 2026-12-05 on this machine: the decimal-to-double conversion **0.30 → 0.02 µs**, the encoded `_id` key **0.53 → 0.23 µs**.
 

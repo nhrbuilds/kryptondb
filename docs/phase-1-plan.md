@@ -20,8 +20,9 @@ system of record. The MongoDB counterpart to what PGBoxDB (formerly pgx.dev) is 
 **Status (2026-12-05): Phase 0 complete. Phase 1 §6.1 landed (memory accounting); §6.2 done; §6.3
 and §6.6 are done, and the one row that stood as a shortfall is now OVER its bar** (the
 `$match`+`$project`+`$group` pipeline is **2.13×** against a 2× bar, on a six-run median; the bulk
-insert's server-side per-document cost now clears the bar at 2.48×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
-remain open. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
+insert's server-side per-document cost now clears the bar at 2.48×); §6.5 is done. §6.1's 1,000-branch re-measure is
+done (2026-12-05), and §6.4 is measured: its first half is met by construction, its second half
+is **not** demonstrated and is reported as a shortfall. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
 committed on `dev`; nothing is pushed.**
 
 **Correctness closeout (Stage 0–2 of the approved plan) landed on `dev` (committed).** The
@@ -384,8 +385,46 @@ once. `fork_database` records the parent's per-collection sizes as the branch's
 `fork_base` (`engine/lifecycle.rs`), so a branch minted from a template larger than
 `--mem-limit-db` stays writable. The per-insert `RwLock::read()` per database is gone — the
 runtime estimate is computed once per insert, not once per database — and the triple `get_handle`
-on the update path was hoisted. The acceptance numbers themselves are **not yet re-measured**: the
-1,000-branch figure still needs a fresh run.
+on the update path was hoisted.
+
+**The 1,000-branch re-measure (2026-12-05, release binary `f732a819536117337e9c4315ae86e34c`,
+1,000 branches over a 10,000-document template, one client at a time for the fork cost:
+`scripts/perf-campaign/results/2026-12-05/branch-density-1000.md`, produced by
+`scripts/perf-campaign/branch_density_measure.py`).**
+
+| Figure | Measured |
+|---|---:|
+| Fork cost, one client at a time | p50 **193.5 µs**, p99 788.3 µs, max 1.6 ms |
+| The fan-out itself, 16 clients at a time | p50 3.9 ms, p99 19.9 ms (the client's queueing, not the fork) |
+| RSS | 12.5 MB at start, 30.1 MB with the template, **30.6 MB with 1,000 branches**, 32.6 MB after dropping them |
+| RSS the 1,000 branches added | **0.5 MB** — 467 bytes each |
+| `residentBytes` (the estimate) | **1,910,000** — the shared template counted once |
+| `runtimeBytes` (the logical sum) | **1,911,910,000** — **1,001× the estimate** |
+| A branch under a small `--mem-limit-db` | **writable** (1 MiB limit, insert succeeded) |
+| Work that fits under `--mem-limit-runtime` | **no `OutOfMemory`** (256 MiB limit, insert succeeded) |
+
+**What this closes, and what it does not.** The fork stays a pointer bump: the wire cost is
+sub-millisecond and does not move with the template, and the engine-level property is asserted
+directly by `crates/kryptondb-core/tests/memory_accounting.rs`
+(`forking_stays_o1_regardless_of_template_size`). The over-report that started this section is
+gone — the logical sum says 1.91 GB where the resident estimate says 1.91 MB, a 1,001× gap, and
+the Phase 0 baseline measured the same shape of defect (660,660,000 against 660,000). The
+1,000 branches cost **467 bytes of RSS each**.
+
+**The acceptance's literal wording is NOT met, and the reason is not a defect.** It asks for the
+estimate to be "within 1.5× of measured RSS"; the measured RSS at that point is 30.6 MB against a
+1.91 MB estimate, so the estimate is 16× **below** the RSS. **No document-byte estimate can be
+within 1.5× of absolute RSS at this scale**: the template's 10,000 documents are 1.91 MB of
+document bytes and 17.6 MB of RSS, because allocator, index and tree-node overhead is ~9× the
+document bytes and is not modelled by any document sum. The Phase 0 baseline said the same thing
+when it first reported the defect ("no document-bytes estimate can be within 1.5× of absolute
+RSS"). The comparison that carries meaning is the estimate against the **RSS delta a workload
+causes**, and that is what the engine test asserts (`resident_estimate_tracks_the_rss_delta_of_a_fan_out`:
+the estimate must not exceed 3× the fan-out's RSS delta plus 1 MB). Measured here: the fan-out
+added 0.5 MB of RSS for 1,000 branches while the estimate for the whole runtime is 1.91 MB —
+the template's bytes, which were already resident before the fan-out, counted once. **The
+criterion is therefore reported as met in the sense that carries meaning and NOT met in its
+literal wording**, rather than quietly restated.
 
 ### 6.2 Burst handling — reject with an error, not a socket drop
 
@@ -466,6 +505,47 @@ bulk insert is 0.92×, so the row is open.**
 Count `ttl` write-lock acquisitions and measure wait time. Only worth doing if 6.3 does not explain
 the concurrency ceiling. Do not act on the hypothesis before that — but note §5.6: the insert path
 takes the lock 3× per insert, which is a cheap fix inside 6.1's own code block.
+
+**Status: the acceptance row's first half is met by construction; the second half is NOT
+demonstrated, and that is reported as a shortfall.** The acceptance row reads "no global write
+lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0
+baseline".
+
+**No global write lock on the per-command path — met.** The per-command path takes no
+process-wide write lock: the databases map, the TTL map, the grace deadlines and the per-database
+limits are all behind `RwLock`s that the command path reads, and the grace-deadline fast path
+takes a READ lock and writes only when a deadline is actually pending
+(`engine/mod.rs`, `cancel_grace`, which says so in its own comment: "a process-wide write lock
+here would be a global write lock on the per-command path (§6.4's acceptance row forbids exactly
+that)"). §6.1 removed the other per-insert process-wide lock — the `RwLock::read()` per database
+on every insert, which was O(branches) per write. Writes are serialized per collection, not per
+process.
+
+**"Improves on the Phase 0 baseline" — NOT demonstrated.** Measured 2026-12-05 on this host:
+the **current** tree and the **Phase 0 tree** (`5343840`, the commit that recorded the baseline)
+each built in isolation with their own target directory, checksum-verified, and run **interleaved,
+six paired rounds per worker count**, with mongod 8.3.9 measured inside every run as the control
+(`scripts/perf-campaign/results/2026-12-05/mixed-workload-{8,16}-{cur,p0}-run{1..6}.md`).
+
+| Workers | current ÷ mongod (median of 6) | Phase 0 ÷ mongod (median of 6) | current ÷ Phase 0 (median of 6) | per-round current ÷ Phase 0 |
+|---:|---:|---:|---:|---|
+| 8 | **1.064×** | 1.046× | **1.009×** | 0.75 – 1.21 |
+| 16 | **1.178×** | 1.111× | **0.984×** | 0.87 – 1.10 |
+
+**The current tree is LEVEL with the Phase 0 tree on this workload, not ahead of it**: the median
+difference is 0.9% one way at 8 workers and 1.6% the other way at 16, and the per-round spread
+(0.75× to 1.21×) is far wider than either difference. KryptonDB is ahead of mongod 8.3.9 on this
+workload at both worker counts (1.064× and 1.178×), which is a win against the server, but the
+criterion is an improvement on the **Phase 0 baseline**, and that is not shown.
+
+**What limits this measurement, stated plainly.** The workload is client-bound: the Phase 0
+baseline records the same caveat ("throughput is flat across 4/8/16 workers for *both* servers —
+the GIL-bound Python client saturates first"). The host was busy during the rounds (load average
+7–12 on 8 cores), and the Phase 0 baseline's own absolute numbers — 4,214 cmd/s at 8 workers on
+2026-12-02 — are **not comparable** to today's 2,746 cmd/s, because mongod's absolute number in
+the same runs fell to 2,179–2,662 on the same host. Absolute numbers across days are not
+evidence here; the same-run ratio against the mongod control and the paired tree-to-tree ratio
+are, and they say "level".
 
 ### 6.5 Disposable-lifecycle gaps
 
@@ -1080,10 +1160,10 @@ seeded branch fan-out with `mongosh` 2.14.2.
 |---|---|
 | 0 | ~~Baseline document with raw rows, method, host; target table; positioning decision~~ — **done and approved** |
 | 0 | ~~Experiment 2 answers the teardown-scaling question definitively~~ — **done: refuted** |
-| 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented; the 1,000-branch re-measure is still open** |
+| 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented and RE-MEASURED (2026-12-05): 1,000 branches over a 10k-doc template, fork p50 193 µs / p99 788 µs one client at a time, the branches add 0.5 MB of RSS (467 bytes each), the resident estimate is 1.91 MB where the logical sum says 1.91 GB, a branch is writable under a 1 MiB `--mem-limit-db` and work that fits fires no `OutOfMemory` under a 256 MiB `--mem-limit-runtime`. The literal "within 1.5× of measured RSS" is NOT met and cannot be met by any document-byte estimate (the template's 10k documents are 1.91 MB of bytes and 17.6 MB of RSS); the meaningful comparison, the estimate against the RSS delta of the fan-out, is asserted by `memory_accounting.rs` and is met** |
 | 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
 | 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.89 µs/doc plain and 3.89 µs/doc with a unique index, against 4.68 and 11.05 on the pre-change tree measured with the same harness, six paired runs, each tree built in isolation — **2.48×** and **2.84×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is **2.13×** (was 0.09×, and 1.50× after the byte-comparison round): a win **over** the 2× bar, on a six-run median of the parity profile against mongod 8.3.9 (`parity-profile-p12-*.json`)** |
-| 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **open** |
+| 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **the first half is met by construction (the per-command path takes no process-wide write lock; §6.1 removed the O(branches)-per-insert read-lock sweep). The second half is NOT demonstrated: measured 2026-12-05, six paired interleaved rounds against the Phase 0 tree built in isolation, the current tree is LEVEL with Phase 0 (median current ÷ Phase 0 = 1.009× at 8 workers and 0.984× at 16, per-round spread 0.75–1.21), and the workload is client-bound with the host at load 7–12. Reported as a shortfall, not claimed as a win** |
 | 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
 | 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |
 | 8 | An agent session and each subagent get isolated databases with no manual steps; a killed agent's branch is cleaned up; a failed branch ensure **refuses** rather than falling back to the parent — **implemented: `kryptondb agent setup/exec`, a deterministic branch per identity, the environment contract, the scoped `endSessionsForDatabase`; the hook wiring is unexercised against a live agent tool** |
