@@ -183,6 +183,28 @@ refused with code 13 while the agent's own branch stays writable.
 live Claude Code session — the wiring in the tool itself is unexercised,
 and `doctor` says so (`"verified": false`).
 
+**What has been verified since (2026-12-05).** The hook *contract* is
+exercised end to end against a live server, by
+`scripts/perf-campaign/hook_exercise.py`: it installs the hooks with
+`agent setup`, then executes the command and argument triple that
+`.claude/settings.json` itself records, feeding each hook the event JSON
+on stdin the way a tool feeds it. All 17 checks pass — SubagentStart
+creates the branch and the server holds it; PreToolUse rewrites a Bash
+command and **the rewritten command runs with that branch's environment
+injected**; the branch inherits the template's documents; a write to the
+sealed template is refused with code 13; SubagentStop retires the branch
+by name and the server drops it; a non-Bash call is a no-op; a command
+already routed through the wrapper is not wrapped twice; **with the server
+unreachable the call is DENIED**, not allowed to run against another
+database; and `uninstall` removes exactly the three entries the installer
+owns. The result is
+`scripts/perf-campaign/results/2026-12-05/hook-exercise.md`.
+
+What that does NOT close is the gap above: the script is not Claude Code.
+It is the contract the tool would drive. `doctor` still reports the wiring
+as unverified, and that stays true until a live agent tool fires these
+hooks.
+
 ### Other agent tools
 
 Cursor and Codex are supported through the **Skill**
