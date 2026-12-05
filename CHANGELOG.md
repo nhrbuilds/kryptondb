@@ -32,6 +32,9 @@ comparison rules are the reference's own helpers.
   shortfall: its per-record cost is memory latency, not CPU, and closing it
   needs a different layout for the grouped records (`docs/phase-1-plan.md`
   §6.6).
+- **A numeric key becomes a double without a decimal string.** Every numeric index key turned its value into an `f64` by rendering `"coeffeexp"` into a `String` and parsing it back: a heap allocation, a decimal formatting and a `strtod` per key, paid by every document of every insert whose `_id` is a number. The exact path computes the same nearest `f64` directly — a non-negative exponent scales the coefficient in a `u128` and one conversion rounds it, a negative exponent divides two exact doubles — and it answers only when it can PROVE the result is the double the parser would pick; every other case falls back to the string path. The conversion is pinned bit for bit against the string path over a wide sample of coefficients and exponents (`dec128::tests::exact_f64_agrees_with_the_string_path`).
+  Measured 2026-12-05 on this machine: the decimal-to-double conversion **0.30 → 0.02 µs**, the encoded `_id` key **0.53 → 0.23 µs**.
+
 - **The top-k borrows its sort key out of the record's bytes.** The sort's
   key for a single-field string sort is read from the record instead of
   being encoded a second time per candidate, and the borrowed path is

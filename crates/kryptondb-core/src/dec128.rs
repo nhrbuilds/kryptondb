@@ -532,11 +532,69 @@ pub fn dec_to_f64(d: &Dec128) -> f64 {
 }
 
 fn render_finite_magnitude(d: &Dec128) -> f64 {
+    // The exact path first: it computes the SAME nearest f64 the string
+    // path's parser computes, without the string round-trip.
+    if let Some(v) = exact_f64(d.coeff, d.exp) {
+        return v;
+    }
     // Render the coefficient + exponent to a decimal string and let the
     // f64 parser round to nearest, exact per IEEE-754 parsing rules.
     let s = format!("{}e{}", d.coeff, d.exp);
     s.parse::<f64>()
         .unwrap_or(if d.exp >= 0 { f64::INFINITY } else { 0.0 })
+}
+
+/// The powers of ten that are EXACT doubles (10^22 is the largest: 10^23
+/// needs more than 53 bits of significand).
+const EXACT_POW10: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+/// The nearest f64 to the exact value `coeff × 10^exp`, computed without
+/// the decimal string round-trip, or `None` when the exact path cannot
+/// PROVE it lands on the same double the string path's parser would pick.
+///
+/// The string path renders `"coeffeexp"` and parses it, and Rust's parser
+/// is correctly rounded: the answer is the nearest f64 to the exact value.
+/// The exact path reaches the same answer without a `String` and a
+/// `strtod`:
+///
+/// - a non-negative exponent is an exact integer, scaled while it fits a
+///   `u128`, and one `u128 → f64` conversion rounds it to nearest once;
+/// - a negative exponent is an exact division, and it is only taken when
+///   the coefficient is an exact double and the power of ten is an exact
+///   double, so the IEEE division rounds the exact quotient to nearest
+///   once.
+///
+/// Every other case (a coefficient too wide for an exact double, an
+/// exponent whose power of ten is not exact, a scaling that overflows)
+/// returns `None` and the string path answers.
+fn exact_f64(coeff: u128, exp: i32) -> Option<f64> {
+    if coeff == 0 {
+        return Some(0.0);
+    }
+    if exp >= 0 {
+        // 10^39 does not fit a u128 with a coefficient of one, so a larger
+        // exponent cannot be scaled exactly.
+        if exp > 38 {
+            return None;
+        }
+        let mut value = coeff;
+        for _ in 0..exp {
+            value = value.checked_mul(10)?;
+        }
+        return Some(value as f64);
+    }
+    let k = (-exp) as u32;
+    if k > 22 {
+        return None;
+    }
+    // 2^53 is the largest integer an f64 holds exactly.
+    if coeff > (1u128 << 53) {
+        return None;
+    }
+    Some((coeff as f64) / EXACT_POW10[k as usize])
 }
 
 /// Convert to `rust_decimal` for arithmetic. `None` when the value exceeds
@@ -2272,6 +2330,70 @@ mod tests {
         assert_eq!(ds[30], b'0');
         assert_eq!(dec("123").adj_exp(), 2);
         assert_eq!(dec("0.099").adj_exp(), -2);
+    }
+
+    /// The exact f64 path and the string path must land on the SAME double.
+    /// The exact path only answers when it can prove it, so every answer it
+    /// gives is compared against the string path's parser, bit for bit.
+    #[test]
+    fn exact_f64_agrees_with_the_string_path() {
+        fn string_path(coeff: u128, exp: i32) -> f64 {
+            let s = format!("{}e{}", coeff, exp);
+            s.parse::<f64>()
+                .unwrap_or(if exp >= 0 { f64::INFINITY } else { 0.0 })
+        }
+        let mut coeffs: Vec<u128> = vec![
+            0,
+            1,
+            2,
+            5,
+            9,
+            10,
+            99,
+            100,
+            12345,
+            1_000_000_000,
+            u64::MAX as u128,
+            (1u128 << 53) - 1,
+            1u128 << 53,
+            (1u128 << 53) + 1,
+            u128::MAX / 10,
+            u128::MAX,
+            10_000_000_000_000_000_000,
+            1_234_567_890_123_456_789_012_345_678_901_234,
+        ];
+        // Pseudo-random coefficients, wide and narrow.
+        let mut x = 0x2545_F491_4F6C_DD1Du64;
+        for _ in 0..500 {
+            x = x
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            coeffs.push(((x as u128) << 64) | (x.rotate_left(17) as u128));
+            coeffs.push((x as u128) % 1_000_000_000_007);
+        }
+        let mut answered = 0usize;
+        for coeff in &coeffs {
+            for exp in -45i32..=45 {
+                let fast = exact_f64(*coeff, exp);
+                let slow = string_path(*coeff, exp);
+                if let Some(v) = fast {
+                    answered += 1;
+                    assert_eq!(
+                        v.to_bits(),
+                        slow.to_bits(),
+                        "coeff={coeff} exp={exp}: exact {v} vs string {slow}"
+                    );
+                }
+            }
+        }
+        // The fast path must answer the common cases, or it is not a fast path.
+        assert!(
+            answered > 1000,
+            "the exact path answered only {answered} cases"
+        );
+        assert_eq!(exact_f64(5, 0), Some(5.0));
+        assert_eq!(exact_f64(123, 2), Some(12300.0));
+        assert_eq!(exact_f64(0, -5), Some(0.0));
     }
 
     #[test]
