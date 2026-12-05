@@ -18,9 +18,9 @@ an object, used for minutes, and discarded. Not a MongoDB replacement, not long-
 system of record. The MongoDB counterpart to what PGBoxDB (formerly pgx.dev) is for PostgreSQL.
 
 **Status (2026-12-05): Phase 0 complete. Phase 1 §6.1 landed (memory accounting); §6.2 done; §6.3
-and §6.6 are done **with two rows reported as shortfalls, not claimed away** (the
-`$match`+`$project`+`$group` pipeline is 1.54× against a 2× bar, and the bulk insert's
-server-side per-document cost is 1.96×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
+and §6.6 are done **with one row reported as a shortfall, not claimed away** (the
+`$match`+`$project`+`$group` pipeline is 1.50× against a 2× bar; the bulk insert's
+server-side per-document cost now clears the bar at 2.34×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
 remain open. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
 committed on `dev`; nothing is pushed.**
 
@@ -634,8 +634,10 @@ still a loss**: the remaining cost is measured, not guessed — the head scans 2
 byte matcher (12.2 ms, 0.44 µs/record) and projects the 10,000 matches (11 ms, 1.1 µs/document).
 
 **Measured after the byte-comparison round (2026-12-05, ONE binary, both servers, median of
-THREE runs of the whole profile — `scripts/perf-campaign/results/2026-12-05/
-parity-profile-p8-{kdb,mongod}-run{1,2,3}.json`).** The round's mechanism is one sentence: **the
+THREE runs of the whole profile, each kryptondb run against a FRESH server — the in-memory store
+keeps what it was given, so a warm server carries the previous measurement's data into the next
+one — `scripts/perf-campaign/results/2026-12-05/
+parity-profile-p10-{kdb,mongod}-run{1,2,3}.json`).** The round's mechanism is one sentence: **the
 numeric comparison happens on the record's bytes.** The byte matcher and the compiled expression
 evaluator read the number out of the record's own bytes and compare it there, instead of building a
 `Bson` and walking the generic matcher; the field lookup compares the names on the bytes; and a
@@ -644,14 +646,14 @@ reference evaluator and the parsed matcher stay the fallback.
 
 | Row | kryptondb µs | mongod 8.3.9 µs | mongod ÷ kryptondb | before | Verdict |
 |---|---:|---:|---:|---:|---|
-| `$expr` range | 5,445 | 12,110 | **2.22×** | 1.89× | **WIN — over the 2× bar** |
-| collated equality | 5,935 | 14,166 | **2.39×** | 1.98× | **WIN — over the 2× bar** |
-| `dec128` range | 6,224 | 13,714 | **2.20×** | 1.42× | **WIN — over the 2× bar** |
-| `$text` rare term | 418 | 872 | **2.09×** | 2.55× | WIN, no regression |
-| `$match`+`$project`+`$group` | 7,199 | 11,092 | **1.54×** | 1.04× | WIN, but **short of the 2× bar** |
-| baseline indexed scan | 715 | 4,055 | **5.67×** | 5.03× | WIN, no regression |
-| `$geoNear` | 113,568 | 146,204 | **1.29×** | 1.26× | WIN, no regression |
-| json_schema insert | 257 | 320 | **1.25×** | 1.01× | WIN, no regression |
+| `$expr` range | 5,905 | 11,885 | **2.01×** | 1.89× | **WIN — over the 2× bar** |
+| collated equality | 6,321 | 16,031 | **2.54×** | 1.98× | **WIN — over the 2× bar** |
+| `dec128` range | 6,439 | 14,310 | **2.22×** | 1.42× | **WIN — over the 2× bar** |
+| `$text` rare term | 549 | 1,106 | **2.01×** | 2.55× | WIN, no regression |
+| `$match`+`$project`+`$group` | 7,642 | 11,450 | **1.50×** | 1.04× | WIN, but **short of the 2× bar** |
+| baseline indexed scan | 809 | 4,554 | **5.63×** | 5.03× | WIN, no regression |
+| `$geoNear` | 119,528 | 143,235 | **1.20×** | 1.26× | WIN, no regression |
+| json_schema insert | 298 | 398 | **1.34×** | 1.01× | WIN, no regression |
 
 **A plan-shape difference found while checking the collation row, recorded because it changes
 what that row's "twin" side measures.** KryptonDB's TEXT index serves a plain equality on the
@@ -666,7 +668,7 @@ row's **twin** side (the same equality WITHOUT a collation) rides that index on 
 across the two servers — only the **used** side (the collated query, which no index can serve on
 either side) is, and that is the side the ratio above is computed on.
 
-**The one shortfall, stated as a shortfall: the `$project`+`$group` row is 1.54× and the bar is
+**The one shortfall, stated as a shortfall: the `$project`+`$group` row is 1.50× and the bar is
 2×.** The row was a LOSS when this round started (0.52× in the first round, 1.04× after the byte
 lanes) and it is now a win, but it does not reach 2×. The cause is measured, not guessed: the
 pipeline's cost is **~0.65 µs per grouped record** on KryptonDB and **~0.82 µs per record** on
@@ -682,7 +684,7 @@ cost is the memory latency of touching each record's bytes and its `Arc` handle 
 records are 4 MB at this scale, so each record is a cache miss), and closing the gap would need a
 different layout for the grouped records rather than a cheaper comparison. **If the estimate is
 wrong, the row's cost is CPU in a part of the group stage this round did not touch, and the honest
-statement is only the one above: 1.54×, short of the bar.** Either way it is reported here rather
+statement is only the one above: 1.50×, short of the bar.** Either way it is reported here rather
 than claimed away.
 
 **The write-path rows, three-run A/B on ONE binary (2026-12-05, `bench_parity`, huge scale =
@@ -716,7 +718,7 @@ recorded as a win. **The win is NOT attributed to W7**: no A/B isolates the chan
 the round, and the plan's rule forbids claiming a win the measurement does not separate.
 
 **W6 (the bulk insert's per-document cost) — DONE, after the metric that measured it was
-corrected, and with one shortfall stated as a shortfall.**
+corrected, and with the plain row's earlier shortfall recorded as it stood.**
 
 **The metric was wrong, and the correction comes before the numbers.** The "server-side µs/doc"
 the acceptance is judged on was timed with the harness's own document building and encoding
@@ -729,23 +731,30 @@ pre-change tree was re-measured with the SAME harness, so both sides of every co
 are the same measurement.
 
 **The pre-change tree is `70c760d`** — the tree before the write-path work, the one whose
-`bulkprof.rs` produced the recorded 10.13 / 19.22 µs/doc. Measured on this machine on
-2026-12-05 with the corrected harness, three runs of each, interleaved:
+`bulkprof.rs` produced the recorded 10.13 / 19.22 µs/doc. Both trees are measured with the SAME
+corrected harness, one binary per tree, interleaved, and the number is the MEDIAN of the runs.
+
+**The final measurement (2026-12-05, six paired runs, interleaved):**
 
 | Scenario (server-side) | pre-change (`70c760d`) | now (`dev`) | ratio |
 |---|---:|---:|---:|
-| plain (no secondary index) | 4.43 µs/doc | 2.26 µs/doc | **1.96×** — short of the 2× bar |
-| unique (index on `i`) | 10.71 µs/doc | 4.72 µs/doc | **2.27×** — over the bar |
+| plain (no secondary index) | 4.01 µs/doc | 1.71 µs/doc | **2.34×** — over the bar |
+| unique (index on `i`) | 9.35 µs/doc | 3.54 µs/doc | **2.64×** — over the bar |
 
-(The medians of three runs of each; the harness-inclusive number, the old metric, moves from
-8.03 → 6.28 µs/doc plain and 13.53 → 9.24 µs/doc unique. That number is dominated by the client,
-which is why it cannot show a 2× move and why the acceptance is judged on the server-side one.)
+(Medians of six runs of each; the pre-change tree measured 3.77–4.19 µs/doc plain and
+9.04–9.69 unique, the current tree 1.63–1.78 plain and 3.45–3.75 unique. Every PAIRED run clears
+the bar: 2.19×–2.41× plain, 2.51×–2.74× unique. The harness-inclusive number, the old metric,
+is dominated by the client, which is why it cannot show a 2× move and why the acceptance is
+judged on the server-side one.)
 
-**The unique-index scenario clears the bar; the plain one does NOT, and that is a shortfall.**
-1.96× is short of 2× by 2%, and the three-run spread on this host is ±5% (the plain scenario
-measured 2.03–2.29 µs/doc across its three runs, the pre-change tree 4.37–4.60). **The record
-says "1.96×, short of the bar", not "2×".** What the remaining cost is, measured by ablation
-(each part switched off in a temporary build, never committed):
+**The round's earlier measurement is kept for the record:** after the write-path round but
+before the key-encoding round below, the same harness gave 4.43 → 2.26 µs/doc plain (**1.96×**,
+short of the bar by 2%) and 10.71 → 4.72 µs/doc unique (**2.27×**), on three runs each, and the
+record said "1.96×, short of the bar", not "2×". The plain row was a SHORTFALL then; it is a
+win now, and the mechanism that closed it is recorded below rather than claimed away.
+
+**What the remaining cost was, measured by ablation (each part switched off in a temporary
+build, never committed), and what the ablation MISSED:**
 
 - the two persistent B-tree inserts (the `_id` index and the record store) are the floor,
   together the largest share of what is left, and they cannot move without giving up
@@ -758,6 +767,31 @@ says "1.96×, short of the bar", not "2×".** What the remaining cost is, measur
   a change stream sees;
 - the journal's `record_insert` is already a no-op with no log attached (one branch, verified in
   `crates/kryptondb-core/src/collection/records.rs`).
+
+**The ablation was wrong about one thing, and a per-phase measurement found it.** The ablation
+switched whole parts off and read what was left, and it concluded that what remained was the
+two B-tree inserts. A per-phase measurement (temporary instrumentation in the write path,
+reverted before the commit) showed a THIRD cost the ablation had folded into the inserts: the
+numeric `_id` key's own encoding. The key of a numeric id turned its value into an `f64` by
+rendering `"<coeff>e<exp>"` into a `String` and parsing it back — a heap allocation, a decimal
+formatting and a `strtod` per key — and the key's digits were written with 128-bit divisions.
+Two mechanisms removed it, each pinned against the path it replaces:
+
+1. **the exact double** (`dec128::exact_f64`): the same nearest `f64`, computed directly — a
+   non-negative exponent scales the coefficient in a `u128` and one conversion rounds it, a
+   negative exponent divides two exact doubles — and it answers only when it can PROVE the
+   result is the double the string path's parser would pick. Pinned bit for bit against the
+   string path (`dec128::tests::exact_f64_agrees_with_the_string_path`);
+2. **the integer key** (`document::int_key`): 64-bit arithmetic, ONE pass for the digits, and
+   the value's own double (the correctly rounded value of that integer, which is what the
+   general path's exact conversion answers). Pinned byte for byte against the general path over
+   40,000 values, the edges included (`document::key_tests::the_integer_key_is_the_general_path_key`)
+   — the cross-type equality of the numeric types (Int64(5), Double(5.0) and Decimal128("5.00")
+   are ONE key) and the byte order of the index stand or fall with it.
+
+Measured on this machine: the decimal-to-double conversion 0.30 → 0.02 µs, the encoded `_id`
+key 0.53 → 0.10 µs — 0.43 µs/doc off a ~2.5 µs/doc cost, which is the difference between the
+1.96× shortfall and the 2.34× win.
 
 **What the plan's five W6 steps turned out to be, against the code as it stood:**
 
@@ -780,11 +814,28 @@ says "1.96×, short of the bar", not "2×".** What the remaining cost is, measur
    no-op with no log attached; `push_insert_batch` cannot be skipped (the ring is the
    change-stream history), so it was **verified and left alone**.
 
-**The harness row is met, and nothing regressed.** `bulk insert huge` reads 1.31× / 1.16× /
-1.21× / 1.19× / 1.24× / 1.26× over six runs on one binary
-(`scripts/perf-campaign/results/2026-12-05/bench-w6-run{1..6}.md`), median **1.23×** (was
-1.14×), and no huge-scale row regressed: the six-run medians run from 1.06× (the noise-limited
-`insert_one`, which has swung between 0.84× and 1.53× in every round) up to 8.52×.
+**The harness row is met, and nothing regressed.** `bulk insert huge` reads 1.24× / 1.16× /
+1.20× / 1.32× / 1.20× / 1.01× over six runs, every run against a **FRESH** kryptondb
+server (`scripts/perf-campaign/results/2026-12-05/bench-w10-run{1..6}.md`), median **1.20×**
+(was 1.23× on the earlier warm-server round), and **no huge-scale row is below 1.00×**: the
+six-run medians run from 1.10× (`insert_one`, the noise-limited row: it has swung between
+0.56× and 3.42× in this round) up to 12,524× (`forkDatabase`).
+
+**The protocol changed, and the change is part of the record.** The earlier rounds measured a
+WARM server: the in-memory store keeps what it was given, so a server that had already served
+the A/B carried that A/B's data (hundreds of thousands of documents) into the next measurement,
+and the ratio moved with the server's memory, not with the code. A round measured against a
+FRESH server per run is the honest one, and it is the round recorded above. The two protocols
+were run side by side on the same binary: the warm-server round read `insert_one` at 0.86× and
+the fresh-server round at 1.10×, with the kryptondb side at 168 µs and 128 µs respectively —
+the server's state, not the code.
+
+**The two trees were measured against each other, on the same host at the same moment**
+(alternating rounds, `scripts/perf-campaign/probe_two_trees.py` against the pre-key binary and
+the current one): the current tree is **not slower** on any of the rows — a single insert 0.97× (current ÷
+pre-key, lower is faster), a `find_one` 0.96×/1.07× over two rounds (noise), a count 0.89×, a
+`sort` 0.69×/0.60×, a 2,000-document bulk insert 1.02×/1.01×. The key-encoding round made the
+insert path faster, and nothing it touched is slower.
 
 **Original §6.6 candidate list, retained for the record:** `expression.rs` (5,077 lines),
 `aggregation.rs` (7,912), `dec128.rs` (2,359), `geo.rs` (2,170), `json_schema.rs` (1,742),
@@ -966,7 +1017,7 @@ seeded branch fan-out with `mongosh` 2.14.2.
 | 0 | ~~Experiment 2 answers the teardown-scaling question definitively~~ — **done: refuted** |
 | 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented; the 1,000-branch re-measure is still open** |
 | 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
-| 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.23× on a six-run median, was 0.92×; the server-side per-document cost is 2.26 µs/doc plain and 4.72 µs/doc with a unique index, against 4.43 and 10.71 on the pre-change tree measured with the same harness — 1.96× and 2.27×; the plain one is a stated shortfall). The `$project`+`$group` pipeline is 1.54× (was 0.09×): a win, short of the 2× bar** |
+| 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.71 µs/doc plain and 3.54 µs/doc with a unique index, against 4.01 and 9.35 on the pre-change tree measured with the same harness, six paired runs — **2.34×** and **2.64×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is 1.50× (was 0.09×): a win, short of the 2× bar** |
 | 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **open** |
 | 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
 | 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |

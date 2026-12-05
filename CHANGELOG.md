@@ -21,17 +21,19 @@ comparison rules are the reference's own helpers.
   matcher stay the fallback, and the comparison rules are the reference's
   own helpers, so the fast path cannot drift from them.
   Measured 2026-12-05 on one binary against mongod 8.3.9, **median of three
-  runs** of the parity profile (`scripts/perf-campaign/results/2026-12-05/
-  parity-profile-p8-{kdb,mongod}-run{1,2,3}.json`): an `$expr` range query
-  is **5,445 µs against mongod's 12,110 µs** (**2.22x faster**, was 1.89x),
-  a collated equality query **5,935 µs against 14,166 µs** (**2.39x**, was
-  1.98x), a `decimal128` range query **6,224 µs against 13,714 µs**
-  (**2.20x**, was 1.42x), and the `$match`+`$project`+`$group` pipeline
-  **7,199 µs against 11,092 µs** (**1.54x**, was a loss at 0.52x). The
-  `$project`+`$group` row does **not** reach the 2x bar and is reported as a
-  shortfall: its per-record cost is memory latency, not CPU, and closing it
-  needs a different layout for the grouped records (`docs/phase-1-plan.md`
-  §6.6).
+  runs** of the parity profile, each kryptondb run against a FRESH server
+  (the in-memory store keeps what it was given, so a server that has served
+  a benchmark carries that benchmark's data into the next measurement:
+  `scripts/perf-campaign/results/2026-12-05/parity-profile-p10-{kdb,mongod}-run{1,2,3}.json`):
+  an `$expr` range query is **5,905 µs against mongod's 11,885 µs**
+  (**2.01x faster**, was 1.89x), a collated equality query **6,321 µs against
+  16,031 µs** (**2.54x**, was 1.98x), a `decimal128` range query **6,439 µs
+  against 14,310 µs** (**2.22x**, was 1.42x), and the
+  `$match`+`$project`+`$group` pipeline **7,642 µs against 11,450 µs**
+  (**1.50x**, was a loss at 0.52x). The `$project`+`$group` row does **not**
+  reach the 2x bar and is reported as a shortfall: its per-record cost is
+  memory latency, not CPU, and closing it needs a different layout for the
+  grouped records (`docs/phase-1-plan.md` §6.6).
 - **A numeric key becomes a double without a decimal string.** Every numeric index key turned its value into an `f64` by rendering `"coeffeexp"` into a `String` and parsing it back: a heap allocation, a decimal formatting and a `strtod` per key, paid by every document of every insert whose `_id` is a number. The exact path computes the same nearest `f64` directly — a non-negative exponent scales the coefficient in a `u128` and one conversion rounds it, a negative exponent divides two exact doubles — and it answers only when it can PROVE the result is the double the parser would pick; every other case falls back to the string path. The conversion is pinned bit for bit against the string path over a wide sample of coefficients and exponents (`dec128::tests::exact_f64_agrees_with_the_string_path`).
   Measured 2026-12-05 on this machine: the decimal-to-double conversion **0.30 → 0.02 µs**, the encoded `_id` key **0.53 → 0.23 µs**.
 
@@ -55,13 +57,24 @@ comparison rules are the reference's own helpers.
   read off the record once instead of three times, and the validator reports
   the depth it observed, so the write path does not walk the record again to
   ask how deep it nests.
-  Measured 2026-12-05 on one machine, the same harness on both trees: the
-  **server-side** per-document cost of a bulk insert is **2.26 µs/doc**
-  without a secondary index and **4.72 µs/doc** with a unique one, against
-  **4.43 µs/doc** and **10.71 µs/doc** on the pre-change tree (`70c760d`) —
-  **1.96x** and **2.27x**. The harness row is **1.23x** on a six-run median
-  (`scripts/perf-campaign/results/2026-12-05/bench-w6-run{1..6}.md`), and
-  no huge-scale row regressed.
+  Measured 2026-12-05 on one machine, the same harness on both trees, six
+  paired runs interleaved: the **server-side** per-document cost of a bulk
+  insert is **1.71 µs/doc** without a secondary index and **3.54 µs/doc** with
+  a unique one, against **4.01 µs/doc** and **9.35 µs/doc** on the pre-change
+  tree (`70c760d`) — **2.34x** and **2.64x**, and every paired run clears the
+  2x bar (2.19x–2.41x plain, 2.51x–2.74x unique). The plain row was a stated
+  shortfall at 1.96x before the key-encoding round above; the record keeps that
+  as it stood (`docs/phase-1-plan.md` §6.6). The harness row (`bulk insert huge`)
+  reads **1.20x** on a six-run median, every run against a FRESH kryptondb
+  server (`scripts/perf-campaign/results/2026-12-05/bench-w10-run{1..6}.md`),
+  and **no huge-scale row is below 1.00x** in that round: the bulk insert
+  1.20x, `insert_one` 1.10x, `update_one` 1.45x, `delete_one` 1.50x,
+  `count` 6.81x, `$match`+`$count` 7.88x, `$group` 2.06x, `distinct` 2.89x,
+  `$lookup` 2.79x, `forkDatabase` 12,524x. The pre-key tree and the current
+  tree were also measured against each other, on the same host at the same
+  moment, alternating rounds: the current tree is not slower on any of them
+  (a single insert 0.97x, a count 0.89x, a `sort` 0.6x, a 2,000-document
+  bulk insert 1.01x).
 - **The server-side insert metric measures the server.** The number the
   bulk-insert acceptance is judged on was timed with the harness's own
   document building and encoding INSIDE the timed region, so it carried the

@@ -1,0 +1,77 @@
+# kryptondb vs mongod benchmark
+# kryptondb 8.3.9 @ mongodb://127.0.0.1:27199/?directConnection=true
+# mongod 8.3.9 (standalone) @ mongodb://127.0.0.1:27099/?directConnection=true
+# 3 scales, same driver, sequential single client
+
+== small (1000 docs): kryptondb
+== small (1000 docs): mongod
+small  | bulk insert                                |  128k docs/s |   37k docs/s |    3.43x kryptondb
+small  | create index {i:1}                         |       1.1 ms |      24.6 ms |   23.14x kryptondb
+small  | find_one by {i:1} (p50)                    |       109 µs |       160 µs |    1.47x kryptondb
+small  | find_one by {i:1} (p95)                    |       215 µs |       375 µs |    1.74x kryptondb
+small  | range {i:>=half} sort i:1 limit 100 (p50)  |       705 µs |       1.0 ms |    1.47x kryptondb
+small  | sort i:-1 limit 100 (p50)                  |       744 µs |       882 µs |    1.19x kryptondb
+small  | count {i:>=half} (p50)                     |       158 µs |       676 µs |    4.28x kryptondb
+small  | distinct g (p50)                           |       420 µs |       1.1 ms |    2.66x kryptondb
+small  | $group 100 buckets (p50)                   |       1.1 ms |       2.1 ms |    1.87x kryptondb
+small  | $match+$count over a scan (p50)            |       141 µs |       626 µs |    4.44x kryptondb
+small  | insert_one (p50)                           |       131 µs |       181 µs |    1.39x kryptondb
+small  | update_one by _id (p50)                    |       120 µs |       188 µs |    1.56x kryptondb
+small  | delete_one by _id (p50)                    |        95 µs |       192 µs |    2.02x kryptondb
+small  | update_many 10% of docs (p50)              |       622 µs |       2.9 ms |    4.72x kryptondb
+small  | create index {g:1}                         |       3.2 ms |      23.6 ms |    7.37x kryptondb
+small  | delete_many 10% of docs                    |       938 µs |       3.8 ms |    4.09x kryptondb
+small  | $lookup+$count orders→users (p50)          |       761 µs |       3.1 ms |    4.03x kryptondb
+small  | project {g,s} i:>=half limit 10000 (p50)   |       1.3 ms |       1.8 ms |    1.42x kryptondb
+small  | sort s:-1 limit 100 (p50)                  |       1.5 ms |       2.2 ms |    1.48x kryptondb
+small  | sort s:1 no limit (p50)                    |       4.8 ms |       6.5 ms |    1.35x kryptondb
+small  | dropDatabase                               |       129 µs |       607 µs |    4.70x kryptondb
+== medium (50000 docs): kryptondb
+== medium (50000 docs): mongod
+medium | bulk insert                                |  111k docs/s |  101k docs/s |    1.10x kryptondb
+medium | create index {i:1}                         |      64.8 ms |     145.0 ms |    2.24x kryptondb
+medium | find_one by {i:1} (p50)                    |       163 µs |       183 µs |    1.12x kryptondb
+medium | find_one by {i:1} (p95)                    |       284 µs |       444 µs |    1.56x kryptondb
+medium | range {i:>=half} sort i:1 limit 100 (p50)  |       1.1 ms |       1.5 ms |    1.34x kryptondb
+medium | sort i:-1 limit 100 (p50)                  |       906 µs |       1.1 ms |    1.17x kryptondb
+medium | count {i:>=half} (p50)                     |       1.7 ms |      11.4 ms |    6.79x kryptondb
+medium | distinct g (p50)                           |      15.2 ms |      43.5 ms |    2.86x kryptondb
+medium | $group 100 buckets (p50)                   |      23.3 ms |      54.7 ms |    2.35x kryptondb
+medium | $match+$count over a scan (p50)            |       1.8 ms |      10.9 ms |    5.98x kryptondb
+medium | insert_one (p50)                           |       148 µs |       147 µs |    1.00x ~
+medium | update_one by _id (p50)                    |       143 µs |       150 µs |    1.04x ~
+medium | delete_one by _id (p50)                    |       146 µs |       225 µs |    1.54x kryptondb
+medium | update_many 10% of docs (p50)              |      33.8 ms |     109.4 ms |    3.24x kryptondb
+medium | create index {g:1}                         |      65.8 ms |     131.4 ms |    2.00x kryptondb
+medium | delete_many 10% of docs                    |      43.6 ms |      78.6 ms |    1.80x kryptondb
+medium | $lookup+$count orders→users (p50)          |      58.2 ms |     114.8 ms |    1.97x kryptondb
+medium | project {g,s} i:>=half limit 10000 (p50)   |      36.1 ms |      34.4 ms |    0.95x ~
+medium | sort s:-1 limit 100 (p50)                  |      30.3 ms |      37.0 ms |    1.22x kryptondb
+medium | sort s:1 no limit (p50)                    |     261.1 ms |     334.6 ms |    1.28x kryptondb
+medium | dropDatabase                               |       207 µs |       575 µs |    2.78x kryptondb
+== huge (500000 docs): kryptondb
+== huge (500000 docs): mongod
+huge   | bulk insert                                |  131k docs/s |   44k docs/s |    2.95x kryptondb
+huge   | create index {i:1}                         |     660.0 ms |      12.14 s |   18.39x kryptondb
+huge   | find_one by {i:1} (p50)                    |       118 µs |       294 µs |    2.49x kryptondb
+huge   | find_one by {i:1} (p95)                    |       202 µs |       670 µs |    3.32x kryptondb
+huge   | range {i:>=half} sort i:1 limit 100 (p50)  |       534 µs |       870 µs |    1.63x kryptondb
+huge   | sort i:-1 limit 100 (p50)                  |       507 µs |       1.4 ms |    2.82x kryptondb
+huge   | count {i:>=half} (p50)                     |      10.8 ms |      94.8 ms |    8.79x kryptondb
+huge   | distinct g (p50)                           |     133.9 ms |     402.8 ms |    3.01x kryptondb
+huge   | $group 100 buckets (p50)                   |     242.1 ms |     473.1 ms |    1.95x kryptondb
+huge   | $match+$count over a scan (p50)            |      10.1 ms |      96.6 ms |    9.59x kryptondb
+huge   | insert_one (p50)                           |       102 µs |       161 µs |    1.57x kryptondb
+huge   | update_one by _id (p50)                    |        97 µs |       159 µs |    1.64x kryptondb
+huge   | delete_one by _id (p50)                    |        84 µs |       153 µs |    1.81x kryptondb
+huge   | update_many 10% of docs (p50)              |     308.8 ms |       1.12 s |    3.62x kryptondb
+huge   | create index {g:1}                         |     677.1 ms |       1.53 s |    2.25x kryptondb
+huge   | delete_many 10% of docs                    |     455.3 ms |     923.8 ms |    2.03x kryptondb
+huge   | $lookup+$count orders→users (p50)          |     384.8 ms |       1.37 s |    3.56x kryptondb
+huge   | project {g,s} i:>=half limit 10000 (p50)   |      28.3 ms |      32.6 ms |    1.15x kryptondb
+huge   | sort s:-1 limit 100 (p50)                  |     272.7 ms |     332.6 ms |    1.22x kryptondb
+huge   | sort s:1 no limit (p50)                    |       2.58 s |       3.49 s |    1.35x kryptondb
+huge   | forkDatabase 500k (O(1) COW)               |       139 µs |       2.17 s | 15627.42x kryptondb
+huge   | dropDatabase                               |       107 µs |       511 µs |    4.79x kryptondb
+
+markdown written to scripts/perf-campaign/results/2026-12-05/bench-w7-run6.md
