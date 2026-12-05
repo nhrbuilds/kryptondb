@@ -21,8 +21,9 @@ system of record. The MongoDB counterpart to what PGBoxDB (formerly pgx.dev) is 
 and §6.6 are done, and the one row that stood as a shortfall is now OVER its bar** (the
 `$match`+`$project`+`$group` pipeline is **2.13×** against a 2× bar, on a six-run median; the bulk
 insert's server-side per-document cost now clears the bar at 2.48×); §6.5 is done. §6.1's 1,000-branch re-measure is
-done (2026-12-05), and §6.4 is measured: its first half is met by construction, its second half
-is **not** demonstrated and is reported as a shortfall. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
+done (2026-12-05), and §6.4 is measured: its first half was NOT met before `bcf0a4f` — the TTL touch took a
+process-wide write lock — and is met now; its second half is **not** demonstrated even under a
+headroom budget, and is reported as a shortfall. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
 committed on `dev`; nothing is pushed.**
 
 **Correctness closeout (Stage 0–2 of the approved plan) landed on `dev` (committed).** The
@@ -511,15 +512,26 @@ demonstrated, and that is reported as a shortfall.** The acceptance row reads "n
 lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0
 baseline".
 
-**No global write lock on the per-command path — met.** The per-command path takes no
-process-wide write lock: the databases map, the TTL map, the grace deadlines and the per-database
-limits are all behind `RwLock`s that the command path reads, and the grace-deadline fast path
-takes a READ lock and writes only when a deadline is actually pending
-(`engine/mod.rs`, `cancel_grace`, which says so in its own comment: "a process-wide write lock
-here would be a global write lock on the per-command path (§6.4's acceptance row forbids exactly
-that)"). §6.1 removed the other per-insert process-wide lock — the `RwLock::read()` per database
-on every insert, which was O(branches) per write. Writes are serialized per collection, not per
-process.
+**No global write lock on the per-command path — met as of `bcf0a4f`, and NOT met before it.**
+The databases map, the TTL map, the grace deadlines and the per-database limits are behind
+`RwLock`s, and the grace-deadline fast path takes a READ lock and writes only when a deadline is
+actually pending (`engine/mod.rs`, `cancel_grace`). But the TTL map was NOT read-only on the
+command path: `touch_ttl` extended a database's deadline by writing that map under the map's WRITE
+lock, so every command against a TTL database took a process-wide write lock, and commands on
+unrelated databases serialised behind it. That is exactly what this row forbids, and this
+section's earlier claim that the command path only reads the TTL map was wrong. `bcf0a4f` makes
+the deadline a per-database `AtomicU64` extended with `fetch_max`, so `touch_ttl` takes read
+locks only; measured 1.54× on a concurrent TTL workload (before 1,060,343–1,377,609 ops/s, after
+1,753,052–1,958,555 ops/s, 4 threads on 4 pinned cores, two builds per side), with 6 tests in
+`crates/kryptondb-core/tests/ttl_touch.rs` pinning the behaviour.
+
+**Writes are serialized per DATABASE, not per collection.** `DatabaseState` holds its collections
+behind one `RwLock`, so writes to different collections of one database serialise, where mongod's
+per-collection locking would not. Measured: writes to different databases scale 135k → 343k ops/s
+from 1 to 16 threads, while writes to different collections of ONE database degrade exactly like
+writes to one collection. This section's earlier claim that writes are serialized per collection
+was wrong. Making the lock per collection is a deep refactor of `DatabaseState`, not something a
+release can carry; it is recorded as the structural limit it is.
 
 **"Improves on the Phase 0 baseline" — NOT demonstrated.** Measured 2026-12-05 on this host:
 the **current** tree and the **Phase 0 tree** (`5343840`, the commit that recorded the baseline)
@@ -546,6 +558,25 @@ the GIL-bound Python client saturates first"). The host was busy during the roun
 the same runs fell to 2,179–2,662 on the same host. Absolute numbers across days are not
 evidence here; the same-run ratio against the mongod control and the paired tree-to-tree ratio
 are, and they say "level".
+
+**A second round, under a headroom budget — the same answer.** The first round ran unpinned
+on a host at load 7–12, and that load was largely the benchmarks' own. The second round was run
+under `scripts/perf-campaign/host_budget.py`: clients pinned to 4 of 8 cores, both servers pinned
+to 2, every run niced, and the harness refusing to start on a busy machine — it refused 8 of 12
+rounds in a first attempt, which is why the rounds are paced. Six paired rounds per worker count,
+against the same Phase 0 binary (`fc85db2c...`) and this release's binary (`61d9a885...`, built
+from `122c024`):
+
+| Workers | current ÷ Phase 0 (median of 6) | per-round |
+|---:|---:|---|
+| 8 | **1.025×** | 0.968 – 1.056 |
+| 16 | **0.971×** | 0.910 – 1.048 |
+
+Load at the start of every round was 3.2–4.1 against a 4.8 ceiling
+(`scripts/perf-campaign/results/2026-12-05/mixed-mp-budget-{8,16}-run{1..6}.md`). So the answer
+does not change when the load is taken away: the shortfall is not a load artefact. The 16-worker
+row now means 16 client workers on 4 pinned client cores, so it measures client contention as much
+as the server, and it is not compared with the first round's figures.
 
 ### 6.5 Disposable-lifecycle gaps
 
@@ -1174,7 +1205,7 @@ seeded branch fan-out with `mongosh` 2.14.2.
 | 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented and RE-MEASURED (2026-12-05): 1,000 branches over a 10k-doc template, fork p50 193 µs / p99 788 µs one client at a time, the branches add 0.5 MB of RSS (467 bytes each), the resident estimate is 1.91 MB where the logical sum says 1.91 GB, a branch is writable under a 1 MiB `--mem-limit-db` and work that fits fires no `OutOfMemory` under a 256 MiB `--mem-limit-runtime`. The literal "within 1.5× of measured RSS" is NOT met and cannot be met by any document-byte estimate (the template's 10k documents are 1.91 MB of bytes and 17.6 MB of RSS); the meaningful comparison, the estimate against the RSS delta of the fan-out, is asserted by `memory_accounting.rs` and is met** |
 | 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
 | 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.89 µs/doc plain and 3.89 µs/doc with a unique index, against 4.68 and 11.05 on the pre-change tree measured with the same harness, six paired runs, each tree built in isolation — **2.48×** and **2.84×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is **2.13×** (was 0.09×, and 1.50× after the byte-comparison round): a win **over** the 2× bar, on a six-run median of the parity profile against mongod 8.3.9 (`parity-profile-p12-*.json`)** |
-| 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **the first half is met by construction (the per-command path takes no process-wide write lock; §6.1 removed the O(branches)-per-insert read-lock sweep). The second half is NOT demonstrated: measured 2026-12-05, six paired interleaved rounds against the Phase 0 tree built in isolation, the current tree is LEVEL with Phase 0 (median current ÷ Phase 0 = 1.009× at 8 workers and 0.984× at 16, per-round spread 0.75–1.21), and the workload is client-bound with the host at load 7–12. Reported as a shortfall, not claimed as a win** |
+| 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **the first half was NOT met before `bcf0a4f` — `touch_ttl` wrote the process-wide TTL map under its write lock on every command — and IS met now (a per-database atomic deadline, measured 1.54× at 4 threads). The second half is NOT demonstrated: two rounds of six paired rounds against the Phase 0 tree built in isolation, and the current tree is LEVEL with Phase 0 both times — 1.009× / 0.984× unpinned at load 7–12, and **1.025× at 8 workers / 0.971× at 16 under the headroom budget** (per-round 0.968–1.056 and 0.910–1.048, load 3.2–4.1 against a 4.8 ceiling). Taking the load away does not change the answer. Reported as a shortfall, not claimed as a win** |
 | 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
 | 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |
 | 8 | An agent session and each subagent get isolated databases with no manual steps; a killed agent's branch is cleaned up; a failed branch ensure **refuses** rather than falling back to the parent — **implemented: `kryptondb agent setup/exec`, a deterministic branch per identity, the environment contract, the scoped `endSessionsForDatabase`; the hook wiring is unexercised against a live agent tool** |

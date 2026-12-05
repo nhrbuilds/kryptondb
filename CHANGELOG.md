@@ -82,17 +82,53 @@ comparison rules are the reference's own helpers.
   1.91 MB of bytes and 17.6 MB of RSS); the meaningful comparison, the estimate
   against the RSS delta of the fan-out, is asserted by
   `crates/kryptondb-core/tests/memory_accounting.rs`.
-- **The concurrency A/B against the Phase 0 tree: level, and reported as
-  level.** The Phase 0 tree (`5343840`) was built in isolation with its own
-  target directory, checksum-verified, and run interleaved with this release's
-  binary for six paired rounds at 8 and 16 workers, with mongod 8.3.9 measured
-  inside every run as the control. KryptonDB is ahead of mongod on this
-  workload (median 1.064x at 8 workers, 1.178x at 16), but the current tree is
-  **level** with the Phase 0 tree (median current / Phase 0 = 1.009x and
-  0.984x, per-round spread 0.75x-1.21x), so the acceptance's "improves on the
-  Phase 0 baseline" is **not** demonstrated and is reported as a shortfall. The
-  workload is client-bound (the Phase 0 baseline records the same caveat) and
-  the host was at load 7-12 during the rounds.
+- **The concurrency A/B against the Phase 0 tree: level, and reported as level — and the host's load is not the reason.**
+  Two rounds of six paired rounds each, at 8 and 16 workers, against the Phase 0
+  tree (`5343840`) built in isolation with its own target directory and
+  checksum-verified (`fc85db2c...`), against this release's binary
+  (`61d9a885...`, built from `122c024`).
+  The FIRST round ran unpinned on a host at load 7-12 — load the benchmarks
+  themselves were creating — and read median current / Phase 0 = 1.009x at 8
+  workers and 0.984x at 16 (per-round spread 0.75x-1.21x), with mongod 8.3.9
+  measured inside every run as the control (kryptondb ahead of mongod: median
+  1.064x at 8 workers, 1.178x at 16).
+  The SECOND round was run under the headroom budget: clients pinned to 4 of 8
+  cores, both servers pinned to 2, every run niced, and the harness refusing to
+  start on a busy machine. It reads **1.025x at 8 workers (per-round
+  0.968-1.056) and 0.971x at 16 (0.910-1.048)**; load at the start of every
+  round was 3.2-4.1 against a 4.8 ceiling. Each result file carries its own
+  budget line (`scripts/perf-campaign/results/2026-12-05/mixed-mp-budget-{8,16}-run{1..6}.md`).
+  So the acceptance's "improves on the Phase 0 baseline" is **not**
+  demonstrated, and taking the load away does not change that: the shortfall is
+  not a load artefact. The workload is client-bound (the Phase 0 baseline
+  records the same caveat), and the engine is ~0.4% of a wire round trip, so
+  this harness cannot resolve a difference of the size the engine work makes.
+  The 16-worker row now means 16 client workers on 4 pinned client cores, so it
+  measures client contention as much as the server; that is why it is not
+  compared with the first round's figures.
+
+- **A TTL database's deadline no longer takes a process-wide write lock.**
+  The deadline was an `Instant` in the engine's process-wide `ttl` map, and
+  extending it wrote that map under the map's WRITE lock — so every command
+  against a TTL database took a process-wide write lock, and commands on
+  unrelated databases serialised behind it. The deadline is now one
+  `AtomicU64` per database, extended with `fetch_max` so two commands
+  extending at once cannot write an earlier deadline; `touch_ttl` takes read
+  locks only.
+  Measured 2026-12-05 on this machine, under the headroom budget (4 threads
+  on 4 pinned cores of 8, one TTL database, 1.6M operations per run, two
+  builds per side): **before 1,060,343-1,377,609 ops/s, after
+  1,753,052-1,958,555 ops/s**, pooled medians 1,229,000 and 1,894,000 —
+  **1.54x**. The ranges do not overlap. The runs are not interleaved, because
+  comparing two builds of one tree needs a rebuild between them
+  (`scripts/perf-campaign/results/2026-12-05/ttl-touch-scale.md`).
+  The behaviour the atomic must preserve is pinned by
+  `crates/kryptondb-core/tests/ttl_touch.rs` (6 tests): a deadline exists only
+  with a TTL, activity extends it, an unexpired database is not reaped, an
+  expired one is, a pinned one never is, and concurrent extension never moves
+  the deadline backwards. This is an engine-level win; the wire harness
+  cannot resolve it, because a wire round trip costs ~250-580 us against a
+  ~10 us engine cost.
 
 - **A numeric key becomes a double without a decimal string.** Every numeric index key turned its value into an `f64` by rendering `"coeffeexp"` into a `String` and parsing it back: a heap allocation, a decimal formatting and a `strtod` per key, paid by every document of every insert whose `_id` is a number. The exact path computes the same nearest `f64` directly — a non-negative exponent scales the coefficient in a `u128` and one conversion rounds it, a negative exponent divides two exact doubles — and it answers only when it can PROVE the result is the double the parser would pick; every other case falls back to the string path. The conversion is pinned bit for bit against the string path over a wide sample of coefficients and exponents (`dec128::tests::exact_f64_agrees_with_the_string_path`).
   Measured 2026-12-05 on this machine: the decimal-to-double conversion **0.30 → 0.02 µs**, the encoded `_id` key **0.53 → 0.23 µs**.
