@@ -27,6 +27,23 @@ Nothing here changes WHAT is measured: worker counts stay as the plan
 names them. Only the placement of the work changes. Every result file
 written by a harness that imports this module carries the budget line, so
 two results taken under different budgets are visibly different results.
+
+WHAT THIS HOST'S BUDGET ACTUALLY LOOKS LIKE (measured 2026-12-05).
+The ceiling above is a fraction of the CORE COUNT, and on this host the
+machine is not idle even when nothing of ours runs: the owner's desktop
+app and a php worker hold the load average at ~4.0-4.2 of 8 cores. So the
+headroom this budget actually leaves is about 0.6, not 4.8, and two
+consequences follow.
+
+  * A round must be PACED. `load1` is a lagging one-minute average, so a
+    harness's own previous round keeps it above the ceiling for minutes
+    afterwards. Waiting once per campaign is not enough; the wait has to
+    happen before EVERY measurement, and it has to wait for the load to
+    come back to the FOREIGN BASELINE rather than to zero. A wait that
+    aims at zero never returns on this host and the campaign stalls.
+  * A refusal is not evidence of a busy machine. It is often the previous
+    round's own residue. The load line in the refusal names the number
+    that caused it, so it can be read against the baseline above.
 """
 
 from __future__ import annotations
