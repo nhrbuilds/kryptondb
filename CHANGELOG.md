@@ -6,8 +6,9 @@ All notable changes to KryptonDB are documented here.
 The parity and performance round: the numeric comparison now happens on the
 record's own bytes, the top-k borrows its sort key out of the record, and
 the `$project`+`$group` pipeline is a win against mongod 8.3.9 where it was
-a loss. Every measurement below is a **median of three runs on one binary**,
-against mongod 8.3.9 on the same host. Nothing was removed to get there: the
+a loss. Every measurement below is a **median of at least three runs on one
+binary** (the final parity round is a median of six), against mongod 8.3.9 on the
+same host. Nothing was removed to get there: the
 reference evaluator and the parsed matcher stay the fallback, and the
 comparison rules are the reference's own helpers.
 
@@ -30,10 +31,41 @@ comparison rules are the reference's own helpers.
   16,031 µs** (**2.54x**, was 1.98x), a `decimal128` range query **6,439 µs
   against 14,310 µs** (**2.22x**, was 1.42x), and the
   `$match`+`$project`+`$group` pipeline **7,642 µs against 11,450 µs**
-  (**1.50x**, was a loss at 0.52x). The `$project`+`$group` row does **not**
-  reach the 2x bar and is reported as a shortfall: its per-record cost is
-  memory latency, not CPU, and closing it needs a different layout for the
-  grouped records (`docs/phase-1-plan.md` §6.6).
+  (**1.50x**, was a loss at 0.52x). That round left the `$project`+`$group`
+  row **short of the 2x bar**, and the reason this release first recorded for it
+  — "its per-record cost is memory latency, not CPU" — **was wrong**: the cost
+  was CPU, and the two rounds below close it (`docs/phase-1-plan.md` §6.6).
+- **The index scan answers the predicate from the index key.** The matcher
+  re-checked the predicate against each record's bytes even where the index key
+  had already answered it. **mongod does not re-check, and that was probed
+  first**, against a live mongod 8.3.9: an indexed `{i: {$gte: 10000}}` comes
+  back with NO residual filter, while `{i: {$gte: 10000}, s: 'x'}` (which
+  keeps only `s`) does come back with one. The new lane reuses the count
+  path's existing exactness contract (`count_constraint`) and the planner's own
+  winner (`best_spec_depth`), so it answers only when the winning index answers
+  the predicate exactly, and the record's bytes are never read to decide it. A
+  live probe against mongod 8.3.9 over 15 filter shapes found **0 differences**.
+- **An index leaf's record ids are enumerated without a heap allocation per
+  leaf.** The leaf handed its ids back as `Box<dyn Iterator>`, so an index walk
+  over 10,000 keys allocated 10,000 times per query. The iterator is an enum
+  now, whose common shapes are plain slice iterators and where only the spilled
+  arm boxes; the order and the contents are unchanged
+  (`crates/kryptondb-core/tests/leaf_id_iter.rs`).
+- **The `$project`+`$group` row is over the bar.** Measured 2026-12-05 on one
+  binary, built from the committed tree, against mongod 8.3.9: **median of six
+  paired runs** of the parity profile — three rounds ran kryptondb first and
+  three ran mongod first, so neither side systematically held the warm host
+  (`scripts/perf-campaign/results/2026-12-05/parity-profile-p12-{kdb,mongod}-run{1..6}.json`):
+  the `$match`+`$project`+`$group` pipeline **5,993 µs against mongod's
+  12,749 µs** (**2.13x faster**, was 1.50x and a loss at 0.09x when this
+  release's work started), an `$expr` range query **2.27x**, a collated
+  equality **2.34x**, a `decimal128` range **2.34x**, a `$text` rare term
+  **2.18x**, a baseline indexed scan **5.73x**, a `$geoNear` **1.12x** and a
+  json_schema insert **1.06x** (a sub-millisecond row — noise). The
+  `$project`+`$group` row's six paired rounds read 2.13, 2.13, 2.31, 2.06, 1.94 and 2.20 —
+  five of the six over the 2x bar, the one below it a single round and not the median. Nothing
+  was removed to get there.
+
 - **A numeric key becomes a double without a decimal string.** Every numeric index key turned its value into an `f64` by rendering `"coeffeexp"` into a `String` and parsing it back: a heap allocation, a decimal formatting and a `strtod` per key, paid by every document of every insert whose `_id` is a number. The exact path computes the same nearest `f64` directly — a non-negative exponent scales the coefficient in a `u128` and one conversion rounds it, a negative exponent divides two exact doubles — and it answers only when it can PROVE the result is the double the parser would pick; every other case falls back to the string path. The conversion is pinned bit for bit against the string path over a wide sample of coefficients and exponents (`dec128::tests::exact_f64_agrees_with_the_string_path`).
   Measured 2026-12-05 on this machine: the decimal-to-double conversion **0.30 → 0.02 µs**, the encoded `_id` key **0.53 → 0.23 µs**.
 

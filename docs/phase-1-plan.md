@@ -18,9 +18,9 @@ an object, used for minutes, and discarded. Not a MongoDB replacement, not long-
 system of record. The MongoDB counterpart to what PGBoxDB (formerly pgx.dev) is for PostgreSQL.
 
 **Status (2026-12-05): Phase 0 complete. Phase 1 §6.1 landed (memory accounting); §6.2 done; §6.3
-and §6.6 are done **with one row reported as a shortfall, not claimed away** (the
-`$match`+`$project`+`$group` pipeline is 1.50× against a 2× bar; the bulk insert's
-server-side per-document cost now clears the bar at 2.48×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
+and §6.6 are done, and the one row that stood as a shortfall is now OVER its bar** (the
+`$match`+`$project`+`$group` pipeline is **2.13×** against a 2× bar, on a six-run median; the bulk
+insert's server-side per-document cost now clears the bar at 2.48×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
 remain open. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
 committed on `dev`; nothing is pushed.**
 
@@ -650,7 +650,7 @@ reference evaluator and the parsed matcher stay the fallback.
 | collated equality | 6,321 | 16,031 | **2.54×** | 1.98× | **WIN — over the 2× bar** |
 | `dec128` range | 6,439 | 14,310 | **2.22×** | 1.42× | **WIN — over the 2× bar** |
 | `$text` rare term | 549 | 1,106 | **2.01×** | 2.55× | WIN, no regression |
-| `$match`+`$project`+`$group` | 7,642 | 11,450 | **1.50×** | 1.04× | WIN, but **short of the 2× bar** |
+| `$match`+`$project`+`$group` | 7,642 | 11,450 | **1.50×** | 1.04× | WIN, but **short of the 2× bar** (the bar is cleared in the round below) |
 | baseline indexed scan | 809 | 4,554 | **5.63×** | 5.03× | WIN, no regression |
 | `$geoNear` | 119,528 | 143,235 | **1.20×** | 1.26× | WIN, no regression |
 | json_schema insert | 298 | 398 | **1.34×** | 1.01× | WIN, no regression |
@@ -668,24 +668,71 @@ row's **twin** side (the same equality WITHOUT a collation) rides that index on 
 across the two servers — only the **used** side (the collated query, which no index can serve on
 either side) is, and that is the side the ratio above is computed on.
 
-**The one shortfall, stated as a shortfall: the `$project`+`$group` row is 1.50× and the bar is
-2×.** The row was a LOSS when this round started (0.52× in the first round, 1.04× after the byte
-lanes) and it is now a win, but it does not reach 2×. The cause is measured, not guessed: the
-pipeline's cost is **~0.65 µs per grouped record** on KryptonDB and **~0.82 µs per record** on
-mongod (both measured by varying the match threshold over the same 20,000-document collection:
-7,647 µs at 10,000 matched records and 1,339 µs at 1,000, on KryptonDB).
+**The shortfall is CLOSED, and the cause recorded for it was WRONG. The row's cost was CPU,
+not memory latency.** The note this replaces read "the remaining cost is the memory latency of
+touching each record's bytes and its `Arc` handle, and closing the gap would need a different
+layout for the grouped records". That was a code-reading estimate (the group's per-record work at
+roughly 110 ns, against the record's measured 0.65 µs) presented as the measured cause, and the
+measurement does not support it. The row's cost was CPU, in two places, and both were removed.
 
-**What the cause is, and how far that claim goes.** The group's per-record WORK is small — read
-one field, compute one bucket, feed one accumulator — and reading the code puts its CPU cost at
-roughly 110 ns per record, which is a quarter of the 0.65 µs the record actually costs. **That
-110 ns is a code-reading estimate, NOT a measurement: this host has no profiler, so the split
-between CPU work and memory latency was not measured.** If the estimate is right, the remaining
-cost is the memory latency of touching each record's bytes and its `Arc` handle (the collection's
-records are 4 MB at this scale, so each record is a cache miss), and closing the gap would need a
-different layout for the grouped records rather than a cheaper comparison. **If the estimate is
-wrong, the row's cost is CPU in a part of the group stage this round did not touch, and the honest
-statement is only the one above: 1.50×, short of the bar.** Either way it is reported here rather
-than claimed away.
+**What the measurement says, and how it was taken.** A temporary in-process instrument (an
+example that needed one temporary `pub mod cursors;` line, reverted before every gate — it is
+NOT committed) reproduced the wire number to within 1% — 7,599 µs in process against 7,642 µs
+measured over the wire — so its decomposition is about the real path.
+The row's cost breaks down as: the count path over the index 335–610 µs, the FETCH of the
+matched records 1,837–2,454 µs, the `[$match,$group]` stages 1,949–3,222 µs, and the whole
+`[$match,$project,$group,$count]` pipeline 5,495–7,236 µs. Two CPU costs were inside that, and
+each got its own commit:
+
+- **The index scan answers the predicate from the index key** (`a3a2827`). The matcher re-checked
+  the predicate against each record's bytes even where the index key had already answered it.
+  **mongod does not re-check, and that was probed first, against a live mongod 8.3.9**: an
+  indexed `{i: {$gte: 10000}}` comes back with NO residual filter, while `{i: {$gte: 10000},
+  s: 'x'}` (which keeps only `s`) does come back with one. The new lane reuses the count
+  path's existing exactness contract (`count_constraint`) and the planner's own winner
+  (`best_spec_depth`), so it answers only when the winning index answers the predicate exactly,
+  and the record's bytes are never read to decide it. **A live probe against mongod 8.3.9 over 15
+  filter shapes found 0 differences** (`scripts/perf-campaign/probe_exact_live.py`).
+- **A leaf's record ids are enumerated without a heap allocation per leaf** (`f5b2f0e`). The
+  leaf handed its ids back as `Box<dyn Iterator>`, so an index walk over 10,000 keys allocated
+  10,000 times per query. The iterator is an enum now, whose common shapes are plain slice
+  iterators and where only the spilled arm boxes; the order and the contents are unchanged, and
+  `crates/kryptondb-core/tests/leaf_id_iter.rs` pins both.
+
+**The row's final number: 2.13×, over the bar.** The final round is **six paired rounds of the
+whole parity profile on one binary** (`f732a819536117337e9c4315ae86e34c`, built from the committed
+tree `f5b2f0e`; three rounds ran kryptondb first and three ran mongod first, so neither side
+systematically held the warm host), against mongod 8.3.9 on the same host: `scripts/perf-campaign/
+results/2026-12-05/parity-profile-p12-{kdb,mongod}-run{1..6}.json`. The three-run round right
+after the first mechanism read 1.90× (`parity-profile-p11-*.json`), on a busier host.
+
+| Row | kryptondb µs | mongod 8.3.9 µs | mongod ÷ kryptondb | p11 (3 runs) | Verdict |
+|---|---:|---:|---:|---:|---|
+| `$match`+`$project`+`$group` | 5,993 | 12,749 | **2.13×** | 1.90× | **WIN — over the 2× bar** |
+| `$expr` range | 5,690 | 12,917 | **2.27×** | 2.03× | WIN, over the 2× bar |
+| collated equality | 6,663 | 15,594 | **2.34×** | 2.39× | WIN, over the 2× bar |
+| `dec128` range | 6,699 | 15,667 | **2.34×** | 1.87× | WIN, over the 2× bar |
+| `$text` rare term | 486 | 1,060 | **2.18×** | 2.61× | WIN, no regression |
+| baseline indexed scan | 726 | 4,160 | **5.73×** | 5.62× | WIN, no regression |
+| `$geoNear` | 126,994 | 141,794 | **1.12×** | 1.10× | WIN, no regression |
+| json_schema insert | 305 | 322 | 1.06× | 1.29× | noise (sub-millisecond row) |
+
+**The bar per round, not only in the median.** The six paired rounds read **2.13, 2.13, 2.31,
+2.06, 1.94 and 2.20** — five of the six are over the 2× bar and the one that is not (1.94×) is a
+single round, not the median. The other rows hold their bars round by round as well (the lowest
+round is 2.18× for the collated equality, 2.17× for `dec128` and 2.09× for `$expr`), except
+the `json_schema` row, whose six rounds spread 0.72× to 1.59× — it is sub-millisecond and is
+recorded as noise, not as a ratio.
+
+**The two rows that moved without being touched, and why that is reported.** `dec128` read 1.87×
+on the three-run round and 2.34× on the six-run round — a path neither mechanism touches. The
+host's load was 4.9–7.4 during the p11 round and 3.6 during p12; a loaded host depresses both
+sides, and it depresses them unevenly, so a row's ratio moves with the load and not only with
+the code. The same holds for the `json_schema` row, which is sub-millisecond (the six rounds
+spread 240–398 µs on mongod's side) and is recorded as noise, at 1.06×. **Neither number is
+attributed to the two mechanisms above**: the mechanisms touch the index's predicate lane and
+the index's leaf iteration, and the `$expr`, `dec128`, `collation`, `$text`, `$geoNear` and
+`json_schema` rows do not run through either.
 
 **The write-path rows, three-run A/B on ONE binary (2026-12-05, `bench_parity`, huge scale =
 500,000 documents; `scripts/perf-campaign/results/2026-12-05/bench-final-run{1,2,3}.md`).**
@@ -1035,7 +1082,7 @@ seeded branch fan-out with `mongosh` 2.14.2.
 | 0 | ~~Experiment 2 answers the teardown-scaling question definitively~~ — **done: refuted** |
 | 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented; the 1,000-branch re-measure is still open** |
 | 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
-| 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.89 µs/doc plain and 3.89 µs/doc with a unique index, against 4.68 and 11.05 on the pre-change tree measured with the same harness, six paired runs, each tree built in isolation — **2.48×** and **2.84×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is 1.50× (was 0.09×): a win, short of the 2× bar** |
+| 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.89 µs/doc plain and 3.89 µs/doc with a unique index, against 4.68 and 11.05 on the pre-change tree measured with the same harness, six paired runs, each tree built in isolation — **2.48×** and **2.84×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is **2.13×** (was 0.09×, and 1.50× after the byte-comparison round): a win **over** the 2× bar, on a six-run median of the parity profile against mongod 8.3.9 (`parity-profile-p12-*.json`)** |
 | 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **open** |
 | 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
 | 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |

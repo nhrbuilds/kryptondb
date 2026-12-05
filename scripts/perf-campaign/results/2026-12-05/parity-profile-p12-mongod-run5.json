@@ -1,0 +1,145 @@
+{
+  "docs": 20000,
+  "features": {
+    "aggregation": {
+      "matched_unused": 10000,
+      "matched_used": 10,
+      "plan": "FETCH",
+      "unused": {
+        "max_us": 4612.6,
+        "min_us": 3961.3,
+        "samples": 5,
+        "us_per_op": 4469.0
+      },
+      "used": {
+        "max_us": 13307.1,
+        "min_us": 10359.2,
+        "samples": 5,
+        "us_per_op": 12473.8
+      },
+      "what": "a $match/$project/$group pipeline versus a one-stage $match pipeline"
+    },
+    "baseline_indexed_scan": {
+      "plan": "FETCH",
+      "used": {
+        "max_us": 4356.8,
+        "min_us": 3920.3,
+        "samples": 5,
+        "us_per_op": 4155.6
+      },
+      "what": "an $match on the indexed int field \u2014 the plainest agent query"
+    },
+    "collation": {
+      "matched_unused": 21,
+      "matched_used": 21,
+      "unused": {
+        "max_us": 13324.8,
+        "min_us": 12495.2,
+        "samples": 5,
+        "us_per_op": 13050.1
+      },
+      "used": {
+        "max_us": 16621.7,
+        "min_us": 14043.6,
+        "samples": 5,
+        "us_per_op": 15591.1
+      },
+      "what": "a $match with a non-simple collation versus the same $match without one"
+    },
+    "dec128": {
+      "matched_unused": 15000,
+      "matched_used": 15000,
+      "plan": "COLLSCAN",
+      "unused": {
+        "max_us": 15687.7,
+        "min_us": 12268.6,
+        "samples": 5,
+        "us_per_op": 12516.2
+      },
+      "used": {
+        "max_us": 17761.0,
+        "min_us": 13937.6,
+        "samples": 5,
+        "us_per_op": 16059.3
+      },
+      "what": "a range filter on a Decimal128 field versus the identical int field (both unindexed, same documents matched)"
+    },
+    "expression": {
+      "matched_unused": 10000,
+      "matched_used": 10000,
+      "plan": "COLLSCAN",
+      "unused": {
+        "max_us": 12691.3,
+        "min_us": 12025.4,
+        "samples": 5,
+        "us_per_op": 12141.4
+      },
+      "used": {
+        "max_us": 12146.2,
+        "min_us": 11343.5,
+        "samples": 5,
+        "us_per_op": 11509.9
+      },
+      "what": "$expr versus the plain filter it replaces (same result size, both unindexed)"
+    },
+    "geo": {
+      "matched_unused": 20000,
+      "matched_used": 20000,
+      "unused": {
+        "max_us": 8195.7,
+        "min_us": 7192.8,
+        "samples": 5,
+        "us_per_op": 7465.4
+      },
+      "used": {
+        "max_us": 143406.2,
+        "min_us": 140790.7,
+        "samples": 5,
+        "us_per_op": 141493.8
+      },
+      "what": "$geoNear (no distance limit) versus a plain $match on the same collection"
+    },
+    "json_schema": {
+      "unused": {
+        "max_us": 348.7,
+        "min_us": 223.3,
+        "samples": 5,
+        "us_per_op": 307.8
+      },
+      "used": {
+        "max_us": 724.4,
+        "min_us": 251.2,
+        "samples": 5,
+        "us_per_op": 595.1
+      },
+      "what": "an insert into a validated collection versus an unvalidated twin"
+    },
+    "text": {
+      "matched_unused": 21,
+      "matched_used": 21,
+      "plan": "COLLSCAN",
+      "unused": {
+        "max_us": 13486.0,
+        "min_us": 12167.9,
+        "samples": 5,
+        "us_per_op": 13162.8
+      },
+      "used": {
+        "max_us": 1133.5,
+        "min_us": 908.9,
+        "samples": 5,
+        "us_per_op": 988.3
+      },
+      "what": "$text search for a rare term versus an equality scan on the same term"
+    }
+  },
+  "indexes": {
+    "c": [
+      "i_1",
+      "s_text",
+      "loc_2dsphere"
+    ],
+    "c_flat": []
+  },
+  "mechanism": "server-side $count; no client decode inside the timed window"
+}
