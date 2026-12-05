@@ -20,7 +20,7 @@ system of record. The MongoDB counterpart to what PGBoxDB (formerly pgx.dev) is 
 **Status (2026-12-05): Phase 0 complete. Phase 1 §6.1 landed (memory accounting); §6.2 done; §6.3
 and §6.6 are done **with one row reported as a shortfall, not claimed away** (the
 `$match`+`$project`+`$group` pipeline is 1.50× against a 2× bar; the bulk insert's
-server-side per-document cost now clears the bar at 2.34×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
+server-side per-document cost now clears the bar at 2.48×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
 remain open. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
 committed on `dev`; nothing is pushed.**
 
@@ -734,18 +734,31 @@ are the same measurement.
 `bulkprof.rs` produced the recorded 10.13 / 19.22 µs/doc. Both trees are measured with the SAME
 corrected harness, one binary per tree, interleaved, and the number is the MEDIAN of the runs.
 
-**The final measurement (2026-12-05, six paired runs, interleaved):**
+**The final measurement (2026-12-05, six paired runs, interleaved, each tree built in
+ISOLATION — the pre-change tree and the current one, each compiled from its own source after a
+clean of the shared build directory):**
 
 | Scenario (server-side) | pre-change (`70c760d`) | now (`dev`) | ratio |
 |---|---:|---:|---:|
-| plain (no secondary index) | 4.01 µs/doc | 1.71 µs/doc | **2.34×** — over the bar |
-| unique (index on `i`) | 9.35 µs/doc | 3.54 µs/doc | **2.64×** — over the bar |
+| plain (no secondary index) | 4.68 µs/doc | 1.89 µs/doc | **2.48×** — over the bar |
+| unique (index on `i`) | 11.05 µs/doc | 3.89 µs/doc | **2.84×** — over the bar |
 
-(Medians of six runs of each; the pre-change tree measured 3.77–4.19 µs/doc plain and
-9.04–9.69 unique, the current tree 1.63–1.78 plain and 3.45–3.75 unique. Every PAIRED run clears
-the bar: 2.19×–2.41× plain, 2.51×–2.74× unique. The harness-inclusive number, the old metric,
-is dominated by the client, which is why it cannot show a 2× move and why the acceptance is
-judged on the server-side one.)
+(Medians of six runs of each; the pre-change tree measured 4.37–4.77 µs/doc plain and
+10.48–13.10 unique, the current tree 1.74–2.04 plain and 3.71–4.38 unique. Every PAIRED run
+clears the bar: 2.28×–2.68× plain, 2.58×–3.48× unique. The harness-inclusive number, the old
+metric, is dominated by the client, which is why it cannot show a 2× move and why the
+acceptance is judged on the server-side one.)
+
+**The isolation is part of the measurement, and it changed the numbers.** The earlier rounds
+built the baseline tree in a git worktree that SHARED the build directory with the main tree.
+The core is compiled per tree (its artifact carries the tree's own hash), but the binary at
+the top of the build directory does not: the worktree's build overwrote it, and a later main-tree
+build found the core "fresh" and linked the OTHER tree's core. The baseline measured that way
+was not the pre-change tree (it read 4.01 µs/doc plain where the isolated build of the same
+tree reads 4.68), and the same trap hit one of this round's own builds — the binary was
+rebuilt, checked by its checksum against the tree that should have produced it, and only then
+used. The record keeps the earlier numbers as they were measured (4.01 → 1.71 = 1.96×, the
+stated shortfall) and the isolated measurement supersedes them.
 
 **The round's earlier measurement is kept for the record:** after the write-path round but
 before the key-encoding round below, the same harness gave 4.43 → 2.26 µs/doc plain (**1.96×**,
@@ -791,7 +804,7 @@ Two mechanisms removed it, each pinned against the path it replaces:
 
 Measured on this machine: the decimal-to-double conversion 0.30 → 0.02 µs, the encoded `_id`
 key 0.53 → 0.10 µs — 0.43 µs/doc off a ~2.5 µs/doc cost, which is the difference between the
-1.96× shortfall and the 2.34× win.
+1.96× shortfall and the 2.48× win.
 
 **What the plan's five W6 steps turned out to be, against the code as it stood:**
 
@@ -830,12 +843,17 @@ were run side by side on the same binary: the warm-server round read `insert_one
 the fresh-server round at 1.10×, with the kryptondb side at 168 µs and 128 µs respectively —
 the server's state, not the code.
 
-**The two trees were measured against each other, on the same host at the same moment**
-(alternating rounds, `scripts/perf-campaign/probe_two_trees.py` against the pre-key binary and
-the current one): the current tree is **not slower** on any of the rows — a single insert 0.97× (current ÷
-pre-key, lower is faster), a `find_one` 0.96×/1.07× over two rounds (noise), a count 0.89×, a
-`sort` 0.69×/0.60×, a 2,000-document bulk insert 1.02×/1.01×. The key-encoding round made the
-insert path faster, and nothing it touched is slower.
+**The two trees were also measured against each other, on the same host at the same moment**
+(alternating rounds, `scripts/perf-campaign/probe_two_trees.py`, the pre-key binary `c43a396` and
+the current one): **at the round-trip level the rows do not separate.** The changed code path
+costs 0.43 µs/doc of a 200–300 µs round trip — 0.2% — so the single insert, the count and the
+bulk insert read within ±10% of each other in BOTH directions across two rounds of the probe
+(1.06×/0.97× for the insert, 1.09×/0.89× for the count, 1.04×/1.02× for the bulk insert), and the
+round order alone moved those numbers. The one row that DOES separate is the sort, which reads
+0.85×/0.69×/0.60× (current ÷ pre-key, lower is faster) — the current tree is faster there in
+every round. **The decisive evidence for the changed path is not a round trip at all**: it is the
+in-process harness above, where the whole per-document cost of the insert is measured
+(2.48×/2.84×), and the key's own encoding (0.53 → 0.10 µs).
 
 **Original §6.6 candidate list, retained for the record:** `expression.rs` (5,077 lines),
 `aggregation.rs` (7,912), `dec128.rs` (2,359), `geo.rs` (2,170), `json_schema.rs` (1,742),
@@ -1017,7 +1035,7 @@ seeded branch fan-out with `mongosh` 2.14.2.
 | 0 | ~~Experiment 2 answers the teardown-scaling question definitively~~ — **done: refuted** |
 | 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented; the 1,000-branch re-measure is still open** |
 | 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
-| 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.71 µs/doc plain and 3.54 µs/doc with a unique index, against 4.01 and 9.35 on the pre-change tree measured with the same harness, six paired runs — **2.34×** and **2.64×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is 1.50× (was 0.09×): a win, short of the 2× bar** |
+| 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.20× on a six-run median against a fresh server each run, was 0.92×; the server-side per-document cost is 1.89 µs/doc plain and 3.89 µs/doc with a unique index, against 4.68 and 11.05 on the pre-change tree measured with the same harness, six paired runs, each tree built in isolation — **2.48×** and **2.84×**, both over the bar; the plain row was a stated shortfall at 1.96× before the key-encoding round). The `$project`+`$group` pipeline is 1.50× (was 0.09×): a win, short of the 2× bar** |
 | 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **open** |
 | 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
 | 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |

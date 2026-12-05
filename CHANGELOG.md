@@ -58,23 +58,22 @@ comparison rules are the reference's own helpers.
   the depth it observed, so the write path does not walk the record again to
   ask how deep it nests.
   Measured 2026-12-05 on one machine, the same harness on both trees, six
-  paired runs interleaved: the **server-side** per-document cost of a bulk
-  insert is **1.71 µs/doc** without a secondary index and **3.54 µs/doc** with
-  a unique one, against **4.01 µs/doc** and **9.35 µs/doc** on the pre-change
-  tree (`70c760d`) — **2.34x** and **2.64x**, and every paired run clears the
-  2x bar (2.19x–2.41x plain, 2.51x–2.74x unique). The plain row was a stated
-  shortfall at 1.96x before the key-encoding round above; the record keeps that
-  as it stood (`docs/phase-1-plan.md` §6.6). The harness row (`bulk insert huge`)
-  reads **1.20x** on a six-run median, every run against a FRESH kryptondb
-  server (`scripts/perf-campaign/results/2026-12-05/bench-w10-run{1..6}.md`),
-  and **no huge-scale row is below 1.00x** in that round: the bulk insert
-  1.20x, `insert_one` 1.10x, `update_one` 1.45x, `delete_one` 1.50x,
-  `count` 6.81x, `$match`+`$count` 7.88x, `$group` 2.06x, `distinct` 2.89x,
-  `$lookup` 2.79x, `forkDatabase` 12,524x. The pre-key tree and the current
-  tree were also measured against each other, on the same host at the same
-  moment, alternating rounds: the current tree is not slower on any of them
-  (a single insert 0.97x, a count 0.89x, a `sort` 0.6x, a 2,000-document
-  bulk insert 1.01x).
+  paired runs interleaved, each tree built in ISOLATION (the pre-change tree
+  `70c760d` and the current one, each compiled from its own source after a
+  clean of the shared build directory): the **server-side** per-document cost
+  of a bulk insert is **1.89 µs/doc** without a secondary index and **3.89
+  µs/doc** with a unique one, against **4.68 µs/doc** and **11.05 µs/doc** on
+  the pre-change tree — **2.48x** and **2.84x**, and every paired run clears
+  the 2x bar (2.28x–2.68x plain, 2.58x–3.48x unique). The plain row was a
+  stated shortfall at 1.96x before the key-encoding round above; the record
+  keeps that as it stood (`docs/phase-1-plan.md` §6.6). The harness row
+  (`bulk insert huge`) reads **1.20x** on a six-run median, every run against a
+  FRESH kryptondb server
+  (`scripts/perf-campaign/results/2026-12-05/bench-w10-run{1..6}.md`), and
+  **no huge-scale row is below 1.00x** in that round: the bulk insert 1.20x,
+  `insert_one` 1.10x, `update_one` 1.45x, `delete_one` 1.50x, `count` 6.81x,
+  `$match`+`$count` 7.88x, `$group` 2.06x, `distinct` 2.89x, `$lookup` 2.79x,
+  `forkDatabase` 12,524x.
 - **The server-side insert metric measures the server.** The number the
   bulk-insert acceptance is judged on was timed with the harness's own
   document building and encoding INSIDE the timed region, so it carried the

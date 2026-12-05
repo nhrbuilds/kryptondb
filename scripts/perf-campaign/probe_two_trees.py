@@ -48,7 +48,8 @@ def bench(coll, tag):
 res = {name: [] for name, _ in servers}
 
 for r in range(7):
-    for name, _ in servers:
+    order = servers if r % 2 == 0 else list(reversed(servers))
+    for name, _ in order:
         c, coll = cl[name]
         res[name].append(bench(coll, f"{name}-{r}"))
 for row in res[servers[0][0]][0]:
