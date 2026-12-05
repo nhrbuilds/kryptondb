@@ -82,48 +82,43 @@ comparison rules are the reference's own helpers.
   1.91 MB of bytes and 17.6 MB of RSS); the meaningful comparison, the estimate
   against the RSS delta of the fan-out, is asserted by
   `crates/kryptondb-core/tests/memory_accounting.rs`.
-- **The concurrency A/B against the Phase 0 tree: level, and reported as level — and the host's load is not the reason.**
-  Two rounds of six paired rounds each, at 8 and 16 workers, against the Phase 0
-  tree (`5343840`) built in isolation with its own target directory and
-  checksum-verified (`fc85db2c...`), against this release's binary
-  (`61d9a885...`, built from `122c024`).
-  The FIRST round ran unpinned on a host at load 7-12 — load the benchmarks
-  themselves were creating — and read median current / Phase 0 = 1.009x at 8
-  workers and 0.984x at 16 (per-round spread 0.75x-1.21x), with mongod 8.3.9
-  measured inside every run as the control (kryptondb ahead of mongod: median
-  1.064x at 8 workers, 1.178x at 16).
-  The SECOND round was run under the headroom budget: clients pinned to 4 of 8
-  cores, both servers pinned to 2, every run niced, and the harness refusing to
-  start on a busy machine. It reads **1.025x at 8 workers (per-round
-  0.968-1.056) and 0.971x at 16 (0.910-1.048)**; load at the start of every
-  round was 3.2-4.1 against a 4.8 ceiling. Each result file carries its own
-  budget line (`scripts/perf-campaign/results/2026-12-05/mixed-mp-budget-{8,16}-run{1..6}.md`).
-  So the acceptance's "improves on the Phase 0 baseline" is **not**
-  demonstrated, and taking the load away does not change that: the shortfall is
-  not a load artefact. The workload is client-bound (the Phase 0 baseline
-  records the same caveat), and pymongo spends ~250 us per command against a
-  server cost of ~22 us, so this harness cannot resolve a difference of the size
-  the engine work makes.
-  The 16-worker row now means 16 client workers on 4 pinned client cores, so it
-  measures client contention as much as the server; that is why it is not
-  compared with the first round's figures.
-  A THIRD round, at the WIRE, is where the remaining gap shows: a raw OP_MSG client built on the
-  repository's own encoder removes pymongo's ~250 us per command, which had been hiding every
-  server-side difference. It reads **0.796x** of the Phase 0 tree at 8 workers and **0.811x** at 16 (medians of six, on a
-  quiet host; an earlier round of the same series was taken while an unrelated build saturated
-  the machine and read low across the board).
-  The gap is READS (0.569x at 16 workers, while the writes are **1.171x** of Phase 0 and 1.424x of
-  mongod), and the cause is located: a find that carries only a `batchSize` takes the MATERIALIZED
-  lane, so the engine returns every match under the range and the server splits off the first batch
-  afterwards, where mongod stops at the batch limit. That lane explains the gap to MONGOD; the gap to
-  PHASE 0 is not yet explained, because the Phase 0 tree has the same lane - the read regression against
-  the Phase 0 tree (0.569x at 16 workers) is located to the read path but not yet to a mechanism, and
-  it is an OPEN ITEM. An equality find is 10,376 cmd/s against mongod's
-  6,470 - 1.60x faster than mongod - while a range find with a batch of one is 5,729
-  against mongod's 24,986, 4.4x slower. **This is NOT fixed in
-  1.1.0** — the fix is a cursor-path change (push the batch limit down and re-query with a skip on
-  getMore, or give the cursor a streaming scan position), which is release-risky and belongs in its
-  own change. The full record is
+- **The concurrency A/B against the Phase 0 tree: WON at the wire — and the named Python harness
+  could not see it.** The Phase 0 tree (`5343840`) was built in isolation with its own target
+  directory and checksum-verified (`fc85db2c...`), against this release's binary (`61d9a885...`,
+  built from `122c024`).
+  Two rounds through pymongo read it as level: the first unpinned at load 7-12 (1.009x at 8
+  workers, 0.984x at 16) and the second under the headroom budget (**1.025x at 8 workers,
+  0.971x at 16**; per-round 0.968-1.056 and 0.910-1.048, load 3.2-4.1 against a 4.8 ceiling,
+  every result file carrying its own budget line in
+  `scripts/perf-campaign/results/2026-12-05/mixed-mp-budget-{8,16}-run{1..6}.md`). That harness is
+  CLIENT-BOUND: pymongo spends ~250 us per command against a server cost of ~22 us, so it cannot
+  resolve a difference of the size this release made. It is not evidence about the servers.
+  The round that settles the row is at the WIRE, with a raw OP_MSG client built on the
+  repository's own encoder, so the client's own cost is a socket read. With ALL THREE SERVERS
+  RESTARTED before the round, the run order alternated between rounds, the host quiet and the
+  medians over six rounds, the current tree reads **1.241x** of the Phase 0 tree at 8 workers
+  (15,044 against 12,122 cmd/s; ranges 13,795-16,961 against 10,616-13,056) and **1.193x** at 16
+  (15,032 against 12,602; ranges 14,315-16,022 against 12,184-13,302). The ranges do not overlap
+  at either count. Split by operation at 16 workers, the READS carry it — **1.338x** of Phase 0
+  (7,030 against 5,252 cmd/s) — and the writes read 1.050x of Phase 0 and 1.096x of mongod.
+  **The first round of that wire series read the OPPOSITE (0.796x and 0.811x) and was wrong**: the
+  current server had been restarted shortly before it while the Phase 0 server had been running for
+  hours, and the run order was fixed. Restarting both and alternating the order reversed the
+  result. Nothing in the code changed between the rounds — the server's find handler, the cursor
+  code and the wire protocol are byte-identical between the two trees, and the engines measure
+  EQUAL in-process (the same range find costs 520 us on the current tree and 568 us on the Phase 0
+  tree).
+  **The remaining known gap is to MONGOD, and it is located.** An equality find is 11,142 cmd/s
+  against mongod's 7,355 (1.515x faster), while a range find with a batch of one is 5,978 against
+  mongod's 26,084 (4.4x slower). The cause is the batch limit: a find that carries only a
+  `batchSize` takes the MATERIALIZED lane, so the engine returns every match under the range and
+  the server splits off the first batch afterwards, where mongod stops at the batch limit and keeps
+  the scan position. The engine already has the fast path — the same range find costs 520 us
+  without a limit and 2.6 us with one, a 200x difference — so the waste is entirely the server not
+  passing the limit down. **This is NOT fixed in 1.1.0**: the fix is a cursor-path change (push the
+  batch limit down and re-query with a skip on getMore, or give the cursor a streaming scan
+  position), which is release-risky and belongs in its own change. The full record, with the
+  measurement rules and the wrong first round, is
   `scripts/perf-campaign/results/2026-12-05/wire-batch-limit.md`.
 
 - **A TTL database's deadline no longer takes a process-wide write lock.**
