@@ -66,7 +66,15 @@ comparison rules are the reference's own helpers.
   five of the six over the 2x bar, the one below it a single round and not the median. A SECOND
   six-round round, run against a freshly restarted mongod, reads **2.09x** (per-round 1.86-2.42),
   and its mongod figure (12,671 us) matches the first round's (12,749 us) — the check was run
-  because a focused probe read 1.77x, which turned out to be probe-level variance. Nothing was
+  because a focused probe read 1.77x, which turned out to be probe-level variance. A THIRD round,
+  on the SHIPPED binary and driven by the now-committed
+  `scripts/perf-campaign/parity_round.sh` (six paired runs, a fresh server on each side, the
+  order alternated, every parameter recorded —
+  `scripts/perf-campaign/results/2026-12-06/parity-profile-p14-{kdb,mongod}-run{1..6}.json`),
+  reads the same table: the `$match`+`$project`+`$group` pipeline **5,044 µs against
+  mongod's 10,786 µs (2.14x)**, an `$expr` range query **2.17x**, a collated equality **2.46x**,
+  a `decimal128` range **2.11x**, a `$text` rare term **2.07x**, a baseline indexed scan
+  **5.89x**, a `$geoNear` **1.16x** and a json_schema insert **1.13x**. Nothing was
   removed to get there.
 
 - **The 1,000-branch density measure, re-run on this release's binary.** 1,000
@@ -111,8 +119,18 @@ comparison rules are the reference's own helpers.
   medians over six rounds, the current tree reads **1.241x** of the Phase 0 tree at 8 workers
   (15,044 against 12,122 cmd/s; ranges 13,795-16,961 against 10,616-13,056) and **1.193x** at 16
   (15,032 against 12,602; ranges 14,315-16,022 against 12,184-13,302). The ranges do not overlap
-  at either count. Split by operation at 16 workers, the READS carry it — **1.338x** of Phase 0
-  (7,030 against 5,252 cmd/s) — and the writes read 1.050x of Phase 0 and 1.096x of mongod.
+  at either count. That round was RE-MEASURED on the shipped binary with every parameter recorded
+  and the driver committed (`scripts/perf-campaign/wire_round.sh`): the current tree reads
+  **1.160x-1.278x** of the Phase 0 tree at 8 workers and **1.177x-1.182x** at 16, and it was ahead
+  of the Phase 0 tree in **every paired round** of every protocol tried
+  (`scripts/perf-campaign/results/2026-12-06/wire-round-shipped-binary.md`). The re-measurement
+  also found the parameter the earlier round did not record: **how many cores each server was
+  given**. mongod scales with cores and KryptonDB does not (mongod on the whole machine answers
+  1.7x faster than mongod on two cores), so the earlier round's "current ÷ mongod = 0.470x" was
+  a two-core KryptonDB against an eight-core mongod; **under EQUAL server resources the mixed
+  workload reads LEVEL with mongod (1.07x at 8 workers, 1.17x at 16)**. Split by operation at 16
+  workers, the READS carry the win against the baseline — **1.159x** of Phase 0 (16,550 against
+  14,277 cmd/s) — and the writes read 1.041x of Phase 0 and 2.307x of mongod.
   **The first round of that wire series read the OPPOSITE (0.796x and 0.811x) and was wrong**: the
   current server had been restarted shortly before it while the Phase 0 server had been running for
   hours, and the run order was fixed. Restarting both and alternating the order reversed the
@@ -122,7 +140,11 @@ comparison rules are the reference's own helpers.
   tree).
   **The remaining known gap is to MONGOD, and it is located.** An equality find is 11,142 cmd/s
   against mongod's 7,355 (1.515x faster), while a range find with a batch of one is 5,978 against
-  mongod's 26,084 (4.4x slower). The cause is the batch limit: a find that carries only a
+  mongod's 26,084 (4.4x slower). Re-measured on the shipped binary, the same rows read **11,382
+  against mongod's 7,356 (1.548x faster)** and **8,060 against 24,523 (3.0x slower)** — the exact
+  find reproduces, the range find is faster on the shipped binary, so the gap is smaller than the
+  4.4x above (and it is 1.9x under equal server resources). The cause is the batch limit: a find
+  that carries only a
   `batchSize` takes the MATERIALIZED lane, so the engine returns every match under the range and
   the server splits off the first batch afterwards, where mongod stops at the batch limit and keeps
   the scan position. The engine already has the fast path — the same range find costs 520 us
@@ -131,7 +153,9 @@ comparison rules are the reference's own helpers.
   batch limit down and re-query with a skip on getMore, or give the cursor a streaming scan
   position), which is release-risky and belongs in its own change. The full record, with the
   measurement rules and the wrong first round, is
-  `scripts/perf-campaign/results/2026-12-05/wire-batch-limit.md`.
+  `scripts/perf-campaign/results/2026-12-05/wire-batch-limit.md`; the re-measurement and the
+  protocol it pinned down are in
+  `scripts/perf-campaign/results/2026-12-06/wire-round-shipped-binary.md`.
 
 - **A TTL database's deadline no longer takes a process-wide write lock.**
   The deadline was an `Instant` in the engine's process-wide `ttl` map, and
@@ -206,7 +230,29 @@ comparison rules are the reference's own helpers.
   continuity; and the pre-change tree was re-measured with the same harness,
   so both sides of every comparison are the same measurement.
 
-### Fixed- **A duplicate key was reported in the wrong order.** mongod validates the
+### Fixed- **A decimal128 that underflows an f64 was lost on the index lane.** The
+  numeric index key buckets a value by its f64 approximation and orders it
+  by an exact decimal suffix, and a decimal128 whose magnitude is below
+  2^-1022 (about 2.2e-308) has no representable approximation: it underflows
+  to zero, so its key landed on ZERO's prefix and the index put a tiny
+  NEGATIVE decimal ABOVE zero — the document disappeared from `$lt 0`
+  (and a tiny positive one from `$gt 0`), while the scan lane, which
+  compares the exact value, answered correctly. Found by the differential
+  sweep at 600 filters, against mongod 8.3.9, and **pre-existing** (the
+  Phase 0 control binary behaves identically). The fix keeps the value's
+  sign through the **smallest subnormal** — the double closest to zero — so
+  a tiny negative sorts just below zero and a tiny positive just above it,
+  and the exact suffix still orders two underflowed decimals against each
+  other. **Every decimal whose approximation is representable keys exactly
+  as it did before**, so the persisted index format does not move for normal
+  data. The differential sweep at 600 filters, three seeds, now reads **0
+  divergences** (was 1), and the dedicated probe's indexed lane agrees with
+  mongod. Pinned by `crates/kryptondb-core/tests/decimal_index_lane.rs`; the
+  full record, including the one corner the fix does not settle (an
+  underflowed decimal against a SUBNORMAL double), is
+  `scripts/perf-campaign/results/2026-12-05/decimal-index-lane.md`.
+
+- **A duplicate key was reported in the wrong order.** mongod validates the
   document before the index builder sees it, and it checks the `_id` index
   before the other unique indexes. KryptonDB ran a unique-index pre-pass
   before both, so a document that failed the validator AND held a duplicate

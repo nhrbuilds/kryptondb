@@ -1,5 +1,18 @@
 # The wire, measured directly: the mixed workload at the wire
 
+**RE-MEASURED on the shipped binary (with the decimal128 fix) on
+2026-12-06, with every parameter recorded and the driver committed:
+`scripts/perf-campaign/results/2026-12-06/wire-round-shipped-binary.md`.**
+That round reproduces the row below, and it identifies the parameter this
+round did not record — how many cores each server was given. mongod scales
+with cores and KryptonDB does not, so mongod on the whole machine answers
+1.7x faster than mongod on two cores; the "current ÷ mongod" ratio below
+is a two-core KryptonDB against an eight-core mongod, and under EQUAL
+resources the mixed workload reads LEVEL with mongod (1.07x at 8 workers,
+1.17x at 16). The current ÷ Phase 0 row — the release's own improvement —
+reproduces on the shipped binary (1.160x-1.278x at 8 workers,
+1.177x-1.182x at 16, the current tree ahead in 24 of 24 paired rounds).
+
 Measured 2026-12-05 on this host, under the headroom budget
 (`scripts/perf-campaign/host_budget.py`): the client pinned to 4 of 8
 cores, the servers pinned to 2, every run niced, and each round preceded by a
@@ -50,6 +63,10 @@ insert, an update and a delete over the wire.
 | 8 | **15,044** | 12,122 | 32,008 | **1.241x** | 0.470x |
 | 16 | **15,032** | 12,602 | 27,512 | **1.193x** | 0.546x |
 
+(Re-measured on the shipped binary, same protocol shape: 1.160x and
+1.182x of the Phase 0 tree, 0.615x and 0.638x of mongod — see the 2026-12-06
+record above.)
+
 (commands/s, median of six.) Per-round ranges, so the medians can be judged:
 
 | workers | current | Phase 0 | mongod |
@@ -75,6 +92,13 @@ and it is not evidence about the servers.
 The reads carry the win (1.338x, ranges 6,686-7,076 against 4,850-5,359), and
 the writes are level with Phase 0 and 1.096x of mongod.
 
+Re-measured on the shipped binary (16 workers, six rounds, equal server
+resources): the reads read **1.159x** of the Phase 0 tree (16,550 against
+14,277) and the writes **1.041x** (57,804 against 55,543) — the reads
+still carry the win against the baseline, at a smaller margin than this
+round's 1.338x. Against mongod under equal resources the reads read 1.098x
+and the writes 2.307x.
+
 ## THE KNOWN GAP: RANGE FINDS AGAINST MONGOD
 
 Eight workers, four rounds, an equality find against a range find with a
@@ -84,6 +108,14 @@ batch of one:
 |---|---:|---:|---:|
 | exact find (one key) | **11,142** | 7,355 | **1.515x** (we are faster) |
 | range find, batchSize 1 | 5,978 | **26,084** | **0.229x** (we are 4.4x slower) |
+
+Re-measured on the shipped binary, same protocol shape: the exact find is
+**11,382 against mongod's 7,356 (1.548x**, we are faster — mongod's own
+figure is the same measurement to the command) and the range find
+**8,060 against 24,523 (0.329x**, we are 3.0x slower — the shipped binary
+is faster here than the binary this round used, so the gap is smaller than
+the 4.4x recorded above). Under EQUAL server resources the same two rows
+read 2.618x and 0.530x.
 
 We are FASTER than mongod on the equality find and 4.4x slower on the range
 find, and the difference is the batch limit.
