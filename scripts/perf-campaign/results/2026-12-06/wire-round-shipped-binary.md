@@ -150,6 +150,17 @@ cannot resolve. The workload's keys are integers and the fix touches only
 the decimal path, so no systematic difference is expected, and none is
 measurable.
 
+## THE REMAINING CEILING, SEEN AT THE WIRE
+
+The same rounds show the server's concurrency headroom, which the Python
+harness could not see at all (pymongo's own cost buried it): doubling the
+client workers from 8 to 16 buys **-3.0%** and **+0.3%** on two server
+cores (two protocols, flat) and **+7.3%** and **+9.7%** on four. That is
+a server close to saturation, and it is a located gap that 1.1.0 does not
+fix: the two causes this release removed (the TTL write lock and the
+per-record work) are gone, and what is left is the engine's per-command
+cost under concurrency.
+
 ## HOW TO REPRODUCE
 
     scripts/perf-campaign/wire_round.sh 6 8 16

@@ -1435,7 +1435,14 @@ workload details, and raw results — the repo's own standard.
 - Remaining open perf items in `docs/perf-campaign.md` beyond those in 6.3
 - A non-GIL concurrency client, without which server-side concurrency headroom cannot be measured
 
-**Still unverified:** M4 is client-bound, so server concurrency headroom is unknown. (Two items on
-this list are now stale and were corrected in place: the TTL lock's cost was A/B-inconclusive when
-this was written, and is now MEASURED at 1.54× — see §6.4; and the per-branch cap did not exist
-then, and now does, with the neighbour's p99 degradation cut from 2.60× to 1.23× — see §6.5.)
+**Now measured:** M4 is client-bound, so server concurrency headroom was unknown through it. The
+wire round measures the server side directly, and it shows the remaining ceiling plainly: doubling
+the client workers (8 → 16) buys **−3.0% and +0.3%** on two server cores (two protocols, flat) and
+**+7.3% and +9.7%** on four. That is what a server close to saturation looks like, and it is a
+**located gap that is NOT fixed in 1.1.0** — the two causes this release removed (the TTL write
+lock and the per-record work) are gone, and what is left is the engine's per-command cost under
+concurrency, measured on one host (§6.4's record,
+`scripts/perf-campaign/results/2026-12-06/wire-round-shipped-binary.md`). (Two items on this list
+are now stale and were corrected in place: the TTL lock's cost was A/B-inconclusive when this was
+written, and is now MEASURED at 1.54× — see §6.4; and the per-branch cap did not exist then, and
+now does, with the neighbour's p99 degradation cut from 2.60× to 1.23× — see §6.5.)

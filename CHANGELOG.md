@@ -481,6 +481,16 @@ comparison rules are the reference's own helpers.
   change as the cause** — the attribution is a hypothesis.
 
 ### Known gaps
+- **The server's concurrency headroom is now measured, and it is close to
+  saturation.** The wire round on the shipped binary (2026-12-06,
+  `scripts/perf-campaign/results/2026-12-06/wire-round-shipped-binary.md`)
+  shows that doubling the client workers from 8 to 16 buys **-3.0%** and
+  **+0.3%** on two server cores (two protocols, flat) and **+7.3%** and
+  **+9.7%** on four. The Python harness could not see this at all —
+  pymongo's ~250 us per command buried the server's share. **This is NOT
+  fixed in 1.1.0**: the two causes this release removed (the TTL write lock
+  and the per-record work) are gone, and what is left is the engine's
+  per-command cost under concurrency. It is a located gap, on one host.
 - **§6.3: the write-path loss is closed; the `$project`+`$group` pipeline is
   not yet.** Huge-scale bulk insert was 0.92× (runs: 1.02× / 0.92× / 0.88×)
   on the 2026-12-04 binary; the per-document cost did not grow with the
