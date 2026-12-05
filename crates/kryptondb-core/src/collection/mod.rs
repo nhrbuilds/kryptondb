@@ -735,6 +735,36 @@ pub enum LeafIds {
 /// Inline leaves hold at most this many record ids.
 const INLINE_MAX_RIDS: usize = 12;
 
+/// A leaf's record ids, WITHOUT a heap allocation per leaf.
+///
+/// An index walk asks EVERY leaf for its ids, and a boxed iterator per leaf
+/// is one heap allocation per leaf: a 20,000-entry index holds one leaf per
+/// key, so a range over 10,000 of them allocated 10,000 times per query.
+/// The two common shapes are enumerated directly, with no allocation and no
+/// virtual dispatch; only the spilled arm (a leaf over `INLINE_MAX_RIDS`
+/// record ids) boxes, and that one is rare.
+pub enum LeafIdIter<'a> {
+    Empty,
+    Inline(std::iter::Copied<std::slice::Iter<'a, u64>>),
+    InlineRev(std::iter::Copied<std::iter::Rev<std::slice::Iter<'a, u64>>>),
+    Tree(Box<dyn Iterator<Item = u64> + 'a>),
+    TreeRev(Box<dyn Iterator<Item = u64> + 'a>),
+}
+
+impl Iterator for LeafIdIter<'_> {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
+        match self {
+            LeafIdIter::Empty => None,
+            LeafIdIter::Inline(v) => v.next(),
+            LeafIdIter::InlineRev(v) => v.next(),
+            LeafIdIter::Tree(v) => v.next(),
+            LeafIdIter::TreeRev(v) => v.next(),
+        }
+    }
+}
+
 impl LeafIds {
     pub fn insert(&mut self, rid: u64) {
         match self {
@@ -825,11 +855,11 @@ impl LeafIds {
     }
 
     /// Record ids in ascending order.
-    pub fn keys(&self) -> impl Iterator<Item = u64> + '_ {
+    pub fn keys(&self) -> LeafIdIter<'_> {
         match self {
-            LeafIds::Empty => Box::new(std::iter::empty()) as Box<dyn Iterator<Item = u64>>,
-            LeafIds::Inline(v) => Box::new(v.iter().copied()),
-            LeafIds::Tree(m) => Box::new(m.keys().copied()),
+            LeafIds::Empty => LeafIdIter::Empty,
+            LeafIds::Inline(v) => LeafIdIter::Inline(v.iter().copied()),
+            LeafIds::Tree(m) => LeafIdIter::Tree(Box::new(m.keys().copied())),
         }
     }
 
@@ -838,13 +868,13 @@ impl LeafIds {
     /// records in REVERSE record order (probed 8.3.9: an indexed
     /// `sort {a:-1}` ties rid-descending, while the unindexed sort ties
     /// rid-ascending), so an ordered walk must ask its leaves for direction.
-    pub fn keys_directed(&self, ascending: bool) -> impl Iterator<Item = u64> + '_ {
+    pub fn keys_directed(&self, ascending: bool) -> LeafIdIter<'_> {
         match (self, ascending) {
-            (LeafIds::Empty, _) => Box::new(std::iter::empty()) as Box<dyn Iterator<Item = u64>>,
-            (LeafIds::Inline(v), true) => Box::new(v.iter().copied()),
-            (LeafIds::Inline(v), false) => Box::new(v.iter().rev().copied()),
-            (LeafIds::Tree(m), true) => Box::new(m.keys().copied()),
-            (LeafIds::Tree(m), false) => Box::new(m.keys().rev().copied()),
+            (LeafIds::Empty, _) => LeafIdIter::Empty,
+            (LeafIds::Inline(v), true) => LeafIdIter::Inline(v.iter().copied()),
+            (LeafIds::Inline(v), false) => LeafIdIter::InlineRev(v.iter().rev().copied()),
+            (LeafIds::Tree(m), true) => LeafIdIter::Tree(Box::new(m.keys().copied())),
+            (LeafIds::Tree(m), false) => LeafIdIter::TreeRev(Box::new(m.keys().rev().copied())),
         }
     }
 
