@@ -314,6 +314,23 @@ def run(binary: str, port: int) -> Report:
                         "a write to the sealed template is refused with code 13",
                         "code=%s" % getattr(error, "code", None),
                     )
+                # The other half of the same guarantee: the agent's OWN branch
+                # stays writable. A seal that also froze the branch would
+                # make the agent surface useless.
+                try:
+                    client[branch][COLL].insert_one({"_id": "agent-write", "i": 1})
+                    found = client[branch][COLL].find_one({"_id": "agent-write"})
+                    report.check(
+                        found is not None,
+                        "the agent's own branch stays writable",
+                        "wrote and read back one document",
+                    )
+                except Exception as error:
+                    report.check(
+                        False,
+                        "the agent's own branch stays writable",
+                        "refused: %s" % error,
+                    )
 
             # SubagentStop: retire that branch, by name.
             proc = subprocess.run(

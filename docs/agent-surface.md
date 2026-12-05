@@ -188,7 +188,7 @@ exercised end to end against a live server, by
 `scripts/perf-campaign/hook_exercise.py`: it installs the hooks with
 `agent setup`, then executes the command and argument triple that
 `.claude/settings.json` itself records, feeding each hook the event JSON
-on stdin the way a tool feeds it. All 17 checks pass — SubagentStart
+on stdin the way a tool feeds it. All 18 checks pass — SubagentStart
 creates the branch and the server holds it; PreToolUse rewrites a Bash
 command and **the rewritten command runs with that branch's environment
 injected**; the branch inherits the template's documents; a write to the
