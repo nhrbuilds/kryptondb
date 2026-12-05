@@ -38,7 +38,46 @@ comparison rules are the reference's own helpers.
   checked against the owned path on repeated top-level names
   (`crates/kryptondb-core/tests/sort_topk_borrowed.rs`).
 
-### Fixed
+- **The write path reads the record once.** The wire's validation walk read every
+  field name into a `String`, so a document cost one heap allocation per
+  field before the server had looked at its values; the names are checked in
+  place now (the walk is 0.30 µs/doc, three times faster, and the wire's
+  decode 0.46 µs/doc). The unique index refuses a duplicate key in the write
+  phase, where the index insert IS the check (mongod's model): the record's
+  keys are extracted once, for the check and for the index entries alike, and
+  the per-batch set of claimed keys is gone with the pre-pass. The `_id` is
+  read off the record once instead of three times, and the validator reports
+  the depth it observed, so the write path does not walk the record again to
+  ask how deep it nests.
+  Measured 2026-12-05 on one machine, the same harness on both trees: the
+  **server-side** per-document cost of a bulk insert is **2.26 µs/doc**
+  without a secondary index and **4.72 µs/doc** with a unique one, against
+  **4.43 µs/doc** and **10.71 µs/doc** on the pre-change tree (`70c760d`) —
+  **1.96x** and **2.27x**. The harness row is **1.23x** on a six-run median
+  (`scripts/perf-campaign/results/2026-12-05/bench-w6-run{1..6}.md`), and
+  no huge-scale row regressed.
+- **The server-side insert metric measures the server.** The number the
+  bulk-insert acceptance is judged on was timed with the harness's own
+  document building and encoding INSIDE the timed region, so it carried the
+  client's cost with it (5.1 µs/doc of the 6.5 µs/doc it reported on this
+  machine). The harness prints the server's own cost now (the client's part
+  prepared outside the timed region, the server's decode and insert inside
+  it), the client's part, and the old harness-inclusive number for
+  continuity; and the pre-change tree was re-measured with the same harness,
+  so both sides of every comparison are the same measurement.
+
+### Fixed- **A duplicate key was reported in the wrong order.** mongod validates the
+  document before the index builder sees it, and it checks the `_id` index
+  before the other unique indexes. KryptonDB ran a unique-index pre-pass
+  before both, so a document that failed the validator AND held a duplicate
+  key was answered with the duplicate key (mongod answers 121, the
+  validation failure), and a document with a duplicate `_id` AND a duplicate
+  unique key was answered with the unique index's error (mongod answers the
+  `_id_` error). The index insert is the check now, in mongod's order, and
+  a refused document still releases its `_id`.
+  Probed on mongod 8.3.9 on 2026-12-05; pinned by
+  `crates/kryptondb-server/tests/duplicate_key_order.rs`.
+
 - **An `$expr` runtime error was answered as "nothing matched".** mongod raises
   the error when it evaluates the expression on a document: a divide by zero
   fails with "can't $divide by zero" (code 2) and a modulus by zero with

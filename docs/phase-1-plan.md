@@ -17,11 +17,14 @@ isolated per-agent databases — while keeping it **disposable by design**: a br
 an object, used for minutes, and discarded. Not a MongoDB replacement, not long-term storage, not a
 system of record. The MongoDB counterpart to what PGBoxDB (formerly pgx.dev) is for PostgreSQL.
 
-**Status (2026-12-04): Phase 0 complete. Phase 1 §6.1 landed (memory accounting); §6.2 done; §6.3,
-§6.5 and §6.6 remain open. Phase 2 (the agent surface) is not started. Nothing is committed.
-Nothing is pushed.**
+**Status (2026-12-05): Phase 0 complete. Phase 1 §6.1 landed (memory accounting); §6.2 done; §6.3
+and §6.6 are done **with two rows reported as shortfalls, not claimed away** (the
+`$match`+`$project`+`$group` pipeline is 1.54× against a 2× bar, and the bulk insert's
+server-side per-document cost is 1.96×); §6.5 is done. §6.1's 1,000-branch re-measure and §6.4
+remain open. Phase 2 (the agent surface) is not started. The release is 1.1.0. Everything is
+committed on `dev`; nothing is pushed.**
 
-**Correctness closeout (Stage 0–2 of the approved plan) landed on `dev`, uncommitted.** The
+**Correctness closeout (Stage 0–2 of the approved plan) landed on `dev` (committed).** The
 differential oracle's standing went from **41 real divergences out of 300 filters to 0**: four
 families were found and fixed against measured mongod behaviour — a missing field compares as
 NULL (type-bracketed), a MinKey/MaxKey operand is a global extreme only in the RANGE family, a
@@ -712,6 +715,77 @@ round's binary (median **1.40×**), so the A/B does separate the row above the n
 recorded as a win. **The win is NOT attributed to W7**: no A/B isolates the change from the rest of
 the round, and the plan's rule forbids claiming a win the measurement does not separate.
 
+**W6 (the bulk insert's per-document cost) — DONE, after the metric that measured it was
+corrected, and with one shortfall stated as a shortfall.**
+
+**The metric was wrong, and the correction comes before the numbers.** The "server-side µs/doc"
+the acceptance is judged on was timed with the harness's own document building and encoding
+INSIDE the timed region (`crates/kryptondb-server/examples/bulkprof.rs`): on this machine
+5.1 µs/doc of the 6.5 µs/doc it reported was the CLIENT's, not the server's. The harness prints
+three numbers now — the **server's own** cost (the client's part prepared OUTSIDE the timed
+region, the server's decode — the wire's validation walk — and the engine's insert inside it),
+the **client's** part, and the old **harness-inclusive** number for continuity — and the
+pre-change tree was re-measured with the SAME harness, so both sides of every comparison below
+are the same measurement.
+
+**The pre-change tree is `70c760d`** — the tree before the write-path work, the one whose
+`bulkprof.rs` produced the recorded 10.13 / 19.22 µs/doc. Measured on this machine on
+2026-12-05 with the corrected harness, three runs of each, interleaved:
+
+| Scenario (server-side) | pre-change (`70c760d`) | now (`dev`) | ratio |
+|---|---:|---:|---:|
+| plain (no secondary index) | 4.43 µs/doc | 2.26 µs/doc | **1.96×** — short of the 2× bar |
+| unique (index on `i`) | 10.71 µs/doc | 4.72 µs/doc | **2.27×** — over the bar |
+
+(The medians of three runs of each; the harness-inclusive number, the old metric, moves from
+8.03 → 6.28 µs/doc plain and 13.53 → 9.24 µs/doc unique. That number is dominated by the client,
+which is why it cannot show a 2× move and why the acceptance is judged on the server-side one.)
+
+**The unique-index scenario clears the bar; the plain one does NOT, and that is a shortfall.**
+1.96× is short of 2× by 2%, and the three-run spread on this host is ±5% (the plain scenario
+measured 2.03–2.29 µs/doc across its three runs, the pre-change tree 4.37–4.60). **The record
+says "1.96×, short of the bar", not "2×".** What the remaining cost is, measured by ablation
+(each part switched off in a temporary build, never committed):
+
+- the two persistent B-tree inserts (the `_id` index and the record store) are the floor,
+  together the largest share of what is left, and they cannot move without giving up
+  `im::OrdMap` and the O(1) `forkDatabase` (a repo rule);
+- the wire's validation walk is 0.30 µs/doc after this round's fix (it was 0.99 µs/doc: the
+  validator read every field name into a `String`);
+- the change-stream ring costs ~0.18 µs/doc, and its publication cannot be skipped: the ring IS
+  the change-stream history (a change stream opened later is served from it, pinned by
+  `crates/kryptondb-server/tests/change_stream_history.rs`), so skipping it would change what
+  a change stream sees;
+- the journal's `record_insert` is already a no-op with no log attached (one branch, verified in
+  `crates/kryptondb-core/src/collection/records.rs`).
+
+**What the plan's five W6 steps turned out to be, against the code as it stood:**
+
+1. *validate_document returns the depth* — **DONE**: the validator reports the height it
+   observed (the same number `max_depth` reports, pinned by the core's own tests), the record
+   carries it, and the write path walks only the records the fast validator never saw — and
+   only when their size says they could break a limit. The record grows by eight bytes (40 → 48,
+   against the 120 the pointer change removed).
+2. *skip the `_id` spec in the unique pre-pass* — the pre-pass never carried the `_id` spec
+   (the `_id` index is not in `index_specs`; the `_id` duplicate was already detected by the
+   `_id` index insert). The pre-pass is **GONE** now, with the batch's claimed keys with it:
+   the unique check IS the index insert (mongod's model).
+3. *an interned index id and a borrowed key for `batch_unique_keys`* — **MOOT**: the per-batch
+   key sets are gone with the pre-pass, so there is nothing left to intern.
+4. *hoist the per-document index-spec loops to once per batch* — **already the case** before
+   this round: the unique specs, the text indexes' language-override fields and the hashed specs
+   are read off the specifications once per batch, and the per-document loops run over those
+   lists.
+5. *short-circuit `watch.push_insert_batch` / `record_insert`* — `record_insert` is already a
+   no-op with no log attached; `push_insert_batch` cannot be skipped (the ring is the
+   change-stream history), so it was **verified and left alone**.
+
+**The harness row is met, and nothing regressed.** `bulk insert huge` reads 1.31× / 1.16× /
+1.21× / 1.19× / 1.24× / 1.26× over six runs on one binary
+(`scripts/perf-campaign/results/2026-12-05/bench-w6-run{1..6}.md`), median **1.23×** (was
+1.14×), and no huge-scale row regressed: the six-run medians run from 1.06× (the noise-limited
+`insert_one`, which has swung between 0.84× and 1.53× in every round) up to 8.52×.
+
 **Original §6.6 candidate list, retained for the record:** `expression.rs` (5,077 lines),
 `aggregation.rs` (7,912), `dec128.rs` (2,359), `geo.rs` (2,170), `json_schema.rs` (1,742),
 `text.rs` (1,227), `collation.rs`. The measurement changes the priority order: `expression.rs` is
@@ -892,7 +966,7 @@ seeded branch fan-out with `mongosh` 2.14.2.
 | 0 | ~~Experiment 2 answers the teardown-scaling question definitively~~ — **done: refuted** |
 | 6.1 | Estimate within 1.5× of measured RSS at 1,000 branches; no false `OutOfMemory`; `forkDatabase` stays O(1) — **implemented; the 1,000-branch re-measure is still open** |
 | 6.2 | 500-way burst: 0 client errors; rejections are MongoDB-shaped, not socket drops — **done: 0 errors / 500 served / 2.76 s (re-measured on the 14:11 binary), and re-verified on the FINAL binary (2026-12-05): 0 errors / 500 served / 4.31 s (the drain is slower because the host was loaded with a concurrent build)** |
-| 6.3 | ≥1.00× at every scale on all six per-op losses — **five of the six now clear 1.00× (huge bulk insert 1.18×, was 0.92×; the server-side per-document cost is 8.97 µs/doc plain and 15.86 µs/doc with a unique index, was 10.13 and 19.22). The `$project`+`$group` pipeline is 0.52× (was 0.09×): 3.5× better, still a loss** |
+| 6.3 | ≥1.00× at every scale on all six per-op losses — **all six clear 1.00× on the 2026-12-05 A/B (huge bulk insert 1.23× on a six-run median, was 0.92×; the server-side per-document cost is 2.26 µs/doc plain and 4.72 µs/doc with a unique index, against 4.43 and 10.71 on the pre-change tree measured with the same harness — 1.96× and 2.27×; the plain one is a stated shortfall). The `$project`+`$group` pipeline is 1.54× (was 0.09×): a win, short of the 2× bar** |
 | 6.4 | No global write lock on the per-command path; `mixed_workload.py` at 8/16 workers improves on the Phase 0 baseline — **open** |
 | 6.5 | Template cannot be corrupted by an agent; session-end grace works; fan-out harness fixed; per-branch cap in place with the measured p99 effect recorded — **done: sealed template refuses 16 write paths, grace works, harness fixed, and the cap cuts a neighbour's p99 degradation from 2.60× to 1.23×** |
 | 6.6 | Per-feature parity table with recommendation; **no removals without owner approval** — **done: the table is in §6.6; the recommendation is to optimize the expression evaluator, and `$text`/`collation` are NO LONGER trim candidates — both are now faster than mongod (1.68× and 1.16×, measured 2026-12-05). Nothing removed** |
