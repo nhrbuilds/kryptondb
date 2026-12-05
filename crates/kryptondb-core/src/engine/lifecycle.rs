@@ -83,12 +83,17 @@ impl Engine {
 
     pub fn set_ttl(&self, db_name: String, ttl: std::time::Duration) {
         self.ttl_durations.write().insert(db_name.clone(), ttl);
+        let deadline = self.ttl_nanos_now().saturating_add(ttl_nanos(ttl));
         let mut m = self.ttl.write();
-        m.insert(db_name, std::time::Instant::now() + ttl);
+        m.insert(db_name, Arc::new(AtomicU64::new(deadline)));
     }
 
     pub fn ttl_deadline(&self, db_name: &str) -> Option<std::time::Instant> {
-        self.ttl.read().get(db_name).copied()
+        let entry = {
+            let m = self.ttl.read();
+            m.get(db_name).cloned()
+        }?;
+        Some(self.ttl_base + std::time::Duration::from_nanos(entry.load(Ordering::Relaxed)))
     }
 
     /// Mark a database as pinned: the janitor never TTL-drops it, however old
@@ -172,12 +177,14 @@ impl Engine {
     /// System DBs are never TTL-dropped, and pinned DBs are never dropped at
     /// all. Call this periodically (CLI spawns a janitor).
     pub fn reap_expired_ttl(&self) -> Vec<String> {
-        let now = std::time::Instant::now();
+        let now = self.ttl_nanos_now();
         let expired: Vec<String> = {
             let m = self.ttl.read();
             let pins = self.pins.read();
             m.iter()
-                .filter(|(k, dl)| **dl <= now && !is_system_db(k) && !pins.contains(*k))
+                .filter(|(k, dl)| {
+                    dl.load(Ordering::Relaxed) <= now && !is_system_db(k) && !pins.contains(*k)
+                })
                 .map(|(k, _)| k.clone())
                 .collect()
         };
