@@ -103,7 +103,8 @@ comparison rules are the reference's own helpers.
   SLOWER, by about 4-10% -- the current tree's median is 0.907x first against 1.022x second at 8
   workers, and 0.971x against 1.007x at 16. **The earlier budget round had a FIXED order** (the
   current tree is the first row in all twelve of its result files), so its 1.025x at 8 workers is
-  flattered by that much. Same class of artefact the wire round's alternation removes.
+  PENALISED the current tree by that much (the server measured first is the slower one), so its
+  1.025x UNDERSTATES the current tree. Same class of artefact the wire round's alternation removes.
   The round that settles the row is at the WIRE, with a raw OP_MSG client built on the
   repository's own encoder, so the client's own cost is a socket read. With ALL THREE SERVERS
   RESTARTED before the round, the run order alternated between rounds, the host quiet and the
@@ -386,7 +387,7 @@ comparison rules are the reference's own helpers.
   `scripts/perf-campaign/hook_exercise.py` installs the hooks and then
   executes the command and argument triple `.claude/settings.json` itself
   records, feeding each hook the event JSON on stdin the way a tool
-  feeds it — 17 checks, all passing (the branch is created and the
+  feeds it — 18 checks, all passing (the branch is created and the
   server holds it; the REWRITTEN command runs with that branch's
   environment injected; the branch inherits the template's documents; a
   write to the sealed template is refused with code 13; the branch is

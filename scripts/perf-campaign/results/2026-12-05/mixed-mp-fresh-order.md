@@ -78,12 +78,16 @@ goes second — and the two groups do not overlap (first: 0.879, 0.907,
 
 So a fixed run order is worth about 10% at 8 workers and 4% at 16, in
 favour of whichever server goes SECOND. **The earlier budget round
-measured the current tree first in all twelve of its rounds, so its
-1.025× at 8 workers is flattered by roughly that amount; its 0.971× at 16
-workers is not, because the fixed order favours the current tree and the
-reading there was already below 1.** This is the same class of artefact
-the WIRE round's alternation removes, and it is why §6.4's row is settled
-at the wire and not here.
+measured the current tree FIRST in all twelve of its rounds — the slower
+position — so its fixed order PENALISED the current tree by roughly that
+much, and its 1.025× and 0.971× UNDERSTATE what the current tree reads
+when the order is alternated.** The two rounds are not comparable in absolute
+terms (the machine's state differs between them: ~6,000 cmd/s in the
+budget round against ~5,400 here), so the order effect is measured WITHIN this
+round and applied to the other one as a DIRECTION, not as a correction.
+Either way the named harness reads LEVEL for the row. This is the same class
+of artefact the WIRE round's alternation removes, and it is why §6.4's row is
+settled at the wire and not here.
 
 **This harness CANNOT settle this row.** pymongo spends ~250 µs per
 command against the server's own ~22 µs, so the server's share of a round
