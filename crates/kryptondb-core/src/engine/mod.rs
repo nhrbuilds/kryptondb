@@ -2,6 +2,7 @@
 
 mod catalog;
 pub(crate) mod geowrite;
+pub mod idguard;
 mod inserts;
 mod lifecycle;
 mod persistence;
@@ -122,8 +123,12 @@ pub enum EngineError {
         /// The plan-executor prefix of the message, when mongod uses one.
         plan_executor: Option<&'static str>,
     },
-    #[error("immutable field _id")]
-    ImmutableId,
+    /// A write that mongod refuses because it touches the primary key:
+    /// its code (66 `ImmutableField`, 53 `InvalidIdField`, 28
+    /// `PathNotViable`) and its message. The message is BARE: the plan
+    /// executor that ran the write names itself in front of it.
+    #[error("{message}")]
+    IdRefused { code: i32, message: String },
     #[error("out of memory: {0}")]
     OutOfMemory(String),
     /// A record in the durable log that is not a document: the log is
@@ -174,7 +179,6 @@ impl From<crate::collection::PlanError> for EngineError {
 impl From<UpdateValidationError> for EngineError {
     fn from(error: UpdateValidationError) -> Self {
         match error {
-            UpdateValidationError::ImmutableId => EngineError::ImmutableId,
             UpdateValidationError::Invalid(message) => EngineError::InvalidQuery(message),
         }
     }
@@ -2194,6 +2198,10 @@ fn shell_bson(v: &Bson) -> String {
 fn render_id(v: &Bson) -> String {
     match v {
         Bson::String(s) => format!("\"{s}\""),
+        // A document or an array renders the way mongod renders it (the
+        // `{_id: { a: 1 }}` of an update writeError, probed 8.3.9 and
+        // 9.0.8), not the Rust debug shape.
+        Bson::Document(_) | Bson::Array(_) => crate::collection::render_mongod_value(v),
         Bson::Int32(i) => i.to_string(),
         Bson::Int64(i) => i.to_string(),
         Bson::Boolean(b) => b.to_string(),
@@ -2609,10 +2617,22 @@ pub fn apply_update_doc(
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
                         for target in expand_update_path(doc, path, matched, array_filters)? {
-                            if let Some(Bson::Array(a)) = get_update_path(doc, &target).cloned() {
-                                let kept: Vec<Bson> =
-                                    a.into_iter().filter(|e| !pull_matches(e, val)).collect();
-                                set_nested(doc, &target, Bson::Array(kept));
+                            match get_update_path(doc, &target).cloned() {
+                                Some(Bson::Array(a)) => {
+                                    let kept: Vec<Bson> =
+                                        a.into_iter().filter(|e| !pull_matches(e, val)).collect();
+                                    set_nested(doc, &target, Bson::Array(kept));
+                                }
+                                // mongod refuses a `$pull` against a
+                                // field that is not an array (probed 8.3.9
+                                // and 9.0.8: code 2).
+                                Some(_) => {
+                                    return Err(
+                                        "Plan executor error during update :: caused by :: Cannot apply $pull to a non-array value"
+                                            .to_string(),
+                                    );
+                                }
+                                None => {}
                             }
                         }
                     }
@@ -2625,14 +2645,26 @@ pub fn apply_update_doc(
                             return Err("$pullAll requires an array".to_string());
                         };
                         for target in expand_update_path(doc, path, matched, array_filters)? {
-                            if let Some(Bson::Array(a)) = get_update_path(doc, &target).cloned() {
-                                let kept: Vec<Bson> = a
-                                    .into_iter()
-                                    .filter(|e| {
-                                        !ban.iter().any(|b| crate::document::bson_equal(b, e))
-                                    })
-                                    .collect();
-                                set_nested(doc, &target, Bson::Array(kept));
+                            match get_update_path(doc, &target).cloned() {
+                                Some(Bson::Array(a)) => {
+                                    let kept: Vec<Bson> = a
+                                        .into_iter()
+                                        .filter(|e| {
+                                            !ban.iter().any(|b| crate::document::bson_equal(b, e))
+                                        })
+                                        .collect();
+                                    set_nested(doc, &target, Bson::Array(kept));
+                                }
+                                // mongod refuses a `$pullAll` against a
+                                // field that is not an array (probed 8.3.9
+                                // and 9.0.8: code 2).
+                                Some(_) => {
+                                    return Err(
+                                        "Plan executor error during update :: caused by :: Cannot apply $pull to a non-array value"
+                                            .to_string(),
+                                    );
+                                }
+                                None => {}
                             }
                         }
                     }
@@ -2721,16 +2753,28 @@ pub fn apply_update_doc(
             "$pop" => {
                 if let Bson::Document(inner) = value {
                     for (path, dir) in inner {
-                        if let Some(Bson::Array(mut arr)) = get_update_path(doc, path).cloned() {
-                            let front = matches!(dir, Bson::Int32(-1) | Bson::Int64(-1));
-                            if !arr.is_empty() {
-                                if front {
-                                    arr.remove(0);
-                                } else {
-                                    arr.pop();
+                        match get_update_path(doc, path).cloned() {
+                            Some(Bson::Array(mut arr)) => {
+                                let front = matches!(dir, Bson::Int32(-1) | Bson::Int64(-1));
+                                if !arr.is_empty() {
+                                    if front {
+                                        arr.remove(0);
+                                    } else {
+                                        arr.pop();
+                                    }
                                 }
+                                set_nested(doc, path, Bson::Array(arr));
                             }
-                            set_nested(doc, path, Bson::Array(arr));
+                            // mongod refuses a `$pop` against a field
+                            // that is not an array (probed 8.3.9 and
+                            // 9.0.8: code 14).
+                            Some(other) => {
+                                return Err(format!(
+                                    "Plan executor error during update :: caused by :: Path '{path}' contains an element of non-array type '{}'",
+                                    bson_type_name(&other)
+                                ));
+                            }
+                            None => {}
                         }
                     }
                 }
@@ -2820,11 +2864,10 @@ pub fn apply_update_pipeline(
     // violation.
     match (&original_id, doc.get("_id")) {
         (Some(before), Some(after)) => {
-            if !crate::document::bson_equal(before, after) {
-                return Err(EngineError::InvalidQuery(format!(
-                    "After applying the update, the (immutable) field '_id' was found to have been altered to {after}"
-                )));
-            }
+            // The pipeline's `_id` is compared with the one it started
+            // from the way mongod compares an update's output with the
+            // document it started from (see `idguard::check_pipeline`).
+            idguard::check_pipeline(Some(before), Some(after))?;
         }
         (Some(before), None) => {
             // mongod puts the `_id` back at the FRONT of the record: the
@@ -2860,7 +2903,12 @@ fn apply_update_pipeline_inner(doc: &mut Document, stages: &[Document]) -> Resul
                 };
                 for (path, expr) in fields {
                     let value = crate::expression::eval_expression(doc, expr)?;
-                    set_nested(doc, path, value);
+                    // mongod's update pipeline MERGES a document value
+                    // into the field it writes (probed 8.3.9 and 9.0.8:
+                    // `$set: {x: {z: 9}}` over `{x: {a: 1}}` leaves
+                    // `{x: {a: 1, z: 9}}`), where the classic update
+                    // REPLACES it.
+                    set_nested_merged(doc, path, value);
                 }
             }
             "$unset" => {
@@ -2994,10 +3042,21 @@ fn upsert_base_document(filter: &Document) -> Document {
     b
 }
 
-fn upsert_document(filter: &Document, update: &Document) -> Result<Document, String> {
+fn upsert_document(filter: &Document, update: &Document) -> Result<Document, EngineError> {
     let is_replacement = !update.keys().any(|k| k.starts_with('$'));
+    // The filter's `_id`, when it is an equality and not an operator.
+    let filter_id = filter.get("_id").filter(
+        |value| !matches!(value, Bson::Document(d) if d.keys().any(|k| k.starts_with('$'))),
+    );
     let mut base = if is_replacement {
-        update.clone()
+        let base = update.clone();
+        // The replacement's `_id` against the filter's: a replacement
+        // that carries a different key is refused (probed 8.3.9 and
+        // 9.0.8), and the value it carries is the one that is stored.
+        if let Some(new_id) = base.get("_id") {
+            idguard::check_upsert_value(filter_id, new_id, false)?;
+        }
+        base
     } else {
         let mut b = Document::new();
         for (path, val) in filter {
@@ -3013,18 +3072,24 @@ fn upsert_document(filter: &Document, update: &Document) -> Result<Document, Str
         let on_insert = update.get("$setOnInsert").cloned();
         let empty_matched = std::collections::HashMap::new();
         let empty_filters = Document::new();
-        apply_update_doc(&mut b, update, &empty_matched, &empty_filters)?;
+        apply_update_doc(&mut b, update, &empty_matched, &empty_filters)
+            .map_err(EngineError::InvalidQuery)?;
         if let Some(Bson::Document(d)) = on_insert {
             for (path, val) in &d {
                 set_nested(&mut b, path, val.clone());
             }
         }
+        // The `_id` the update wrote against the filter's `_id`: the
+        // operator path compares them EXACTLY (probed 8.3.9 and 9.0.8:
+        // a filter `{_id: 1}` with a `$set: {_id: 1.0}` is refused).
+        if let Some(id) = b.get("_id") {
+            idguard::check_upsert_exact(filter_id, id)?;
+        }
         b
     };
-    if let Some(id) = filter.get("_id") {
-        let is_operator = matches!(id, Bson::Document(d)
-            if d.keys().any(|k| k.starts_with('$')));
-        if !is_operator {
+    // The filter's `_id` when the update did not write one.
+    if !base.contains_key("_id") {
+        if let Some(id) = filter_id {
             base.insert("_id", id.clone());
         }
     }
@@ -3051,6 +3116,36 @@ fn take_nested_rec(doc: &mut Document, parts: &[&str]) -> Option<Bson> {
         return take_nested_rec(inner, &parts[1..]);
     }
     None
+}
+
+/// mongod's update pipeline `$set`/`$addFields`: a DOCUMENT value is
+/// MERGED into the value the field holds, not written over it (probed
+/// 8.3.9 and 9.0.8). The merge is deep: a document that meets a
+/// document is merged field by field, and a document that meets
+/// anything else replaces it.
+fn set_nested_merged(doc: &mut Document, path: &str, val: Bson) {
+    if let Bson::Document(new_doc) = &val {
+        if let Some(Bson::Document(old)) = get_update_path(doc, path).cloned() {
+            let merged = merge_documents(&old, new_doc);
+            set_nested(doc, path, Bson::Document(merged));
+            return;
+        }
+    }
+    set_nested(doc, path, val);
+}
+
+/// The deep merge of two documents: the fields of `new` win, the fields
+/// only `old` has are kept, and the order is `old`'s.
+fn merge_documents(old: &Document, new: &Document) -> Document {
+    let mut out = old.clone();
+    for (key, value) in new {
+        let merged = match (out.get(key), value) {
+            (Some(Bson::Document(o)), Bson::Document(n)) => Bson::Document(merge_documents(o, n)),
+            _ => value.clone(),
+        };
+        out.insert(key.clone(), merged);
+    }
+    out
 }
 
 fn set_nested(doc: &mut Document, path: &str, val: Bson) {

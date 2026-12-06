@@ -71,9 +71,9 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 85)
-    c.check("agree", verdicts.get("agree"), 46)
+    c.check("agree", verdicts.get("agree"), 47)
     c.check("one-refuses", verdicts.get("one-refuses"), 22)
-    c.check("values-differ", verdicts.get("values-differ"), 10)
+    c.check("values-differ", verdicts.get("values-differ"), 9)
     c.check("types-differ", verdicts.get("types-differ"), 6)
     c.check("random-value", verdicts.get("random-value"), 1)
     c.check("no case is left as order-differs",
@@ -84,14 +84,14 @@ def main() -> int:
             sum(1 for case in cases if case["detail"] is None), 0)
 
     # -- the numbers the record states must be in the record --
-    for number in ("85", "46", "22", "10", "6", "1"):
+    for number in ("85", "47", "22", "9", "6", "1"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 29)
+    c.check("open items listed", len(open_ids), 28)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 39)
+    c.check("non-agree cases", len(non_agree), 38)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 
@@ -117,6 +117,7 @@ def main() -> int:
         "$collStats with a trailing $project",
         "writeErrors for a document-validation failure",
         "writeErrors for a duplicate key",
+        "an immutable _id update",
         "$geoNear with a legacy array against a 2d index",
         "$geoNear with legacy coordinates",
     ]
@@ -141,6 +142,12 @@ def main() -> int:
         # Neither is a divergence, and that is the point of the case.
         c.check("the $group order case agrees (its order is not compared)",
                 order_case["verdict"], "agree")
+
+    # -- the immutable-_id row is closed: the record must not list it --
+    c.check("the record does not list O9 as an open item",
+            "| O9 |" in doc, False)
+    c.check("the record says the immutable-_id error text is closed",
+            "immutable-`_id`" in doc, True)
 
     # -- the items the record calls open must not agree --
     open_titles = [
@@ -169,7 +176,6 @@ def main() -> int:
         "the getDatabaseVersion command",
         "expression $currentDate",
         "$mergeObjects inside $setWindowFields",
-        "an immutable _id update",
         "the validator collection's own definition",
     ]
     for title in open_titles:

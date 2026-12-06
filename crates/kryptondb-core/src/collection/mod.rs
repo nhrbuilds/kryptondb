@@ -2672,6 +2672,47 @@ fn render_spec_value(v: &Bson) -> String {
     }
 }
 
+/// One BSON value in mongod's ELEMENT rendering (the `_id: { a: 1 }` of
+/// an immutable-field message): a document renders with spaces around
+/// the braces, an array the same way, a string is quoted, and a double
+/// keeps its `.0`.
+pub fn render_mongod_value(v: &Bson) -> String {
+    match v {
+        Bson::Double(d) if d.is_nan() => "nan".to_string(),
+        Bson::Double(d) if d.is_infinite() => {
+            if *d > 0.0 {
+                "inf".to_string()
+            } else {
+                "-inf".to_string()
+            }
+        }
+        Bson::Double(d) => {
+            if d.fract() == 0.0 && d.is_finite() && d.abs() < 1e15 {
+                format!("{d:.1}")
+            } else {
+                format!("{d}")
+            }
+        }
+        Bson::Document(d) => {
+            let parts: Vec<String> = d
+                .iter()
+                .map(|(k, val)| format!("{k}: {}", render_mongod_value(val)))
+                .collect();
+            format!("{{ {} }}", parts.join(", "))
+        }
+        Bson::Array(items) => {
+            let inner = items
+                .iter()
+                .map(render_mongod_value)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("[ {inner} ]")
+        }
+        Bson::String(s) => format!("{s:?}"),
+        other => render_bson_value(other),
+    }
+}
+
 /// One BSON value in mongod's E11000 rendering.
 fn render_bson_value(v: &Bson) -> String {
     match v {

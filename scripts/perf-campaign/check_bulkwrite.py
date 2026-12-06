@@ -22,9 +22,9 @@ import sys
 
 # The numbers the record quotes.
 CASES = 9
-AGREE_9 = 8
+AGREE_9 = 9
 AGREE_8 = 0
-DIFFER = 1
+DIFFER = 0
 
 # The expected answers: the mongod 9.0.8 answer and KryptonDB's answer,
 # case by case. They are the same: KryptonDB implements the 9.0 shape.
@@ -40,7 +40,7 @@ EXPECTED = {
         "nErrors=0 nInserted=0 nMatched=0 nModified=0 nUpserted=0 nDeleted=1 op{idx=0 ok=1.0 n=1 upserted=None errmsg=None}"),
     "inline update into a duplicate _id": (
         "nErrors=1 nInserted=0 nMatched=0 nModified=0 nUpserted=0 nDeleted=0 op{idx=0 ok=0.0 n=0 upserted=None errmsg=Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'}",
-        "nErrors=1 nInserted=0 nMatched=0 nModified=0 nUpserted=0 nDeleted=0 op{idx=0 ok=0.0 n=0 upserted=None errmsg=E66: immutable _id}"),
+        "nErrors=1 nInserted=0 nMatched=0 nModified=0 nUpserted=0 nDeleted=0 op{idx=0 ok=0.0 n=0 upserted=None errmsg=Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'}"),
     "client-level insert (document sequence)": (
         "client inserted=1 matched=0 modified=0 deleted=0 upserted=0",
         "client inserted=1 matched=0 modified=0 deleted=0 upserted=0"),

@@ -604,7 +604,7 @@ fn drop_collection_removes_data() {
 }
 
 #[test]
-fn immutable_id_rejected_for_every_update_operator() {
+fn immutable_id_is_refused_per_document() {
     let e = Engine::new();
     e.insert_documents(
         "t",
@@ -613,36 +613,95 @@ fn immutable_id_rejected_for_every_update_operator() {
     )
     .unwrap();
 
-    let bad_updates = vec![
-        doc! {"$set": {"_id": 2}},
-        doc! {"$set": {"_id": 1}},
-        doc! {"$set": {"_id.x": 2}},
-        doc! {"$unset": {"_id": ""}},
-        doc! {"$unset": {"_id.x": ""}},
-        doc! {"$rename": {"_id": "moved"}},
-        doc! {"$rename": {"old": "_id"}},
-        doc! {"$rename": {"old": "_id.x"}},
-        doc! {"$inc": {"_id": 1}},
-        doc! {"$mul": {"_id": 2}},
-        doc! {"$min": {"_id": 0}},
-        doc! {"$max": {"_id": 2}},
-        doc! {"$currentDate": {"_id": true}},
-        doc! {"$push": {"_id": 3}},
-        doc! {"$addToSet": {"_id": 3}},
-        doc! {"$pop": {"_id": 1}},
-        doc! {"$pull": {"_id": 1}},
-        doc! {"$pullAll": {"_id": [1]}},
-        doc! {"$bit": {"_id": {"and": 1}}},
+    // mongod lets a write touch the `_id` only when it leaves the stored
+    // value as it was (probed 8.3.9 and 9.0.8). The refusal is per
+    // document, and its code and message are mongod's.
+    let refusals: Vec<(Document, i32, &str)> = vec![
+        (
+            doc! {"$set": {"_id": 2}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$set": {"_id.x": 2}},
+            28,
+            "Cannot create field 'x' in element {_id: 1}",
+        ),
+        (
+            doc! {"$unset": {"_id": ""}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$rename": {"_id": "moved"}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$rename": {"old": "_id"}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$rename": {"old": "_id.x"}},
+            28,
+            "Cannot create field 'x' in element {_id: 1}",
+        ),
+        (
+            doc! {"$inc": {"_id": 1}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$mul": {"_id": 2}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$min": {"_id": 0}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$max": {"_id": 2}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
+        (
+            doc! {"$currentDate": {"_id": true}},
+            66,
+            "Performing an update on the path '_id' would modify the immutable field '_id'",
+        ),
     ];
 
-    for update in bad_updates {
+    for (update, code, message) in refusals {
         let result = e.update_documents("t", "c", &doc! {"_id": 1}, &update, false, false);
-        assert!(
-            matches!(result, Err(kryptondb_core::EngineError::ImmutableId)),
-            "update must be rejected as immutable: {:?} -> {:?}",
-            update,
-            result
-        );
+        match result {
+            Err(kryptondb_core::EngineError::IdRefused {
+                code: got,
+                message: got_message,
+            }) => {
+                assert_eq!(got, code, "update {:?}", update);
+                assert_eq!(got_message, message, "update {:?}", update);
+            }
+            other => panic!(
+                "update must be refused as immutable: {:?} -> {:?}",
+                update, other
+            ),
+        }
+    }
+
+    // The writes that leave the `_id` as it was are accepted, and they
+    // change nothing (probed 8.3.9 and 9.0.8: n 1, nModified 0).
+    for update in [
+        doc! {"$set": {"_id": 1}},
+        doc! {"$unset": {"_id.x": ""}},
+        doc! {"$bit": {"_id": {"and": 1}}},
+    ] {
+        let (matched, modified) = e
+            .update_documents("t", "c", &doc! {"_id": 1}, &update, false, false)
+            .unwrap();
+        assert_eq!((matched, modified), (1, 0), "update {:?}", update);
     }
 
     // No rejected update may have changed the primary key or the document.
@@ -683,7 +742,7 @@ fn immutable_id_rejected_for_every_update_operator() {
 }
 
 #[test]
-fn set_on_insert_cannot_write_id_but_upsert_reports_the_new_id() {
+fn set_on_insert_may_choose_the_upsert_id_but_not_another_one() {
     let e = Engine::new();
     e.insert_documents("t", "c", vec![doc! {"_id": 1, "v": 1}])
         .unwrap();
@@ -709,19 +768,36 @@ fn set_on_insert_cannot_write_id_but_upsert_reports_the_new_id() {
     assert_eq!(existing[0].get_i32("_id").unwrap(), 1);
     assert!(existing[0].get("created").is_none());
 
-    // `_id` is immutable even under $setOnInsert; choose an upsert id with a
-    // filter equality instead.
+    // A `$setOnInsert` may choose the `_id` of an upsert when the filter
+    // names none (probed 8.3.9 and 9.0.8: the upsert stores `_id` 7).
+    let (matched, modified, upserted) = e
+        .update_documents_reporting_upsert(
+            "t",
+            "c",
+            &doc! {"k": "new"},
+            &doc! {"$setOnInsert": {"_id": 7, "created": true}},
+            false,
+            true,
+            &Document::new(),
+            None,
+        )
+        .unwrap();
+    assert_eq!((matched, modified), (0, 0));
+    assert_eq!(upserted, Some(Bson::Int32(7)));
+
+    // A `$setOnInsert` that names another `_id` than the filter's is
+    // refused (probed 8.3.9 and 9.0.8: code 66).
     let rejected = e.update_documents(
         "t",
         "c",
-        &doc! {"k": "new"},
-        &doc! {"$setOnInsert": {"_id": 7, "created": true}},
+        &doc! {"_id": 99},
+        &doc! {"$setOnInsert": {"_id": 2}},
         false,
         true,
     );
     assert!(matches!(
         rejected,
-        Err(kryptondb_core::EngineError::ImmutableId)
+        Err(kryptondb_core::EngineError::IdRefused { code: 66, .. })
     ));
 
     let (matched, modified, upserted) = e

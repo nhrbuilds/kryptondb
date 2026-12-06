@@ -504,6 +504,11 @@ impl Engine {
             id = Some(generated);
         }
         let id = id.unwrap_or(Bson::Null);
+        // mongod never stores an array `_id` (probed 8.3.9 and 9.0.8:
+        // the insert fails, per document, with code 53).
+        if matches!(id, Bson::Array(_)) {
+            return Err(super::idguard::array_id().into());
+        }
         let key = IdKey::of(&id);
         // A unique index rejects a second document with the same key, and
         // the rejection IS the index insert (mongod's model): the write
@@ -893,6 +898,10 @@ impl Engine {
             ensure_doc_size_as(&doc, |_| EngineError::DocTooLargeUpsert)?;
             let generated = !doc.contains_key("_id");
             let id = ensure_id(&mut doc);
+            // mongod never stores an array `_id`.
+            if matches!(id, Bson::Array(_)) {
+                return Err(super::idguard::array_id().into());
+            }
             let key = IdKey::of(&id);
             prepared.push((key, doc, generated));
         }

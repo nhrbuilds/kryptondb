@@ -72,16 +72,19 @@ by all three servers: the sequence carries both `ops` and a two-entry
 
 ## 4. What this record does not cover
 
-The **immutable-`_id` message** (the fourth case) is a divergence of its
-own, on the update path rather than on the bulkWrite command:
+The **immutable-`_id` message** (the fourth case) was a divergence of its
+own, on the update path rather than on the bulkWrite command: mongod
+answered
 
 ```
     mongod:   "Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'"
     kryptondb: "E66: immutable _id"
 ```
 
-It is measured on the plain update command as well, so it is fixed and
-recorded on its own, not here.
+It is measured on the plain update command as well, and it is fixed and
+recorded there (`immutable-id.md` in this directory): the refusal is
+decided per document, and the fourth case now answers what mongod
+answers.
 
 Also not covered: the command's authorization (the command is
 admin-only; a non-admin database is mongod's 13 Unauthorized), the

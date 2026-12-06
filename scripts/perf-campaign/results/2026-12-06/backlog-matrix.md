@@ -9,19 +9,20 @@
 | Probe | `scripts/perf-campaign/probe_backlog_matrix.py` |
 | Raw output | `scripts/perf-campaign/results/2026-12-06/backlog-matrix-raw.txt` (433 lines) |
 | Recorded | 2026-12-06 |
+| Re-measured | 2026-12-07, after the immutable-`_id` mechanism (see `immutable-id.md`)
 
 ## The headline numbers
 
 | | count |
 |---|---|
 | cases measured | **85** |
-| both servers agree | 46 |
+| both servers agree | 47 |
 | one server refuses, the other answers | 22 |
-| same documents, **different values** | 10 |
+| same documents, **different values** | 9 |
 | same documents, **different BSON types** | 6 |
 | a random value (comparable by type only) | 1 |
 
-Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases, whose order MongoDB does not specify (see section 1b).
+Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases and the one `$indexStats` case, whose order MongoDB does not specify (see section 1b).
 
 Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure.
 
@@ -37,7 +38,7 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
 - **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed.
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The number of items the docs call open is therefore one smaller than the table below says: **28**.
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -55,13 +56,13 @@ The order is by severity first — **silent wrong answers** before refusals — 
 | O6 | **`$bucketAuto`'s last bucket `_id.max`** | `int32` (`5`) | **null** | `crates/kryptondb-server/src/commands/aggregation.rs` |
 | O7 | **`$collStats` `latencyStats` and `$indexStats` `accesses.ops`** | a number | a **document** (`{high, low, unsigned}`) | `crates/kryptondb-server/src/commands/aggregation.rs:662-664` |
 | O8 | **`$geoNear` distance with a LEGACY `near`** | `0.024682056391766433` (mongod's legacy-unit distance) | `0.024682056391766436` (the same distance, three digits off in the last place) | `crates/kryptondb-core/src/geo.rs:640-669` |
-| O9 | **The immutable-`_id` update error text** | `Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'` | `E66: immutable _id` (the same code `66`) | update path |
-
 O8 is the only one whose shape changed under measurement, twice: with a **GeoJSON** `near` the two servers agree **exactly** (`0.0` and `111318.84502145034`, three documents, identical values and types), and with the **legacy array** form of `near` the distance is the same legacy unit on both servers, down to the last three digits of the floating-point value on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`). What the 2026-11-12 doc described as a formula difference was a **unit** difference on the legacy path; that is closed, and what remains is the rounding.
 
 ### 1b. One item that is NOT a defect, and why
 
 The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measured: mongod's own order on the *same* six documents over **six consecutive runs** was `[a,b]`, `[b,a]`, `[b,a]`, `[a,b]`, `[a,b]`, `[b,a]` — it varies between runs on identical data. KryptonDB's order was `[a,b]` on all six. MongoDB does not specify the order of a `$group`'s output, so there is nothing to match. The two `$group` cases in this probe therefore compare **values and types only**, and the order is deliberately not compared — otherwise the probe's own verdict would flip between runs, and a record whose counts move on every run is not a measurement. The values and the types of those two cases are identical on both servers.
+
+**A third case is compared order-free, for the same reason: `$indexStats`.** MongoDB does not specify the order of an `$indexStats` reply, and the order is not stable across collections either — measured on mongod 8.3.9, two collections that carry the same two indexes (`_id_` and `k_1`) answered in **opposite** orders (`['k_1','_id_']` on one, `['_id_','k_1']` on the other), and the order changes with the collection's catalog rather than with the data. The `$indexStats` case with a trailing `$project` is therefore keyed by the index **name** before its values are compared; its verdict is a statement about the documents, not about the order mongod happens to list them in.
 
 ### 2. Refusals mongod makes that KryptonDB does not
 
@@ -151,7 +152,7 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | 5 — `$geoNear` with legacy coordinates returns nothing | **CLOSED** | the stage refuses `291` on both servers and the 2d legacy array answers the same documents |
 | 6 — `$median` emits Int; `$bucket`'s count emits Long | **PARTLY OPEN** | the `$bucket` count agrees; the `$median` type does not (O5) |
 | 7 — `$group` output order differs on equal keys | **NOT A DEFECT** | mongod's own order varies between runs on identical data |
-| 8 — update-error shapes: unknown modifier, immutable `_id`, `writeErrors[].errInfo` | **PARTLY OPEN** | the modifier's code (O17) and the immutable-`_id` text (O9) differ; `errInfo` is **closed** |
+| 8 — update-error shapes: unknown modifier, immutable `_id`, `writeErrors[].errInfo` | **PARTLY OPEN** | the modifier's code (O17) still differs; the immutable-`_id` text is **closed** (mongod's own code `66` and mongod's own text) and `errInfo` is **closed** |
 | 9 — `$hash`/`$hexHash`, `$sampleRate`, `$covariancePop`/`$covarianceSamp` | **PARTLY OPEN** | the first two are open (O13, O16); `$covariancePop` in `$group` is refused with `40237` on **both** servers, so it agrees |
 | 10 — `$mergeObjects`, explain of find only, `getParameter`/`setParameter`/`currentOp` bogus fields, hello's extra keys | **PARTLY OPEN** | `$mergeObjects` is open (O12); `$currentOp`'s bogus field is open (O22); the `getParameter`/`setParameter` and hello rows are closed (the earlier record's status update stands) |
 | 11 — designed differences: spill-free failures, sessioned ops on a standalone | **agreed by design** | not in scope |
@@ -182,7 +183,7 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 8. **O22–O26** — the introspection stages at admin scope, including the `40415` refusal for an unknown `$currentOp` option.
 9. **O18–O21** — the time-series name rules and the two validation enums.
 10. **O27–O29** — the three missing commands (`features`, `dbCheck`, `getDatabaseVersion`).
-11. **O8, O9** — the legacy-path `$geoNear` distance unit and the immutable-`_id` error text.
+11. **O8** — the legacy-path `$geoNear` distance unit.
 
 | # | item | case | verdict | detail |
 |---|---|---|---|---|
@@ -191,22 +192,22 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 3 | S1.1 | $group count fast path, _id 'x' | agree | 1 document(s) identical, values and types |
 | 4 | S1.1 | $group with $count accumulator | agree | 1 document(s) identical, values and types |
 | 5 | S1.1 | $group count fast path with a trailing $project | agree | 1 document(s) identical, values and types |
-| 6 | S1.1 | $group with a non-constant _id | unspecified-order | reply order: mongod ["'b'", "'a'"] vs kryptondb ["'a'", "'b'"] |
+| 6 | S1.1 | $group with a non-constant _id | agree | 2 document(s) identical, values and types |
 | 7 | S1.2 | $geoNear distance, GeoJSON near, identical point | agree | 3 document(s) identical, values and types |
 | 8 | S1.2 | $geoNear distance, GeoJSON near, one degree apart | agree | 3 document(s) identical, values and types |
 | 9 | S1.2 | $geoNear distance, LEGACY near, identical point | agree | 3 document(s) identical, values and types |
 | 10 | S1.2 | $geoNear distance, LEGACY near, one degree apart | values-differ | $.d: mongod 0.024682056391766433 vs kryptondb 0.024682056391766436 |
 | 11 | S1.2 | $nearSphere maxDistance 0 against a coincident point | agree | 1 document(s) identical, values and types |
 | 12 | S1.2 | $near maxDistance 0 against a coincident point | agree | both refused with code 291 |
-| 13 | S1.3 | $percentile p 0.5 with method approximate | types-differ | $.p[0]: mongod double vs kryptondb int32 (5.0 / 5) |
+| 13 | S1.3 | $percentile p 0.5 with method approximate | types-differ | $.p[0]: mongod double vs kryptondb int32 (5.0 | 5) |
 | 14 | S1.3 | $percentile p 25 (percent scale) | agree | both refused with code 7750303 |
 | 15 | S1.3 | $percentile without a method | agree | both refused with code 40414 |
-| 16 | S1.3 | $median with method approximate | types-differ | $.p: mongod double vs kryptondb int32 (5.0 / 5) |
+| 16 | S1.3 | $median with method approximate | types-differ | $.p: mongod double vs kryptondb int32 (5.0 | 5) |
 | 17 | S1.3 | $median without a method | agree | both refused with code 40414 |
 | 18 | S2 | expression $similarityCosine | agree | 1 document(s) identical, values and types |
 | 19 | S2 | expression $setIsSubset | agree | 1 document(s) identical, values and types |
 | 20 | S2 | expression $in | agree | 1 document(s) identical, values and types |
-| 21 | S2 | expression $rand | random-value | $.x: mongod 0.8652823127581024 vs kryptondb 0.67950950190771 |
+| 21 | S2 | expression $rand | random-value | $.x: mongod 0.5509819621902331 vs kryptondb 0.8021081215426767 |
 | 22 | S2 | expression $currentDate | one-refuses | kryptondb refused with code 168 |
 | 23 | S2 | expression $convert to array | agree | 1 document(s) identical, values and types |
 | 24 | S2 | expression $convert to object | agree | 1 document(s) identical, values and types |
@@ -221,7 +222,7 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 33 | S4 | find with a non-document max | agree | both refused with code 14 |
 | 34 | S5 | $group $count accumulator type | agree | 1 document(s) identical, values and types |
 | 35 | S5 | $bucket count type | agree | 2 document(s) identical, values and types |
-| 36 | S5 | $bucketAuto count type | types-differ | $._id.max: mongod int32 vs kryptondb null (5 / None) |
+| 36 | S5 | $bucketAuto count type | types-differ | $._id.max: mongod int32 vs kryptondb null (5 | None) |
 | 37 | S5 | $collStats storageStats types | agree | 1 document(s) identical, values and types |
 | 38 | S5 | $collStats storageSize and totalIndexSize (engine accounting) | values-differ | $.storageStats.storageSize: mongod 4096 vs kryptondb 46 |
 | 39 | S5 | $collStats latencyStats types | types-differ | $.latencyStats.commands.latency: mongod int32 vs kryptondb document |
@@ -230,8 +231,8 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 42 | S6 | $currentOp on admin | values-differ | document count: mongod 4, kryptondb 0 |
 | 43 | S6 | $currentOp with an unknown option | one-refuses | mongod refused with code 40415 |
 | 44 | S6 | $planCacheStats on admin | one-refuses | mongod refused with code 73 |
-| 45 | S6 | $listClusterCatalog on admin | values-differ | document count: mongod 84, kryptondb 0 |
-| 46 | S6 | $listCatalog on admin | values-differ | document count: mongod 84, kryptondb 50 |
+| 45 | S6 | $listClusterCatalog on admin | values-differ | document count: mongod 101, kryptondb 0 |
+| 46 | S6 | $listCatalog on admin | values-differ | document count: mongod 101, kryptondb 17 |
 | 47 | S6 | $indexStats with a trailing $project | agree | 2 document(s) identical, values and types |
 | 48 | S6 | $collStats with a trailing $match | agree | 1 document(s) identical, values and types |
 | 49 | S6 | $collStats with a trailing $project | agree | 1 document(s) identical, values and types |
@@ -250,7 +251,7 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 62 | S7 | $covariancePop inside $group | agree | both refused with code 40237 |
 | 63 | S7 | an unknown update modifier | values-differ | $.writeErrors[0].code: mongod 9 vs kryptondb 2 |
 | 64 | S7 | $group output order on equal keys | agree | 2 document(s) identical, values and types |
-| 65 | S7 | $median approximate output type | types-differ | $.p: mongod double vs kryptondb int32 (5.0 / 5) |
+| 65 | S7 | $median approximate output type | types-differ | $.p: mongod double vs kryptondb int32 (5.0 | 5) |
 | 66 | S7 | $geoNear with legacy coordinates | agree | both refused with code 291 |
 | 67 | S7 | $geoNear with a legacy array against a 2d index | agree | 2 document(s) identical, values and types |
 | 68 | S8 | validationAction errorAndLog | one-refuses | kryptondb refused with code 9 |
@@ -258,7 +259,7 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 70 | S7 | writeErrors for a document-validation failure | agree | 1 document(s) identical, values and types |
 | 71 | S7 | the validator collection's own definition | values-differ | $.cursor.firstBatch[0].idIndex.key._id: only mongod has it |
 | 72 | S7 | writeErrors for a duplicate key | agree | 1 document(s) identical, values and types |
-| 73 | S7 | an immutable _id update | values-differ | $.writeErrors[0].errmsg: mongod "Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'" vs kryptondb 'E66: immutable _id' |
+| 73 | S7 | an immutable _id update | agree | 1 document(s) identical, values and types |
 | 74 | S7 | a time-series timeField starting with $ | one-refuses | mongod refused with code 2 |
 | 75 | S7 | a time-series metaField starting with $ | one-refuses | mongod refused with code 2 |
 | 76 | S7 | a time-series index named _id_ | one-refuses | mongod refused with code 2 |

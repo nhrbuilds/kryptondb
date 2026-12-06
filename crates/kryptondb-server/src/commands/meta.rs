@@ -140,20 +140,32 @@ pub fn handle_bulk_write(
             }
             Err(mut e) => {
                 n_errors += 1;
-                e.remove("ok");
-                e.insert("ok", 0.0);
-                e.insert("idx", idx as i32);
-                e.insert("n", 0_i32);
+                // mongod's bulkWrite answer puts the fields of a failed op
+                // in this order (probed 8.3.9 and 9.0.8): ok, idx, code,
+                // errmsg, n.
+                let mut entry = doc! { "ok": 0.0, "idx": idx as i32 };
+                for key in ["code", "errmsg"] {
+                    if let Some(v) = e.get(key) {
+                        entry.insert(key, v.clone());
+                    }
+                }
                 // A bulkWrite op entry never carries a codeName (probed
                 // 8.3.9 and 9.0.8), not even when the refusal is a
                 // duplicate key.
                 e.remove("codeName");
+                for (k, v) in e.iter() {
+                    if k != "ok" && k != "code" && k != "errmsg" && !entry.contains_key(k.as_str())
+                    {
+                        entry.insert(k.clone(), v.clone());
+                    }
+                }
+                entry.insert("n", 0_i32);
                 // A failed update op reports nModified: 0, the insert op
                 // does not report it at all (probed 9.0.8).
                 if op.get("update").is_some() {
-                    e.insert("nModified", 0_i32);
+                    entry.insert("nModified", 0_i32);
                 }
-                results.push(e);
+                results.push(entry);
                 if ordered {
                     break;
                 }

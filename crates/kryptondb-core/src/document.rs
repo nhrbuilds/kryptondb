@@ -173,6 +173,39 @@ pub fn bson_equal_ordered(a: &Bson, b: &Bson) -> bool {
     }
 }
 
+/// Two values compared the way mongod compares the value an operator
+/// update writes with the value that is stored: the TYPES count, and the
+/// documents inside compare IN THEIR ORDER (probed 8.3.9 and 9.0.8: a
+/// `$set` of the value the field already holds changes nothing, while a
+/// `$set` of an int 1 over a stored long 1 is a change, and a `$set` of
+/// `{b: 2, a: 1}` over a stored `{a: 1, b: 2}` is a change too).
+pub fn bson_equal_exact_ordered(a: &Bson, b: &Bson) -> bool {
+    bson_values_equal_ordered(a, b)
+}
+
+/// Two values compared the way mongod compares the `_id` of an update
+/// PIPELINE's output with the `_id` it started from: the numbers compare
+/// across their types (a double 1.0 and an int 1 are the same number),
+/// and the documents inside compare WITHOUT their order (probed 8.3.9
+/// and 9.0.8: a pipeline that only reorders the fields of the `_id`
+/// changes nothing).
+pub fn bson_equal_unordered(a: &Bson, b: &Bson) -> bool {
+    match (a, b) {
+        (Bson::Document(x), Bson::Document(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|other| bson_equal_unordered(v, other)))
+        }
+        (Bson::Array(x), Bson::Array(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|(vx, vy)| bson_equal_unordered(vx, vy))
+        }
+        _ => bson_equal(a, b),
+    }
+}
+
 /// Two documents compared the way mongod compares a record with the
 /// result of a CLASSIC update (an update document or a replacement): the
 /// same fields, in the same order, with the same values, and the TYPES
@@ -3483,12 +3516,13 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
     Ok(())
 }
 
-/// Why an update document was rejected. `ImmutableId` is kept distinct so the
-/// wire layer can return MongoDB's code 66 (`ImmutableField`) instead of
-/// conflating it with a generic `BadValue`.
+/// Why an update document was rejected.
+///
+/// The immutable `_id` is NOT refused here: whether a write may touch
+/// the primary key depends on the value that is stored, so the check
+/// runs per document, in the engine (see `engine::idguard`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateValidationError {
-    ImmutableId,
     Invalid(String),
 }
 
@@ -3502,13 +3536,6 @@ impl From<&str> for UpdateValidationError {
     fn from(message: &str) -> Self {
         Self::Invalid(message.to_string())
     }
-}
-
-/// True for a field path rooted at `_id`, including dotted descendants such as
-/// `_id.sub`. Any update operator that writes or removes one of these paths
-/// would corrupt the primary-key map.
-fn path_is_id(path: &str) -> bool {
-    path == "_id" || path.starts_with("_id.")
 }
 
 pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
@@ -3540,20 +3567,11 @@ pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
             if !is_positional_path(path) && path.split('.').any(|seg| seg.starts_with('$')) {
                 return Err(format!("invalid update path {path}").into());
             }
-            // Reject every operator at the validation boundary, before any CoW
-            // copy or index mutation happens. `$setOnInsert` is included: the
-            // supported way to choose an upsert's `_id` is an equality filter on
-            // `_id`, not a write to the immutable field.
-            if path_is_id(path) {
-                return Err(UpdateValidationError::ImmutableId);
-            }
-            if op == "$rename" {
-                if let Bson::String(to) = val {
-                    if path_is_id(to) {
-                        return Err(UpdateValidationError::ImmutableId);
-                    }
-                }
-            }
+            // The immutable `_id` is checked per document, in the engine:
+            // whether a write may touch the primary key depends on the
+            // value that is stored (a write of the value the `_id`
+            // already holds is accepted, every other write is refused).
+            // Rejecting the path here would refuse those writes too.
             match op.as_str() {
                 "$inc" | "$mul" => {
                     // A non-numeric argument is mongod's per-document

@@ -199,9 +199,16 @@ def _subtree_kind(flat, path):
     return None
 
 
-def _sorted_docs(docs):
+def _sorted_docs(docs, sort_key=None):
     """Keyed by _id when every document has one, so a value comparison is not
-    confused by the ORDER of the replies; order is compared on its own."""
+    confused by the ORDER of the replies; order is compared on its own.
+
+    sort_key names a field to key by instead, for the replies that carry no
+    _id (an $indexStats document names its index, not an id). MongoDB does not
+    specify the order of $indexStats, and it differs between two collections
+    with the same indexes, so the case that uses it compares order-free."""
+    if sort_key and all(isinstance(d, dict) and sort_key in d for d in docs):
+        return sorted(docs, key=lambda d: repr(d[sort_key]))
     if all(isinstance(d, dict) and "_id" in d for d in docs):
         return sorted(docs, key=lambda d: repr(d["_id"]))
     return docs
@@ -212,7 +219,7 @@ def order_key(docs):
     return [repr(d.get("_id")) if isinstance(d, dict) else repr(d) for d in docs]
 
 
-def compare(left, right, focus=None, focus_skip_order=False):
+def compare(left, right, focus=None, focus_skip_order=False, sort_key=None):
     """('agree' | 'values-differ' | 'types-differ' | 'one-refuses', detail).
 
     focus, when given, is a list of path prefixes; only paths under them
@@ -233,7 +240,8 @@ def compare(left, right, focus=None, focus_skip_order=False):
     if len(left_docs) != len(right_docs):
         return "values-differ", "document count: mongod %d, kryptondb %d" % (
             len(left_docs), len(right_docs))
-    for ldoc, rdoc in zip(_sorted_docs(left_docs), _sorted_docs(right_docs)):
+    for ldoc, rdoc in zip(_sorted_docs(left_docs, sort_key),
+                         _sorted_docs(right_docs, sort_key)):
         lflat = dict((path, (kind, value)) for path, kind, value in flatten(ldoc))
         rflat = dict((path, (kind, value)) for path, kind, value in flatten(rdoc))
         for path in sorted(set(lflat) | set(rflat)):
@@ -435,7 +443,8 @@ def cases():
     add("S6", "research-9.0 6", "$listCatalog on admin",
         {"kind": "admin_agg", "pipeline": [{"$listCatalog": {}}]})
     add("S6", "research-9.0 6", "$indexStats with a trailing $project",
-        agg("stats", [{"$indexStats": {}}, {"$project": {"name": 1}}]))
+        dict(agg("stats", [{"$indexStats": {}}, {"$project": {"name": 1}}]),
+             sort_key="name", order_not_specified=True))
     add("S6", "research-9.0 6", "$collStats with a trailing $match",
         agg("stats", [{"$collStats": {"count": {}}},
                       {"$match": {"ns": "sm_backlog.stats"}}]))
@@ -607,7 +616,8 @@ def main() -> int:
         left = run(mongo, case)
         right = run(kdb, case)
         verdict, detail = compare(left, right, case.get("focus"),
-                                   bool(case.get("order_not_specified")))
+                                   bool(case.get("order_not_specified")),
+                                   case.get("sort_key"))
         if case.get("random") and verdict == "values-differ":
             verdict = "random-value"
 

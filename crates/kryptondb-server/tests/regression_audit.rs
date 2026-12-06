@@ -506,10 +506,12 @@ fn wire_rejects_id_mutation_with_code_66() {
         .unwrap();
     let r = Router::new(e.clone());
 
+    // A write that changes the `_id` is refused. A write that carries the
+    // value the `_id` ALREADY holds is not a change, and mongod accepts it
+    // (measured on 8.3.9 and 9.0.8): it is tested on its own below.
     for update in [
         doc! {"$unset": {"_id": ""}},
         doc! {"$rename": {"_id": "moved"}},
-        doc! {"$set": {"_id": 1}},
     ] {
         let resp = r.handle(op(doc! {
             "update": "c",
@@ -539,6 +541,25 @@ fn wire_rejects_id_mutation_with_code_66() {
         assert_eq!(resp.body.get("ok"), Some(&Bson::Double(0.0)));
         assert_eq!(resp.body.get("code"), Some(&Bson::Int32(66)));
     }
+
+    // The same value is not a mutation: mongod accepts the write and the
+    // document keeps its `_id`.
+    let resp = r.handle(op(doc! {
+        "update": "c",
+        "updates": [{"q": {"_id": 1}, "u": {"$set": {"_id": 1}}}],
+        "$db": "test",
+    }));
+    assert_eq!(
+        resp.body.get("ok"),
+        Some(&Bson::Double(1.0)),
+        "{:?}",
+        resp.body
+    );
+    assert!(
+        resp.body.get("writeErrors").is_none(),
+        "a write of the value the _id already holds must not be refused: {:?}",
+        resp.body
+    );
 
     let docs = e
         .find_documents("test", "c", Some(&doc! {"_id": 1}), None, None)

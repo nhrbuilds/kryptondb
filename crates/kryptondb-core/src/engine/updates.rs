@@ -272,6 +272,10 @@ impl Engine {
         // rest of the record verbatim.
         let mut planned: Vec<(u64, std::sync::Arc<crate::raw::StoredDoc>, Planned)> = Vec::new();
         let mut growth: i64 = 0;
+        // The writes that touch the `_id`, collected ONCE: the list does
+        // not depend on the document, and the statement checks it for
+        // every document it touches.
+        let id_writes = idguard::writes(update);
         // Whether the update reads the positional operator at all: the
         // matched-element map is built per document only when it does.
         let needs_positional = update_uses_positional(update);
@@ -306,18 +310,19 @@ impl Engine {
             // over the existing document.
             let is_replacement = pipeline.is_none() && !update.keys().any(|k| k.starts_with('$'));
             let changed = if is_replacement {
-                if let Some(new_id) = update.get("_id") {
-                    if let Some(orig_id) = original_doc.get("_id") {
-                        if !crate::document::bson_equal(new_id, orig_id) {
-                            return Err(EngineError::ImmutableId);
-                        }
-                    }
-                }
+                // The `_id` a replacement stores, and mongod's refusal
+                // of a replacement that carries another key (probed
+                // 8.3.9 and 9.0.8: a replacement whose `_id` is a long
+                // 1 over a stored int 1 is accepted and stores the long).
+                let new_id = idguard::check_replacement(original_doc.get("_id"), update)?;
                 updated = update.clone();
-                if let Some(orig_id) = original_doc.get("_id") {
-                    updated.insert("_id", orig_id.clone());
-                } else {
-                    ensure_id(&mut updated);
+                match new_id {
+                    Some(id) => {
+                        updated.insert("_id", id);
+                    }
+                    None => {
+                        ensure_id(&mut updated);
+                    }
                 }
                 !crate::document::documents_equal_ordered(original_doc, &updated)
             } else {
@@ -326,6 +331,9 @@ impl Engine {
                         apply_update_pipeline(&mut updated, Some(original_doc), stages)?
                     }
                     None => {
+                        // A path that cannot traverse the `_id` is
+                        // refused before the write runs (mongod, code 28).
+                        idguard::check_id_paths(&original_doc, &id_writes)?;
                         // The positional element is resolved only when the
                         // update reads it.
                         let matched_idx = if needs_positional {
@@ -335,6 +343,9 @@ impl Engine {
                         };
                         apply_update_doc(&mut updated, update, &matched_idx, array_filters)
                             .map_err(EngineError::InvalidQuery)?;
+                        // A write that changed the `_id` is refused
+                        // (mongod, code 66).
+                        idguard::check_id_unchanged(&original_doc, &updated, &id_writes)?;
                         !crate::document::documents_equal_ordered(original_doc, &updated)
                     }
                 }
@@ -485,7 +496,7 @@ impl Engine {
         filter: &Document,
         update: &Document,
     ) -> Result<Bson, EngineError> {
-        let mut new_doc = upsert_document(filter, update).map_err(EngineError::InvalidQuery)?;
+        let mut new_doc = upsert_document(filter, update)?;
         ensure_id(&mut new_doc);
         let id = new_doc.get("_id").cloned().unwrap_or(Bson::Null);
         // mongod runs an upsert through the update executor, so a geo
@@ -730,8 +741,7 @@ impl Engine {
                         let _ = apply_update_pipeline(&mut base, None, stages)?;
                         base
                     }
-                    None => upsert_document(filter, update.unwrap_or(&Document::new()))
-                        .map_err(EngineError::InvalidQuery)?,
+                    None => upsert_document(filter, update.unwrap_or(&Document::new()))?,
                 };
                 ensure_id(&mut new_doc);
                 let id = new_doc.get("_id").cloned();
@@ -766,8 +776,7 @@ impl Engine {
                         let _ = apply_update_pipeline(&mut base, None, stages)?;
                         base
                     }
-                    None => upsert_document(filter, update.unwrap_or(&Document::new()))
-                        .map_err(EngineError::InvalidQuery)?,
+                    None => upsert_document(filter, update.unwrap_or(&Document::new()))?,
                 };
                 ensure_id(&mut new_doc);
                 let id = new_doc.get("_id").cloned();
@@ -874,14 +883,19 @@ impl Engine {
                         let update = update.expect("update present when no pipeline");
                         let is_replacement = !update.keys().any(|k| k.starts_with('$'));
                         if is_replacement {
-                            if let Some(new_id) = update.get("_id") {
-                                if !crate::document::bson_equal(new_id, &id) {
-                                    return Err(EngineError::ImmutableId);
-                                }
-                            }
+                            // The `_id` a replacement stores, and mongod's
+                            // refusal of a replacement that carries another
+                            // key.
+                            let new_id = idguard::check_replacement(Some(&id), update)?;
                             updated = update.clone();
-                            updated.insert("_id", id.clone());
+                            updated.insert("_id", new_id.unwrap_or_else(|| id.clone()));
                         } else {
+                            // A path that cannot traverse the `_id` is
+                            // refused before the write runs, and a write
+                            // that changed the `_id` is refused after it
+                            // ran (mongod, codes 28 and 66).
+                            let id_writes = idguard::writes(update);
+                            idguard::check_id_paths(&old, &id_writes)?;
                             let matched_idx = if update_uses_positional(update) {
                                 crate::document::first_matched_indices(&old, filter)
                             } else {
@@ -889,6 +903,7 @@ impl Engine {
                             };
                             apply_update_doc(&mut updated, update, &matched_idx, array_filters)
                                 .map_err(EngineError::InvalidQuery)?;
+                            idguard::check_id_unchanged(&old, &updated, &id_writes)?;
                         }
                         !crate::document::documents_equal_ordered(&old, &updated)
                     }
@@ -946,8 +961,7 @@ impl Engine {
                     let _ = apply_update_pipeline(&mut base, None, stages)?;
                     base
                 }
-                None => upsert_document(filter, update.unwrap_or(&Document::new()))
-                    .map_err(EngineError::InvalidQuery)?,
+                None => upsert_document(filter, update.unwrap_or(&Document::new()))?,
             };
             ensure_id(&mut new_doc);
             let id = new_doc.get("_id").cloned();
