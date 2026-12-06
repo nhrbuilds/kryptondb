@@ -44,9 +44,34 @@ fn first_batch(docs: Vec<Document>) -> Bson {
     Bson::Array(docs.into_iter().map(Bson::Document).collect())
 }
 
+/// The documents of a document sequence, as the values a handler reads.
+fn sequence_documents(
+    seqs: &[(String, Vec<kryptondb_core::raw::StoredDoc>)],
+    name: &str,
+) -> Vec<Bson> {
+    for (identifier, docs) in seqs {
+        if identifier == name {
+            return docs
+                .iter()
+                .map(|doc| Bson::Document(doc.parse().clone()))
+                .collect();
+        }
+    }
+    Vec::new()
+}
+
 /// `bulkWrite` (8.0): numeric namespace indices in `ops`, namespaces in
 /// `nsInfo`, an admin-only database command.
-pub fn handle_bulk_write(engine: &Engine, body: &Document) -> Document {
+///
+/// The `ops` and the `nsInfo` ride a **document sequence** when a driver
+/// sends them that way -- the client-level bulk write API always does -- and
+/// mongod takes them **inline in the body** as well (probed 9.0.8). Both
+/// forms are read here.
+pub fn handle_bulk_write(
+    engine: &Engine,
+    body: &Document,
+    seqs: Vec<(String, Vec<kryptondb_core::raw::StoredDoc>)>,
+) -> Document {
     if db_name(body) != "admin" {
         return doc! {
             "ok": 0.0,
@@ -55,7 +80,7 @@ pub fn handle_bulk_write(engine: &Engine, body: &Document) -> Document {
             "codeName": "Unauthorized",
         };
     }
-    let ns_info: Vec<String> = body
+    let mut ns_info: Vec<String> = body
         .get_array("nsInfo")
         .map(|a| {
             a.iter()
@@ -64,7 +89,17 @@ pub fn handle_bulk_write(engine: &Engine, body: &Document) -> Document {
                 .collect()
         })
         .unwrap_or_default();
-    let ops = body.get_array("ops").cloned().unwrap_or_default();
+    if ns_info.is_empty() {
+        ns_info = sequence_documents(&seqs, "nsInfo")
+            .iter()
+            .filter_map(|v| v.as_document())
+            .filter_map(|d| d.get_str("ns").ok().map(|s| s.to_string()))
+            .collect();
+    }
+    let mut ops: Vec<Bson> = body.get_array("ops").cloned().unwrap_or_default();
+    if ops.is_empty() {
+        ops = sequence_documents(&seqs, "ops");
+    }
     if ops.is_empty() {
         return doc! {
             "ok": 0.0,

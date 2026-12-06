@@ -666,7 +666,7 @@ impl Router {
                     self.estimate_runtime_bytes(),
                 ))
             }
-            "bulkWrite" => return Ok(meta::handle_bulk_write(engine, &body)),
+            "bulkWrite" => return Ok(meta::handle_bulk_write(engine, &body, seqs)),
             "mapReduce" | "mapreduce" => return Ok(meta::handle_map_reduce(engine, &body)),
             "listCommands" => return Ok(meta::handle_list_commands()),
             "hostInfo" => return Ok(meta::handle_host_info()),

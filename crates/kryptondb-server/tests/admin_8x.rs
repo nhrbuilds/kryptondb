@@ -449,3 +449,44 @@ fn get_parameter_answers_feature_compatibility_version() {
         .expect("components");
     assert!(comps.get("verbosity").is_some(), "{resp:?}");
 }
+
+/// The `bulkWrite` command's ops and nsInfo ride a **document sequence**
+/// when a driver sends them that way -- the client-level bulk write API
+/// always does -- and mongod reads them there (probed 9.0.8). The inline
+/// form in the body is mongod's other shape.
+#[test]
+fn bulk_write_reads_its_ops_from_a_document_sequence() {
+    let r = router(two());
+    let stored = |docs: Vec<Document>| -> Vec<kryptondb_core::raw::StoredDoc> {
+        docs.iter()
+            .filter_map(|d| kryptondb_core::raw::StoredDoc::from_document(d.clone()))
+            .collect()
+    };
+    let msg = OpMsg {
+        request_id: 1,
+        response_to: 0,
+        flag_bits: 0,
+        body: doc! { "bulkWrite": 1_i32, "$db": "admin" },
+        sequences: vec![
+            (
+                "ops".to_string(),
+                stored(vec![
+                    doc! { "insert": 0_i32, "document": { "_id": 3, "a": 3 } },
+                    doc! { "update": 0_i32, "filter": { "_id": 1 },
+                    "updateMods": { "$set": { "a": 9 } } },
+                ]),
+            ),
+            ("nsInfo".to_string(), stored(vec![doc! { "ns": "t.c" }])),
+        ],
+        raw_body: None,
+    };
+    let resp = r.handle(msg).body;
+    assert_eq!(
+        resp.get("nErrors").and_then(|v| v.as_i32()),
+        Some(0),
+        "{resp:?}"
+    );
+    assert_eq!(resp.get("nInserted").and_then(|v| v.as_i32()), Some(1));
+    assert_eq!(resp.get("nModified").and_then(|v| v.as_i32()), Some(1));
+    assert_eq!(r.engine().count_documents("t", "c"), Some(3));
+}
