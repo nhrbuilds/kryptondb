@@ -3225,8 +3225,9 @@ impl PlanError {
 /// The geospatial predicate of a query, bound to the collection's indexes.
 #[derive(Clone, Debug)]
 pub struct GeoPlan {
-    /// The index type that decides the distance unit and the geometry
-    /// semantics (planar for `2d`, spherical for `2dsphere`).
+    /// The index type that serves the query. It decides the GEOMETRY
+    /// semantics (planar for `2d`, spherical for `2dsphere`); the
+    /// distance UNIT follows the operand (see `near_distance`).
     pub index_type: GeoIndexType,
     /// The indexed field the predicate reads.
     pub field: String,
@@ -3244,14 +3245,67 @@ pub enum GeoOp {
         max_distance: Option<f64>,
         /// True for `$nearSphere` (great-circle distance).
         spherical: bool,
-        /// True when the query point was a legacy coordinate pair, which
-        /// only a `2d` index serves (mongod's plan rule).
+        /// True when the query point was a legacy coordinate pair. A
+        /// `2d` index serves it, and a `2dsphere` index serves it for
+        /// `$nearSphere` only (mongod's plan rule).
         legacy: bool,
     },
     /// `$geoWithin`.
     Within(GeoShape),
     /// `$geoIntersects`.
     Intersects(GeoShape),
+}
+
+/// The parsed operand of a `$near`/`$nearSphere` query.
+struct NearOperand {
+    /// The query point.
+    shape: GeoShape,
+    /// The operand is a legacy coordinate pair.
+    legacy: bool,
+    /// The operand is the `{$geometry: …}` wrapper, which mongod lets
+    /// take no sibling.
+    wrapped: bool,
+    /// The bound inside the operand document.
+    min_distance: Option<f64>,
+    max_distance: Option<f64>,
+}
+
+/// A distance bound BESIDE the `$near` operand: mongod's own codes, the
+/// number one and the non-negative one (`$maxDistance` 16895/16896,
+/// `$minDistance` 16893/16894).
+fn near_sibling_bound(
+    name: &str,
+    value: Option<&Bson>,
+    codes: (i32, i32),
+) -> Result<Option<f64>, PlanError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Some(number) = crate::document::as_f64(value) else {
+        return Err(PlanError::new(codes.0, format!("{name} must be a number")));
+    };
+    if number < 0.0 {
+        return Err(PlanError::new(
+            codes.1,
+            format!("{name} must be non-negative"),
+        ));
+    }
+    Ok(Some(number))
+}
+
+/// A distance bound INSIDE the `$near` operand document: mongod's BadValue
+/// when it is not a number, or is negative.
+fn near_inner_bound(name: &str, value: Option<&Bson>) -> Result<Option<f64>, PlanError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Some(number) = crate::document::as_f64(value) else {
+        return Err(PlanError::new(2, format!("{name} must be a number")));
+    };
+    if number < 0.0 {
+        return Err(PlanError::new(2, format!("{name} must be non-negative")));
+    }
+    Ok(Some(number))
 }
 
 /// The full-text predicate of a query, bound to the collection's text index.
@@ -3581,20 +3635,51 @@ impl CollectionState {
             match name.as_str() {
                 "$near" | "$nearSphere" => {
                     let spherical = name == "$nearSphere";
-                    // The legacy form carries its bounds as siblings
-                    // ({loc: {$near: [0,0], $maxDistance: 5}}).
-                    let sibling_min = ops.get("$minDistance").and_then(crate::document::as_f64);
-                    let sibling_max = ops.get("$maxDistance").and_then(crate::document::as_f64);
-                    let (shape, legacy, min_distance, max_distance) =
-                        self.plan_near(value, spherical)?;
-                    let min_distance = min_distance.or(sibling_min);
-                    let max_distance = max_distance.or(sibling_max);
+                    let operand = self.plan_near(value, spherical)?;
+                    // The legacy pair carries its bounds as SIBLINGS
+                    // ({loc: {$near: [0,0], $maxDistance: 5}}); the GeoJSON
+                    // operand carries them INSIDE itself
+                    // ({loc: {$near: {$geometry: pt, $maxDistance: 5}}}).
+                    // A sibling bound is checked FIRST, mongod's order: a
+                    // bound that is not a number, or is negative, is
+                    // refused before the index rule and before the "just
+                    // one argument" rule.
+                    let sibling_min = near_sibling_bound(
+                        "$minDistance",
+                        ops.get("$minDistance"),
+                        (16893, 16894),
+                    )?;
+                    let sibling_max = near_sibling_bound(
+                        "$maxDistance",
+                        ops.get("$maxDistance"),
+                        (16895, 16896),
+                    )?;
+                    // The {$geometry: …} wrapper takes no sibling: mongod's
+                    // "just one argument" refusal. (A bare GeoJSON point
+                    // takes one, and the legacy pair takes one.)
+                    if operand.wrapped {
+                        if let Some((field, value)) = ops
+                            .iter()
+                            .find(|(k, _)| matches!(k.as_str(), "$minDistance" | "$maxDistance"))
+                        {
+                            return Err(PlanError::new(
+                                2,
+                                format!(
+                                    "geo near accepts just one argument when querying for a GeoJSON point. Extra field found: {}: {}",
+                                    field,
+                                    render_json_value(value),
+                                ),
+                            ));
+                        }
+                    }
+                    let min_distance = operand.min_distance.or(sibling_min);
+                    let max_distance = operand.max_distance.or(sibling_max);
                     op = Some(GeoOp::Near {
-                        shape,
+                        shape: operand.shape,
                         min_distance,
                         max_distance,
                         spherical,
-                        legacy,
+                        legacy: operand.legacy,
                     });
                 }
                 "$geoWithin" => {
@@ -3610,16 +3695,22 @@ impl CollectionState {
         }
         let Some(op) = op else { return Ok(()) };
         let index_type = match &op {
-            GeoOp::Near { legacy, .. } => match self.geo_index(field) {
-                // A legacy pair rides a `2d` index, a GeoJSON shape a
-                // `2dsphere` index, mongod's plan rule.
+            GeoOp::Near {
+                legacy, spherical, ..
+            } => match self.geo_index(field) {
+                // A GeoJSON shape rides a `2dsphere` index, mongod's
+                // plan rule; a `2d` index cannot serve one.
                 Some((t, _)) if t == GeoIndexType::TwoD && !*legacy => {
                     return Err(PlanError::new(
                         291,
                         "unable to find index for $geoNear query",
                     ))
                 }
-                Some((t, _)) if t == GeoIndexType::TwoDSphere && *legacy => {
+                // A legacy pair rides a `2d` index, and a
+                // `2dsphere` index serves it only for
+                // `$nearSphere`: `$near` wants a GeoJSON
+                // point there.
+                Some((t, _)) if t == GeoIndexType::TwoDSphere && *legacy && !*spherical => {
                     return Err(PlanError::new(
                         291,
                         "unable to find index for $geoNear query",
@@ -3652,31 +3743,46 @@ impl CollectionState {
     /// `$near`/`$nearSphere` accepts either a GeoJSON `$geometry` or a
     /// legacy coordinate pair, plus `$minDistance`/`$maxDistance`. The bool
     /// in the result marks a LEGACY pair, which only a `2d` index serves.
-    fn plan_near(
-        &self,
-        value: &Bson,
-        _spherical: bool,
-    ) -> Result<(GeoShape, bool, Option<f64>, Option<f64>), PlanError> {
-        let (shape, legacy, bounds) = match value {
+    fn plan_near(&self, value: &Bson, _spherical: bool) -> Result<NearOperand, PlanError> {
+        let operand = match value {
             Bson::Document(d) => {
-                let mut min_distance = None;
-                let mut max_distance = None;
-                if let Some(v) = d.get("$minDistance") {
-                    min_distance = Some(
-                        crate::document::as_f64(v)
-                            .ok_or_else(|| PlanError::new(2, "$minDistance must be a number"))?,
-                    );
-                }
-                if let Some(v) = d.get("$maxDistance") {
-                    max_distance = Some(
-                        crate::document::as_f64(v)
-                            .ok_or_else(|| PlanError::new(2, "$maxDistance must be a number"))?,
-                    );
+                // The bounds INSIDE the operand document: mongod's
+                // BadValue when they are not a number, or are negative.
+                let min_distance = near_inner_bound("$minDistance", d.get("$minDistance"))?;
+                let max_distance = near_inner_bound("$maxDistance", d.get("$maxDistance"))?;
+                // A bare GeoJSON point is the operand too: mongod takes
+                // {loc: {$near: {type: "Point", coordinates: [x, y]}}}
+                // like the {$geometry: …} form. Only a point is a point.
+                if d.contains_key("type") {
+                    let shape = crate::geo::parse_shape(
+                        &Bson::Document(d.clone()),
+                        GeoIndexType::TwoDSphere,
+                    )
+                    .map_err(PlanError::new_code2)?;
+                    if !matches!(shape, GeoShape::Geometry(crate::geo::Geometry::Point(_))) {
+                        return Err(PlanError::new(
+                            2,
+                            format!(
+                                "invalid point provided to geo near query: {}",
+                                render_json_value(&Bson::Document(d.clone()))
+                            ),
+                        ));
+                    }
+                    return Ok(NearOperand {
+                        shape,
+                        legacy: false,
+                        wrapped: false,
+                        min_distance: None,
+                        max_distance: None,
+                    });
                 }
                 let Some(Bson::Document(geom)) = d.get("$geometry") else {
                     return Err(PlanError::new(
                         2,
-                        format!("invalid point provided to geo near query: {d:?}"),
+                        format!(
+                            "invalid point provided to geo near query: {}",
+                            render_json_value(&Bson::Document(d.clone()))
+                        ),
                     ));
                 };
                 let shape = crate::geo::parse_shape(
@@ -3684,15 +3790,27 @@ impl CollectionState {
                     GeoIndexType::TwoDSphere,
                 )
                 .map_err(PlanError::new_code2)?;
-                (shape, false, (min_distance, max_distance))
+                NearOperand {
+                    shape,
+                    legacy: false,
+                    wrapped: true,
+                    min_distance,
+                    max_distance,
+                }
             }
             other => {
                 let shape = crate::geo::parse_shape(other, GeoIndexType::TwoD)
                     .map_err(PlanError::new_code2)?;
-                (shape, true, (None, None))
+                NearOperand {
+                    shape,
+                    legacy: true,
+                    wrapped: false,
+                    min_distance: None,
+                    max_distance: None,
+                }
             }
         };
-        Ok((shape, legacy, bounds.0, bounds.1))
+        Ok(operand)
     }
 
     /// `$geoWithin`/`$geoIntersects` shape: `$geometry`, `$center`,
@@ -3713,12 +3831,71 @@ impl PlanError {
     }
 }
 
+/// A value as mongod renders it in an error message: the JSON style
+/// (`1.0`, `1e+20`, an integer as it came in).
+fn render_json_value(value: &Bson) -> String {
+    match value {
+        Bson::Int32(i) => i.to_string(),
+        Bson::Int64(i) => i.to_string(),
+        Bson::Double(d) => {
+            if d.is_finite() && d.fract() == 0.0 && d.abs() < 1e16 {
+                // A whole double keeps its fraction: mongod prints `1.0`.
+                format!("{:.1}", d)
+            } else {
+                // Rust's Debug prints the shortest form (`1e20`); the
+                // exponent carries a sign and two digits, like JSON's.
+                let text = format!("{:?}", d);
+                match text.split_once('e') {
+                    Some((mantissa, exponent)) => {
+                        let (sign, digits) = match exponent.strip_prefix('-') {
+                            Some(digits) => ("-", digits),
+                            None => ("+", exponent),
+                        };
+                        let digits = if digits.len() < 2 {
+                            format!("0{}", digits)
+                        } else {
+                            digits.to_string()
+                        };
+                        format!("{}e{}{}", mantissa, sign, digits)
+                    }
+                    None => text,
+                }
+            }
+        }
+        Bson::String(s) => format!("\"{}\"", s),
+        Bson::Boolean(b) => b.to_string(),
+        Bson::Null => "null".to_string(),
+        Bson::Document(d) => {
+            let parts: Vec<String> = d
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, render_json_value(v)))
+                .collect();
+            if parts.is_empty() {
+                "{}".to_string()
+            } else {
+                format!("{{ {} }}", parts.join(", "))
+            }
+        }
+        Bson::Array(a) => {
+            let parts: Vec<String> = a.iter().map(render_json_value).collect();
+            format!("[ {} ]", parts.join(", "))
+        }
+        other => format!("{:?}", other),
+    }
+}
+
 /// The distance from a document's geometry to a `$near` shape, in the unit
-/// the query's index type implies: meters for `2dsphere`, coordinate units
-/// for a planar `2d` index, radians for `$nearSphere` on a `2d` index.
+/// the OPERAND implies, mongod's rule (probed against mongod 8.3.9):
+/// a legacy pair measures in coordinate units for `$near` and in radians
+/// for `$nearSphere`, a GeoJSON point in meters. The unit does not
+/// depend on the index type: a `2dsphere` index serving a legacy pair
+/// still measures in radians.
 fn geo_distance(doc: &Document, plan: &GeoPlan) -> Option<f64> {
     let GeoOp::Near {
-        shape, spherical, ..
+        shape,
+        spherical,
+        legacy,
+        ..
     } = &plan.op
     else {
         return None;
@@ -3732,11 +3909,24 @@ fn geo_distance(doc: &Document, plan: &GeoPlan) -> Option<f64> {
         GeoShape::Geometry(crate::geo::Geometry::Point(p)) => *p,
         _ => return None,
     };
-    Some(match (plan.index_type, spherical) {
-        (GeoIndexType::TwoDSphere, _) => crate::geo::spherical_distance_meters(point, target),
-        (GeoIndexType::TwoD, true) => crate::geo::spherical_distance_rad(point, target),
-        (GeoIndexType::TwoD, false) => crate::geo::planar_distance(point, target),
-    })
+    Some(near_distance(point, target, *legacy, *spherical))
+}
+
+/// The distance a `$near` query measures, in the unit the operand implies.
+fn near_distance(
+    point: crate::geo::Point,
+    target: crate::geo::Point,
+    legacy: bool,
+    spherical: bool,
+) -> f64 {
+    match (legacy, spherical) {
+        // A legacy pair: planar in coordinate units for `$near`, the
+        // great-circle angle in radians for `$nearSphere`.
+        (true, false) => crate::geo::planar_distance(point, target),
+        (true, true) => crate::geo::spherical_distance_rad(point, target),
+        // A GeoJSON point: the great-circle distance in meters.
+        (false, _) => crate::geo::spherical_distance_meters(point, target),
+    }
 }
 
 /// Does the document satisfy the geospatial predicate?
@@ -3755,6 +3945,7 @@ fn geo_matches(doc: &Document, plan: &GeoPlan) -> bool {
             min_distance,
             max_distance,
             spherical,
+            legacy,
             ..
         } => {
             let Some(point) = (match &geom {
@@ -3769,13 +3960,7 @@ fn geo_matches(doc: &Document, plan: &GeoPlan) -> bool {
             }) else {
                 return false;
             };
-            let distance = match (plan.index_type, spherical) {
-                (GeoIndexType::TwoDSphere, _) => {
-                    crate::geo::spherical_distance_meters(point, target)
-                }
-                (GeoIndexType::TwoD, true) => crate::geo::spherical_distance_rad(point, target),
-                (GeoIndexType::TwoD, false) => crate::geo::planar_distance(point, target),
-            };
+            let distance = near_distance(point, target, *legacy, *spherical);
             if let Some(min) = min_distance {
                 if distance < *min {
                     return false;

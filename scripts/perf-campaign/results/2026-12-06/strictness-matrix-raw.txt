@@ -5236,7 +5236,7 @@
   weights int                            mongod=accepted       kryptondb=accepted      
   weights double                         mongod=accepted       kryptondb=accepted      
   storageEngine                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
-      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796539035:053258][3166725:0x7f6ce9f416c0], wiredtiger_config_
+      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796543115:280387][3166725:0x7f6ce9f416c0], wiredtiger_config_
   bucketSize                             mongod=accepted       kryptondb=accepted      
   hidden                                 mongod=accepted       kryptondb=accepted      
   partialFilterExpression                mongod=accepted       kryptondb=accepted      

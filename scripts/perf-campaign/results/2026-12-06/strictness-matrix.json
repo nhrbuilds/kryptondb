@@ -7447,7 +7447,7 @@
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_15' already exists, but with different options: { uuid: UUID(\"f9ecc8ee-b65b-436e-a6ac-c8a37fb10200\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_15' already exists, but with different options: { uuid: UUID(\"098d3663-f624-48ff-a75d-81ffd5e80dbb\") }"
    },
    "collection": {
     "differs": true,
@@ -8019,7 +8019,7 @@
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_67' already exists, but with different options: { uuid: UUID(\"22a2e3f9-1570-4daf-b963-4fcba01b594b\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_67' already exists, but with different options: { uuid: UUID(\"89ddb4c4-f196-4e76-9fdf-0132174438f8\") }"
    },
    "validationLevel": {
     "differs": false,
@@ -8030,7 +8030,7 @@
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_68' already exists, but with different options: { uuid: UUID(\"e36119f5-0260-4ddf-b8a7-00c1c794d241\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_68' already exists, but with different options: { uuid: UUID(\"38c84d9e-899d-49fd-b478-787d26262923\") }"
    },
    "validator": {
     "differs": false,
@@ -8041,7 +8041,7 @@
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_69' already exists, but with different options: { uuid: UUID(\"426367da-8cc5-4c90-8c38-990922051d9d\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_69' already exists, but with different options: { uuid: UUID(\"d7a9d594-0d65-4ad8-a600-89bb8fd47091\") }"
    },
    "viewOn": {
     "differs": false,

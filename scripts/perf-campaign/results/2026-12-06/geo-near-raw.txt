@@ -1,0 +1,426 @@
+# reference: mongod 8.3.9, featureCompatibilityVersion 8.3
+# kryptondb: port 27199
+# cases: 53
+# agree: 49
+# order-differs: 4
+=== CASE 2d_near_legacy_none
+    verdict: order-differs
+    setup  : index=2d operator=$near operand=legacy bound=none
+    mongo  : ok [1, 4, 3, 2]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_sibling_max
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=sibling_max
+    mongo  : ok [1, 4]
+    kdb    : ok [1, 4]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_sibling_min
+    verdict: order-differs
+    setup  : index=2d operator=$near operand=legacy bound=sibling_min
+    mongo  : ok [3, 2]
+    kdb    : ok [2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_geometry_none
+    verdict: agree
+    setup  : index=2d operator=$near operand=geometry bound=none
+    mongo  : err 291 unable to find index for $geoNear query
+    kdb    : err 291 unable to find index for $geoNear query
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_geometry_sibling_max
+    verdict: agree
+    setup  : index=2d operator=$near operand=geometry bound=sibling_max
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_geometry_sibling_min
+    verdict: agree
+    setup  : index=2d operator=$near operand=geometry bound=sibling_min
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_legacy_none
+    verdict: order-differs
+    setup  : index=2d operator=$nearSphere operand=legacy bound=none
+    mongo  : ok [1, 4, 3, 2]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_legacy_sibling_max
+    verdict: order-differs
+    setup  : index=2d operator=$nearSphere operand=legacy bound=sibling_max
+    mongo  : ok [1, 4, 3, 2]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_legacy_sibling_min
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=legacy bound=sibling_min
+    mongo  : ok []
+    kdb    : ok []
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_geometry_none
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=geometry bound=none
+    mongo  : err 291 unable to find index for $geoNear query
+    kdb    : err 291 unable to find index for $geoNear query
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_geometry_sibling_max
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=geometry bound=sibling_max
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_geometry_sibling_min
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=geometry bound=sibling_min
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_legacy_none
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=legacy bound=none
+    mongo  : err 291 unable to find index for $geoNear query
+    kdb    : err 291 unable to find index for $geoNear query
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_legacy_sibling_max
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=legacy bound=sibling_max
+    mongo  : err 291 unable to find index for $geoNear query
+    kdb    : err 291 unable to find index for $geoNear query
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_legacy_sibling_min
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=legacy bound=sibling_min
+    mongo  : err 291 unable to find index for $geoNear query
+    kdb    : err 291 unable to find index for $geoNear query
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_none
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=none
+    mongo  : ok [1, 4, 2, 3]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_sibling_max
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=sibling_max
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_sibling_min
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=sibling_min
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_legacy_none
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=legacy bound=none
+    mongo  : ok [1, 4, 2, 3]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_legacy_sibling_max
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=legacy bound=sibling_max
+    mongo  : ok [1, 4, 2, 3]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_legacy_sibling_min
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=legacy bound=sibling_min
+    mongo  : ok []
+    kdb    : ok []
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_none
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=none
+    mongo  : ok [1, 4, 2, 3]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_sibling_max
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=sibling_max
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_sibling_min
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=sibling_min
+    mongo  : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $minDistance: 0.75
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_inner_maxdistance
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=inner_$maxDistance
+    mongo  : ok [1]
+    kdb    : ok [1]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_inner_mindistance
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=inner_$minDistance
+    mongo  : ok [4, 2, 3]
+    kdb    : ok [4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_inner_maxdistance
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=inner_$maxDistance
+    mongo  : ok [1]
+    kdb    : ok [1]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_inner_mindistance
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=inner_$minDistance
+    mongo  : ok [4, 2, 3]
+    kdb    : ok [4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_bare
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry_bare bound=none
+    mongo  : ok [1, 4, 2, 3]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_bare
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry_bare bound=none
+    mongo  : ok [1, 4, 2, 3]
+    kdb    : ok [1, 4, 2, 3]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_none_sorted
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=sorted
+    mongo  : ok [4, 3, 2, 1]
+    kdb    : ok [4, 3, 2, 1]
+    kdb-ordered-by-distance: False
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_none_limited
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=limited
+    mongo  : ok [1, 4]
+    kdb    : ok [1, 4]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_none_reversed
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=reversed
+    mongo  : ok [1, 4, 3, 2]
+    kdb    : ok [1, 4, 3, 2]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_sibling_maxdistance_text
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=sibling_$maxDistance_text
+    mongo  : err 16895 $maxDistance must be a number
+    kdb    : err 16895 $maxDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_inner_maxdistance_text
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=inner_$maxDistance_text
+    mongo  : err 2 $maxDistance must be a number
+    kdb    : err 2 $maxDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_sibling_maxdistance_negative
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=sibling_$maxDistance_negative
+    mongo  : err 16896 $maxDistance must be non-negative
+    kdb    : err 16896 $maxDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_inner_maxdistance_negative
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=inner_$maxDistance_negative
+    mongo  : err 2 $maxDistance must be non-negative
+    kdb    : err 2 $maxDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_sibling_mindistance_text
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=sibling_$minDistance_text
+    mongo  : err 16893 $minDistance must be a number
+    kdb    : err 16893 $minDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_inner_mindistance_text
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=inner_$minDistance_text
+    mongo  : err 2 $minDistance must be a number
+    kdb    : err 2 $minDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_near_legacy_sibling_mindistance_negative
+    verdict: agree
+    setup  : index=2d operator=$near operand=legacy bound=sibling_$minDistance_negative
+    mongo  : err 16894 $minDistance must be non-negative
+    kdb    : err 16894 $minDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_inner_mindistance_negative
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=inner_$minDistance_negative
+    mongo  : err 2 $minDistance must be non-negative
+    kdb    : err 2 $minDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_legacy_sibling_maxdistance_text
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=legacy bound=sibling_$maxDistance_text
+    mongo  : err 16895 $maxDistance must be a number
+    kdb    : err 16895 $maxDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_inner_maxdistance_text
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=inner_$maxDistance_text
+    mongo  : err 2 $maxDistance must be a number
+    kdb    : err 2 $maxDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_legacy_sibling_maxdistance_negative
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=legacy bound=sibling_$maxDistance_negative
+    mongo  : err 16896 $maxDistance must be non-negative
+    kdb    : err 16896 $maxDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_inner_maxdistance_negative
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=inner_$maxDistance_negative
+    mongo  : err 2 $maxDistance must be non-negative
+    kdb    : err 2 $maxDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_legacy_sibling_mindistance_text
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=legacy bound=sibling_$minDistance_text
+    mongo  : err 16893 $minDistance must be a number
+    kdb    : err 16893 $minDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_inner_mindistance_text
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=inner_$minDistance_text
+    mongo  : err 2 $minDistance must be a number
+    kdb    : err 2 $minDistance must be a number
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2d_nearsphere_legacy_sibling_mindistance_negative
+    verdict: agree
+    setup  : index=2d operator=$nearSphere operand=legacy bound=sibling_$minDistance_negative
+    mongo  : err 16894 $minDistance must be non-negative
+    kdb    : err 16894 $minDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_nearsphere_geometry_inner_mindistance_negative
+    verdict: agree
+    setup  : index=2dsphere operator=$nearSphere operand=geometry bound=inner_$minDistance_negative
+    mongo  : err 2 $minDistance must be non-negative
+    kdb    : err 2 $minDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_sibling_negative
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry bound=sibling_$maxDistance_negative
+    mongo  : err 16896 $maxDistance must be non-negative
+    kdb    : err 16896 $maxDistance must be non-negative
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_bare_sibling
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry_bare bound=sibling_max
+    mongo  : ok [1]
+    kdb    : ok [1]
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE 2dsphere_near_geometry_polygon
+    verdict: agree
+    setup  : index=2dsphere operator=$near operand=geometry_polygon bound=none
+    mongo  : err 2 invalid point provided to geo near query: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }
+    kdb    : err 2 invalid point provided to geo near query: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }
+    kdb-ordered-by-distance: True
+    tie    : [2, 3]
+
+=== CASE the_meters_threshold
+    verdict: agree
+    mongo  : 111318.84502145034
+    kdb    : 111318.84502145034
+

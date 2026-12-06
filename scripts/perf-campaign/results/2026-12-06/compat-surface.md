@@ -43,12 +43,12 @@ command name in the diff is sent to both servers so that "advertised" and
 | commands (`listCommands`) | 291 vs 97 | — | 203 missing | 196 out of purpose, **7 in scope** |
 | missing commands, bucketed | 203 | — | — | disjoint buckets, sum checked by the probe |
 | aggregation stages | 40 | 36 | 4 | 1 real (KryptonDB is the superset), 3 message-only |
-| query operators | 36 | 33 | 3 | **1 gap**, 2 permissive |
+| query operators | 36 | 34 | 2 | 2 permissive |
 | index options | 19 | 18 | 1 | 1 permissive |
 | BSON types | 18 | 18 | 0 | — |
 | read options | 11 | 8 | 3 | 3 permissive |
 | write options | 6 | 6 | 0 | — |
-| geo queries, forms and order | 13 | 8 | 5 | **1 gap**, 1 tie-break, 3 permissive |
+| geo queries, forms and order | 13 | 9 | 4 | 1 tie-break, 3 permissive |
 | features | 8 | 5 | 3 | 2 supersets, 1 message-only |
 
 **Within its purpose, KryptonDB's data plane is at parity with mongod
@@ -196,13 +196,15 @@ Both error identically (2): `$text` (*"text index required for $text
 query"* — the probe's collection has no text index) and `$near` (*"unable to
 find index for $geoNear query"* — `$near` needs a 2d index, not 2dsphere).
 
-**The three that differ:**
+**The two that differ:**
 
 | operator | mongod 8.3.9 | KryptonDB 1.1.0 | kind of difference |
 |---|---|---|---|
-| `$nearSphere` with the **legacy array form** | **accepted** | **error**: *"unable to find index for $geoNear query"* | **a real gap** — the `$geometry` form works on both (§8) |
 | `$minDistance` **standalone** | refused: *"unknown operator: $minDistance"* | **accepted** | permissive — KryptonDB takes a spelling mongod rejects |
 | `$maxDistance` **standalone** | refused: *"unknown operator: $maxDistance"* | **accepted** | permissive |
+
+(`$nearSphere` with the **legacy array form** used to be a gap here; it is
+served now — see §8 and the [$near record](../geo-near.md).)
 
 ## 5. THE INDEX OPTION SURFACE: 19 options
 
@@ -294,7 +296,7 @@ so it cannot route a read to a secondary. A client that sends
 
 | form | mongod 8.3.9 | KryptonDB 1.1.0 | agree |
 |---|---|---|---|
-| 2dsphere, `$nearSphere` with the **legacy array** | **works** — 5 rows | **error**: *"unable to find index for $geoNear query"* | **no — a real gap** |
+| 2dsphere, `$nearSphere` with the **legacy array** | **works** — 5 rows | **works** — 5 rows | **yes** |
 | 2dsphere, `$nearSphere` with `$geometry` | works — 5 rows | works — 5 rows | **yes** |
 | 2dsphere, `$near` with the legacy array | error | error | **yes** |
 | **2d**, `$near` | works — rows 0,1,2,3,4 | works — rows 0,1,2,3,4 | **yes** |
@@ -315,17 +317,18 @@ of an equidistant pair.
 ## THE GAPS THAT MATTER, IN ONE LIST
 
 **Inside KryptonDB's purpose (a single-node, in-memory, disposable
-development database) — 7 items:**
+development database) — 6 items:**
 
-1. **`$nearSphere` with the legacy array form** — works on mongod, errors on
-   KryptonDB (the `$geometry` form works on both).
-2. **`applyOps` / `appendOplogNote`** — no oplog, so no oplog replay and no
+1. **`applyOps` / `appendOplogNote`** — no oplog, so no oplog replay and no
    oplog restore path.
-3. **`internalRenameIfOptionsAndIndexesMatch`** — the rename fast path.
-4. **`getDatabaseVersion`** — the version stamp `mongodump` reads.
-5. **`features`** — no feature-advertisement stamp.
-6. **`dbCheck`** — no collection consistency checker.
-7. **`$geoNear` tie-break order** on equidistant points.
+2. **`internalRenameIfOptionsAndIndexesMatch`** — the rename fast path.
+3. **`getDatabaseVersion`** — the version stamp `mongodump` reads.
+4. **`features`** — no feature-advertisement stamp.
+5. **`dbCheck`** — no collection consistency checker.
+6. **the geo tie-break order** on equidistant points (`$geoNear` and `$near`):
+   mongod's order is its index's internal one, which KryptonDB cannot
+   reproduce without an S2 cell index (the [$near record](../geo-near.md)
+   measures it).
 
 **Plus the advertisement defects of §2:** four names dispatched but not
 advertised (`connPoolSync`, `flushRouterConfig`, `saslContinue`,

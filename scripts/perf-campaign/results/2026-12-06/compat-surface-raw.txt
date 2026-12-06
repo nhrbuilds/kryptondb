@@ -103,8 +103,7 @@
       both:      unknown operator: $sharded
   $near                      mongod=error          kryptondb=error         
       both:      unable to find index for $geoNear query
-  $nearSphere                mongod=accepted       kryptondb=error            <-- DIFFERS
-      kryptondb: unable to find index for $geoNear query
+  $nearSphere                mongod=accepted       kryptondb=accepted      
   $geoWithin                 mongod=accepted       kryptondb=accepted      
   $geoIntersects             mongod=accepted       kryptondb=accepted      
   $minDistance               mongod=refused        kryptondb=accepted         <-- DIFFERS
@@ -213,9 +212,8 @@
       mongod:    invalid argument in geo near query: maxDistance
       kryptondb: rows=far,near,origin,south,west
 === GEO FORMS
-  2dsphere $nearSphere legacy array mongod=accepted       kryptondb=error            <-- DIFFERS
-      mongod:    rows=far,near,origin,south,west
-      kryptondb: unable to find index for $geoNear query
+  2dsphere $nearSphere legacy array mongod=accepted       kryptondb=accepted      
+      both:      rows=far,near,origin,south,west
   2dsphere $nearSphere $geometry mongod=accepted       kryptondb=accepted      
       both:      rows=far,near,origin,south,west
   2dsphere $near legacy array mongod=error          kryptondb=error         

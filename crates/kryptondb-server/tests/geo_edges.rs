@@ -268,7 +268,9 @@ fn near_wraps_the_antimeridian() {
         "sp",
         doc! { "loc": { "$near": { "$geometry": { "type": "Point", "coordinates": [179, 0] }, "$maxDistance": 800000.0 } } },
     );
-    assert_eq!(ids(&r), vec![1, 2, 11, 12], "{r:?}");
+    // The results come back by distance, like mongod's: 176 is 3° away,
+    // 175 and 174 are 4° and 5°, and -175 is 6° across the seam.
+    assert_eq!(ids(&r), vec![12, 1, 11, 2], "{r:?}");
     // $geoNear distances: 176→3°, 175→4°, 174→5°, -175→6° across the seam.
     let r = router.handle(op(doc! {
         "aggregate": "sp",

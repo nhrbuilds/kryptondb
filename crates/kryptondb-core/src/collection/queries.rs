@@ -725,6 +725,10 @@ impl CollectionState {
             .unwrap_or_default();
         let mut topk: Vec<(Vec<(bool, Bson)>, Document)> = Vec::new();
         let mut out = Vec::new();
+        // The distance of every collected document, measured on the STORED
+        // document: a projection that drops the geo field cannot lose the
+        // order.
+        let mut near_dists: Vec<f64> = Vec::new();
         let mut skipped = 0usize;
         for doc in scan {
             if crate::deadline::exceeded() {
@@ -784,7 +788,19 @@ impl CollectionState {
                 topk.push((key, owned));
                 continue;
             }
-            out.push(materialize_stored(doc, proj));
+            let materialized = materialize_stored(doc, proj);
+            if near {
+                if let Some(plan) = &extras.geo {
+                    // The distance is measured on the materialized document
+                    // (the stored one when a projection dropped the geo
+                    // field), so the order survives every projection.
+                    let distance = geo_distance(&materialized, plan).unwrap_or_else(|| {
+                        geo_distance(doc.parse(), plan).unwrap_or(f64::INFINITY)
+                    });
+                    near_dists.push(distance);
+                }
+            }
+            out.push(materialized);
             if !sorting && out.len() >= want {
                 break;
             }
@@ -803,14 +819,19 @@ impl CollectionState {
             }
         }
         if near {
-            if let Some(plan) = &extras.geo {
-                out.sort_by(|a, b| {
-                    let da = geo_distance(a, plan).unwrap_or(f64::INFINITY);
-                    let db = geo_distance(b, plan).unwrap_or(f64::INFINITY);
-                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                });
+            // A requested sort wins over the distance order: mongod sorts a
+            // `$near` query by the requested sort when one is given
+            // (probed against mongod 8.3.9).
+            if sort.is_none() {
+                if extras.geo.is_some() {
+                    let mut pairs: Vec<(f64, Document)> = near_dists.into_iter().zip(out).collect();
+                    pairs
+                        .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+                    out = pairs.into_iter().map(|(_, doc)| doc).collect();
+                }
+                return page_docs(out, limit, skip, None, coll);
             }
-            return page_docs(out, limit, skip, None, coll);
+            return page_docs(out, limit, skip, sort, coll);
         }
         if let Some(desc) = natural {
             let ordered = natural_order(self, out, desc);
@@ -923,6 +944,18 @@ impl CollectionState {
             for doc in out.iter_mut() {
                 let score = score_for(plan, doc);
                 doc.insert(TEXT_SCORE_FIELD, Bson::Double(score));
+            }
+        }
+        // A `$near` query orders its results by distance, mongod's
+        // rule. The documents here are whole (the projection is applied
+        // later), so the distance is always measurable.
+        if let Some(plan) = &extras.geo {
+            if matches!(plan.op, GeoOp::Near { .. }) {
+                out.sort_by(|a, b| {
+                    let da = geo_distance(a, plan).unwrap_or(f64::INFINITY);
+                    let db = geo_distance(b, plan).unwrap_or(f64::INFINITY);
+                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                });
             }
         }
         out
