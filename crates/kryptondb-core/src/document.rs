@@ -2841,6 +2841,25 @@ pub fn filter_has_near_operator(filter: &Document) -> bool {
     false
 }
 
+/// mongod refuses a match expression that names an operator it does not
+/// know (probed 8.3.9 and 9.0.8): "unknown top level operator: $bogus.
+/// If you have a field name that starts with a '$' symbol, consider
+/// using $getField or $setField." The `$pull` condition is such an
+/// expression, and mongod parses it before it pulls anything.
+pub fn validate_match_expression(expr: &Document) -> Result<(), String> {
+    for key in expr.keys() {
+        if !key.starts_with('$') {
+            continue;
+        }
+        if !QUERY_OPERATORS.contains(&key.as_str()) {
+            return Err(format!(
+                "unknown top level operator: {key}. If you have a field name that starts with a '$' symbol, consider using $getField or $setField."
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_filter(filter: &Document) -> Result<(), String> {
     validate_filter_inner(filter, 0)
 }
@@ -3524,6 +3543,12 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateValidationError {
     Invalid(String),
+    /// A refusal that carries mongod's own code: the update's parser
+    /// refuses an unknown modifier with code 9 (`FailedToParse`).
+    Code {
+        code: i32,
+        message: String,
+    },
 }
 
 impl From<String> for UpdateValidationError {
@@ -3538,6 +3563,49 @@ impl From<&str> for UpdateValidationError {
     }
 }
 
+/// mongod's name for the type of a value, as it appears in an update
+/// refusal: the BSON type names (probed on 8.3.9 and 9.0.8).
+fn bson_type_name(v: &Bson) -> &'static str {
+    match v {
+        Bson::Double(_) => "double",
+        Bson::String(_) => "string",
+        Bson::Document(_) => "object",
+        Bson::Array(_) => "array",
+        Bson::Binary(_) => "binData",
+        Bson::Undefined => "undefined",
+        Bson::ObjectId(_) => "objectId",
+        Bson::Boolean(_) => "bool",
+        Bson::DateTime(_) => "date",
+        Bson::Null => "null",
+        Bson::RegularExpression(_) => "regex",
+        Bson::Int32(_) => "int",
+        Bson::Timestamp(_) => "timestamp",
+        Bson::Int64(_) => "long",
+        Bson::Decimal128(_) => "decimal",
+        Bson::Symbol(_) => "symbol",
+        Bson::JavaScriptCodeWithScope(_) => "javascriptWithScope",
+        Bson::JavaScriptCode(_) => "javascript",
+        Bson::DbPointer(_) => "dbPointer",
+        Bson::MinKey => "minKey",
+        Bson::MaxKey => "maxKey",
+    }
+}
+
+/// mongod's rendering of a value inside an update refusal: a number
+/// plainly, a string in quotes (probed 8.3.9 and 9.0.8: "f: 5",
+/// "f: \"x\"").
+fn render_update_value(v: &Bson) -> String {
+    match v {
+        Bson::String(s) => format!("\"{s}\""),
+        Bson::Int32(i) => i.to_string(),
+        Bson::Int64(i) => i.to_string(),
+        Bson::Double(d) => format!("{d}"),
+        Bson::Boolean(b) => b.to_string(),
+        Bson::Null => "null".to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
 pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
     if update.is_empty() {
         return Err("update document must not be empty".into());
@@ -3549,7 +3617,18 @@ pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
             continue;
         }
         if !UPDATE_OPERATORS.contains(&op.as_str()) {
-            return Err(format!("unsupported update operator {op}").into());
+            // mongod refuses an unknown modifier while it PARSES the
+            // update, with code 9 and its own words (probed 8.3.9 and
+            // 9.0.8): "Unknown modifier: $bogus. Expected a valid
+            // update modifier or pipeline-style update specified as
+            // an array". The refusal carries no plan executor: the
+            // parse happens before the executor runs.
+            return Err(UpdateValidationError::Code {
+                code: 9,
+                message: format!(
+                    "Unknown modifier: {op}. Expected a valid update modifier or pipeline-style update specified as an array"
+                ),
+            });
         }
         let d = arg
             .as_document()
@@ -3582,7 +3661,17 @@ pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
                 }
                 "$rename" => {
                     if !matches!(val, Bson::String(_)) {
-                        return Err("$rename values must be field names".into());
+                        // mongod refuses a $rename whose target is not
+                        // a string while it parses the update (probed
+                        // 8.3.9 and 9.0.8): "The 'to' field for
+                        // $rename must be a string: f: 5".
+                        return Err(UpdateValidationError::Code {
+                            code: 2,
+                            message: format!(
+                                "The 'to' field for $rename must be a string: {path}: {}",
+                                render_update_value(val)
+                            ),
+                        });
                     }
                 }
                 "$push" | "$addToSet" => {
@@ -3596,25 +3685,47 @@ pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
                     let _ = (op, val);
                 }
                 "$bit" => {
-                    let ok = matches!(val, Bson::Document(d)
-                        if d.len() == 1
-                            && d.keys().all(|k| matches!(k.as_str(), "and" | "or" | "xor"))
-                            && d.values().all(|v| as_f64(v).is_some()));
-                    if !ok {
-                        return Err("$bit requires {and|or|xor: number}".into());
-                    }
+                    // The refusal of a $bit names the type of the
+                    // FIELD it is about, so it is raised per document,
+                    // by the engine, and not here (probed 8.3.9 and
+                    // 9.0.8: "The $bit modifier is not compatible with
+                    // a int. ...").
+                    let _ = (op, val);
                 }
                 "$pop" => {
                     if !matches!(
                         val,
                         Bson::Int32(-1) | Bson::Int32(1) | Bson::Int64(-1) | Bson::Int64(1)
                     ) {
-                        return Err("$pop requires 1 or -1".into());
+                        // mongod refuses a $pop whose direction is not
+                        // 1 or -1 with code 9 (probed 8.3.9 and 9.0.8):
+                        // "$pop expects 1 or -1, found: 2", and a
+                        // direction that is not a number with
+                        // "Expected a number in: f: \"x\"".
+                        let is_number = matches!(
+                            val,
+                            Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_)
+                        );
+                        let message = if is_number {
+                            format!("$pop expects 1 or -1, found: {}", render_update_value(val))
+                        } else {
+                            format!("Expected a number in: {path}: {}", render_update_value(val))
+                        };
+                        return Err(UpdateValidationError::Code { code: 9, message });
                     }
                 }
                 "$pullAll" => {
                     if !matches!(val, Bson::Array(_)) {
-                        return Err("$pullAll requires an array".into());
+                        // mongod names the type it was given (probed
+                        // 8.3.9 and 9.0.8): "$pullAll requires an array
+                        // argument but was given a int".
+                        return Err(UpdateValidationError::Code {
+                            code: 2,
+                            message: format!(
+                                "$pullAll requires an array argument but was given a {}",
+                                bson_type_name(val)
+                            ),
+                        });
                     }
                 }
                 _ => {}

@@ -60,7 +60,20 @@
   "addtoset_id",
   "push_doc_id",
   "fam_push_type",
-  "bulkwrite_push_type"
+  "bulkwrite_push_type",
+  "push_each_not_an_array",
+  "addtoset_each_not_an_array",
+  "pullall_argument_not_an_array",
+  "pop_not_one_or_minus_one",
+  "pop_value_not_a_number",
+  "bit_value_not_a_document",
+  "bit_argument_not_an_integer",
+  "currentdate_value_not_a_boolean",
+  "rename_target_not_a_string",
+  "unknown_modifier",
+  "set_into_a_scalar",
+  "inc_into_a_scalar",
+  "pull_with_an_unknown_condition"
  ],
  "rows": [
   {
@@ -1342,6 +1355,279 @@
    "code": 2,
    "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}",
    "kind": "bulkwrite",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_each_not_an_array",
+   "code": 2,
+   "errmsg": "The argument to $each in $push must be an array but it was of type: int",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "push_each_not_an_array",
+   "code": 2,
+   "errmsg": "The argument to $each in $push must be an array but it was of type: int",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "push_each_not_an_array",
+   "code": 2,
+   "errmsg": "The argument to $each in $push must be an array but it was of type: int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_each_not_an_array",
+   "code": 14,
+   "errmsg": "The argument to $each in $addToSet must be an array but it was of type int",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "addtoset_each_not_an_array",
+   "code": 14,
+   "errmsg": "The argument to $each in $addToSet must be an array but it was of type int",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "addtoset_each_not_an_array",
+   "code": 14,
+   "errmsg": "The argument to $each in $addToSet must be an array but it was of type int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pullall_argument_not_an_array",
+   "code": 2,
+   "errmsg": "$pullAll requires an array argument but was given a int",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pullall_argument_not_an_array",
+   "code": 2,
+   "errmsg": "$pullAll requires an array argument but was given a int",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pullall_argument_not_an_array",
+   "code": 2,
+   "errmsg": "$pullAll requires an array argument but was given a int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pop_not_one_or_minus_one",
+   "code": 9,
+   "errmsg": "$pop expects 1 or -1, found: 2",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pop_not_one_or_minus_one",
+   "code": 9,
+   "errmsg": "$pop expects 1 or -1, found: 2",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pop_not_one_or_minus_one",
+   "code": 9,
+   "errmsg": "$pop expects 1 or -1, found: 2",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pop_value_not_a_number",
+   "code": 9,
+   "errmsg": "Expected a number in: f: \"x\"",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pop_value_not_a_number",
+   "code": 9,
+   "errmsg": "Expected a number in: f: \"x\"",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pop_value_not_a_number",
+   "code": 9,
+   "errmsg": "Expected a number in: f: \"x\"",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "bit_value_not_a_document",
+   "code": 2,
+   "errmsg": "The $bit modifier is not compatible with a int. You must pass in an embedded document: {$bit: {field: {and/or/xor: #}}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "bit_value_not_a_document",
+   "code": 2,
+   "errmsg": "The $bit modifier is not compatible with a int. You must pass in an embedded document: {$bit: {field: {and/or/xor: #}}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "bit_value_not_a_document",
+   "code": 2,
+   "errmsg": "The $bit modifier is not compatible with a int. You must pass in an embedded document: {$bit: {field: {and/or/xor: #}}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "bit_argument_not_an_integer",
+   "code": 2,
+   "errmsg": "The $bit modifier field must be an Integer(32/64 bit); a 'string' is not supported here: {and: \"x\"}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "bit_argument_not_an_integer",
+   "code": 2,
+   "errmsg": "The $bit modifier field must be an Integer(32/64 bit); a 'string' is not supported here: {and: \"x\"}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "bit_argument_not_an_integer",
+   "code": 2,
+   "errmsg": "The $bit modifier field must be an Integer(32/64 bit); a 'string' is not supported here: {and: \"x\"}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "currentdate_value_not_a_boolean",
+   "code": 2,
+   "errmsg": "int is not valid type for $currentDate. Please use a boolean ('true') or a $type expression ({$type: 'timestamp/date'}).",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "currentdate_value_not_a_boolean",
+   "code": 2,
+   "errmsg": "int is not valid type for $currentDate. Please use a boolean ('true') or a $type expression ({$type: 'timestamp/date'}).",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "currentdate_value_not_a_boolean",
+   "code": 2,
+   "errmsg": "int is not valid type for $currentDate. Please use a boolean ('true') or a $type expression ({$type: 'timestamp/date'}).",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "rename_target_not_a_string",
+   "code": 2,
+   "errmsg": "The 'to' field for $rename must be a string: f: 5",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "rename_target_not_a_string",
+   "code": 2,
+   "errmsg": "The 'to' field for $rename must be a string: f: 5",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "rename_target_not_a_string",
+   "code": 2,
+   "errmsg": "The 'to' field for $rename must be a string: f: 5",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "unknown_modifier",
+   "code": 9,
+   "errmsg": "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "unknown_modifier",
+   "code": 9,
+   "errmsg": "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "unknown_modifier",
+   "code": 9,
+   "errmsg": "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "set_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "inc_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "inc_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pull_with_an_unknown_condition",
+   "code": 2,
+   "errmsg": "unknown top level operator: $bogus. If you have a field name that starts with a '$' symbol, consider using $getField or $setField.",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pull_with_an_unknown_condition",
+   "code": 2,
+   "errmsg": "unknown top level operator: $bogus. If you have a field name that starts with a '$' symbol, consider using $getField or $setField.",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pull_with_an_unknown_condition",
+   "code": 2,
+   "errmsg": "unknown top level operator: $bogus. If you have a field name that starts with a '$' symbol, consider using $getField or $setField.",
+   "kind": "writeerr",
    "server": "kryptondb"
   }
  ]

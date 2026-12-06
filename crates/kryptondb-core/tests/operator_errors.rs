@@ -156,3 +156,113 @@ fn an_array_is_accepted_by_the_array_operators() {
         &vec![Bson::Int32(1), Bson::Int32(2)]
     );
 }
+
+/// The refusal of an update that the PARSER rejects: mongod's own code
+/// and its own words, with no plan executor in front of them.
+fn rejection(result: Result<(usize, usize), kryptondb_core::EngineError>) -> (i32, String) {
+    match result {
+        Err(kryptondb_core::EngineError::UpdateRejected { code, message }) => (code, message),
+        other => panic!("expected an update rejection, got {:?}", other),
+    }
+}
+
+fn update(e: &Engine, u: Document) -> (i32, String) {
+    rejection(e.update_documents("t", "c", &doc! {"_id": 1}, &u, false, false))
+}
+
+#[test]
+fn an_unknown_modifier_is_refused_with_mongods_code_and_words() {
+    let e = seeded(Bson::Int32(5));
+    let (code, message) = update(&e, doc! {"$bogus": {"a": 1}});
+    assert_eq!(code, 9);
+    assert_eq!(
+        message,
+        "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array"
+    );
+}
+
+#[test]
+fn the_pop_direction_is_refused_with_mongods_code_and_words() {
+    let e = seeded(Bson::Array(vec![Bson::Int32(1)]));
+    let (code, message) = update(&e, doc! {"$pop": {"f": 2}});
+    assert_eq!(code, 9);
+    assert_eq!(message, "$pop expects 1 or -1, found: 2");
+
+    let (code, message) = update(&e, doc! {"$pop": {"f": "x"}});
+    assert_eq!(code, 9);
+    assert_eq!(message, "Expected a number in: f: \"x\"");
+}
+
+#[test]
+fn the_bit_refusals_name_the_type_they_found() {
+    let e = seeded(Bson::Int32(1));
+    let (code, message) = update(&e, doc! {"$bit": {"f": 1}});
+    assert_eq!(code, 2);
+    assert_eq!(
+        message,
+        "The $bit modifier is not compatible with a int. You must pass in an embedded document: {$bit: {field: {and/or/xor: #}}"
+    );
+
+    let (code, message) = update(&e, doc! {"$bit": {"f": {"and": "x"}}});
+    assert_eq!(code, 2);
+    assert_eq!(
+        message,
+        "The $bit modifier field must be an Integer(32/64 bit); a 'string' is not supported here: {and: \"x\"}"
+    );
+}
+
+#[test]
+fn the_current_date_refusal_names_the_type_it_found() {
+    let e = seeded(Bson::Int32(5));
+    let (code, message) = update(&e, doc! {"$currentDate": {"f": 5}});
+    assert_eq!(code, 2);
+    assert_eq!(
+        message,
+        "int is not valid type for $currentDate. Please use a boolean ('true') or a $type expression ({$type: 'timestamp/date'})."
+    );
+}
+
+#[test]
+fn the_rename_and_pull_all_refusals_name_the_value_they_found() {
+    let e = seeded(Bson::Int32(5));
+    let (code, message) = update(&e, doc! {"$rename": {"f": 5}});
+    assert_eq!(code, 2);
+    assert_eq!(message, "The 'to' field for $rename must be a string: f: 5");
+
+    let e = seeded(Bson::Array(vec![Bson::Int32(1)]));
+    let (code, message) = update(&e, doc! {"$pullAll": {"f": 5}});
+    assert_eq!(code, 2);
+    assert_eq!(
+        message,
+        "$pullAll requires an array argument but was given a int"
+    );
+}
+
+#[test]
+fn the_each_refusals_name_the_type_they_found() {
+    let e = seeded(Bson::Array(vec![Bson::Int32(1)]));
+    let (code, message) = update(&e, doc! {"$push": {"f": {"$each": 5}}});
+    assert_eq!(code, 2);
+    assert_eq!(
+        message,
+        "The argument to $each in $push must be an array but it was of type: int"
+    );
+
+    let (code, message) = update(&e, doc! {"$addToSet": {"f": {"$each": 5}}});
+    assert_eq!(code, 14);
+    assert_eq!(
+        message,
+        "The argument to $each in $addToSet must be an array but it was of type int"
+    );
+}
+
+#[test]
+fn a_pull_condition_that_names_an_unknown_operator_is_refused() {
+    let e = seeded(Bson::Array(vec![Bson::Int32(1), Bson::Int32(2)]));
+    let (code, message) = update(&e, doc! {"$pull": {"f": {"$bogus": 2}}});
+    assert_eq!(code, 2);
+    assert_eq!(
+        message,
+        "unknown top level operator: $bogus. If you have a field name that starts with a '$' symbol, consider using $getField or $setField."
+    );
+}

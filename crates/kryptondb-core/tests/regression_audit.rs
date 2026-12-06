@@ -387,10 +387,18 @@ fn unsupported_operators_are_rejected() {
         Err(kryptondb_core::EngineError::InvalidQuery(_))
     ));
     let bad_update = doc! {"$bogus": doc! {"v": 2}};
-    assert!(matches!(
-        e.update_documents("t", "c", &doc! {"_id": 1}, &bad_update, false, false),
-        Err(kryptondb_core::EngineError::InvalidQuery(_))
-    ));
+    // An unknown modifier is refused while the update is PARSED, with
+    // mongod's own code 9 and its own words.
+    match e.update_documents("t", "c", &doc! {"_id": 1}, &bad_update, false, false) {
+        Err(kryptondb_core::EngineError::UpdateRejected { code, message }) => {
+            assert_eq!(code, 9);
+            assert_eq!(
+                message,
+                "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array"
+            );
+        }
+        other => panic!("expected an unknown-modifier refusal, got {:?}", other),
+    }
     let too_many_in = doc! {"v": doc! {"$in": (0..1001).map(Bson::from).collect::<Vec<_>>()}};
     assert!(matches!(
         e.find_documents("t", "c", Some(&too_many_in), None, None),

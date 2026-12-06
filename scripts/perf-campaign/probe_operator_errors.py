@@ -93,6 +93,50 @@ def build_cases():
     out.append({"name": "bulkwrite_push_type", "kind": "bulkwrite",
                 "seed": [{"_id": 1, "f": 5}], "q": {"_id": 1},
                 "u": {"$push": {"f": 1}}})
+    # The refusals of the update modifiers that the operator-error
+    # mechanism does not touch: the argument-level errors and the
+    # writes KryptonDB accepts that mongod refuses. They are measured
+    # here so that they cannot be lost.
+    out.append({"name": "push_each_not_an_array", "kind": "update",
+                "seed": [{"_id": 1, "f": [1]}], "q": {"_id": 1},
+                "u": {"$push": {"f": {"$each": 5}}}})
+    out.append({"name": "addtoset_each_not_an_array", "kind": "update",
+                "seed": [{"_id": 1, "f": [1]}], "q": {"_id": 1},
+                "u": {"$addToSet": {"f": {"$each": 5}}}})
+    out.append({"name": "pullall_argument_not_an_array", "kind": "update",
+                "seed": [{"_id": 1, "f": [1]}], "q": {"_id": 1},
+                "u": {"$pullAll": {"f": 5}}})
+    out.append({"name": "pop_not_one_or_minus_one", "kind": "update",
+                "seed": [{"_id": 1, "f": [1]}], "q": {"_id": 1},
+                "u": {"$pop": {"f": 2}}})
+    out.append({"name": "pop_value_not_a_number", "kind": "update",
+                "seed": [{"_id": 1, "f": [1]}], "q": {"_id": 1},
+                "u": {"$pop": {"f": "x"}}})
+    out.append({"name": "bit_value_not_a_document", "kind": "update",
+                "seed": [{"_id": 1, "f": 1}], "q": {"_id": 1},
+                "u": {"$bit": {"f": 1}}})
+    out.append({"name": "bit_argument_not_an_integer", "kind": "update",
+                "seed": [{"_id": 1, "f": 1}], "q": {"_id": 1},
+                "u": {"$bit": {"f": {"and": "x"}}}})
+    out.append({"name": "currentdate_value_not_a_boolean", "kind": "update",
+                "seed": [{"_id": 1, "f": 1}], "q": {"_id": 1},
+                "u": {"$currentDate": {"f": 5}}})
+    out.append({"name": "rename_target_not_a_string", "kind": "update",
+                "seed": [{"_id": 1, "f": 1}], "q": {"_id": 1},
+                "u": {"$rename": {"f": 5}}})
+    out.append({"name": "unknown_modifier", "kind": "update",
+                "seed": [{"_id": 1, "f": 1}], "q": {"_id": 1},
+                "u": {"$bogus": {"a": 1}}})
+    # the writes mongod refuses and KryptonDB accepts
+    out.append({"name": "set_into_a_scalar", "kind": "update",
+                "seed": [{"_id": 1, "a": 5}], "q": {"_id": 1},
+                "u": {"$set": {"a.b": 1}}})
+    out.append({"name": "inc_into_a_scalar", "kind": "update",
+                "seed": [{"_id": 1, "a": 5}], "q": {"_id": 1},
+                "u": {"$inc": {"a.b": 1}}})
+    out.append({"name": "pull_with_an_unknown_condition", "kind": "update",
+                "seed": [{"_id": 1, "f": [1, 2]}], "q": {"_id": 1},
+                "u": {"$pull": {"f": {"$bogus": 2}}}})
     return out
 
 

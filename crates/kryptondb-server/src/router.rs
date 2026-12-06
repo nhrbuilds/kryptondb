@@ -1380,6 +1380,13 @@ pub fn map_engine_error(e: EngineError) -> Document {
             // run a plan executor prefix it (see map_engine_error_executor).
             doc! { "ok": 0.0, "errmsg": message, "code": code, "codeName": code_name(code) }
         }
+        EngineError::UpdateRejected { code, message } => {
+            // A write the update's PARSER refused: mongod's own code
+            // and its own text, with NO plan executor in front of it --
+            // the parse happens before the executor runs (probed on
+            // 8.3.9 and 9.0.8).
+            doc! { "ok": 0.0, "errmsg": message, "code": code, "codeName": code_name(code) }
+        }
         EngineError::QueryPlan { code, message } => {
             // A query that cannot be served: mongod's own code and message
             // (a missing text index, a missing geospatial index, a malformed
@@ -1451,6 +1458,17 @@ pub fn map_engine_error_executor(e: EngineError, executor: &str) -> Document {
             "keyPattern": *key_pattern,
             "keyValue": *key_value,
         },
+        EngineError::UpdateRejected { code, message } => {
+            // The refusal of the update's PARSER: mongod does not name
+            // a plan executor in front of it, on any path (probed on
+            // 8.3.9 and 9.0.8).
+            doc! {
+                "ok": 0.0,
+                "errmsg": message,
+                "code": code,
+                "codeName": code_name(code),
+            }
+        }
         EngineError::UpdateRefused { code, message } => {
             // The paths that run a PLAN EXECUTOR -- the update, its
             // upsert, findAndModify and the bulkWrite's update op --

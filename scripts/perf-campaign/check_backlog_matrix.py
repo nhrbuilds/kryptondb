@@ -71,9 +71,9 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 85)
-    c.check("agree", verdicts.get("agree"), 47)
+    c.check("agree", verdicts.get("agree"), 48)
     c.check("one-refuses", verdicts.get("one-refuses"), 22)
-    c.check("values-differ", verdicts.get("values-differ"), 9)
+    c.check("values-differ", verdicts.get("values-differ"), 8)
     c.check("types-differ", verdicts.get("types-differ"), 6)
     c.check("random-value", verdicts.get("random-value"), 1)
     c.check("no case is left as order-differs",
@@ -84,14 +84,14 @@ def main() -> int:
             sum(1 for case in cases if case["detail"] is None), 0)
 
     # -- the numbers the record states must be in the record --
-    for number in ("85", "47", "22", "9", "6", "1"):
+    for number in ("85", "48", "22", "8", "6", "1"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 28)
+    c.check("open items listed", len(open_ids), 27)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 38)
+    c.check("non-agree cases", len(non_agree), 37)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 
@@ -118,6 +118,7 @@ def main() -> int:
         "writeErrors for a document-validation failure",
         "writeErrors for a duplicate key",
         "an immutable _id update",
+        "an unknown update modifier",
         "$geoNear with a legacy array against a 2d index",
         "$geoNear with legacy coordinates",
     ]
@@ -166,7 +167,6 @@ def main() -> int:
         "$hash with a bad algorithm",
         "$meta with an unknown field",
         "$sampleRate as an expression",
-        "an unknown update modifier",
         "a time-series timeField starting with $",
         "a time-series index named _id_",
         "validationAction errorAndLog",

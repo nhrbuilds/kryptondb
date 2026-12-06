@@ -389,7 +389,16 @@ fn invalid_query_is_bad_value_not_empty_result() {
     let errs = resp.body.get_array("writeErrors").expect("writeErrors");
     assert_eq!(errs.len(), 1, "{:?}", resp.body);
     let err = errs[0].as_document().unwrap();
-    assert_eq!(err.get("code"), Some(&Bson::Int32(2)), "{err:?}");
+    // mongod refuses an unknown modifier while it parses the update,
+    // with code 9 and its own words (probed 8.3.9 and 9.0.8).
+    assert_eq!(err.get("code"), Some(&Bson::Int32(9)), "{err:?}");
+    assert_eq!(
+        err.get("errmsg"),
+        Some(&Bson::String(
+            "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array"
+                .to_string(),
+        ))
+    );
     // mongod's writeErrors carry no codeName (probed 8.3.9).
     assert_eq!(err.get("codeName"), None);
 }

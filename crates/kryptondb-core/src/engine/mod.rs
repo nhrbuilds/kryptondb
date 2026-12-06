@@ -123,6 +123,12 @@ pub enum EngineError {
         /// The plan-executor prefix of the message, when mongod uses one.
         plan_executor: Option<&'static str>,
     },
+    /// A write the update's PARSER refuses: mongod's own code (9
+    /// `FailedToParse`, 2 `BadValue`, 14 `TypeMismatch`) and its message.
+    /// The message is BARE: the parse happens before the plan executor
+    /// runs, so mongod does not name an executor in front of it.
+    #[error("{message}")]
+    UpdateRejected { code: i32, message: String },
     /// A write that the UPDATE MODIFIERS refuse: mongod's own code
     /// (2 `BadValue`, 14 `TypeMismatch`) and its message. The message is
     /// BARE: the command that ran the write names the plan executor in
@@ -199,8 +205,12 @@ pub struct UpdateRefusal {
 /// from its text.
 #[derive(Clone, Debug)]
 pub enum UpdateError {
-    /// mongod's own code and text.
+    /// mongod's own code and text, raised while the write runs: the
+    /// command prefixes it with the plan executor's name.
     Refused(UpdateRefusal),
+    /// mongod's own code and text, raised while the update is PARSED:
+    /// no executor names itself in front of it.
+    Rejected(UpdateRefusal),
     /// A message the wire layer maps by its text.
     Message(String),
 }
@@ -217,10 +227,20 @@ impl From<String> for UpdateError {
     }
 }
 
+impl From<&str> for UpdateError {
+    fn from(message: &str) -> Self {
+        UpdateError::Message(message.to_string())
+    }
+}
+
 impl From<UpdateError> for EngineError {
     fn from(error: UpdateError) -> Self {
         match error {
             UpdateError::Refused(refusal) => EngineError::UpdateRefused {
+                code: refusal.code,
+                message: refusal.message,
+            },
+            UpdateError::Rejected(refusal) => EngineError::UpdateRejected {
                 code: refusal.code,
                 message: refusal.message,
             },
@@ -233,6 +253,9 @@ impl From<UpdateValidationError> for EngineError {
     fn from(error: UpdateValidationError) -> Self {
         match error {
             UpdateValidationError::Invalid(message) => EngineError::InvalidQuery(message),
+            UpdateValidationError::Code { code, message } => {
+                EngineError::UpdateRejected { code, message }
+            }
         }
     }
 }
@@ -2035,49 +2058,29 @@ fn as_i64(v: &Bson) -> Option<i64> {
     }
 }
 
-/// mongod's name for the type of a value, as it appears in a write
-/// error: the BSON type names (probed on 8.3.9 and 9.0.8 -- an int is
-/// "int", a long is "long", a double is "double", an ObjectId is
-/// "objectId"), NOT the coarse words "number" and "value".
-fn type_word(v: &Bson) -> &'static str {
-    match v {
-        Bson::Double(_) => "double",
-        Bson::String(_) => "string",
-        Bson::Document(_) => "object",
-        Bson::Array(_) => "array",
-        Bson::Binary(_) => "binData",
-        Bson::ObjectId(_) => "objectId",
-        Bson::Boolean(_) => "bool",
-        Bson::DateTime(_) => "date",
-        Bson::Null => "null",
-        Bson::RegularExpression(_) => "regex",
-        Bson::Symbol(_) => "symbol",
-        Bson::JavaScriptCode(_) => "javascript",
-        Bson::JavaScriptCodeWithScope(_) => "javascriptWithScope",
-        Bson::DbPointer(_) => "dbPointer",
-        Bson::Undefined => "undefined",
-        Bson::Timestamp(_) => "timestamp",
-        Bson::Decimal128(_) => "decimal",
-        Bson::Int32(_) => "int",
-        Bson::Int64(_) => "long",
-        Bson::MinKey => "minKey",
-        Bson::MaxKey => "maxKey",
-    }
-}
-
 /// $push spec pieces: elements, $slice, $sort spec, $position.
 type PushSpec = (Vec<Bson>, Option<i64>, Option<Bson>, Option<i64>);
 
 #[allow(clippy::type_complexity)]
-fn parse_push_spec(val: &Bson) -> Result<PushSpec, String> {
+fn parse_push_spec(val: &Bson) -> Result<PushSpec, UpdateError> {
     if let Bson::Document(d) = val {
         if let Some(each) = d.get("$each") {
             let Bson::Array(elements) = each else {
-                return Err("The argument to $each in $push must be an array".to_string());
+                // mongod names the type it found and puts a colon
+                // after it (probed 8.3.9 and 9.0.8): "The argument to
+                // $each in $push must be an array but it was of type:
+                // int".
+                return Err(UpdateError::Rejected(UpdateRefusal {
+                    code: 2,
+                    message: format!(
+                        "The argument to $each in $push must be an array but it was of type: {}",
+                        bson_type_name(each)
+                    ),
+                }));
             };
             for k in d.keys() {
                 if !matches!(k.as_str(), "$each" | "$slice" | "$sort" | "$position") {
-                    return Err(format!("Unrecognized clause in $push: {}", k));
+                    return Err(format!("Unrecognized clause in $push: {}", k).into());
                 }
             }
             let slice = match d.get("$slice") {
@@ -2088,13 +2091,17 @@ fn parse_push_spec(val: &Bson) -> Result<PushSpec, String> {
             if let Some(Bson::Document(sd)) = &sort {
                 for (k, v) in sd {
                     if !matches!(v, Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_)) {
-                        return Err("$sort direction values must be numbers".to_string());
+                        return Err(UpdateError::Message(
+                            "$sort direction values must be numbers".to_string(),
+                        ));
                     }
                     let _ = k;
                 }
             } else if let Some(v) = &sort {
                 if as_i64(v).is_none() {
-                    return Err("$sort must be a number or a document of directions".to_string());
+                    return Err(UpdateError::Message(
+                        "$sort must be a number or a document of directions".to_string(),
+                    ));
                 }
             }
             let position = match d.get("$position") {
@@ -2237,14 +2244,32 @@ fn shell_bson(v: &Bson) -> String {
         Bson::Document(d) => {
             let inner = d
                 .iter()
-                .map(|(k, val)| format!("{k}: {}", shell_bson(val)))
+                .map(|(k, val)| format!("{k}: {}", shell_value(val)))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("{{{inner}}}")
         }
+        other => shell_value(other),
+    }
+}
+
+/// A value inside a shell-rendered document: mongod writes a nested
+/// document as `{ a: 1 }` and a nested array as `[ 1, 2 ]`, with the
+/// spaces inside the brackets (probed 8.3.9 and 9.0.8), while the
+/// OUTER document is written without them (`{v: { a: 1 }}`).
+fn shell_value(v: &Bson) -> String {
+    match v {
+        Bson::Document(d) => {
+            let inner = d
+                .iter()
+                .map(|(k, val)| format!("{k}: {}", shell_value(val)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{{ {inner} }}")
+        }
         Bson::Array(a) => {
-            let inner = a.iter().map(shell_bson).collect::<Vec<_>>().join(", ");
-            format!("[{inner}]")
+            let inner = a.iter().map(shell_value).collect::<Vec<_>>().join(", ");
+            format!("[ {inner} ]")
         }
         Bson::String(s) => format!("\"{s}\""),
         Bson::Int32(i) => i.to_string(),
@@ -2315,7 +2340,7 @@ fn update_type_err(op: &str, cur: &Bson, field: &str, doc: &Document) -> UpdateR
         message: format!(
             "Cannot apply {op} to a value of non-numeric type. {{_id: {}}} has the field '{leaf}' of non-numeric type {}",
             render_id(doc.get("_id").unwrap_or(&Bson::Null)),
-            type_word(cur),
+            bson_type_name(cur),
         ),
     }
 }
@@ -2632,12 +2657,20 @@ pub fn apply_update_doc(
                             // clauses are not part of its spec.
                             match val {
                                 Bson::Document(d) if d.contains_key("$each") => {
-                                    let Some(elements) = d.get("$each").and_then(|v| v.as_array())
-                                    else {
-                                        return Err(UpdateError::Message(
-                                            "The argument to $each in $addToSet must be an array"
-                                                .to_string(),
-                                        ));
+                                    let each = d.get("$each").cloned().unwrap_or(Bson::Null);
+                                    let Some(elements) = each.as_array() else {
+                                        // mongod refuses an $addToSet
+                                        // whose $each is not an array
+                                        // with code 14 and its own
+                                        // wording (probed 8.3.9 and
+                                        // 9.0.8).
+                                        return Err(UpdateError::Rejected(UpdateRefusal {
+                                            code: 14,
+                                            message: format!(
+                                                "The argument to $each in $addToSet must be an array but it was of type {}",
+                                                bson_type_name(&each)
+                                            ),
+                                        }));
                                     };
                                     (elements.clone(), None, None, None)
                                 }
@@ -2663,7 +2696,7 @@ pub fn apply_update_doc(
                                     //  * $addToSet names the LAST
                                     //    segment and prints no
                                     //    document.
-                                    let word = type_word(&other);
+                                    let word = bson_type_name(&other);
                                     let message = if key == "$addToSet" {
                                         let leaf = target.rsplit('.').next().unwrap_or(&target);
                                         format!(
@@ -2724,6 +2757,22 @@ pub fn apply_update_doc(
             "$pull" => {
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
+                        // mongod parses the condition before it pulls
+                        // anything, and refuses an operator it does
+                        // not know (probed 8.3.9 and 9.0.8): "unknown
+                        // top level operator: $bogus. If you have a
+                        // field name that starts with a '$' symbol,
+                        // consider using $getField or $setField."
+                        if let Bson::Document(cond) = val {
+                            if crate::document::is_operator_doc(cond) {
+                                crate::document::validate_match_expression(cond).map_err(|m| {
+                                    UpdateError::Rejected(UpdateRefusal {
+                                        code: 2,
+                                        message: m,
+                                    })
+                                })?;
+                            }
+                        }
                         for target in expand_update_path(doc, path, matched, array_filters)? {
                             match get_update_path(doc, &target).cloned() {
                                 Some(Bson::Array(a)) => {
@@ -2751,6 +2800,9 @@ pub fn apply_update_doc(
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
                         let Some(ban) = val.as_array() else {
+                            // The refusal of a $pullAll whose argument
+                            // is not an array is raised by the update's
+                            // PARSER (see document::validate_update).
                             return Err(UpdateError::Message(
                                 "$pullAll requires an array".to_string(),
                             ));
@@ -2825,7 +2877,12 @@ pub fn apply_update_doc(
             "$rename" => {
                 if let Bson::Document(inner) = value {
                     for (from, to) in inner {
-                        let Bson::String(to) = to else { continue };
+                        let Bson::String(to) = to else {
+                            // The refusal of a $rename whose target is
+                            // not a string is raised by the update's
+                            // PARSER (see document::validate_update).
+                            continue;
+                        };
                         if let Some(v) = take_nested(doc, from) {
                             set_nested(doc, to, v);
                         }
@@ -2837,6 +2894,25 @@ pub fn apply_update_doc(
                     let entries: Vec<(String, Bson)> =
                         inner.iter().map(|(p, v)| (p.clone(), v.clone())).collect();
                     for (orig_path, spec) in &entries {
+                        // mongod refuses a $currentDate whose value is
+                        // neither a boolean nor a $type expression
+                        // (probed 8.3.9 and 9.0.8): "int is not valid
+                        // type for $currentDate. Please use a boolean
+                        // ('true') or a $type expression ({$type:
+                        // 'timestamp/date'})."
+                        let is_type_expression = matches!(
+                            spec,
+                            Bson::Document(d) if d.contains_key("$type")
+                        );
+                        if !matches!(spec, Bson::Boolean(_)) && !is_type_expression {
+                            return Err(UpdateError::Rejected(UpdateRefusal {
+                                code: 2,
+                                message: format!(
+                                    "{} is not valid type for $currentDate. Please use a boolean ('true') or a $type expression ({{$type: 'timestamp/date'}}).",
+                                    bson_type_name(spec)
+                                ),
+                            }));
+                        }
                         for path in expand_update_path(doc, orig_path, matched, array_filters)? {
                             let timestamp = matches!(
                                 spec,
@@ -2865,6 +2941,9 @@ pub fn apply_update_doc(
             "$pop" => {
                 if let Bson::Document(inner) = value {
                     for (path, dir) in inner {
+                        // The refusal of a $pop whose direction is not
+                        // 1 or -1 is raised by the update's PARSER
+                        // (see document::validate_update).
                         match get_update_path(doc, path).cloned() {
                             Some(Bson::Array(mut arr)) => {
                                 let front = matches!(dir, Bson::Int32(-1) | Bson::Int64(-1));
@@ -2897,10 +2976,35 @@ pub fn apply_update_doc(
             "$bit" => {
                 if let Bson::Document(inner) = value {
                     for (path, spec) in inner {
-                        let Bson::Document(spec) = spec else { continue };
+                        let cur = get_update_path(doc, path).cloned();
+                        let Bson::Document(spec) = spec else {
+                            // mongod refuses a $bit whose value is not
+                            // an embedded document, and names the type
+                            // of the field it found (probed 8.3.9 and
+                            // 9.0.8).
+                            return Err(UpdateError::Rejected(UpdateRefusal {
+                                code: 2,
+                                message: format!(
+                                    "The $bit modifier is not compatible with a {}. You must pass in an embedded document: {{$bit: {{field: {{and/or/xor: #}}}}",
+                                    bson_type_name(cur.as_ref().unwrap_or(&Bson::Null))
+                                ),
+                            }));
+                        };
                         let Some((op_name, arg)) = spec.iter().next() else {
                             continue;
                         };
+                        if !matches!(arg, Bson::Int32(_) | Bson::Int64(_)) {
+                            // mongod refuses a $bit whose argument is
+                            // not an integer (probed 8.3.9 and 9.0.8).
+                            return Err(UpdateError::Rejected(UpdateRefusal {
+                                code: 2,
+                                message: format!(
+                                    "The $bit modifier field must be an Integer(32/64 bit); a '{}' is not supported here: {}",
+                                    bson_type_name(arg),
+                                    shell_bson(&Bson::Document(spec.clone()))
+                                ),
+                            }));
+                        }
                         let op = op_name.as_str();
                         let cur = get_update_path(doc, path)
                             .cloned()

@@ -102,13 +102,13 @@
     kryptondb : [{'_id': 1, 'x': False}]
 === CASE S2 | research-9.0 2 | expression $rand
     verdict: random-value
-    detail : $.x: mongod 0.5509819621902331 vs kryptondb 0.8021081215426767
-    mongod    : [{'_id': 1, 'x': 0.5509819621902331}]
-    kryptondb : [{'_id': 1, 'x': 0.8021081215426767}]
+    detail : $.x: mongod 0.24143343604577 vs kryptondb 0.5993223209685931
+    mongod    : [{'_id': 1, 'x': 0.24143343604577}]
+    kryptondb : [{'_id': 1, 'x': 0.5993223209685931}]
 === CASE S2 | research-9.0 2 | expression $currentDate
     verdict: one-refuses
     detail : kryptondb refused with code 168
-    mongod    : [{'_id': 1, 'x': datetime.datetime(2026, 12, 6, 21, 5, 19, 987000)}]
+    mongod    : [{'_id': 1, 'x': datetime.datetime(2026, 12, 6, 21, 57, 33, 361000)}]
     kryptondb : error code=168  unknown operator: $currentDate
 === CASE S2 | research-9.0 2 | expression $convert to array
     verdict: agree
@@ -183,32 +183,32 @@
 === CASE S5 | research-9.0 5 | $collStats storageStats types
     verdict: agree
     detail : 1 document(s) identical, values and types
-    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 1000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSize
-    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 7000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSize': 46, 'freeStorag
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 374000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageS
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 380000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSize': 46, 'freeSto
 === CASE S5 | research-9.0 5 | $collStats storageSize and totalIndexSize (engine accounting)
     verdict: values-differ
     detail : $.storageStats.storageSize: mongod 4096 vs kryptondb 46
-    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 14000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSiz
-    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 19000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSize': 46, 'freeStora
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 387000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageS
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 392000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSize': 46, 'freeSto
 === CASE S5 | research-9.0 5 | $collStats latencyStats types
     verdict: types-differ
     detail : $.latencyStats.commands.latency: mongod int32 vs kryptondb document
-    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 25000), 'latencyStats': {'commands': {'latency': 19547, 'ops': 1, 'queryableEncryptionLatencyMicro
-    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 26000), 'latencyStats': {'commands': {'latency': {'high': 0, 'low': 0, 'unsigned': False}, 'ops': {'high': 0, 'low':
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 398000), 'latencyStats': {'commands': {'latency': 20945, 'ops': 1, 'queryableEncryptionLatencyMic
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 398000), 'latencyStats': {'commands': {'latency': {'high': 0, 'low': 0, 'unsigned': False}, 'ops': {'high': 0, 'low
 === CASE S5 | research-9.0 5 | $indexStats accesses.ops type
     verdict: types-differ
     detail : $.accesses.ops: mongod int32 vs kryptondb document
-    mongod    : [{'name': 'k_1', 'key': {'k': 1}, 'host': 'nhrdev-workspace-mini:27099', 'accesses': {'ops': 0, 'since': datetime.datetime(2026, 12, 6, 21, 5, 19, 795000)}, 'spec': {'v': 2, 'key': {'k': 1}, 'name': 'k_1'}}, {'name': '_i
-    kryptondb : [{'name': '_id_', 'key': {'_id': 1}, 'host': 'localhost', 'accesses': {'ops': {'high': 0, 'low': 0, 'unsigned': False}, 'since': datetime.datetime(2026, 12, 6, 21, 5, 20, 28000)}, 'spec': {'v': 2, 'key': {'_id': 1}, 'nam
+    mongod    : [{'name': 'k_1', 'key': {'k': 1}, 'host': 'nhrdev-workspace-mini:27099', 'accesses': {'ops': 0, 'since': datetime.datetime(2026, 12, 6, 21, 57, 33, 163000)}, 'spec': {'v': 2, 'key': {'k': 1}, 'name': 'k_1'}}, {'name': '_
+    kryptondb : [{'name': '_id_', 'key': {'_id': 1}, 'host': 'localhost', 'accesses': {'ops': {'high': 0, 'low': 0, 'unsigned': False}, 'since': datetime.datetime(2026, 12, 6, 21, 57, 33, 399000)}, 'spec': {'v': 2, 'key': {'_id': 1}, 'n
 === CASE S5 | research-9.0 5 | $collStats count type
     verdict: agree
     detail : 1 document(s) identical, values and types
-    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 29000), 'count': 2}]
-    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 29000), 'count': 2}]
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 400000), 'count': 2}]
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 400000), 'count': 2}]
 === CASE S6 | research-9.0 6 | $currentOp on admin
     verdict: values-differ
     detail : document count: mongod 4, kryptondb 0
-    mongod    : [{'type': 'op', 'host': 'nhrdev-workspace-mini:27099', 'desc': 'conn1476', 'connectionId': 1476, 'client': '127.0.0.1:50466', 'clientMetadata': {'driver': {'name': 'PyMongo|c', 'version': '4.20.2|'}, 'os': {'type': 'Linu
+    mongod    : [{'type': 'op', 'host': 'nhrdev-workspace-mini:27099', 'desc': 'conn1565', 'connectionId': 1565, 'client': '127.0.0.1:59838', 'clientMetadata': {'driver': {'name': 'PyMongo|c', 'version': '4.20.2|'}, 'os': {'type': 'Linu
     kryptondb : []
 === CASE S6 | research-9.0 6 | $currentOp with an unknown option
     verdict: one-refuses
@@ -227,9 +227,9 @@
     kryptondb : []
 === CASE S6 | research-9.0 6 | $listCatalog on admin
     verdict: values-differ
-    detail : document count: mongod 101, kryptondb 17
+    detail : document count: mongod 101, kryptondb 16
     mongod    : [{'db': 'admin', 'name': 'system.version', 'type': 'collection', 'md': {'ns': 'admin.system.version', 'options': {'uuid': Binary(b'\x96\x1fgd=\x8bD\xbf\x87\xff\xb5\xee=6\xb1\xc7', 4)}, 'indexes': [{'spec': {'v': 2, 'key'
-    kryptondb : [{'db': 'sm_backlog', 'name': 'arr', 'type': 'collection', 'md': {'ns': 'sm_backlog.arr', 'options': {'uuid': Binary(b'\xb9y7G$\x1aH\x00\x9d\xbd\xc6\x01\xa7\xfc\r\xfb', 4)}}, 'ident': 'b9793747-241a-4800-9dbd-c601a7fc0df
+    kryptondb : [{'db': 'sm_backlog', 'name': 'arr', 'type': 'collection', 'md': {'ns': 'sm_backlog.arr', 'options': {'uuid': Binary(b'\xb9y7\xbf\x07\x90B\x00\xb2gQ\x0buuW\x03', 4)}}, 'ident': 'b97937bf-0790-4200-b267-510b75755703', 'ns
 === CASE S6 | research-9.0 6 | $indexStats with a trailing $project
     verdict: agree
     detail : 2 document(s) identical, values and types
@@ -238,8 +238,8 @@
 === CASE S6 | research-9.0 6 | $collStats with a trailing $match
     verdict: agree
     detail : 1 document(s) identical, values and types
-    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 50000), 'count': 2}]
-    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 5, 20, 50000), 'count': 2}]
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 420000), 'count': 2}]
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 21, 57, 33, 420000), 'count': 2}]
 === CASE S6 | research-9.0 6 | $collStats with a trailing $project
     verdict: agree
     detail : 1 document(s) identical, values and types
@@ -311,10 +311,10 @@
     mongod    : error code=40237  The $covariancePop accumulator is a unary operator
     kryptondb : error code=40237  The $covariancePop accumulator is a unary operator
 === CASE S7 | research-9.0 7 | an unknown update modifier
-    verdict: values-differ
-    detail : $.writeErrors[0].code: mongod 9 vs kryptondb 2
+    verdict: agree
+    detail : 1 document(s) identical, values and types
     mongod    : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 9, 'errmsg': 'Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array'}], 'nModified': 0, 'ok': 1.0}]
-    kryptondb : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 2, 'errmsg': 'unsupported update operator $bogus'}], 'nModified': 0, 'ok': 1.0}]
+    kryptondb : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 9, 'errmsg': 'Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array'}], 'nModified': 0, 'ok': 1.0}]
 === CASE S7 | research-9.0 7 | $group output order on equal keys
     verdict: agree
     detail : 2 document(s) identical, values and types
@@ -348,13 +348,13 @@
 === CASE S7 | nf-audit 8 | writeErrors for a document-validation failure
     verdict: agree
     detail : 1 document(s) identical, values and types
-    mongod    : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 121, 'errmsg': 'Document failed validation', 'errInfo': {'failingDocumentId': ObjectId('6b15ce10d2ee76ebf837db62'), 'details': {'operatorName': '$type', 'specifiedAs': {'a':
-    kryptondb : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 121, 'errmsg': 'Document failed validation', 'errInfo': {'failingDocumentId': ObjectId('6b15ce10714a666283000001'), 'details': {'operatorName': '$type', 'specifiedAs': {'a':
+    mongod    : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 121, 'errmsg': 'Document failed validation', 'errInfo': {'failingDocumentId': ObjectId('6b15da4dd2ee76ebf837db8f'), 'details': {'operatorName': '$type', 'specifiedAs': {'a':
+    kryptondb : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 121, 'errmsg': 'Document failed validation', 'errInfo': {'failingDocumentId': ObjectId('6b15da4d33e8ede0b9000000'), 'details': {'operatorName': '$type', 'specifiedAs': {'a':
 === CASE S7 | nf-audit 8 | the validator collection's own definition
     verdict: values-differ
     detail : $.cursor.firstBatch[0].idIndex.key._id: only mongod has it
-    mongod    : [{'cursor': {'id': 0, 'ns': 'sm_backlog.$cmd.listCollections', 'firstBatch': [{'name': 'val_bad', 'type': 'collection', 'options': {'validator': {'a': {'$type': 'int'}}}, 'info': {'readOnly': False, 'uuid': Binary(b'\xc2
-    kryptondb : [{'cursor': {'id': 0, 'ns': 'sm_backlog.', 'firstBatch': [{'name': 'val_bad', 'type': 'collection', 'options': {}, 'info': {'readOnly': False, 'uuid': Binary(b'\xb9y7\x01\x0fFH\x00\x972\x9cK\x8fp\xe4)', 4)}}]}, 'ok': 1.0
+    mongod    : [{'cursor': {'id': 0, 'ns': 'sm_backlog.$cmd.listCollections', 'firstBatch': [{'name': 'val_bad', 'type': 'collection', 'options': {'validator': {'a': {'$type': 'int'}}}, 'info': {'readOnly': False, 'uuid': Binary(b'\xa8
+    kryptondb : [{'cursor': {'id': 0, 'ns': 'sm_backlog.', 'firstBatch': [{'name': 'val_bad', 'type': 'collection', 'options': {}, 'info': {'readOnly': False, 'uuid': Binary(b'\xb9y7x\xa9\xb6B\x00\x8aC\xa90\x00\x02\x9e=', 4)}}]}, 'ok': 
 === CASE S7 | nf-audit 8 | writeErrors for a duplicate key
     verdict: agree
     detail : 1 document(s) identical, values and types
@@ -389,12 +389,12 @@
     verdict: agree
     detail : 1 document(s) identical, values and types
     mongod    : [{'isWritablePrimary': True, 'topologyVersion': {'processId': ObjectId('6b14a6dad2ee76ebf837d5fd'), 'counter': 0}, 'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'localTime':
-    kryptondb : [{'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'topologyVersion': {'processId': ObjectId('6b15cd9e7d85282649bb944e'), 'counter': 0}, 'logicalSessionTimeoutMinutes': 30, 'co
+    kryptondb : [{'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'topologyVersion': {'processId': ObjectId('6b15da42edabbdfc94fa267a'), 'counter': 0}, 'logicalSessionTimeoutMinutes': 30, 'co
 === CASE S10 | research-9.0 4 | the hello reply's isWritablePrimary
     verdict: agree
     detail : 1 document(s) identical, values and types
     mongod    : [{'isWritablePrimary': True, 'topologyVersion': {'processId': ObjectId('6b14a6dad2ee76ebf837d5fd'), 'counter': 0}, 'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'localTime':
-    kryptondb : [{'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'topologyVersion': {'processId': ObjectId('6b15cd9e7d85282649bb944e'), 'counter': 0}, 'logicalSessionTimeoutMinutes': 30, 'co
+    kryptondb : [{'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'topologyVersion': {'processId': ObjectId('6b15da42edabbdfc94fa267a'), 'counter': 0}, 'logicalSessionTimeoutMinutes': 30, 'co
 === CASE B1 | roadmap B1 | $project through an array of documents
     verdict: values-differ
     detail : $.x: only kryptondb has it
@@ -426,8 +426,8 @@
     mongod    : []
     kryptondb : []
 === SUMMARY
-    agree          47
+    agree          48
     one-refuses    22
     random-value   1
     types-differ   6
-    values-differ  9
+    values-differ  8
