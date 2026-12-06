@@ -297,43 +297,48 @@ impl Engine {
                     continue;
                 }
             }
-            let mut updated = existing.parse().clone();
+            // The record is parsed ONCE: the update runs on a copy of it,
+            // and the result is compared with it (mongod counts a write
+            // that changed nothing as no modification).
+            let original_doc = existing.parse();
+            let mut updated = original_doc.clone();
             // A pipeline update is never a replacement: the stages run
             // over the existing document.
             let is_replacement = pipeline.is_none() && !update.keys().any(|k| k.starts_with('$'));
-            if is_replacement {
+            let changed = if is_replacement {
                 if let Some(new_id) = update.get("_id") {
-                    if let Some(orig_id) = existing.parse().get("_id") {
+                    if let Some(orig_id) = original_doc.get("_id") {
                         if !crate::document::bson_equal(new_id, orig_id) {
                             return Err(EngineError::ImmutableId);
                         }
                     }
                 }
                 updated = update.clone();
-                if let Some(orig_id) = existing.parse().get("_id") {
+                if let Some(orig_id) = original_doc.get("_id") {
                     updated.insert("_id", orig_id.clone());
                 } else {
                     ensure_id(&mut updated);
                 }
+                !crate::document::documents_equal_ordered(original_doc, &updated)
             } else {
                 match pipeline {
                     Some(stages) => {
-                        apply_update_pipeline(&mut updated, stages)
-                            .map_err(EngineError::InvalidQuery)?;
+                        apply_update_pipeline(&mut updated, Some(original_doc), stages)?
                     }
                     None => {
                         // The positional element is resolved only when the
                         // update reads it.
                         let matched_idx = if needs_positional {
-                            crate::document::first_matched_indices(existing.parse(), filter)
+                            crate::document::first_matched_indices(original_doc, filter)
                         } else {
                             std::collections::HashMap::new()
                         };
                         apply_update_doc(&mut updated, update, &matched_idx, array_filters)
                             .map_err(EngineError::InvalidQuery)?;
+                        !crate::document::documents_equal_ordered(original_doc, &updated)
                     }
                 }
-            }
+            };
             // The document's size is measured once: mongod measures the
             // record it is about to store, not the tree it came from.
             let size = crate::collection::doc_bytes(&updated);
@@ -344,7 +349,7 @@ impl Engine {
             planned.push((
                 rid,
                 std::sync::Arc::clone(existing),
-                Planned::Parsed(updated),
+                Planned::Parsed(updated, changed),
             ));
         }
         let pre_bytes = old_coll.estimated_bytes();
@@ -394,6 +399,18 @@ impl Engine {
             std::sync::Arc<crate::raw::StoredDoc>,
         )> = Vec::new();
         for (rid, existing, planned) in planned {
+            // A write that leaves the document exactly as it was is not a
+            // modification: mongod counts no modification and writes no
+            // record (probed 8.3.9 and 9.0.8: a $set of the value the field
+            // already holds answers nModified 0, and the record keeps the
+            // fields it had).
+            let changed = match &planned {
+                Planned::Patched(bytes) => bytes.as_slice() != existing.as_bytes(),
+                Planned::Parsed(_, changed) => *changed,
+            };
+            if !changed {
+                continue;
+            }
             // The record is encoded FIRST: the write checks read the bytes
             // the store is about to hold, mongod validates the record it
             // stores, not the tree it came from. A patched record already
@@ -401,7 +418,7 @@ impl Engine {
             let stored = match planned {
                 Planned::Patched(bytes) => crate::raw::StoredDoc::from_patched_bytes(bytes)
                     .ok_or(EngineError::DocTooLargeUpdate)?,
-                Planned::Parsed(updated) => crate::raw::StoredDoc::from_document(updated)
+                Planned::Parsed(updated, _) => crate::raw::StoredDoc::from_document(updated)
                     .ok_or(EngineError::DocTooLargeUpdate)?,
             };
             let post = std::sync::Arc::new(stored);
@@ -447,7 +464,9 @@ impl Engine {
             let bytes = post.as_bytes().len() as u64;
             new_state.store_arc_at_rid(rid, &dk, std::sync::Arc::clone(&post), bytes, &specs);
             events.push((existing, post));
-            modified += 1;
+            if changed {
+                modified += 1;
+            }
         }
         let images = new_state.options.change_stream_pre_and_post_images;
         let update_uuid = new_state.uuid.clone();
@@ -486,7 +505,7 @@ impl Engine {
         stages: &[Document],
     ) -> Result<Bson, EngineError> {
         let mut new_doc = upsert_base_document(filter);
-        apply_update_pipeline(&mut new_doc, stages).map_err(EngineError::InvalidQuery)?;
+        let _ = apply_update_pipeline(&mut new_doc, None, stages)?;
         ensure_id(&mut new_doc);
         let id = new_doc.get("_id").cloned().unwrap_or(Bson::Null);
         // mongod runs an upsert through the update executor, so a geo
@@ -708,8 +727,7 @@ impl Engine {
                 let mut new_doc = match pipeline {
                     Some(stages) => {
                         let mut base = upsert_base_document(filter);
-                        apply_update_pipeline(&mut base, stages)
-                            .map_err(EngineError::InvalidQuery)?;
+                        let _ = apply_update_pipeline(&mut base, None, stages)?;
                         base
                     }
                     None => upsert_document(filter, update.unwrap_or(&Document::new()))
@@ -745,8 +763,7 @@ impl Engine {
                 let mut new_doc = match pipeline {
                     Some(stages) => {
                         let mut base = upsert_base_document(filter);
-                        apply_update_pipeline(&mut base, stages)
-                            .map_err(EngineError::InvalidQuery)?;
+                        let _ = apply_update_pipeline(&mut base, None, stages)?;
                         base
                     }
                     None => upsert_document(filter, update.unwrap_or(&Document::new()))
@@ -849,11 +866,10 @@ impl Engine {
                 );
             } else if update.is_some() || pipeline.is_some() {
                 let mut updated = old.clone();
-                match pipeline {
-                    Some(stages) => {
-                        apply_update_pipeline(&mut updated, stages)
-                            .map_err(EngineError::InvalidQuery)?;
-                    }
+                // mongod counts a write that changed nothing as no
+                // modification (probed 8.3.9 and 9.0.8).
+                let changed = match pipeline {
+                    Some(stages) => apply_update_pipeline(&mut updated, Some(&old), stages)?,
                     None => {
                         let update = update.expect("update present when no pipeline");
                         let is_replacement = !update.keys().any(|k| k.starts_with('$'));
@@ -874,8 +890,9 @@ impl Engine {
                             apply_update_doc(&mut updated, update, &matched_idx, array_filters)
                                 .map_err(EngineError::InvalidQuery)?;
                         }
+                        !crate::document::documents_equal_ordered(&old, &updated)
                     }
-                }
+                };
                 ensure_doc_size_as(&updated, |_| EngineError::DocTooLargeUpdate)?;
                 // The statement is atomic: check the quota growth before the
                 // mutation lands (mongod frees nothing on the write path).
@@ -898,19 +915,23 @@ impl Engine {
                 if !geo_specs.is_empty() {
                     Self::check_geo_write(&geo_specs, &updated, &id, false, Some("findAndModify"))?;
                 }
-                let post = std::sync::Arc::new(
-                    crate::raw::StoredDoc::from_document(updated.clone())
-                        .ok_or(EngineError::DocTooLargeUpdate)?,
-                );
-                new_state.insert(id.clone(), updated.clone());
-                self.emit_update(
-                    db_name,
-                    coll_name,
-                    &old_stored,
-                    &post,
-                    new_state.options.change_stream_pre_and_post_images,
-                    &new_state.uuid,
-                );
+                // A write that left the document as it was writes no record
+                // and publishes no change event (mongod does the same).
+                if changed {
+                    let post = std::sync::Arc::new(
+                        crate::raw::StoredDoc::from_document(updated.clone())
+                            .ok_or(EngineError::DocTooLargeUpdate)?,
+                    );
+                    new_state.insert(id.clone(), updated.clone());
+                    self.emit_update(
+                        db_name,
+                        coll_name,
+                        &old_stored,
+                        &post,
+                        new_state.options.change_stream_pre_and_post_images,
+                        &new_state.uuid,
+                    );
+                }
                 if return_new {
                     value = Some(updated);
                 }
@@ -922,7 +943,7 @@ impl Engine {
             let mut new_doc = match pipeline {
                 Some(stages) => {
                     let mut base = upsert_base_document(filter);
-                    apply_update_pipeline(&mut base, stages).map_err(EngineError::InvalidQuery)?;
+                    let _ = apply_update_pipeline(&mut base, None, stages)?;
                     base
                 }
                 None => upsert_document(filter, update.unwrap_or(&Document::new()))

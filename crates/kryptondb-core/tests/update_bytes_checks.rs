@@ -129,7 +129,16 @@ fn the_byte_validator_agrees_with_the_parsed_one() {
             // on the same document the engine will store.
             let mut updated = original.clone();
             updated.insert("a", Bson::Int32(rng.below(10) as i32));
-            let expected = parsed_verdict(&updated, original, &validator, level, action);
+            // A write that changes nothing is not written and not
+            // validated (probed 8.3.9 and 9.0.8: a $set of the value the
+            // field already holds on a document the validator refuses is
+            // accepted, with nModified 0).
+            let expected = if kryptondb_core::document::documents_equal_ordered(original, &updated)
+            {
+                Ok(())
+            } else {
+                parsed_verdict(&updated, original, &validator, level, action)
+            };
             let got = engine.update_documents(
                 "t",
                 "c",

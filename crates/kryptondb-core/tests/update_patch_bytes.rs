@@ -124,7 +124,10 @@ fn the_patched_record_is_the_parsed_record() {
             .update_documents("t", "c", &doc! { "_id": 1_i32 }, &update, false, false)
             .expect("update");
         assert_eq!(matched, 1, "round {round}");
-        assert_eq!(modified, 1, "round {round}");
+        // A write that changes nothing is not a modification (probed 8.3.9
+        // and 9.0.8), and the random updates include those.
+        let changed = !kryptondb_core::document::documents_equal_ordered(&doc, &expected);
+        assert_eq!(modified, if changed { 1 } else { 0 }, "round {round}");
         let found = engine
             .find_documents("t", "c", Some(&doc! { "_id": 1_i32 }), None, None)
             .unwrap();

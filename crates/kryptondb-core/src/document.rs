@@ -173,6 +173,63 @@ pub fn bson_equal_ordered(a: &Bson, b: &Bson) -> bool {
     }
 }
 
+/// Two documents compared the way mongod compares a record with the
+/// result of a CLASSIC update (an update document or a replacement): the
+/// same fields, in the same order, with the same values, and the TYPES
+/// included (an int 1 and a double 1.0 are different values, so a write
+/// that changes the type of a field IS a change). A replacement that only
+/// reorders the fields IS a change here (probed 8.3.9 and 9.0.8).
+pub fn documents_equal_ordered(a: &Document, b: &Document) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|((ka, va), (kb, vb))| ka == kb && bson_values_equal_ordered(va, vb))
+}
+
+/// Two values, compared the way documents_equal_ordered compares two
+/// documents: the types count, the documents inside compare in their
+/// order, the arrays element by element.
+fn bson_values_equal_ordered(a: &Bson, b: &Bson) -> bool {
+    match (a, b) {
+        (Bson::Document(x), Bson::Document(y)) => documents_equal_ordered(x, y),
+        (Bson::Array(x), Bson::Array(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|(vx, vy)| bson_values_equal_ordered(vx, vy))
+        }
+        _ => a == b,
+    }
+}
+
+/// Two documents compared the way mongod compares an update PIPELINE's
+/// output with the document it started from: the same fields with the
+/// same values, the field ORDER ignored (probed 8.3.9 and 9.0.8: a
+/// pipeline that only reorders the fields changes nothing), and the TYPES
+/// included (an int 1 and a double 1.0 are different values, so a write
+/// that changes the type of a field IS a change).
+pub fn documents_equal_unordered(a: &Document, b: &Document) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .all(|(k, v)| b.get(k).is_some_and(|other| bson_values_equal(v, other)))
+}
+
+/// Two values, compared the way documents_equal_unordered compares two
+/// documents: the types count, the documents inside compare without
+/// their order, the arrays element by element.
+fn bson_values_equal(a: &Bson, b: &Bson) -> bool {
+    match (a, b) {
+        (Bson::Document(x), Bson::Document(y)) => documents_equal_unordered(x, y),
+        (Bson::Array(x), Bson::Array(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|(vx, vy)| bson_values_equal(vx, vy))
+        }
+        _ => a == b,
+    }
+}
+
 /// Exact numeric equality, or `None` when the values are not both numeric.
 /// Delegates to the shared numeric total order so Int32/Int64/Double/
 /// Decimal128 all agree (mongod: NaN equals NaN numerically).

@@ -71,9 +71,9 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 85)
-    c.check("agree", verdicts.get("agree"), 43)
-    c.check("one-refuses", verdicts.get("one-refuses"), 23)
-    c.check("values-differ", verdicts.get("values-differ"), 12)
+    c.check("agree", verdicts.get("agree"), 46)
+    c.check("one-refuses", verdicts.get("one-refuses"), 22)
+    c.check("values-differ", verdicts.get("values-differ"), 10)
     c.check("types-differ", verdicts.get("types-differ"), 6)
     c.check("random-value", verdicts.get("random-value"), 1)
     c.check("no case is left as order-differs",
@@ -84,14 +84,14 @@ def main() -> int:
             sum(1 for case in cases if case["detail"] is None), 0)
 
     # -- the numbers the record states must be in the record --
-    for number in ("85", "43", "23", "12", "6", "1"):
+    for number in ("85", "46", "22", "10", "6", "1"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 30)
+    c.check("open items listed", len(open_ids), 29)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 42)
+    c.check("non-agree cases", len(non_agree), 39)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 
@@ -110,11 +110,15 @@ def main() -> int:
         "find with min and max and no hint",
         "find with a non-document max",
         "$documents at collection scope",
+        "$geoNear with a legacy array against a 2d index",
+        "$geoNear with legacy coordinates",
         "$indexStats with a trailing $project",
         "$collStats with a trailing $match",
         "$collStats with a trailing $project",
         "writeErrors for a document-validation failure",
         "writeErrors for a duplicate key",
+        "$geoNear with a legacy array against a 2d index",
+        "$geoNear with legacy coordinates",
     ]
     # the raw title carries the item and section in front of the case name
     by_title = {}
@@ -141,7 +145,6 @@ def main() -> int:
     # -- the items the record calls open must not agree --
     open_titles = [
         "$project through an array of documents",
-        "$geoNear with a legacy array against a 2d index",
         "$lookup pipeline form with a let binding an erroring expression",
         "$trim with 4097 chars",
         "$median with method approximate",

@@ -15,9 +15,9 @@
 | | count |
 |---|---|
 | cases measured | **85** |
-| both servers agree | 43 |
-| one server refuses, the other answers | 23 |
-| same documents, **different values** | 12 |
+| both servers agree | 46 |
+| one server refuses, the other answers | 22 |
+| same documents, **different values** | 10 |
 | same documents, **different BSON types** | 6 |
 | a random value (comparable by type only) | 1 |
 
@@ -27,13 +27,15 @@ Three things are deliberately **excluded** from the comparison, because the two 
 
 ## What the measurement changed
 
-Five items the repository's docs call open are **closed** — the docs are stale, and nobody should re-implement them:
+Seven items the repository's docs call open are **closed** — the docs are stale, and nobody should re-implement them:
 
 - **`1.1 `group`'s count fast path** — the shape mongod returns and the shape KryptonDB returns are now identical, including the `_id` and the absence of a spurious `count` field (`_id` null, `_id` 1, `_id` 'x', the `$count` accumulator, and the trailing `$project` case). Six cases, all agree;
 - **`1.3 `$percentile` / `$median` scale and `method`** — both servers now refuse `p: [25]` with mongod's own `7750303` and refuse a missing `method` with mongod's own `40414`. What remains is only the output **type** (`double` vs `int32`), not the scale and not the method rule;
 - **`4 `find` `min`/`max`** — both servers refuse a missing hint with `291`, refuse a non-document `max` with `14`, and, given a valid hint, return the **same bounded result** (`[4, 5, 6]` for `min {n:4}, `max {n:7}` on ten documents). Both a key-pattern hint (`{n: 1}`) and a named hint (`n_1`) were probed;
 - **`6 `$documents` at collection scope** — both refuse it with `73`;
-- **nf-audit residual 2** — an introspection stage with a trailing stage: both servers **apply** the trailing `$project` / `$match` (`$indexStats` with a trailing `$project` returns the projected documents on both; `$collStats` with a trailing `$match` filters on both). The residual list's claim that the tail is dropped is **stale**.
+- **nf-audit residual 2** — an introspection stage with a trailing stage: both servers **apply** the trailing `$project` / `$match` (`$indexStats` with a trailing `$project` returns the projected documents on both; `$collStats` with a trailing `$match` filters on both). The residual list's claim that the tail is dropped is **stale**;
+- **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
+- **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
 
 Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed.
 
@@ -46,16 +48,16 @@ The order is by severity first — **silent wrong answers** before refusals — 
 | # | item | mongod | KryptonDB | anchor |
 |---|---|---|---|---|
 | O1 | **The expression path resolver's array descent** (`$project:{x:"$items.price"}`) | `[{_id:1, x:[10,20,30]}, {_id:2, x:[]}]` | `[{_id:1, x:null}, {_id:2}]` — the field is **missing**, not null | `crates/kryptondb-core/src/expression.rs:281-296` (`resolve_path_on` indexes an array numerically) |
-| O2 | **`$geoNear` with a legacy array against a 2d index** | 2 documents | **0 documents** — an empty result set | `crates/kryptondb-core/src/collection/mod.rs:3556-3630` |
+
 | O3 | **`$lookup` pipeline form, `let` binding an erroring expression** | refuses `14` (TypeMismatch) | answers, binding the error as `null` | `crates/kryptondb-server/src/commands/aggregation.rs:3229-3232` (the source comment names this divergence itself) |
 | O4 | **`$trim` / `$ltrim` / `$rtrim` with `chars` over 4096 bytes** | refuses `12066800` | accepts and trims — the value is **wrong** (`'x'` instead of `'x  '`) | `crates/kryptondb-core/src/expression.rs` |
 | O5 | **`$median` / `$percentile` output type** | `double` (`5.0`) | `int32` (`5`) | `crates/kryptondb-core/src/percentile.rs:104-155` |
 | O6 | **`$bucketAuto`'s last bucket `_id.max`** | `int32` (`5`) | **null** | `crates/kryptondb-server/src/commands/aggregation.rs` |
 | O7 | **`$collStats` `latencyStats` and `$indexStats` `accesses.ops`** | a number | a **document** (`{high, low, unsigned}`) | `crates/kryptondb-server/src/commands/aggregation.rs:662-664` |
-| O8 | **`$geoNear` distance with a LEGACY `near`** | `0.017453292519943295` (mongod's legacy-unit distance) | `111318.84502145034` (KryptonDB's metre distance) | `crates/kryptondb-core/src/geo.rs:640-669` |
+| O8 | **`$geoNear` distance with a LEGACY `near`** | `0.024682056391766433` (mongod's legacy-unit distance) | `0.024682056391766436` (the same distance, three digits off in the last place) | `crates/kryptondb-core/src/geo.rs:640-669` |
 | O9 | **The immutable-`_id` update error text** | `Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'` | `E66: immutable _id` (the same code `66`) | update path |
 
-O8 is the only one whose shape changed under measurement: with a **GeoJSON** `near` the two servers agree **exactly** (`0.0` and `111318.84502145034`, three documents, identical values and types). The divergence appears only with the **legacy array** form of `near`, where mongod answers in its legacy unit. The 2026-11-12 doc described a formula difference; what the measurement shows is a **unit** difference on the legacy path.
+O8 is the only one whose shape changed under measurement, twice: with a **GeoJSON** `near` the two servers agree **exactly** (`0.0` and `111318.84502145034`, three documents, identical values and types), and with the **legacy array** form of `near` the distance is the same legacy unit on both servers, down to the last three digits of the floating-point value on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`). What the 2026-11-12 doc described as a formula difference was a **unit** difference on the legacy path; that is closed, and what remains is the rounding.
 
 ### 1b. One item that is NOT a defect, and why
 
@@ -134,7 +136,7 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | B10 | Missing expression operators | **PARTLY OPEN** | `$currentDate` and `$mergeObjects` in `$setWindowFields` are open (O11, O12); `$convert` to array/object **agrees** and is closed |
 | B11 | Error-code divergences | **OPEN** | O13–O17 |
 | B12 | `$median` emits Int where mongod emits Double; `$group` order on equal keys | **PARTLY OPEN** | the type is open (O5); the **order** is not a defect at all — mongod's own order varies between runs on identical data (see `1b`) |
-| B13 | `$geoNear` the STAGE with legacy coordinates returns nothing | **OPEN** | O2 |
+| B13 | `$geoNear` the STAGE with legacy coordinates returns nothing | **CLOSED** | the stage answers the same on both servers (the old O2) |
 | B14 | Memory accounting on overwrite | **NOT PROBED** (internal property) | see the table above |
 | B15 | No mongod differential job in CI | **NOT PROBED** (a CI property) | see the table above |
 
@@ -146,7 +148,7 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | 2 — an introspection stage drops the rest of the pipeline | **CLOSED** | both servers apply a trailing `$project` / `$match` |
 | 3 — find `min`/`max` with a hint ignores the bounds | **CLOSED** | both return the same bounded result |
 | 4 — `$lookup` null/missing semantics | **CLOSED** for the probed shapes | the `let` binding a **missing** field agrees; the `let` binding an **erroring** expression does not (O3) |
-| 5 — `$geoNear` with legacy coordinates returns nothing | **OPEN** | O2 |
+| 5 — `$geoNear` with legacy coordinates returns nothing | **CLOSED** | the stage refuses `291` on both servers and the 2d legacy array answers the same documents |
 | 6 — `$median` emits Int; `$bucket`'s count emits Long | **PARTLY OPEN** | the `$bucket` count agrees; the `$median` type does not (O5) |
 | 7 — `$group` output order differs on equal keys | **NOT A DEFECT** | mongod's own order varies between runs on identical data |
 | 8 — update-error shapes: unknown modifier, immutable `_id`, `writeErrors[].errInfo` | **PARTLY OPEN** | the modifier's code (O17) and the immutable-`_id` text (O9) differ; `errInfo` is **closed** |
@@ -192,8 +194,8 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 6 | S1.1 | $group with a non-constant _id | unspecified-order | reply order: mongod ["'b'", "'a'"] vs kryptondb ["'a'", "'b'"] |
 | 7 | S1.2 | $geoNear distance, GeoJSON near, identical point | agree | 3 document(s) identical, values and types |
 | 8 | S1.2 | $geoNear distance, GeoJSON near, one degree apart | agree | 3 document(s) identical, values and types |
-| 9 | S1.2 | $geoNear distance, LEGACY near, identical point | values-differ | $.d: mongod 0.017453292519943295 vs kryptondb 111318.84502145034 |
-| 10 | S1.2 | $geoNear distance, LEGACY near, one degree apart | values-differ | $.d: mongod 0.017453292519943295 vs kryptondb 111318.84502145034 |
+| 9 | S1.2 | $geoNear distance, LEGACY near, identical point | agree | 3 document(s) identical, values and types |
+| 10 | S1.2 | $geoNear distance, LEGACY near, one degree apart | values-differ | $.d: mongod 0.024682056391766433 vs kryptondb 0.024682056391766436 |
 | 11 | S1.2 | $nearSphere maxDistance 0 against a coincident point | agree | 1 document(s) identical, values and types |
 | 12 | S1.2 | $near maxDistance 0 against a coincident point | agree | both refused with code 291 |
 | 13 | S1.3 | $percentile p 0.5 with method approximate | types-differ | $.p[0]: mongod double vs kryptondb int32 (5.0 / 5) |
@@ -249,8 +251,8 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 63 | S7 | an unknown update modifier | values-differ | $.writeErrors[0].code: mongod 9 vs kryptondb 2 |
 | 64 | S7 | $group output order on equal keys | agree | 2 document(s) identical, values and types |
 | 65 | S7 | $median approximate output type | types-differ | $.p: mongod double vs kryptondb int32 (5.0 / 5) |
-| 66 | S7 | $geoNear with legacy coordinates | one-refuses | mongod refused with code 291 |
-| 67 | S7 | $geoNear with a legacy array against a 2d index | values-differ | document count: mongod 2, kryptondb 0 |
+| 66 | S7 | $geoNear with legacy coordinates | agree | both refused with code 291 |
+| 67 | S7 | $geoNear with a legacy array against a 2d index | agree | 2 document(s) identical, values and types |
 | 68 | S8 | validationAction errorAndLog | one-refuses | kryptondb refused with code 9 |
 | 69 | S8 | validationLevel constraint | one-refuses | both refused, different codes: mongod 72 / kryptondb 9 |
 | 70 | S7 | writeErrors for a document-validation failure | agree | 1 document(s) identical, values and types |

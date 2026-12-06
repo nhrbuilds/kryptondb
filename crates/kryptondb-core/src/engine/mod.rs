@@ -2396,8 +2396,10 @@ fn update_uses_positional(update: &Document) -> bool {
 enum Planned {
     /// The record's bytes, with the changed element rewritten.
     Patched(Vec<u8>),
-    /// The parsed document, still to be encoded.
-    Parsed(Document),
+    /// The parsed document, still to be encoded, and whether the update
+    /// changed the document at all (mongod counts a write that leaves the
+    /// document as it was as no modification at all).
+    Parsed(Document, bool),
 }
 
 /// A field the byte patch can rewrite: a top-level name. No dots (a nested
@@ -2797,26 +2799,46 @@ const UPDATE_PIPELINE_STAGES: &[&str] = &[
 ///
 /// The pipeline runs against the document as it stands, exactly like
 /// mongod's update pipeline: each stage sees the output of the previous one.
-pub fn apply_update_pipeline(doc: &mut Document, stages: &[Document]) -> Result<(), String> {
+pub fn apply_update_pipeline(
+    doc: &mut Document,
+    original: Option<&Document>,
+    stages: &[Document],
+) -> Result<bool, EngineError> {
     let original_id = doc.get("_id").cloned();
-    apply_update_pipeline_inner(doc, stages)?;
+    apply_update_pipeline_inner(doc, stages).map_err(EngineError::InvalidQuery)?;
+    // mongod compares the pipeline OUTPUT with the document it started
+    // from: a pipeline that leaves the document as it was changed nothing,
+    // and the write is not a modification. The comparison is made against
+    // the output, BEFORE the original `_id` is put back (mongod compares
+    // the output and restores the `_id` afterwards).
+    let changed = match original {
+        Some(before) => !crate::document::documents_equal_unordered(before, doc),
+        None => true,
+    };
     // mongod's rule (ObjectReplaceExecutor): a result that omits `_id` KEEPS
     // the original one; a result that CHANGES it fails as an immutable-field
     // violation.
     match (&original_id, doc.get("_id")) {
         (Some(before), Some(after)) => {
             if !crate::document::bson_equal(before, after) {
-                return Err(format!(
+                return Err(EngineError::InvalidQuery(format!(
                     "After applying the update, the (immutable) field '_id' was found to have been altered to {after}"
-                ));
+                )));
             }
         }
         (Some(before), None) => {
-            doc.insert("_id".to_string(), before.clone());
+            // mongod puts the `_id` back at the FRONT of the record: the
+            // record layout keeps the `_id` first.
+            let mut restored = Document::new();
+            restored.insert("_id".to_string(), before.clone());
+            for (k, v) in doc.iter() {
+                restored.insert(k.clone(), v.clone());
+            }
+            *doc = restored;
         }
         _ => {}
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// The pipeline stages themselves, without the `_id` check.

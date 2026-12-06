@@ -688,7 +688,9 @@ fn set_on_insert_cannot_write_id_but_upsert_reports_the_new_id() {
     e.insert_documents("t", "c", vec![doc! {"_id": 1, "v": 1}])
         .unwrap();
 
-    // Matched document: non-_id $setOnInsert fields are inert on update.
+    // Matched document: non-_id $setOnInsert fields are inert on update, so
+    // the write changes nothing and counts no modification (probed 8.3.9
+    // and 9.0.8: n 1, nModified 0).
     let (matched, modified) = e
         .update_documents(
             "t",
@@ -699,7 +701,7 @@ fn set_on_insert_cannot_write_id_but_upsert_reports_the_new_id() {
             true,
         )
         .unwrap();
-    assert_eq!((matched, modified), (1, 1));
+    assert_eq!((matched, modified), (1, 0));
     let existing = e
         .find_documents("t", "c", Some(&doc! {"_id": 1}), None, None)
         .unwrap();

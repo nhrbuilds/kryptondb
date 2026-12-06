@@ -1,0 +1,699 @@
+{
+ "cases": [
+  "noop_set_field",
+  "noop_set_nested",
+  "noop_unset_absent",
+  "noop_addtoset_existing",
+  "push_existing",
+  "noop_rename_absent",
+  "noop_inc_zero",
+  "set_type_change",
+  "mixed_multi",
+  "pipeline_same",
+  "pipeline_reorder",
+  "pipeline_addfields_same",
+  "replacement_same",
+  "replacement_reordered",
+  "upsert_plain"
+ ],
+ "rows": [
+  {
+   "case": "noop_set_field",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "noop_set_nested",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), n: {a: int(1)}}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), n: {a: int(1)}}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "noop_unset_absent",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "noop_addtoset_existing",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), arr: [int(1)]}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), arr: [int(1)]}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "push_existing",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), arr: [int(1), int(1)]}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), arr: [int(1), int(1)]}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "noop_rename_absent",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "noop_inc_zero",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "set_type_change",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "mixed_multi",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), x: int(1)}', '{_id: int(2), x: int(3)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), x: int(1)}",
+     "{_id: int(2), x: int(3)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pipeline_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pipeline_reorder",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pipeline_addfields_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replacement_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replacement_reordered",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), b: int(2), a: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), b: int(2), a: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "upsert_plain",
+   "line": "ok n=1 nModified=0 upsertedId=int(5) stored=['{_id: int(5), v: int(2)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(5), v: int(2)}"
+    ],
+    "upsertedId": "int(5)"
+   },
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "noop_set_field",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "noop_set_nested",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), n: {a: int(1)}}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), n: {a: int(1)}}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "noop_unset_absent",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "noop_addtoset_existing",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), arr: [int(1)]}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), arr: [int(1)]}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "push_existing",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), arr: [int(1), int(1)]}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), arr: [int(1), int(1)]}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "noop_rename_absent",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "noop_inc_zero",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "set_type_change",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "mixed_multi",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), x: int(1)}', '{_id: int(2), x: int(3)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), x: int(1)}",
+     "{_id: int(2), x: int(3)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pipeline_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pipeline_reorder",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pipeline_addfields_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replacement_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replacement_reordered",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), b: int(2), a: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), b: int(2), a: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "upsert_plain",
+   "line": "ok n=1 nModified=0 upsertedId=int(5) stored=['{_id: int(5), v: int(2)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(5), v: int(2)}"
+    ],
+    "upsertedId": "int(5)"
+   },
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "noop_set_field",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "noop_set_nested",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), n: {a: int(1)}}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), n: {a: int(1)}}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "noop_unset_absent",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "noop_addtoset_existing",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), arr: [int(1)]}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), arr: [int(1)]}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_existing",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), arr: [int(1), int(1)]}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), arr: [int(1), int(1)]}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "noop_rename_absent",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "noop_inc_zero",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "set_type_change",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "mixed_multi",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), x: int(1)}', '{_id: int(2), x: int(3)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), x: int(1)}",
+     "{_id: int(2), x: int(3)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "pipeline_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "pipeline_reorder",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "pipeline_addfields_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "replacement_same",
+   "line": "ok n=1 nModified=0 upsertedId=None stored=['{_id: int(1), x: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(1), x: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "replacement_reordered",
+   "line": "ok n=1 nModified=1 upsertedId=None stored=['{_id: int(1), b: int(2), a: int(1)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 1,
+    "stored": [
+     "{_id: int(1), b: int(2), a: int(1)}"
+    ],
+    "upsertedId": null
+   },
+   "server": "kryptondb"
+  },
+  {
+   "case": "upsert_plain",
+   "line": "ok n=1 nModified=0 upsertedId=int(5) stored=['{_id: int(5), v: int(2)}']",
+   "result": {
+    "errors": [],
+    "kind": "ok",
+    "n": 1,
+    "nModified": 0,
+    "stored": [
+     "{_id: int(5), v: int(2)}"
+    ],
+    "upsertedId": "int(5)"
+   },
+   "server": "kryptondb"
+  }
+ ]
+}
