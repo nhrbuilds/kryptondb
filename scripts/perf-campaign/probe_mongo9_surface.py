@@ -61,15 +61,42 @@ REPLICA_FIELDS = ("electionId", "opTime", "operationTime", "lastErrorObject",
                   "$db", "writeConcernError")
 
 
+def metric_names(docs):
+    """The metric groups and names the documents carry, sorted.
+
+    The $queryStats answer is a list of query shapes, and WHICH shape comes
+    first depends on the server's workload. The metric names are the same
+    claim whatever the order, so they are collected over every document.
+    """
+    names = set()
+    for doc in docs:
+        if not isinstance(doc, dict):
+            continue
+        metrics = doc.get("metrics")
+        if not isinstance(metrics, dict):
+            continue
+        for group, values in metrics.items():
+            if not isinstance(values, dict):
+                continue
+            names.add("%s:" % group)
+            for name in values:
+                names.add(name)
+    return sorted(names)
+
+
 def run(client, body, admin=False):
     """One command, as its answer text."""
     try:
         reply = (client.admin if admin else client[DB]).command(body)
         if "cursor" in reply:
             docs = reply["cursor"].get("firstBatch", [])
-            return "ok ns=%r docs=%d first=%s" % (
+            answer = "ok ns=%r docs=%d first=%s" % (
                 reply["cursor"].get("ns"), len(docs),
                 render(docs[0]) if docs else "-")
+            names = metric_names(docs)
+            if names:
+                answer += " metrics=[%s]" % ", ".join(names)
+            return answer
         interesting = {k: v for k, v in reply.items()
                        if not k.startswith("$") and k not in REPLICA_FIELDS}
         return "ok %s" % render(interesting)
@@ -96,7 +123,7 @@ def run(client, body, admin=False):
 def setup(client):
     """The collections the cases read."""
     db = client[DB]
-    for name in ("geo", "ts", "ts_renamed", "vals"):
+    for name in ("geo", "ts", "ts_renamed", "vals", "c_constraint", "c_strict"):
         try:
             db.drop_collection(name)
         except Exception:

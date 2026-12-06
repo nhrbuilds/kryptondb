@@ -67,7 +67,10 @@ sum of squares a `Decimal128`.
 
 **The `$queryStats` answer is live**: the counters, the number of documents and the
 `asOf` stamp change between two runs, so the checker compares its *shape* -- the
-namespace, the metric groups and the metric names -- and not its numbers.
+namespace, the metric groups and the metric names -- and not its numbers. The metric
+names are collected over **every** document of the answer, not only the first: which
+query shape the server lists first depends on its workload, and the metric names are
+the same claim whatever the order.
 
 ## 3. `validationLevel: "constraint"`
 
