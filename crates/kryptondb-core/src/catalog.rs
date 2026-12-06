@@ -195,6 +195,10 @@ pub fn index_to_doc(spec: &IndexSpec) -> Document {
     if let Some(filter) = &spec.partial_filter {
         out.insert("partialFilterExpression", filter.clone());
     }
+    // The bucket size is stored as a double, the way mongod stores it.
+    if let Some(bucket_size) = spec.bucket_size {
+        out.insert("bucketSize", bucket_size);
+    }
     if let Some(prefix) = &spec.wildcard_prefix {
         out.insert("wildcardPrefix", prefix.clone());
     }
@@ -266,6 +270,8 @@ pub fn index_from_doc(doc: &Document) -> Option<IndexSpec> {
         unique: doc.get_bool("unique").unwrap_or(false),
         sparse: doc.get_bool("sparse").unwrap_or(false),
         partial_filter: doc.get_document("partialFilterExpression").ok().cloned(),
+        // Additive on read: a catalog without the field has no bucket size.
+        bucket_size: doc.get("bucketSize").and_then(crate::document::as_f64),
         wildcard_prefix: doc.get_str("wildcardPrefix").ok().map(str::to_string),
         geo,
         text,
@@ -353,6 +359,7 @@ mod tests {
             unique: true,
             sparse: true,
             partial_filter: Some(doc! { "a": { "$gte": 3 } }),
+            bucket_size: None,
             wildcard_prefix: None,
             geo: None,
             text: None,
@@ -384,6 +391,7 @@ mod tests {
             unique: false,
             sparse: false,
             partial_filter: None,
+            bucket_size: None,
             wildcard_prefix: None,
             geo: None,
             text: None,
@@ -405,6 +413,20 @@ mod tests {
         spec.plugin_key = Some(doc! { "location": "2dsphere" });
         let back = index_from_doc(&index_to_doc(&spec)).unwrap();
         assert_eq!(back, spec);
+    }
+
+    /// The bucket size is stored with the index, and a catalog written
+    /// before the option existed reads back without one (additive on read).
+    #[test]
+    fn an_index_with_a_bucket_size_round_trips() {
+        let mut spec = sample_spec();
+        spec.bucket_size = Some(100.0);
+        let back = index_from_doc(&index_to_doc(&spec)).unwrap();
+        assert_eq!(back, spec);
+        let mut stored = index_to_doc(&spec);
+        stored.remove("bucketSize");
+        let back = index_from_doc(&stored).unwrap();
+        assert_eq!(back.bucket_size, None);
     }
 
     #[test]

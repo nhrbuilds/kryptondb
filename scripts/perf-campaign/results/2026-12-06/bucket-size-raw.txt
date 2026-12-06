@@ -1,0 +1,186 @@
+# reference: mongod 8.3.9, featureCompatibilityVersion 8.3
+# kryptondb: port 27199
+# cases: 23
+# agree: 22
+# refuses-differ: 1
+=== CASE accepted_int32
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': 100}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', 100.0)
+    kdb-bucketSize  : ('double', 100.0)
+
+=== CASE accepted_int64
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': 7}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', 7.0)
+    kdb-bucketSize  : ('double', 7.0)
+
+=== CASE accepted_double
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': 2.5}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', 2.5)
+    kdb-bucketSize  : ('double', 2.5)
+
+=== CASE accepted_decimal
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': Decimal128('2.5')}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', 2.5)
+    kdb-bucketSize  : ('double', 2.5)
+
+=== CASE accepted_zero
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': 0}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', 0.0)
+    kdb-bucketSize  : ('double', 0.0)
+
+=== CASE accepted_negative
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': -1}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', -1.0)
+    kdb-bucketSize  : ('double', -1.0)
+
+=== CASE accepted_huge
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': 1099511627776}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', 1099511627776.0)
+    kdb-bucketSize  : ('double', 1099511627776.0)
+
+=== CASE refused_string
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': '100'}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: "100" } :: caused by :: The field 'bucketSize' must be a number, but got string
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: "100" } :: caused by :: The field 'bucketSize' must be a number, but got string
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_null
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': None}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: null } :: caused by :: The field 'bucketSize' must be a number, but got null
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: null } :: caused by :: The field 'bucketSize' must be a number, but got null
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_bool
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': True}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: true } :: caused by :: The field 'bucketSize' must be a number, but got bool
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: true } :: caused by :: The field 'bucketSize' must be a number, but got bool
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_array
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': [1]}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: [ 1 ] } :: caused by :: The field 'bucketSize' must be a number, but got array
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: [ 1 ] } :: caused by :: The field 'bucketSize' must be a number, but got array
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_object
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': {'a': 1}}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: { a: 1 } } :: caused by :: The field 'bucketSize' must be a number, but got object
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: { a: 1 } } :: caused by :: The field 'bucketSize' must be a number, but got object
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_date
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': datetime.datetime(2026, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: new Date(1767225600000) } :: caused by :: The field 'bucketSize' must be a number, but got date
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: new Date(1767225600000) } :: caused by :: The field 'bucketSize' must be a number, but got date
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_objectid
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': ObjectId('6b15025830eeb4a04a0b7507')}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b15025830eeb4a04a0b7507') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b15025830eeb4a04a0b7507') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_timestamp
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': Timestamp(1, 1)}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: Timestamp(1, 1) } :: caused by :: The field 'bucketSize' must be a number, but got timestamp
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: Timestamp(1, 1) } :: caused by :: The field 'bucketSize' must be a number, but got timestamp
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_regex
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': Regex('a', 0)}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: /a/ } :: caused by :: The field 'bucketSize' must be a number, but got regex
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: /a/ } :: caused by :: The field 'bucketSize' must be a number, but got regex
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_code
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': Code('x', None)}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: x } :: caused by :: The field 'bucketSize' must be a number, but got javascript
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: x } :: caused by :: The field 'bucketSize' must be a number, but got javascript
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_binData
+    verdict: refuses-differ
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': Binary(b'x', 0)}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: BinData(0, 78) } :: caused by :: The field 'bucketSize' must be a number, but got binData
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: Binary(0x0, eA==) } :: caused by :: The field 'bucketSize' must be a number, but got binData
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_minKey
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': MinKey()}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: MinKey } :: caused by :: The field 'bucketSize' must be a number, but got minKey
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: MinKey } :: caused by :: The field 'bucketSize' must be a number, but got minKey
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE refused_maxKey
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': MaxKey()}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: MaxKey } :: caused by :: The field 'bucketSize' must be a number, but got maxKey
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: MaxKey } :: caused by :: The field 'bucketSize' must be a number, but got maxKey
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE time_series_index
+    verdict: agree
+    spec   : [{'key': {'m': 1}, 'name': 'm_1', 'bucketSize': 60}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: ('double', 60.0)
+    kdb-bucketSize  : ('double', 60.0)
+
+=== CASE no_bucket_size
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1'}]
+    mongo  : accepted
+    kdb    : accepted
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE the_buckets_are_identical
+    verdict: agree
+    plain : [('2026-01-01 00:00:00', '2026-01-01 05:00:00')]
+    bucket: [('2026-01-01 00:00:00', '2026-01-01 05:00:00')]
+

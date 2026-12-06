@@ -176,6 +176,7 @@ fn server_side_scenario(
                     None,
                     None,
                     None,
+                    None,
                 )
                 .expect("create unique index");
             engine
@@ -188,6 +189,7 @@ fn server_side_scenario(
                     None,
                     true,
                     false,
+                    None,
                     None,
                     None,
                     None,

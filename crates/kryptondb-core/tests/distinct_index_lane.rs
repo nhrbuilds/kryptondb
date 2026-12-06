@@ -227,6 +227,7 @@ fn a_partial_index_returns_every_value() {
         false,
         false,
         Some(doc! { "b": 1 }),
+        None,
     )
     .unwrap();
 
@@ -269,6 +270,7 @@ fn a_sparse_index_keeps_the_lane_and_omits_the_missing_document() {
         None,
         false,
         true,
+        None,
         None,
     )
     .unwrap();

@@ -38,6 +38,7 @@ fn seed_template() -> (Arc<Engine>, Router) {
             None,
             None,
             None,
+            None,
         )
         .unwrap();
     let router = Router::new(engine.clone());

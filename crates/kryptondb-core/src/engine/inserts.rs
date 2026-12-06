@@ -1093,6 +1093,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .expect("create unique index");
     }

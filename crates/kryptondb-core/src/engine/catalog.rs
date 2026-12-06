@@ -59,6 +59,7 @@ impl Engine {
             false,
             false,
             None,
+            None,
         )
     }
 
@@ -76,6 +77,7 @@ impl Engine {
         unique: bool,
         sparse: bool,
         partial_filter: Option<Document>,
+        bucket_size: Option<f64>,
     ) -> Result<(), EngineError> {
         self.create_index_full_with_text(
             db_name,
@@ -88,6 +90,7 @@ impl Engine {
             sparse,
             partial_filter,
             None,
+            bucket_size,
         )
     }
 
@@ -106,6 +109,7 @@ impl Engine {
         sparse: bool,
         partial_filter: Option<Document>,
         text_options: Option<crate::collection::TextIndexOptions>,
+        bucket_size: Option<f64>,
     ) -> Result<(), EngineError> {
         self.create_index_with_raw_spec(
             db_name,
@@ -118,6 +122,7 @@ impl Engine {
             sparse,
             partial_filter,
             text_options,
+            bucket_size,
             None,
         )?;
         Ok(())
@@ -141,6 +146,7 @@ impl Engine {
         sparse: bool,
         partial_filter: Option<Document>,
         text_options: Option<crate::collection::TextIndexOptions>,
+        bucket_size: Option<f64>,
         raw_spec: Option<&Document>,
     ) -> Result<bool, EngineError> {
         validate_db_name(db_name)?;
@@ -221,6 +227,7 @@ impl Engine {
             sparse,
             partial_filter,
             text_options,
+            bucket_size,
         ) else {
             return Err(EngineError::InvalidName(
                 "index key must name at least one field".into(),
@@ -1248,6 +1255,7 @@ impl Engine {
             partial_filter_expression: None,
             geo: None,
             text: None,
+            bucket_size: None,
             hidden: false,
         };
         let Some(h) = self.get_handle(db_name) else {
@@ -1274,6 +1282,7 @@ impl Engine {
                 partial_filter_expression: spec.partial_filter.clone(),
                 geo: spec.geo,
                 text: spec.text.clone(),
+                bucket_size: spec.bucket_size,
                 hidden: spec.hidden,
             });
         }

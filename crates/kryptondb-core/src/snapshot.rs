@@ -108,6 +108,7 @@ mod tests {
                 unique: false,
                 sparse: false,
                 partial_filter: None,
+                bucket_size: None,
                 wildcard_prefix: None,
                 geo: None,
                 text: None,

@@ -129,8 +129,7 @@
   storageEngine              mongod=refused        kryptondb=accepted         <-- DIFFERS
       mongod:    Error in specification { storageEngine: { wiredTiger: { configString: "x=1" } }, name: "a_1", key: { a: 1 }, v: 2 } :: c
   background                 mongod=accepted       kryptondb=accepted      
-  bucketSize                 mongod=accepted       kryptondb=refused          <-- DIFFERS
-      kryptondb: Error in specification { bucketSize: 100, name: "a_1", key: { a: 1 } } :: caused by :: The field 'bucketSize' is not val
+  bucketSize                 mongod=accepted       kryptondb=accepted      
   min/max                    mongod=accepted       kryptondb=accepted      
   bits                       mongod=accepted       kryptondb=accepted      
   default_language           mongod=accepted       kryptondb=accepted      

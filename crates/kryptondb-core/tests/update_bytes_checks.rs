@@ -181,6 +181,7 @@ fn the_byte_unique_check_agrees_with_the_parsed_one() {
             true, // unique
             false,
             None,
+            None,
         )
         .unwrap();
     // A record may keep its own key: the check excludes the record being

@@ -912,6 +912,7 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
             req.sparse,
             req.partial_filter.clone(),
             text_options,
+            req.bucket_size,
             Some(&raw),
         ) {
             Ok(created) => {
@@ -976,6 +977,9 @@ struct IndexRequest {
     default_language: Option<String>,
     /// The document field holding a per-document language.
     language_override: Option<String>,
+    /// The time-series bucket size the client asked for (mongod's
+    /// `bucketSize` index option), a number.
+    bucket_size: Option<f64>,
 }
 
 impl IndexRequest {
@@ -998,6 +1002,9 @@ impl IndexRequest {
                 .get_str("language_override")
                 .ok()
                 .map(|s| s.to_string()),
+            bucket_size: spec
+                .get("bucketSize")
+                .and_then(kryptondb_core::document::as_f64),
         }
     }
 }
@@ -1066,6 +1073,7 @@ fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static st
         "weights",
         "clustered",
         "wildcardProjection",
+        "bucketSize",
     ]
     .into_iter()
     .collect();
@@ -1085,6 +1093,24 @@ fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static st
                 "InvalidIndexSpecificationOption",
                 format!(
                     "Error in specification {echo} :: caused by :: The field '{field}' is not valid for an index specification. Specification: {echo}"
+                ),
+            ));
+        }
+    }
+    // mongod's IDL type check for the bucket size: it must be a number.
+    // mongod accepts it on ANY index, with any numeric value, and stores
+    // it as a double whatever the client sent (probed against 8.3.9).
+    if let Some(value) = idoc.get("bucketSize") {
+        if !matches!(
+            value,
+            Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_)
+        ) {
+            return Err((
+                14,
+                "TypeMismatch",
+                format!(
+                    "Error in specification {echo} :: caused by :: The field 'bucketSize' must be a number, but got {}",
+                    bson_type_label(value)
                 ),
             ));
         }
@@ -1748,6 +1774,11 @@ pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
             }
             if let Some(c) = info.collation {
                 entry.insert("collation", c.to_document());
+            }
+            // mongod echoes the bucket size as a double, whatever the
+            // client sent (probed against mongod 8.3.9).
+            if let Some(bucket_size) = info.bucket_size {
+                entry.insert("bucketSize", bucket_size);
             }
             // A text index echoes its weights and language configuration, a
             // geospatial index its version, like mongod.

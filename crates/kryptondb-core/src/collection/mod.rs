@@ -121,6 +121,14 @@ pub struct IndexSpec {
     /// Only documents matching this filter are indexed (mongod's allowed
     /// predicate set: equality, $exists, ranges, $in/$and of those).
     pub partial_filter: Option<Document>,
+    /// The time-series bucket size the client asked for (mongod's
+    /// `bucketSize` index option).
+    ///
+    /// mongod accepts it on ANY index, with any numeric value, and stores
+    /// it as index metadata: it does not change the bucketing (probed
+    /// against mongod 8.3.9 — the buckets are identical with and without
+    /// it), and `listIndexes` echoes it back as a double.
+    pub bucket_size: Option<f64>,
     /// `Some("")` for `{"$**": 1}`, `Some(prefix)` for `{"prefix.$**": 1}`:
     /// the index covers every scalar leaf under the prefix.
     pub wildcard_prefix: Option<String>,
@@ -231,6 +239,7 @@ impl IndexSpec {
             sparse,
             partial_filter,
             None,
+            None,
         )
     }
 
@@ -247,6 +256,7 @@ impl IndexSpec {
         sparse: bool,
         partial_filter: Option<Document>,
         text_options: Option<TextIndexOptions>,
+        bucket_size: Option<f64>,
     ) -> Option<Self> {
         if key.is_empty() {
             return None;
@@ -365,6 +375,7 @@ impl IndexSpec {
             unique,
             sparse,
             partial_filter,
+            bucket_size,
             wildcard_prefix,
             geo,
             text,
@@ -438,6 +449,9 @@ pub struct IndexInfo {
     pub geo: Option<GeoIndexType>,
     /// A text index's configuration, echoed by `listIndexes`.
     pub text: Option<TextIndexSpec>,
+    /// The time-series bucket size the client asked for, echoed by
+    /// `listIndexes` as a double, like mongod.
+    pub bucket_size: Option<f64>,
     /// mongod echoes `hidden: true` for a hidden index.
     pub hidden: bool,
 }

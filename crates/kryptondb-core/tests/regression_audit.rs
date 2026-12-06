@@ -961,6 +961,7 @@ fn index_key_set_parity_undefined_null_empty_array() {
         None,
         None,
         None,
+        None,
     )
     .unwrap();
     s.insert_documents(
