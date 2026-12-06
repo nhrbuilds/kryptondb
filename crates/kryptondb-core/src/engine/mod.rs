@@ -1,6 +1,7 @@
 //! Global multi-database manager with O(1) fork and per-DB sharded locks.
 
 mod catalog;
+mod geowrite;
 mod inserts;
 mod lifecycle;
 mod persistence;
@@ -147,6 +148,18 @@ pub enum EngineError {
     /// or `$near` clause.
     #[error("{message}")]
     QueryPlan { code: i32, message: String },
+    /// A document refused by a geospatial index at write time: mongod 9.0's
+    /// `510` (`GeoKeyExtractionFailed`), `511` for a time-series
+    /// collection, and the `2d` index's own codes (`16804`, `13068`,
+    /// `13026`, `13027`). The message is mongod's, and the `errInfo`
+    /// carries the failing path, the underlying code and reason, and the
+    /// failing element (probed 9.0.8).
+    #[error("geo write refused: {message}")]
+    GeoWrite {
+        code: i32,
+        message: String,
+        err_info: Option<bson::Document>,
+    },
 }
 
 impl From<crate::collection::PlanError> for EngineError {

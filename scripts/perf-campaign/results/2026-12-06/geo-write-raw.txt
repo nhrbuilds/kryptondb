@@ -1,0 +1,267 @@
+# mongo8 version 8.3.9
+2dsphere geojson point with string coordinates | err 16755 Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string
+2dsphere geojson point without coordinates | err 16755 Can't extract geo keys: { _id: 2, loc: { type: "Point" } }  Point must be an array or object, instead got type missing
+2dsphere geojson point with one coordinate | err 16755 Can't extract geo keys: { _id: 3, loc: { type: "Point", coordinates: [ 1.0 ] } }  Point must only contain numeric elements, instead got type missing
+2dsphere geojson point with empty coordinates | err 16755 Can't extract geo keys: { _id: 4, loc: { type: "Point", coordinates: [] } }  Point must only contain numeric elements, instead got type missing
+2dsphere geojson point out of range | err 16755 Can't extract geo keys: { _id: 5, loc: { type: "Point", coordinates: [ 200.0, 0.0 ] } }  Longitude/latitude is out of bounds, lng: 200 lat: 0
+2dsphere geojson point lat out of range | err 16755 Can't extract geo keys: { _id: 6, loc: { type: "Point", coordinates: [ 0.0, 91.0 ] } }  Longitude/latitude is out of bounds, lng: 0 lat: 91
+2dsphere geojson point with altitude | ok
+2dsphere geojson polygon | ok
+2dsphere geojson linestring | ok
+2dsphere geojson multipoint | ok
+2dsphere geojson unknown type | err 16755 Can't extract geo keys: { _id: 11, loc: { type: "Circle", coordinates: [ 1.0, 2.0 ] } }  unknown GeoJSON type: { type: "Circle", coordinates: [ 1.0, 2.0 ] }
+2dsphere geojson type not a string | err 16755 Can't extract geo keys: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }  unknown GeoJSON type: { type: 5, coordinates: [ 1.0, 2.0 ] }
+2dsphere document without a type | err 16755 Can't extract geo keys: { _id: 13, loc: { foo: 1 } }  unknown GeoJSON type: { foo: 1 }
+2dsphere document with one element | err 16755 Can't extract geo keys: { _id: 14, loc: { x: 1.0 } }  unknown GeoJSON type: { x: 1.0 }
+2dsphere document with a non numeric second element | err 16755 Can't extract geo keys: { _id: 15, loc: { x: 1.0, y: "a" } }  unknown GeoJSON type: { x: 1.0, y: "a" }
+2dsphere document with three elements | ok
+2dsphere legacy pair | ok
+2dsphere legacy pair of three | ok
+2dsphere legacy array of one | err 16755 Can't extract geo keys: { _id: 19, loc: [ 1.0 ] }  Point must only contain numeric elements, instead got type missing
+2dsphere legacy array of strings | err 16755 Can't extract geo keys: { _id: 20, loc: [ "a", "b" ] }  Point must only contain numeric elements, instead got type string
+2dsphere legacy array with a non numeric second | err 16755 Can't extract geo keys: { _id: 21, loc: [ 1.0, "b" ] }  Point must only contain numeric elements, instead got type string
+2dsphere legacy array out of range | err 16755 Can't extract geo keys: { _id: 22, loc: [ 200.0, 0.0 ] }  can't project geometry into spherical CRS: [ 200.0, 0.0 ]
+2dsphere legacy object | ok
+2dsphere legacy object out of range | err 16755 Can't extract geo keys: { _id: 24, loc: { x: 200.0, y: 0.0 } }  can't project geometry into spherical CRS: { x: 200.0, y: 0.0 }
+2dsphere empty array | ok
+2dsphere empty document | ok
+2dsphere null | ok
+2dsphere scalar int | err 16755 Can't extract geo keys: { _id: 28, loc: 7 }  geo element must be an array or object: loc: 7
+2dsphere scalar string | err 16755 Can't extract geo keys: { _id: 29, loc: "s" }  geo element must be an array or object: loc: "s"
+2dsphere scalar bool | err 16755 Can't extract geo keys: { _id: 30, loc: true }  geo element must be an array or object: loc: true
+2dsphere missing field | ok
+2d geojson point with string coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point without coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point with one coordinate | err 16804 location object expected, location array not in correct format
+2d geojson point with empty coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point out of range | err 16804 location object expected, location array not in correct format
+2d geojson point lat out of range | err 16804 location object expected, location array not in correct format
+2d geojson point with altitude | err 16804 location object expected, location array not in correct format
+2d geojson polygon | err 16804 location object expected, location array not in correct format
+2d geojson linestring | err 16804 location object expected, location array not in correct format
+2d geojson multipoint | err 16804 location object expected, location array not in correct format
+2d geojson unknown type | err 16804 location object expected, location array not in correct format
+2d geojson type not a string | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }
+2d document without a type | err 13068 geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } }
+2d document with one element | err 13068 geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } }
+2d document with a non numeric second element | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } }
+2d document with three elements | ok
+2d legacy pair | ok
+2d legacy pair of three | ok
+2d legacy array of one | err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }
+2d legacy array of strings | err 16804 location object expected, location array not in correct format
+2d legacy array with a non numeric second | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] }
+2d legacy array out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }
+2d legacy object | ok
+2d legacy object out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }
+2d empty array | ok
+2d empty document | ok
+2d null | ok
+2d scalar int | ok
+2d scalar string | ok
+2d scalar bool | ok
+2d missing field | ok
+batch a good document and a bad one | err 16755 Can't extract geo keys: { _id: 9002, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string
+2dsphere dotted path | err 16755 Can't extract geo keys: { _id: 1, p: { q: { type: "Point", coordinates: [ "a", "b" ] } } }  Point must only contain numeric elements, instead got type string
+two geo indexes both bad | err 16755 Can't extract geo keys: { _id: 1, a: { type: "Point", coordinates: [ "a", "b" ] }, b: [ 1.0 ] }  Point must only contain numeric elements, instead got type string
+# mongo9 version 9.0.8
+2dsphere geojson point with string coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+2dsphere geojson point without coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing
+2dsphere geojson point with one coordinate | err 510 Could not extract geo keys at path 'loc' for document with _id 3: Point must only contain numeric elements, instead got type missing
+2dsphere geojson point with empty coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 4: Point must only contain numeric elements, instead got type missing
+2dsphere geojson point out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 5: Longitude/latitude is out of bounds, lng: 200 lat: 0
+2dsphere geojson point lat out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 6: Longitude/latitude is out of bounds, lng: 0 lat: 91
+2dsphere geojson point with altitude | ok
+2dsphere geojson polygon | ok
+2dsphere geojson linestring | ok
+2dsphere geojson multipoint | ok
+2dsphere geojson unknown type | err 510 Could not extract geo keys at path 'loc' for document with _id 11: unknown GeoJSON type 'Circle'
+2dsphere geojson type not a string | err 510 Could not extract geo keys at path 'loc' for document with _id 12: unknown GeoJSON type (type field missing or not a string)
+2dsphere document without a type | err 510 Could not extract geo keys at path 'loc' for document with _id 13: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with one element | err 510 Could not extract geo keys at path 'loc' for document with _id 14: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with a non numeric second element | err 510 Could not extract geo keys at path 'loc' for document with _id 15: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with three elements | ok
+2dsphere legacy pair | ok
+2dsphere legacy pair of three | ok
+2dsphere legacy array of one | err 510 Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing
+2dsphere legacy array of strings | err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string
+2dsphere legacy array with a non numeric second | err 510 Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string
+2dsphere legacy array out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS
+2dsphere legacy object | ok
+2dsphere legacy object out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS
+2dsphere empty array | ok
+2dsphere empty document | ok
+2dsphere null | ok
+2dsphere scalar int | err 510 Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int
+2dsphere scalar string | err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string
+2dsphere scalar bool | err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool
+2dsphere missing field | ok
+2d geojson point with string coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point without coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point with one coordinate | err 16804 location object expected, location array not in correct format
+2d geojson point with empty coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point out of range | err 16804 location object expected, location array not in correct format
+2d geojson point lat out of range | err 16804 location object expected, location array not in correct format
+2d geojson point with altitude | err 16804 location object expected, location array not in correct format
+2d geojson polygon | err 16804 location object expected, location array not in correct format
+2d geojson linestring | err 16804 location object expected, location array not in correct format
+2d geojson multipoint | err 16804 location object expected, location array not in correct format
+2d geojson unknown type | err 16804 location object expected, location array not in correct format
+2d geojson type not a string | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }
+2d document without a type | err 13068 geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } }
+2d document with one element | err 13068 geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } }
+2d document with a non numeric second element | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } }
+2d document with three elements | ok
+2d legacy pair | ok
+2d legacy pair of three | ok
+2d legacy array of one | err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }
+2d legacy array of strings | err 16804 location object expected, location array not in correct format
+2d legacy array with a non numeric second | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] }
+2d legacy array out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }
+2d legacy object | ok
+2d legacy object out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }
+2d empty array | ok
+2d empty document | ok
+2d null | ok
+2d scalar int | ok
+2d scalar string | ok
+2d scalar bool | ok
+2d missing field | ok
+batch a good document and a bad one | err 510 Could not extract geo keys at path 'loc' for document with _id 9002: Point must only contain numeric elements, instead got type string
+2dsphere dotted path | err 510 Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string
+two geo indexes both bad | err 510 Could not extract geo keys at path 'a' for document with _id 1: Point must only contain numeric elements, instead got type string
+# kryptondb version 8.3.9
+2dsphere geojson point with string coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+2dsphere geojson point without coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing
+2dsphere geojson point with one coordinate | err 510 Could not extract geo keys at path 'loc' for document with _id 3: Point must only contain numeric elements, instead got type missing
+2dsphere geojson point with empty coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 4: Point must only contain numeric elements, instead got type missing
+2dsphere geojson point out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 5: Longitude/latitude is out of bounds, lng: 200 lat: 0
+2dsphere geojson point lat out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 6: Longitude/latitude is out of bounds, lng: 0 lat: 91
+2dsphere geojson point with altitude | ok
+2dsphere geojson polygon | ok
+2dsphere geojson linestring | ok
+2dsphere geojson multipoint | ok
+2dsphere geojson unknown type | err 510 Could not extract geo keys at path 'loc' for document with _id 11: unknown GeoJSON type 'Circle'
+2dsphere geojson type not a string | err 510 Could not extract geo keys at path 'loc' for document with _id 12: unknown GeoJSON type (type field missing or not a string)
+2dsphere document without a type | err 510 Could not extract geo keys at path 'loc' for document with _id 13: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with one element | err 510 Could not extract geo keys at path 'loc' for document with _id 14: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with a non numeric second element | err 510 Could not extract geo keys at path 'loc' for document with _id 15: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with three elements | ok
+2dsphere legacy pair | ok
+2dsphere legacy pair of three | ok
+2dsphere legacy array of one | err 510 Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing
+2dsphere legacy array of strings | err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string
+2dsphere legacy array with a non numeric second | err 510 Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string
+2dsphere legacy array out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS
+2dsphere legacy object | ok
+2dsphere legacy object out of range | err 510 Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS
+2dsphere empty array | ok
+2dsphere empty document | ok
+2dsphere null | ok
+2dsphere scalar int | err 510 Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int
+2dsphere scalar string | err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string
+2dsphere scalar bool | err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool
+2dsphere missing field | ok
+2d geojson point with string coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point without coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point with one coordinate | err 16804 location object expected, location array not in correct format
+2d geojson point with empty coordinates | err 16804 location object expected, location array not in correct format
+2d geojson point out of range | err 16804 location object expected, location array not in correct format
+2d geojson point lat out of range | err 16804 location object expected, location array not in correct format
+2d geojson point with altitude | err 16804 location object expected, location array not in correct format
+2d geojson polygon | err 16804 location object expected, location array not in correct format
+2d geojson linestring | err 16804 location object expected, location array not in correct format
+2d geojson multipoint | err 16804 location object expected, location array not in correct format
+2d geojson unknown type | err 16804 location object expected, location array not in correct format
+2d geojson type not a string | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }
+2d document without a type | err 13068 geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } }
+2d document with one element | err 13068 geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } }
+2d document with a non numeric second element | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } }
+2d document with three elements | ok
+2d legacy pair | ok
+2d legacy pair of three | ok
+2d legacy array of one | err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }
+2d legacy array of strings | err 16804 location object expected, location array not in correct format
+2d legacy array with a non numeric second | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] }
+2d legacy array out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }
+2d legacy object | ok
+2d legacy object out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }
+2d empty array | ok
+2d empty document | ok
+2d null | ok
+2d scalar int | ok
+2d scalar string | ok
+2d scalar bool | ok
+2d missing field | ok
+batch a good document and a bad one | err 510 Could not extract geo keys at path 'loc' for document with _id 9002: Point must only contain numeric elements, instead got type string
+2dsphere dotted path | err 510 Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string
+two geo indexes both bad | err 510 Could not extract geo keys at path 'a' for document with _id 1: Point must only contain numeric elements, instead got type string
+
+# case | mongo8 | mongo9 | kryptondb
+2dsphere geojson point with string coordinates | err 16755 Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+2dsphere geojson point without coordinates | err 16755 Can't extract geo keys: { _id: 2, loc: { type: "Point" } }  Point must be an array or object, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing
+2dsphere geojson point with one coordinate | err 16755 Can't extract geo keys: { _id: 3, loc: { type: "Point", coordinates: [ 1.0 ] } }  Point must only contain numeric elements, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 3: Point must only contain numeric elements, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 3: Point must only contain numeric elements, instead got type missing
+2dsphere geojson point with empty coordinates | err 16755 Can't extract geo keys: { _id: 4, loc: { type: "Point", coordinates: [] } }  Point must only contain numeric elements, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 4: Point must only contain numeric elements, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 4: Point must only contain numeric elements, instead got type missing
+2dsphere geojson point out of range | err 16755 Can't extract geo keys: { _id: 5, loc: { type: "Point", coordinates: [ 200.0, 0.0 ] } }  Longitude/latitude is out of bounds, lng: 200 lat: 0 | err 510 Could not extract geo keys at path 'loc' for document with _id 5: Longitude/latitude is out of bounds, lng: 200 lat: 0 | err 510 Could not extract geo keys at path 'loc' for document with _id 5: Longitude/latitude is out of bounds, lng: 200 lat: 0
+2dsphere geojson point lat out of range | err 16755 Can't extract geo keys: { _id: 6, loc: { type: "Point", coordinates: [ 0.0, 91.0 ] } }  Longitude/latitude is out of bounds, lng: 0 lat: 91 | err 510 Could not extract geo keys at path 'loc' for document with _id 6: Longitude/latitude is out of bounds, lng: 0 lat: 91 | err 510 Could not extract geo keys at path 'loc' for document with _id 6: Longitude/latitude is out of bounds, lng: 0 lat: 91
+2dsphere geojson point with altitude | ok | ok | ok
+2dsphere geojson polygon | ok | ok | ok
+2dsphere geojson linestring | ok | ok | ok
+2dsphere geojson multipoint | ok | ok | ok
+2dsphere geojson unknown type | err 16755 Can't extract geo keys: { _id: 11, loc: { type: "Circle", coordinates: [ 1.0, 2.0 ] } }  unknown GeoJSON type: { type: "Circle", coordinates: [ 1.0, 2.0 ] } | err 510 Could not extract geo keys at path 'loc' for document with _id 11: unknown GeoJSON type 'Circle' | err 510 Could not extract geo keys at path 'loc' for document with _id 11: unknown GeoJSON type 'Circle'
+2dsphere geojson type not a string | err 16755 Can't extract geo keys: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }  unknown GeoJSON type: { type: 5, coordinates: [ 1.0, 2.0 ] } | err 510 Could not extract geo keys at path 'loc' for document with _id 12: unknown GeoJSON type (type field missing or not a string) | err 510 Could not extract geo keys at path 'loc' for document with _id 12: unknown GeoJSON type (type field missing or not a string)
+2dsphere document without a type | err 16755 Can't extract geo keys: { _id: 13, loc: { foo: 1 } }  unknown GeoJSON type: { foo: 1 } | err 510 Could not extract geo keys at path 'loc' for document with _id 13: unknown GeoJSON type (type field missing or not a string) | err 510 Could not extract geo keys at path 'loc' for document with _id 13: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with one element | err 16755 Can't extract geo keys: { _id: 14, loc: { x: 1.0 } }  unknown GeoJSON type: { x: 1.0 } | err 510 Could not extract geo keys at path 'loc' for document with _id 14: unknown GeoJSON type (type field missing or not a string) | err 510 Could not extract geo keys at path 'loc' for document with _id 14: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with a non numeric second element | err 16755 Can't extract geo keys: { _id: 15, loc: { x: 1.0, y: "a" } }  unknown GeoJSON type: { x: 1.0, y: "a" } | err 510 Could not extract geo keys at path 'loc' for document with _id 15: unknown GeoJSON type (type field missing or not a string) | err 510 Could not extract geo keys at path 'loc' for document with _id 15: unknown GeoJSON type (type field missing or not a string)
+2dsphere document with three elements | ok | ok | ok
+2dsphere legacy pair | ok | ok | ok
+2dsphere legacy pair of three | ok | ok | ok
+2dsphere legacy array of one | err 16755 Can't extract geo keys: { _id: 19, loc: [ 1.0 ] }  Point must only contain numeric elements, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing | err 510 Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing
+2dsphere legacy array of strings | err 16755 Can't extract geo keys: { _id: 20, loc: [ "a", "b" ] }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string
+2dsphere legacy array with a non numeric second | err 16755 Can't extract geo keys: { _id: 21, loc: [ 1.0, "b" ] }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string
+2dsphere legacy array out of range | err 16755 Can't extract geo keys: { _id: 22, loc: [ 200.0, 0.0 ] }  can't project geometry into spherical CRS: [ 200.0, 0.0 ] | err 510 Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS | err 510 Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS
+2dsphere legacy object | ok | ok | ok
+2dsphere legacy object out of range | err 16755 Can't extract geo keys: { _id: 24, loc: { x: 200.0, y: 0.0 } }  can't project geometry into spherical CRS: { x: 200.0, y: 0.0 } | err 510 Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS | err 510 Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS
+2dsphere empty array | ok | ok | ok
+2dsphere empty document | ok | ok | ok
+2dsphere null | ok | ok | ok
+2dsphere scalar int | err 16755 Can't extract geo keys: { _id: 28, loc: 7 }  geo element must be an array or object: loc: 7 | err 510 Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int | err 510 Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int
+2dsphere scalar string | err 16755 Can't extract geo keys: { _id: 29, loc: "s" }  geo element must be an array or object: loc: "s" | err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string | err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string
+2dsphere scalar bool | err 16755 Can't extract geo keys: { _id: 30, loc: true }  geo element must be an array or object: loc: true | err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool | err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool
+2dsphere missing field | ok | ok | ok
+2d geojson point with string coordinates | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson point without coordinates | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson point with one coordinate | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson point with empty coordinates | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson point out of range | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson point lat out of range | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson point with altitude | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson polygon | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson linestring | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson multipoint | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson unknown type | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d geojson type not a string | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } } | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } } | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }
+2d document without a type | err 13068 geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } } | err 13068 geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } } | err 13068 geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } }
+2d document with one element | err 13068 geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } } | err 13068 geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } } | err 13068 geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } }
+2d document with a non numeric second element | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } } | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } } | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } }
+2d document with three elements | ok | ok | ok
+2d legacy pair | ok | ok | ok
+2d legacy pair of three | ok | ok | ok
+2d legacy array of one | err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] } | err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] } | err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }
+2d legacy array of strings | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format | err 16804 location object expected, location array not in correct format
+2d legacy array with a non numeric second | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] } | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] } | err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] }
+2d legacy array out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] } | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] } | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }
+2d legacy object | ok | ok | ok
+2d legacy object out of range | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } } | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } } | err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }
+2d empty array | ok | ok | ok
+2d empty document | ok | ok | ok
+2d null | ok | ok | ok
+2d scalar int | ok | ok | ok
+2d scalar string | ok | ok | ok
+2d scalar bool | ok | ok | ok
+2d missing field | ok | ok | ok
+batch a good document and a bad one | err 16755 Can't extract geo keys: { _id: 9002, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 9002: Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 9002: Point must only contain numeric elements, instead got type string
+2dsphere dotted path | err 16755 Can't extract geo keys: { _id: 1, p: { q: { type: "Point", coordinates: [ "a", "b" ] } } }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string
+two geo indexes both bad | err 16755 Can't extract geo keys: { _id: 1, a: { type: "Point", coordinates: [ "a", "b" ] }, b: [ 1.0 ] }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'a' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'a' for document with _id 1: Point must only contain numeric elements, instead got type string
+
+# kryptondb matches 9.0: 65, matches 8.3.9: 0, differs: 0

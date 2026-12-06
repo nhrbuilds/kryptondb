@@ -1,0 +1,181 @@
+# The geo WRITE refusals: what a geospatial index refuses to store
+
+**Reference.** mongod **8.3.9** (`buildInfo.version` 8.3.9) on 127.0.0.1:27099, and
+mongod **9.0.8** (`buildInfo.version` 9.0.8, FCV 9.0) on 127.0.0.1:27100 -- the
+MongoDB 9.0 reference, run from Docker (`mongo:9.0.8`). The KryptonDB side is the
+**1.1.0** binary built from this tree, on 127.0.0.1:27199.
+
+**Measured by** `scripts/perf-campaign/probe_geo_write.py` (65 cases). Every answer
+quoted below -- the code, the message and the refusal's shape -- is re-derived from
+the raw output by `scripts/perf-campaign/check_geo_write.py`, so this record cannot
+drift from the measurement.
+
+Writing to a collection with a geospatial index used to be **silently accepted** by
+KryptonDB whatever the value was: a GeoJSON point with string coordinates, a scalar,
+a location array with one element -- every one of them stored, where mongod refuses
+the document. A silent wrong answer is the worst kind, so this record measures the
+refusals themselves.
+
+**The headline:** of the **65 cases**, KryptonDB answers **65 exactly as the MongoDB
+9.0 reference does** and **differs on none**. The `2d` index's own codes (16804,
+13026, 13027, 13068) are the same on 8.3.9 and on 9.0; the `2dsphere` codes and
+messages are **9.0's**, and that is the deliberate direction of this release (see
+section 4).
+
+## 1. The `2dsphere` index: mongod 9.0.8's rules
+
+A `2dsphere` index refuses a document whose geo field it cannot turn into a
+geometry. The refusal is `code 510` (`GeoKeyExtractionFailed`) with the message
+*"Could not extract geo keys at path '<field>' for document with _id <id>: <reason>"*
+and an `errInfo` that names the failing path, the underlying code and reason and the
+failing element.
+
+| the value | mongod 8.3.9 | mongod 9.0.8 | KryptonDB 1.1.0 |
+|---|---|---|---|
+| geojson point with string coordinates | code 16755 -- *Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* |
+| geojson point without coordinates | code 16755 -- *Can't extract geo keys: { _id: 2, loc: { type: "Point" } }  Point must be an array or object, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing* |
+| geojson point with one coordinate | code 16755 -- *Can't extract geo keys: { _id: 3, loc: { type: "Point", coordinates: [ 1.0 ] } }  Point must only contain numeric elements, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 3: Point must only contain numeric elements, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 3: Point must only contain numeric elements, instead got type missing* |
+| geojson point with empty coordinates | code 16755 -- *Can't extract geo keys: { _id: 4, loc: { type: "Point", coordinates: [] } }  Point must only contain numeric elements, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 4: Point must only contain numeric elements, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 4: Point must only contain numeric elements, instead got type missing* |
+| geojson point out of range | code 16755 -- *Can't extract geo keys: { _id: 5, loc: { type: "Point", coordinates: [ 200.0, 0.0 ] } }  Longitude/latitude is out of bounds, lng: 200 lat: 0* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 5: Longitude/latitude is out of bounds, lng: 200 lat: 0* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 5: Longitude/latitude is out of bounds, lng: 200 lat: 0* |
+| geojson point lat out of range | code 16755 -- *Can't extract geo keys: { _id: 6, loc: { type: "Point", coordinates: [ 0.0, 91.0 ] } }  Longitude/latitude is out of bounds, lng: 0 lat: 91* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 6: Longitude/latitude is out of bounds, lng: 0 lat: 91* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 6: Longitude/latitude is out of bounds, lng: 0 lat: 91* |
+| geojson point with altitude | **accepted** | **accepted** | **accepted** |
+| geojson polygon | **accepted** | **accepted** | **accepted** |
+| geojson linestring | **accepted** | **accepted** | **accepted** |
+| geojson multipoint | **accepted** | **accepted** | **accepted** |
+| geojson unknown type | code 16755 -- *Can't extract geo keys: { _id: 11, loc: { type: "Circle", coordinates: [ 1.0, 2.0 ] } }  unknown GeoJSON type: { type: "Circle", coordinates: [ 1.0, 2.0 ] }* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 11: unknown GeoJSON type 'Circle'* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 11: unknown GeoJSON type 'Circle'* |
+| geojson type not a string | code 16755 -- *Can't extract geo keys: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }  unknown GeoJSON type: { type: 5, coordinates: [ 1.0, 2.0 ] }* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 12: unknown GeoJSON type (type field missing or not a string)* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 12: unknown GeoJSON type (type field missing or not a string)* |
+| document without a type | code 16755 -- *Can't extract geo keys: { _id: 13, loc: { foo: 1 } }  unknown GeoJSON type: { foo: 1 }* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 13: unknown GeoJSON type (type field missing or not a string)* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 13: unknown GeoJSON type (type field missing or not a string)* |
+| document with one element | code 16755 -- *Can't extract geo keys: { _id: 14, loc: { x: 1.0 } }  unknown GeoJSON type: { x: 1.0 }* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 14: unknown GeoJSON type (type field missing or not a string)* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 14: unknown GeoJSON type (type field missing or not a string)* |
+| document with a non numeric second element | code 16755 -- *Can't extract geo keys: { _id: 15, loc: { x: 1.0, y: "a" } }  unknown GeoJSON type: { x: 1.0, y: "a" }* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 15: unknown GeoJSON type (type field missing or not a string)* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 15: unknown GeoJSON type (type field missing or not a string)* |
+| document with three elements | **accepted** | **accepted** | **accepted** |
+| legacy pair | **accepted** | **accepted** | **accepted** |
+| legacy pair of three | **accepted** | **accepted** | **accepted** |
+| legacy array of one | code 16755 -- *Can't extract geo keys: { _id: 19, loc: [ 1.0 ] }  Point must only contain numeric elements, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing* |
+| legacy array of strings | code 16755 -- *Can't extract geo keys: { _id: 20, loc: [ "a", "b" ] }  Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string* |
+| legacy array with a non numeric second | code 16755 -- *Can't extract geo keys: { _id: 21, loc: [ 1.0, "b" ] }  Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string* |
+| legacy array out of range | code 16755 -- *Can't extract geo keys: { _id: 22, loc: [ 200.0, 0.0 ] }  can't project geometry into spherical CRS: [ 200.0, 0.0 ]* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS* |
+| legacy object | **accepted** | **accepted** | **accepted** |
+| legacy object out of range | code 16755 -- *Can't extract geo keys: { _id: 24, loc: { x: 200.0, y: 0.0 } }  can't project geometry into spherical CRS: { x: 200.0, y: 0.0 }* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS* |
+| empty array | **accepted** | **accepted** | **accepted** |
+| empty document | **accepted** | **accepted** | **accepted** |
+| null | **accepted** | **accepted** | **accepted** |
+| scalar int | code 16755 -- *Can't extract geo keys: { _id: 28, loc: 7 }  geo element must be an array or object: loc: 7* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int* |
+| scalar string | code 16755 -- *Can't extract geo keys: { _id: 29, loc: "s" }  geo element must be an array or object: loc: "s"* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string* |
+| scalar bool | code 16755 -- *Can't extract geo keys: { _id: 30, loc: true }  geo element must be an array or object: loc: true* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool* | code 510 -- *Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool* |
+| missing field | **accepted** | **accepted** | **accepted** |
+| dotted path | code 16755 -- *Can't extract geo keys: { _id: 1, p: { q: { type: "Point", coordinates: [ "a", "b" ] } } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string* |
+
+The rules behind those answers, all measured:
+
+- A **GeoJSON point** is the geometry; its coordinates must be numbers, and they
+  must lie inside the WGS84 bounds (*"Longitude/latitude is out of bounds, lng: 200
+  lat: 0"*).
+- A **GeoJSON geometry of another kind** (a polygon, a line, a multi-point) is
+  **accepted**: a `2dsphere` index stores them.
+- A document whose `type` is **not a string** is not a GeoJSON geometry at all
+  (*"unknown GeoJSON type (type field missing or not a string)"*), and a document
+  whose `type` is a string but an **unknown** one is refused by name (*"unknown
+  GeoJSON type 'Circle'"*).
+- A **legacy coordinate pair** -- `[x, y]` or `{x: .., y: ..}` -- is accepted, and
+  it has the **flat projection's** own range: outside it, the refusal is *"can't
+  project geometry from FLAT CRS into spherical CRS"*, not the WGS84 bounds message.
+- A **scalar** is not a geometry (*"geo element must be an array or object, got
+  int"*).
+- A **null**, an **empty array**, an **empty document** and a **missing field** are
+  all **accepted**: they are not indexed, and mongod stores the document.
+
+## 2. The `2d` index: mongod's own codes
+
+A `2d` index stores a **legacy coordinate pair** only, and it refuses everything else
+with its own codes:
+
+| the value | mongod 8.3.9 | mongod 9.0.8 | KryptonDB 1.1.0 |
+|---|---|---|---|
+| geojson point with string coordinates | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson point without coordinates | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson point with one coordinate | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson point with empty coordinates | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson point out of range | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson point lat out of range | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson point with altitude | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson polygon | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson linestring | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson multipoint | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson unknown type | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| geojson type not a string | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }* | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }* | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 12, loc: { type: 5, coordinates: [ 1.0, 2.0 ] } }* |
+| document without a type | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } }* | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } }* | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 13, loc: { foo: 1 } }* |
+| document with one element | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } }* | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } }* | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 14, loc: { x: 1.0 } }* |
+| document with a non numeric second element | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } }* | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } }* | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 15, loc: { x: 1.0, y: "a" } }* |
+| document with three elements | **accepted** | **accepted** | **accepted** |
+| legacy pair | **accepted** | **accepted** | **accepted** |
+| legacy pair of three | **accepted** | **accepted** | **accepted** |
+| legacy array of one | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }* | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }* | code 13068 -- *geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }* |
+| legacy array of strings | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* | code 16804 -- *location object expected, location array not in correct format* |
+| legacy array with a non numeric second | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] }* | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] }* | code 13026 -- *geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, "b" ] }* |
+| legacy array out of range | code 13027 -- *point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }* | code 13027 -- *point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }* | code 13027 -- *point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }* |
+| legacy object | **accepted** | **accepted** | **accepted** |
+| legacy object out of range | code 13027 -- *point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }* | code 13027 -- *point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }* | code 13027 -- *point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }* |
+| empty array | **accepted** | **accepted** | **accepted** |
+| empty document | **accepted** | **accepted** | **accepted** |
+| null | **accepted** | **accepted** | **accepted** |
+| scalar int | **accepted** | **accepted** | **accepted** |
+| scalar string | **accepted** | **accepted** | **accepted** |
+| scalar bool | **accepted** | **accepted** | **accepted** |
+| missing field | **accepted** | **accepted** | **accepted** |
+
+The rules behind those answers, all measured:
+
+- A **GeoJSON geometry** is not a legacy coordinate pair (*"location object expected,
+  location array not in correct format"*, code 16804) -- including a document whose
+  `type` is a string but not a geometry.
+- A **one-element** location -- an array or a document -- is *"geo field only has 1
+  element"* (code 13068).
+- A location whose values are not all numbers is *"geo values must be 'legacy
+  coordinate pairs' for 2d indexes"* (code 13026). The **first** element decides:
+  a non-numeric first element is the malformed array (16804), a non-numeric **second**
+  element is the value that is not a coordinate pair (13026).
+- A document is read as a pair by its **first two elements**, whatever comes after
+  them.
+- The **longitude** is range-checked (*"point not in interval of [ -180, 180 ]"*, code
+  13027); the latitude is not.
+- A **scalar** is accepted: a `2d` index simply does not index it.
+
+## 3. The refusal's own shape
+
+- The refusal is **per document**: it rides `writeErrors[]` with the document's index
+  in the batch, and the **earlier documents of the batch stay written** -- measured
+  on both servers, with the same `n`.
+- The `2dsphere` refusal carries an **`errInfo`**: `failingPath`, `underlyingCode`
+  (2), `underlyingReason` and `failingElement`. A value that is not a document rides
+  wrapped in an `element` field; a document rides as it is.
+- The `2d` refusals carry **no** `errInfo`; two of their four codes name the
+  offending document (*":: caused by :: { _id: 19, loc: [ 1.0 ] }"*).
+- A geospatial index on a **dotted path** reports that path (*`p.q`*).
+- With **two geospatial indexes**, the one **first in the catalog** reports.
+
+## 4. Why the codes are 9.0's, and what 8.3.9 says
+
+MongoDB 9.0 replaced the `2dsphere` extraction failure with its own codes and
+messages: `510` (`GeoKeyExtractionFailed`) and `511`
+(`GeoKeyExtractionFailedTimeseries`), with the `errInfo` above. The 8.3.9 server
+answers the same documents with `16755` (*"Can't extract geo keys: { ... } <reason>"*)
+and, for a time-series collection, `183934`. **This release follows 9.0**, the
+decision the owner took for the eleven MongoDB 9.0-only surfaces; the `2d` codes
+are the same on both servers and are therefore followed on both.
+
+## 5. What this record does not cover
+
+- The **time-series** path (`code 511`, the `data.<field>` path and the *"Time-series
+  collections '2dsphere' indexes only support point data"* refusal) is measured
+  separately: `results/2026-12-06/geo-write-timeseries.md`.
+- The **update** path (mongod refuses an update with the same code, prefixed *"Plan
+  executor error during update :: caused by :: "*) is measured separately:
+  `results/2026-12-06/geo-write-update.md`.
+- A geo field holding an **array of geometries** (a multikey `2dsphere` index) is not
+  measured here: KryptonDB reads the array as a legacy coordinate pair, mongod as a
+  list of geometries. This is a known, recorded difference, not a silent one.
+
+---
+
+**Raw output:** `results/2026-12-06/geo-write-raw.txt` -- every case, every server.
+**Checker:** `scripts/perf-campaign/check_geo_write.py` (168 checks).

@@ -281,6 +281,9 @@ impl Engine {
                 .values()
                 .filter(|s| s.hashed_field.is_some())
                 .collect();
+            // The geospatial indexes, in catalog order: mongod checks them
+            // in that order, and the first refusal is the one it reports.
+            let geo_specs: Vec<(String, crate::geo::GeoIndexType)> = Self::geo_specs(view);
             let mut outcome = InsertOutcome::default();
             let mut whole_command_error: Option<EngineError> = None;
             let mut accepted: Vec<(usize, IdKey, Bson, crate::raw::StoredDoc, u64)> = Vec::new();
@@ -290,6 +293,7 @@ impl Engine {
                     &mut stored,
                     &text_language_fields,
                     &hashed_specs,
+                    &geo_specs,
                     ordered,
                     index,
                 ) {
@@ -434,6 +438,7 @@ impl Engine {
         stored: &mut crate::raw::StoredDoc,
         text_language_fields: &[&str],
         hashed_specs: &[&crate::collection::IndexSpec],
+        geo_specs: &[(String, crate::geo::GeoIndexType)],
         ordered: bool,
         insert_index: usize,
     ) -> Result<(IdKey, Bson, u64), EngineError> {
@@ -508,6 +513,14 @@ impl Engine {
         // The collection validator and the depth limits apply per document,
         // off the bytes.
         Self::check_write_doc_raw(state, stored.as_bytes(), stored.depth(), insert_index)?;
+        // A geospatial index refuses a document it cannot key, and the
+        // refusal is PER DOCUMENT: the earlier documents of the batch stay
+        // written (probed 9.0.8).
+        if !geo_specs.is_empty() {
+            if let Some(doc) = crate::raw::materialize_document(stored.as_bytes()) {
+                Self::check_geo_write(geo_specs, &doc, &id, false, "", 510)?;
+            }
+        }
         // A hashed index cannot key array values: mongod fails the whole
         // ordered write (16766), while an unordered batch inserts the
         // document but leaves the hashed entry out (probed on 8.3.9). The
@@ -912,6 +925,9 @@ impl Engine {
                 .filter(|s| s.unique)
                 .cloned()
                 .collect();
+            // The geospatial indexes, in catalog order (the same order
+            // mongod checks them in).
+            let geo_specs: Vec<(String, crate::geo::GeoIndexType)> = Self::geo_specs(view);
             let mut batch = Vec::with_capacity(prepared.len());
             let mut batch_ids: std::collections::HashSet<IdKey> = std::collections::HashSet::new();
             // Keys already claimed inside this batch, ONE SET PER UNIQUE
@@ -993,6 +1009,10 @@ impl Engine {
                 }
                 let id = doc.get("_id").cloned().unwrap_or(Bson::Null);
                 Self::check_write_doc(view, &doc, &doc, false, 0, true)?;
+                // A geospatial index refuses a document it cannot key.
+                if !geo_specs.is_empty() {
+                    Self::check_geo_write(&geo_specs, &doc, &id, false, "", 510)?;
+                }
                 let bytes = crate::collection::doc_bytes(&doc);
                 let dk = IdKey::of(&id);
                 let stored = crate::raw::StoredDoc::from_document(doc)

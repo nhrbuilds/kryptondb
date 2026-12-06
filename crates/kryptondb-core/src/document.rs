@@ -3717,6 +3717,38 @@ pub fn render_json_value(value: &Bson) -> String {
     }
 }
 
+/// A value as mongod renders it in an error message: the JSON style of
+/// [`render_json_value`] (`1.0`, `1e+20`), with the types mongod prints
+/// in its own shape (`ObjectId('...')`, `new Date(...)`, `/pattern/flags`).
+pub fn render_mongod_value(value: &Bson) -> String {
+    match value {
+        Bson::ObjectId(id) => format!("ObjectId('{}')", id.to_hex()),
+        Bson::DateTime(ms) => format!("new Date({})", ms),
+        Bson::RegularExpression(re) => format!("/{}/{}", re.pattern, re.options),
+        Bson::Document(d) => {
+            let parts: Vec<String> = d
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, render_mongod_value(v)))
+                .collect();
+            if parts.is_empty() {
+                "{}".to_string()
+            } else {
+                format!("{{ {} }}", parts.join(", "))
+            }
+        }
+        Bson::Array(a) => {
+            let parts: Vec<String> = a.iter().map(render_mongod_value).collect();
+            format!("[ {} ]", parts.join(", "))
+        }
+        other => render_json_value(other),
+    }
+}
+
+/// A document as mongod renders it in an error message.
+pub fn render_mongod_document(doc: &Document) -> String {
+    render_mongod_value(&Bson::Document(doc.clone()))
+}
+
 #[cfg(test)]
 mod key_tests {
     use super::*;

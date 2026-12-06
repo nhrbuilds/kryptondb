@@ -88,7 +88,9 @@ The probed paths do **not** reach the 9.0 codes `510` (`GeoKeyExtractionFailed`)
 
 So on 9.0.8 the write error carries no `errInfo` and no 510/511 in these paths: the
 codes and the `failingPath`/`underlyingCode`/`underlyingReason`/`failingElement`
-fields stay **unreached**, and nothing is to be implemented for them.
+fields stay **unreached** here -- these paths index a `2d` field, and the `2d`
+index has its own codes. The 510 path is reached through a `2dsphere` index, and
+it is measured in the geo write record (`results/2026-12-06/geo-write.md`).
 
 ## 5. The time-series surfaces
 
@@ -120,8 +122,8 @@ the owner's decision it stays an 8.3.9-parity row -- recorded here, not implemen
 ## 8. Where KryptonDB stands against the 9.0 reference
 
 The probe measures a third column: **KryptonDB 1.1.0** answers the same 23 cases.
-Of the 23, **13 match the 9.0 reference exactly**, 3 match the 8.3.9 one, 4 are
-refused differently and 4 differ outright.
+Of the 23, **15 match the 9.0 reference exactly**, 3 match the 8.3.9 one, 3 are
+refused differently and 2 differ outright.
 
 **The query-settings family is closed.** All seven `querySettings` cases match
 9.0.8 exactly: the document is accepted, a `maxTimeMS` of the wrong type is refused
@@ -138,11 +140,14 @@ field and honours it exactly as far as mongod honours it.
 | `renameCollection` on a time-series collection | refuses it, like 8.3.9 | accept it, as 9.0.8 does |
 | the `$queryStats` output | no documents, like 8.3.9 | the 9.0 metrics shape |
 | `$queryStats` with an unknown field | accepted | refuse it with code 40415 |
-| a document whose geo key is not a point | **accepted** (the write succeeds) | refuse it with code 16804, *"location object expected, location array not in correct format"*, and report it in `writeErrors` |
 
-The last row is a **silent wrong answer**: KryptonDB stores a document mongod
-refuses. The 510/511 codes themselves stay unreachable -- both references answer
-16804 in the probed paths -- but the 16804 check itself is reachable and is missing.
+**The geo row is closed.** A document whose geo key is not a point was a **silent
+wrong answer** -- KryptonDB stored a document mongod refuses -- and it is refused
+now, with code 16804 (*"location object expected, location array not in correct
+format"*) reported in `writeErrors`, exactly like both references. The full
+measurement -- every value shape, the `2dsphere` code 510 with its `errInfo`, and
+the `2d` codes -- is the geo write record:
+`results/2026-12-06/geo-write.md`.
 
 **Out of scope under the owner's decision** (measured here, not implemented): the
 `setQuerySettings`, `removeQuerySettings` and `configureQueryAnalyzer` commands

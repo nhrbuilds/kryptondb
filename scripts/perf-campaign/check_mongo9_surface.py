@@ -24,10 +24,10 @@ CASES = 23
 SAME = 12
 DIFFERS = 7
 REFUSES_DIFFER = 4
-KDB_MATCHES_9 = 13
+KDB_MATCHES_9 = 15
 KDB_MATCHES_8 = 3
 KDB_REFUSES_DIFFER = 3
-KDB_DIFFERS = 4
+KDB_DIFFERS = 2
 
 # The outcomes the record quotes, case by case: the 8.3.9 answer, the
 # 9.0.8 answer and KryptonDB's own.
@@ -95,11 +95,11 @@ EXPECTED = {
     "insert a geo key that is not a point": (
         "ok {n: int(0), writeErrors: [{index: int(0), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}",
         "ok {n: int(0), writeErrors: [{index: int(0), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}",
-        "ok {n: int(1), ok: float(1.0)}"),
+        "ok {n: int(0), writeErrors: [{index: int(0), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}"),
     "bulk insert a geo key that is not a point": (
         "ok {n: int(1), writeErrors: [{index: int(1), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}",
         "ok {n: int(1), writeErrors: [{index: int(1), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}",
-        "ok {n: int(2), ok: float(1.0)}"),
+        "ok {n: int(1), writeErrors: [{index: int(1), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}"),
     "find on a time-series collection": (
         "ok ns='mongo9_surface_probe.ts' docs=0 first=-",
         "ok ns='mongo9_surface_probe.ts' docs=0 first=-",

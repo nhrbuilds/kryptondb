@@ -1324,6 +1324,21 @@ pub fn map_engine_error(e: EngineError) -> Document {
             }
             reply
         }
+        EngineError::GeoWrite {
+            code,
+            message,
+            err_info,
+        } => {
+            // mongod's geo refusal (probed 9.0.8): the writeError carries
+            // the code, mongod's message and — for the `2dsphere` codes —
+            // the `errInfo` that names the failing path, the underlying
+            // code and reason and the failing element.
+            let mut reply = doc! { "ok": 0.0, "errmsg": message, "code": code };
+            if let Some(info) = err_info {
+                reply.insert("errInfo", info);
+            }
+            reply
+        }
         EngineError::ImmutableId => {
             doc! { "ok": 0.0, "errmsg": "E66: immutable _id", "code": 66_i32, "codeName": "ImmutableField" }
         }
