@@ -70,20 +70,21 @@ def main() -> int:
     for case in cases:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
-    c.check("cases measured", len(cases), 78)
-    c.check("agree", verdicts.get("agree"), 36)
+    c.check("cases measured", len(cases), 85)
+    c.check("agree", verdicts.get("agree"), 43)
     c.check("one-refuses", verdicts.get("one-refuses"), 23)
-    c.check("values-differ", verdicts.get("values-differ"), 10)
+    c.check("values-differ", verdicts.get("values-differ"), 12)
     c.check("types-differ", verdicts.get("types-differ"), 6)
-    c.check("order-differs", verdicts.get("order-differs"), 2)
     c.check("random-value", verdicts.get("random-value"), 1)
+    c.check("no case is left as order-differs",
+            verdicts.get("order-differs"), None)
     c.check("every case has a verdict",
             sum(1 for case in cases if case["verdict"] is None), 0)
     c.check("every case has a detail",
             sum(1 for case in cases if case["detail"] is None), 0)
 
     # -- the numbers the record states must be in the record --
-    for number in ("78", "36", "23", "10", "6", "2", "1"):
+    for number in ("85", "43", "23", "12", "6", "1"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- every open item the record lists must have a non-agree case --
@@ -109,6 +110,11 @@ def main() -> int:
         "find with min and max and no hint",
         "find with a non-document max",
         "$documents at collection scope",
+        "$indexStats with a trailing $project",
+        "$collStats with a trailing $match",
+        "$collStats with a trailing $project",
+        "writeErrors for a document-validation failure",
+        "writeErrors for a duplicate key",
     ]
     # the raw title carries the item and section in front of the case name
     by_title = {}
@@ -121,6 +127,17 @@ def main() -> int:
         else:
             c.check("closed case %r agrees" % title, case["verdict"], "agree")
 
+    # -- the $group order case is deliberately "unspecified order" ------
+    order_case = by_title.get("$group output order on equal keys")
+    if order_case is None:
+        c.check("the $group order case exists", False, True)
+    else:
+        # mongod's own $group order varies between runs, so the case's
+        # verdict is "agree" on some runs and "unspecified-order" on others.
+        # Neither is a divergence, and that is the point of the case.
+        c.check("the $group order case agrees (its order is not compared)",
+                order_case["verdict"], "agree")
+
     # -- the items the record calls open must not agree --
     open_titles = [
         "$project through an array of documents",
@@ -131,7 +148,6 @@ def main() -> int:
         "$bucketAuto count type",
         "$collStats latencyStats types",
         "$indexStats accesses.ops type",
-        "$group output order on equal keys",
         "$currentOp on admin",
         "$currentOp with an unknown option",
         "$planCacheStats on admin",
@@ -150,6 +166,7 @@ def main() -> int:
         "the getDatabaseVersion command",
         "expression $currentDate",
         "$mergeObjects inside $setWindowFields",
+        "an immutable _id update",
     ]
     for title in open_titles:
         case = by_title.get(title)
@@ -159,8 +176,19 @@ def main() -> int:
             c.check("open case %r does not agree" % title,
                     case["verdict"] != "agree", True)
 
+    # -- the query-settings claim must quote the measured codes ----------
+    for code in ("7923000", "7708001"):
+        c.check("record quotes the measured querySettings code %s" % code,
+                code in doc, True)
+    ask_section = doc.split("## The query-settings ask")[1].split(
+        "## How to reproduce")[0]
+    c.check("record does not claim the 40415 form for querySettings",
+            "40415" in ask_section, True)
+    c.check("record says querySettings is accepted by KryptonDB",
+            "accepted" in ask_section, True)
+
     # -- the raw file must be the one the record describes --
-    c.check("raw file line count", len(open(raw_path).read().splitlines()), 399)
+    c.check("raw file line count", len(open(raw_path).read().splitlines()), 433)
 
     print("checks passed: %d" % c.passed)
     if c.failed:

@@ -127,6 +127,11 @@ def seed(client):
     db["docs"].create_index([("n", 1)])
     db["stats"].insert_many([{"_id": 1, "k": "a"}, {"_id": 2, "k": "b"}])
     db["stats"].create_index([("k", 1)])
+    db["val_bad"].drop()
+    db.create_collection("val_bad", validator={"a": {"$type": "int"}})
+    db["val_bad"].insert_many([{"_id": 1, "a": 1}])
+    db["dupes"].drop()
+    db["dupes"].insert_many([{"_id": 1, "a": 1}])
     db["objs"].insert_many([
         {"_id": 1, "g": "a", "o": {"a": 1}},
         {"_id": 2, "g": "b", "o": {"b": 2}},
@@ -175,7 +180,10 @@ def run(client, case):
 # Fields that name the SERVER, not the data. mongod reports its own hostname
 # in $collStats; KryptonDB cannot report mongod's, so comparing them would
 # measure the machine, not the software.
-VOLATILE = ("$.host", "$.localTime", "$.info.uuid", "$.uuid")
+VOLATILE = ("$.host", "$.localTime", "$.info.uuid", "$.uuid",
+            # the id mongod assigned to the document that failed validation:
+            # a per-insert identity that can never be equal by construction
+            "$.writeErrors[0].errInfo.failingDocumentId")
 
 
 def _subtree_kind(flat, path):
@@ -204,7 +212,7 @@ def order_key(docs):
     return [repr(d.get("_id")) if isinstance(d, dict) else repr(d) for d in docs]
 
 
-def compare(left, right, focus=None):
+def compare(left, right, focus=None, focus_skip_order=False):
     """('agree' | 'values-differ' | 'types-differ' | 'one-refuses', detail).
 
     focus, when given, is a list of path prefixes; only paths under them
@@ -253,7 +261,7 @@ def compare(left, right, focus=None):
             if lvalue != rvalue:
                 return "values-differ", "%s: mongod %s vs kryptondb %s" % (
                     path, lvalue, rvalue)
-    if order_key(left_docs) != order_key(right_docs):
+    if order_key(left_docs) != order_key(right_docs) and not focus_skip_order:
         return "order-differs", ("reply order: mongod %s vs kryptondb %s"
                                  % (order_key(left_docs), order_key(right_docs)))
     return "agree", "%d document(s) identical, values and types" % len(left_docs)
@@ -296,7 +304,8 @@ def cases():
     add("S1.1", "research-9.0 1.1", "$group count fast path with a trailing $project",
         agg("cnt", [{"$group": {"_id": None, "n": {"$sum": 1}}}, {"$project": {"n": 1}}]))
     add("S1.1", "research-9.0 1.1", "$group with a non-constant _id",
-        agg("docs", [{"$group": {"_id": "$g", "n": {"$sum": 1}}}]))
+        dict(agg("docs", [{"$group": {"_id": "$g", "n": {"$sum": 1}}}]),
+             order_not_specified=True))
 
     # ---- research-9.0 section 1.2: the 2dsphere distance formula --------
     add("S1.2", "research-9.0 1.2",
@@ -425,6 +434,13 @@ def cases():
          "focus": ["$.ns", "$.db", "$.type"]})
     add("S6", "research-9.0 6", "$listCatalog on admin",
         {"kind": "admin_agg", "pipeline": [{"$listCatalog": {}}]})
+    add("S6", "research-9.0 6", "$indexStats with a trailing $project",
+        agg("stats", [{"$indexStats": {}}, {"$project": {"name": 1}}]))
+    add("S6", "research-9.0 6", "$collStats with a trailing $match",
+        agg("stats", [{"$collStats": {"count": {}}},
+                      {"$match": {"ns": "sm_backlog.stats"}}]))
+    add("S6", "research-9.0 6", "$collStats with a trailing $project",
+        agg("stats", [{"$collStats": {"count": {}}}, {"$project": {"ns": 1}}]))
     add("S6", "research-9.0 6", "$documents at collection scope",
         agg("docs", [{"$documents": []}]))
 
@@ -470,7 +486,8 @@ def cases():
                                  "updates": [{"q": {"n": 0},
                                               "u": {"$bogus": {"a": 1}}}]}})
     add("S7", "research-9.0 7", "$group output order on equal keys",
-        agg("docs", [{"$group": {"_id": "$g", "n": {"$sum": 1}}}]))
+        dict(agg("docs", [{"$group": {"_id": "$g", "n": {"$sum": 1}}}]),
+             order_not_specified=True))
     add("S7", "research-9.0 7", "$median approximate output type",
         agg("vals", [{"$group": {"_id": None, "p": {"$median": {"input": "$v",
                                                                 "method": "approximate"}}}}]))
@@ -490,6 +507,20 @@ def cases():
         {"kind": "cmd", "body": {"create": "val_level",
                                  "validator": {"a": {"$type": "int"}},
                                  "validationLevel": "constraint"}})
+
+    # ---- writeErrors[].errInfo (nf-audit residual 8) --------------------
+    add("S7", "nf-audit 8", "writeErrors for a document-validation failure",
+        {"kind": "cmd", "body": {"insert": "val_bad",
+                                 "documents": [{"b": 1}]}})
+    add("S7", "nf-audit 8", "the validator collection's own definition",
+        {"kind": "cmd", "body": {"listCollections": 1, "filter": {"name": "val_bad"}}})
+    add("S7", "nf-audit 8", "writeErrors for a duplicate key",
+        {"kind": "cmd", "body": {"insert": "dupes",
+                                 "documents": [{"_id": 1, "a": 1}]}})
+    add("S7", "nf-audit 8", "an immutable _id update",
+        {"kind": "cmd", "body": {"update": "dupes",
+                                 "updates": [{"q": {"_id": 1},
+                                              "u": {"$set": {"_id": 2}}}]}})
 
     # ---- time-series rules (research-9.0 7) --------------------------
     add("S7", "research-9.0 7", "a time-series timeField starting with $",
@@ -575,9 +606,11 @@ def main() -> int:
     for case in cases():
         left = run(mongo, case)
         right = run(kdb, case)
-        verdict, detail = compare(left, right, case.get("focus"))
+        verdict, detail = compare(left, right, case.get("focus"),
+                                   bool(case.get("order_not_specified")))
         if case.get("random") and verdict == "values-differ":
             verdict = "random-value"
+
         counts[verdict] = counts.get(verdict, 0) + 1
         print("=== CASE %s | %s | %s" % (case["_item"], case["_section"], case["_title"]))
         print("    verdict: %s" % verdict)
