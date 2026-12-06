@@ -605,11 +605,10 @@ fn geo_near_requires_a_geo_index() {
         }))
         .body;
     let (code, msg) = error_of(&reply);
-    assert_eq!(code, 27, "{:?}", reply);
-    assert_eq!(
-        msg,
-        "$geoNear requires a 2d or 2dsphere index, but none were found"
-    );
+    // mongod refuses the stage with its own code 291 when no geospatial
+    // index serves it (probed 8.3.9), not with a "no index at all" code.
+    assert_eq!(code, 291, "{:?}", reply);
+    assert_eq!(msg, "unable to find index for $geoNear query");
 }
 
 /// `$geoNear` computes the distance like mongod: meters for a 2dsphere

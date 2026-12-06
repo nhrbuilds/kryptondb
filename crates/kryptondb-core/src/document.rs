@@ -3653,6 +3653,17 @@ pub fn validate_projection(projection: &Document) -> Result<(), String> {
     Ok(())
 }
 
+/// A legacy coordinate array as mongod renders it in a refusal: a document
+/// keyed by the element's index.
+pub fn render_index_document(items: &[Bson]) -> String {
+    let doc: Document = items
+        .iter()
+        .enumerate()
+        .map(|(index, value)| (index.to_string(), value.clone()))
+        .collect();
+    render_json_value(&Bson::Document(doc))
+}
+
 /// A value as mongod renders it in an error message: the JSON style
 /// (`1.0`, `1e+20`, an integer as it came in).
 pub fn render_json_value(value: &Bson) -> String {

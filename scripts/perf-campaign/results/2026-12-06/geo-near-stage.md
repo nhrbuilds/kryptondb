@@ -4,20 +4,20 @@
 **8.3**, on 127.0.0.1:27099. The KryptonDB side is the **1.1.0** binary built from this
 tree, on 127.0.0.1:27199.
 
-**Measured by** `scripts/perf-campaign/probe_geo_geonear.py` (19 cases). Every answer
+**Measured by** `scripts/perf-campaign/probe_geo_geonear.py` (37 cases). Every answer
 quoted below -- its code, its codeName, its message and its distances -- is re-derived
 from the raw output by `scripts/perf-campaign/check_geo_near_stage.py`, so this record
 cannot drift from the measurement.
 
 The stage is the other geospatial surface: it measures the distance from a point to
-every document of an indexed field and answers them nearest first. Three things are
+every document of an indexed field and answers them nearest first. Four things are
 measured here -- the OPERAND and the INDEX they go together, the ORDER of the
 equidistant documents, and the shape of the stage's own options.
 
-**The headline:** of the 19 cases, **5 agree exactly** and **8 differ only in the order
-of the equidistant documents** (the documented tie-break of section 3). Every distance
-of those 13 cases is identical on the two sides, to the last bit mongod prints. The
-remaining **6 are measured divergences in the stage's own shape**, listed in section 4.
+**The headline:** of the 37 cases, **23 agree exactly** and **14 differ only in the
+order of the equidistant documents** (the documented tie-break of section 3). Every
+distance of those 37 cases is identical on the two sides, to the last bit mongod
+prints, and no case is refused on one side and answered on the other.
 
 ## 1. The operand and the index they go together
 
@@ -33,11 +33,10 @@ remaining **6 are measured divergences in the stage's own shape**, listed in sec
 The refusal is `code 291` (`NoQueryExecutionPlans`) with mongod's own message, on
 both sides.
 
-Before this change, KryptonDB answered the stage with an **empty result set** where
+Before this work, KryptonDB answered the stage with an **empty result set** where
 mongod answers three documents (the legacy pair on a `2d` index), and answered a stage
 mongod refuses (the legacy pair on a `2dsphere` index). That "before" is the earlier
-measurement of the 1.1.0 tree before this change, not a second run of the current
-binary.
+measurement of the 1.1.0 tree, not a second run of the current binary.
 
 The stage's `query` sub-document (`{"$geoNear": {"query": {"_id": {"$gt": 1}}}}`) is
 answered by both servers with the two matching documents.
@@ -58,6 +57,10 @@ answered by both servers with the two matching documents.
 measures in **radians** on a sphere -- even on a `2dsphere` index -- and in
 **coordinate units** on a plane, while a GeoJSON point measures in **metres** on a
 `2dsphere` index.
+
+**`spherical` is mongod's truthiness, not a boolean**: only `false`, a zero and
+`null` measure on the plane -- every other value (`5`, `"true"`, an empty array, an
+empty document) measures on the sphere. KryptonDB now reads the option the same way.
 
 The radius is **6 378 100 m**, mongod's own (`EARTH_RADIUS_METERS`). The radian
 distance is the S2 angle (`atan2(|a×b|, a·b)`), which is precise for the tiny angles
@@ -90,20 +93,36 @@ probe reads identical, except the documented `$geoNear` tie-break if 4c conclude
 cannot be matched."* The same difference is already recorded for the `$near` query
 operator in the [$near record](geo-near.md).
 
-## 4. The stage's own shape -- the measured divergences (open)
+## 4. The stage's own shape -- mongod's refusals
 
-These six cases are **not** closed by this change. Each one is a place where KryptonDB
-answers or refuses differently from mongod, measured on the same run:
+Every refusal below is mongod's own code, codeName and message, and KryptonDB answers
+the same one. The order is mongod's own order of refusal (probed 8.3.9): the
+collection, then a missing `near`, then the types of `key`, `distanceField` and
+`includeLocs`, then the numbers, then `query`, then `collation`, then an unknown
+argument, then the shape of the `near` itself, and only then the index.
 
-| the stage | mongod 8.3.9 | KryptonDB 1.1.0 | the gap |
-|---|---|---|---|
-| no `near` argument | `5860400`, *"$geoNear requires a 'near' argument"* | `code 2`, *"Point must be an array or object, instead got type null"* | the wrong refusal |
-| a `near` that is not a point | `5860401`, *"$geoNear requires near argument to be a GeoJSON object or a legacy point(array)"* | `code 2`, *"Point must be an array or object, instead got type int"* | the wrong refusal |
-| a `key` that is not a string | `code 14` (`TypeMismatch`), *"$geoNear parameter 'key' must be of type string but found type: int"* | **accepted and answered** | KryptonDB is looser |
-| an `includeLocs` that is not a string | `16607`, *"$geoNear requires that 'includeLocs' option is a String"* | **accepted and answered** | KryptonDB is looser |
-| an unknown argument | `code 2`, *"Unknown argument to $geoNear: zzUnknown"* | **accepted and answered** | KryptonDB is looser |
-| no geo index at all | `code 291`, *"unable to find index for $geoNear query"* | `code 27`, *"$geoNear requires a 2d or 2dsphere index, but none were found"* | the wrong code |
+| the stage | mongod 8.3.9 |
+|---|---|
+| a collection that does not exist | `code 26` (`NamespaceNotFound`), *"$geoNear needs a collection to run, but <db>.<coll> does not exist"* |
+| no `near` argument | `code 5860400`, *"$geoNear requires a 'near' argument"* |
+| a `near` that is not a point at all | `code 5860401`, *"$geoNear requires near argument to be a GeoJSON object or a legacy point(array)"* |
+| a `key` that is not a string | `code 14` (`TypeMismatch`), *"$geoNear parameter 'key' must be of type string but found type: int"* |
+| a `distanceField` that is not a string | `code 16606`, *"$geoNear requires that the 'distanceField' option is a String"* |
+| an `includeLocs` that is not a string | `code 16607`, *"$geoNear requires that 'includeLocs' option is a String"* |
+| a `distanceMultiplier` that is not a number | `code 14`, *"distanceMultiplier must be a number"* |
+| a `maxDistance` that is not a number | `code 14`, *"$geoNear requires $maxDistance to evaluate to a number"* |
+| a `minDistance` that is not a number | `code 14`, *"$geoNear requires $minDistance to evaluate to a number"* |
+| a `query` that is not a document | `code 14`, *"query must be an object"* |
+| a `collation` | `code 40227`, *"$geoNear does not accept the 'collation' parameter. Instead, specify a collation for the entire aggregation command."* |
+| an unknown argument | `code 2`, *"Unknown argument to $geoNear: zzUnknown"* |
+| a legacy array of one or of four numbers | `code 2`, *"invalid point provided to geo near query: { 0: 1.0 }"* -- the whole array, keyed by the element's index |
+| a GeoJSON point without coordinates | `code 2`, *"invalid point provided to geo near query: { type: \"Point\" }"* |
+| a GeoJSON polygon | `code 2`, *"invalid point provided to geo near query: { type: \"Polygon\", coordinates: [ ... ] }"* |
+| no geo index at all | `code 291`, *"unable to find index for $geoNear query"* |
 
-The three *looser* rows are a **silent wrong answer**: KryptonDB answers a request
-mongod refuses. They are closed in the commit that follows this one, each with mongod's
-own code and message.
+The arguments mongod knows are `near`, `key`, `distanceField`, `includeLocs`,
+`spherical`, `maxDistance`, `minDistance`, `distanceMultiplier`, `query` and
+`uniqueDocs`; anything else is the unknown-argument refusal, and the first unknown
+argument in the document is the one named. A `near` that is a legacy `{x, y}` object
+is answered, like the legacy pair, and so is a legacy object with a third key. The
+`uniqueDocs` option is accepted and ignored, exactly as mongod accepts it.

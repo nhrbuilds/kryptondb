@@ -3918,12 +3918,7 @@ fn geo_number(value: &Bson) -> f64 {
 /// A legacy coordinate array as mongod renders it in a refusal: a document
 /// keyed by the element's index.
 fn render_index_document(items: &[Bson]) -> String {
-    let doc: Document = items
-        .iter()
-        .enumerate()
-        .map(|(index, value)| (index.to_string(), value.clone()))
-        .collect();
-    crate::document::render_json_value(&Bson::Document(doc))
+    crate::document::render_index_document(items)
 }
 
 /// mongod's GeoJSON point parsing for a `$geometry` argument (probed

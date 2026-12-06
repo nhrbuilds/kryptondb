@@ -5201,8 +5201,7 @@
       mongod:    code=40197  Unrecognized option to $bucket: zzUnknown.
   $lookup                                mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field '$lookup.zzUnknown' is an unknown field.
-  $geoNear                               mongod=known-refused  kryptondb=accepted         <-- DIFFERS
-      mongod:    code=2  Unknown argument to $geoNear: zzUnknown
+  $geoNear                               mongod=known-refused  kryptondb=known-refused 
   $setWindowFields                       mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field '$setWindowFields.zzUnknown' is an unknown field.
   $merge                                 mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
@@ -5230,7 +5229,7 @@
   weights int                            mongod=accepted       kryptondb=accepted      
   weights double                         mongod=accepted       kryptondb=accepted      
   storageEngine                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
-      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796557151:161746][3166725:0x7f6ce4b2c6c0], wiredtiger_config_
+      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796559564:337633][3166725:0x7f6ce4a2b6c0], wiredtiger_config_
   bucketSize                             mongod=accepted       kryptondb=accepted      
   hidden                                 mongod=accepted       kryptondb=accepted      
   partialFilterExpression                mongod=accepted       kryptondb=accepted      

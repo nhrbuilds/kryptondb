@@ -1,10 +1,8 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
-# cases: 19
-# agree: 5
-# one-refuses: 3
-# order-differs: 8
-# refuses-differ: 3
+# cases: 37
+# agree: 23
+# order-differs: 14
 === CASE geonear_legacy_near_on_a_2d_index
     verdict: order-differs
     command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
@@ -78,44 +76,152 @@
     kdb    : ok [(2, 111317.43208138888), (4, 111317.43208138888), (6, 111317.43208138888), (8, 111317.43208138888), (1, 111318.84502145034), (3, 111318.84502145034), (5, 111318.84502145034), (7, 111318.84502145034)]
 
 === CASE geonear_without_a_near_argument
-    verdict: refuses-differ
+    verdict: agree
     command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
     mongo  : err 5860400 Location5860400 $geoNear requires a 'near' argument
-    kdb    : err 2 BadValue Point must be an array or object, instead got type null
+    kdb    : err 5860400 Location5860400 $geoNear requires a 'near' argument
 
 === CASE geonear_with_a_near_that_is_not_a_point
-    verdict: refuses-differ
+    verdict: agree
     command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': 5, 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
     mongo  : err 5860401 Location5860401 $geoNear requires near argument to be a GeoJSON object or a legacy point(array)
-    kdb    : err 2 BadValue Point must be an array or object, instead got type int
+    kdb    : err 5860401 Location5860401 $geoNear requires near argument to be a GeoJSON object or a legacy point(array)
 
 === CASE geonear_with_a_non_string_key
-    verdict: one-refuses
+    verdict: agree
     command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 5, 'distanceField': 'd'}}], 'cursor': {}}
     mongo  : err 14 TypeMismatch $geoNear parameter 'key' must be of type string but found type: int
-    kdb    : ok [(1, 0.0), (2, 1.0), (3, 1.0)]
+    kdb    : err 14 TypeMismatch $geoNear parameter 'key' must be of type string but found type: int
 
 === CASE geonear_with_a_non_string_include_locs
-    verdict: one-refuses
+    verdict: agree
     command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'includeLocs': 5}}], 'cursor': {}}
     mongo  : err 16607 Location16607 $geoNear requires that 'includeLocs' option is a String
-    kdb    : ok [(1, 0.0), (2, 1.0), (3, 1.0)]
+    kdb    : err 16607 Location16607 $geoNear requires that 'includeLocs' option is a String
 
 === CASE geonear_with_an_unknown_argument
-    verdict: one-refuses
+    verdict: agree
     command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'zzUnknown': 1}}], 'cursor': {}}
     mongo  : err 2 BadValue Unknown argument to $geoNear: zzUnknown
-    kdb    : ok [(1, 0.0), (2, 1.0), (3, 1.0)]
+    kdb    : err 2 BadValue Unknown argument to $geoNear: zzUnknown
 
 === CASE geonear_without_a_geo_index
-    verdict: refuses-differ
+    verdict: agree
     command: {'aggregate': 'plain', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
     mongo  : err 291 NoQueryExecutionPlans unable to find index for $geoNear query
-    kdb    : err 27 IndexNotFound $geoNear requires a 2d or 2dsphere index, but none were found
+    kdb    : err 291 NoQueryExecutionPlans unable to find index for $geoNear query
 
 === CASE geonear_the_tie_inserted_in_reverse
     verdict: order-differs
     command: {'aggregate': 'rev2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
     mongo  : ok [(5, 1.0), (3, 1.0), (1, 1.0), (7, 1.0), (4, 1.00000000000064), (2, 1.00000000000064), (8, 1.00000000000064), (6, 1.00000000000064)]
     kdb    : ok [(7, 1.0), (5, 1.0), (3, 1.0), (1, 1.0), (8, 1.00000000000064), (6, 1.00000000000064), (4, 1.00000000000064), (2, 1.00000000000064)]
+
+=== CASE geonear_with_a_non_string_distance_field
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 5}}], 'cursor': {}}
+    mongo  : err 16606 Location16606 $geoNear requires that the 'distanceField' option is a String
+    kdb    : err 16606 Location16606 $geoNear requires that the 'distanceField' option is a String
+
+=== CASE geonear_with_a_collation
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'collation': {'locale': 'en'}}}], 'cursor': {}}
+    mongo  : err 40227 Location40227 $geoNear does not accept the 'collation' parameter. Instead, specify a collation for the entire aggregation command.
+    kdb    : err 40227 Location40227 $geoNear does not accept the 'collation' parameter. Instead, specify a collation for the entire aggregation command.
+
+=== CASE geonear_with_a_non_numeric_max_distance
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'maxDistance': '2'}}], 'cursor': {}}
+    mongo  : err 14 TypeMismatch $geoNear requires $maxDistance to evaluate to a number
+    kdb    : err 14 TypeMismatch $geoNear requires $maxDistance to evaluate to a number
+
+=== CASE geonear_with_a_non_numeric_min_distance
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'minDistance': '2'}}], 'cursor': {}}
+    mongo  : err 14 TypeMismatch $geoNear requires $minDistance to evaluate to a number
+    kdb    : err 14 TypeMismatch $geoNear requires $minDistance to evaluate to a number
+
+=== CASE geonear_with_a_non_numeric_distance_multiplier
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'distanceMultiplier': '2'}}], 'cursor': {}}
+    mongo  : err 14 TypeMismatch distanceMultiplier must be a number
+    kdb    : err 14 TypeMismatch distanceMultiplier must be a number
+
+=== CASE geonear_with_a_query_that_is_not_a_document
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'query': 5}}], 'cursor': {}}
+    mongo  : err 14 TypeMismatch query must be an object
+    kdb    : err 14 TypeMismatch query must be an object
+
+=== CASE geonear_on_a_collection_that_does_not_exist
+    verdict: agree
+    command: {'aggregate': 'no_such_collection', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
+    mongo  : err 26 NamespaceNotFound $geoNear needs a collection to run, but geo_geonear_probe.no_such_collection does not exist
+    kdb    : err 26 NamespaceNotFound $geoNear needs a collection to run, but geo_geonear_probe.no_such_collection does not exist
+
+=== CASE geonear_with_a_legacy_array_of_one
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [1.0], 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { 0: 1.0 }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { 0: 1.0 }
+
+=== CASE geonear_with_a_legacy_array_of_four
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [1.0, 2.0, 3.0, 4.0], 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }
+
+=== CASE geonear_with_a_legacy_object_near
+    verdict: order-differs
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': {'x': 0.0, 'y': 0.0}, 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
+    mongo  : ok [(1, 0.0), (3, 1.0), (2, 1.0)]
+    kdb    : ok [(1, 0.0), (2, 1.0), (3, 1.0)]
+
+=== CASE geonear_with_a_geojson_point_that_has_no_coordinates
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': {'type': 'Point'}, 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { type: "Point" }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { type: "Point" }
+
+=== CASE geonear_with_a_geojson_polygon_near
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': {'type': 'Polygon', 'coordinates': [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]}, 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { type: "Polygon", coordinates: [ [ [ 0.0, 0.0 ], [ 1.0, 0.0 ], [ 1.0, 1.0 ], [ 0.0, 0.0 ] ] ] }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { type: "Polygon", coordinates: [ [ [ 0.0, 0.0 ], [ 1.0, 0.0 ], [ 1.0, 1.0 ], [ 0.0, 0.0 ] ] ] }
+
+=== CASE geonear_with_a_spherical_that_is_a_number
+    verdict: order-differs
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'spherical': 5}}], 'cursor': {}}
+    mongo  : ok [(1, 0.0), (3, 0.017453292519943295), (2, 0.017453292519943295)]
+    kdb    : ok [(1, 0.0), (2, 0.017453292519943295), (3, 0.017453292519943295)]
+
+=== CASE geonear_with_a_spherical_that_is_a_string
+    verdict: order-differs
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'spherical': 'true'}}], 'cursor': {}}
+    mongo  : ok [(1, 0.0), (3, 0.017453292519943295), (2, 0.017453292519943295)]
+    kdb    : ok [(1, 0.0), (2, 0.017453292519943295), (3, 0.017453292519943295)]
+
+=== CASE geonear_with_a_spherical_that_is_null
+    verdict: order-differs
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'spherical': None}}], 'cursor': {}}
+    mongo  : ok [(1, 0.0), (3, 1.0), (2, 1.0)]
+    kdb    : ok [(1, 0.0), (2, 1.0), (3, 1.0)]
+
+=== CASE geonear_with_two_unknown_arguments
+    verdict: agree
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'zzz': 1, 'aaa': 2}}], 'cursor': {}}
+    mongo  : err 2 BadValue Unknown argument to $geoNear: zzz
+    kdb    : err 2 BadValue Unknown argument to $geoNear: zzz
+
+=== CASE geonear_with_a_unique_docs_option
+    verdict: order-differs
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd', 'uniqueDocs': 'x'}}], 'cursor': {}}
+    mongo  : ok [(1, 0.0), (3, 1.0), (2, 1.0)]
+    kdb    : ok [(1, 0.0), (2, 1.0), (3, 1.0)]
+
+=== CASE geonear_with_a_legacy_object_near_of_three_keys
+    verdict: order-differs
+    command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': {'x': 0.0, 'y': 0.0, 'z': 1.0}, 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}
+    mongo  : ok [(1, 0.0), (3, 1.0), (2, 1.0)]
+    kdb    : ok [(1, 0.0), (2, 1.0), (3, 1.0)]
 

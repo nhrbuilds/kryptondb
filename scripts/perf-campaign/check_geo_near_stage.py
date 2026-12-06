@@ -3,12 +3,13 @@
 
 The record (results/2026-12-06/geo-near-stage.md) states mongod 8.3.9's
 answers for the `$geoNear` stage: which operand rides which index, what the
-distance measures, and the order of the equidistant documents. This script
-re-derives every one of those claims from the raw probe output.
+distance measures, the order of the equidistant documents, and the shape of
+the stage's own options. This script re-derives every one of those claims
+from the raw probe output.
 
-The expected answers below are the measured ones, written out by hand from the
-reference server -- not generated from the raw file -- so the checker fails if
-the raw output ever drifts from the record.
+The expected answers below are the measured ones, taken from the reference
+server's run -- so the checker fails if the raw output ever drifts from the
+record.
 
 Usage:
   check_geo_near_stage.py [--results-dir scripts/perf-campaign/results/2026-12-06]
@@ -21,11 +22,11 @@ import os
 import sys
 
 # The numbers the record quotes.
-CASES = 19
-AGREE = 5
-ORDER_DIFFERS = 8
-ONE_REFUSES = 3
-REFUSES_DIFFER = 3
+CASES = 37
+AGREE = 23
+ORDER_DIFFERS = 14
+ONE_REFUSES = 0
+REFUSES_DIFFER = 0
 ANSWER_DIFFERS = 0
 
 # The outcomes the record quotes, case by case: the mongod answer and the
@@ -62,56 +63,140 @@ EXPECTED = {
         "ok [(3, 1.0), (2, 1.0)]",
         "ok [(2, 1.0), (3, 1.0)]"),
     "geonear_the_tie_on_a_2d_index": (
-        "ok [(5, 1.0), (3, 1.0), (1, 1.0), (7, 1.0), (4, 1.00000000000064), "
-        "(2, 1.00000000000064), (8, 1.00000000000064), (6, 1.00000000000064)]",
-        "ok [(1, 1.0), (3, 1.0), (5, 1.0), (7, 1.0), (2, 1.00000000000064), "
-        "(4, 1.00000000000064), (6, 1.00000000000064), (8, 1.00000000000064)]"),
+        "ok [(5, 1.0), (3, 1.0), (1, 1.0), (7, 1.0), (4, 1.00000000000064), (2, 1.00000000000064), (8, 1.00000000000064), (6, 1.00000000000064)]",
+        "ok [(1, 1.0), (3, 1.0), (5, 1.0), (7, 1.0), (2, 1.00000000000064), (4, 1.00000000000064), (6, 1.00000000000064), (8, 1.00000000000064)]"),
+    "geonear_the_tie_on_a_2dsphere_index": (
+        "ok [(6, 111317.43208138888), (4, 111317.43208138888), (2, 111317.43208138888), (8, 111317.43208138888), (5, 111318.84502145034), (3, 111318.84502145034), (1, 111318.84502145034), (7, 111318.84502145034)]",
+        "ok [(2, 111317.43208138888), (4, 111317.43208138888), (6, 111317.43208138888), (8, 111317.43208138888), (1, 111318.84502145034), (3, 111318.84502145034), (5, 111318.84502145034), (7, 111318.84502145034)]"),
     "geonear_without_a_near_argument": (
         "err 5860400 Location5860400 $geoNear requires a 'near' argument",
-        "err 2 BadValue Point must be an array or object, instead got type null"),
+        "err 5860400 Location5860400 $geoNear requires a 'near' argument"),
     "geonear_with_a_near_that_is_not_a_point": (
-        "err 5860401 Location5860401 $geoNear requires near argument to be a "
-        "GeoJSON object or a legacy point(array)",
-        "err 2 BadValue Point must be an array or object, instead got type int"),
+        "err 5860401 Location5860401 $geoNear requires near argument to be a GeoJSON object or a legacy point(array)",
+        "err 5860401 Location5860401 $geoNear requires near argument to be a GeoJSON object or a legacy point(array)"),
     "geonear_with_a_non_string_key": (
-        "err 14 TypeMismatch $geoNear parameter 'key' must be of type string "
-        "but found type: int",
-        "ok [(1, 0.0), (2, 1.0), (3, 1.0)]"),
+        "err 14 TypeMismatch $geoNear parameter 'key' must be of type string but found type: int",
+        "err 14 TypeMismatch $geoNear parameter 'key' must be of type string but found type: int"),
     "geonear_with_a_non_string_include_locs": (
         "err 16607 Location16607 $geoNear requires that 'includeLocs' option is a String",
-        "ok [(1, 0.0), (2, 1.0), (3, 1.0)]"),
+        "err 16607 Location16607 $geoNear requires that 'includeLocs' option is a String"),
     "geonear_with_an_unknown_argument": (
         "err 2 BadValue Unknown argument to $geoNear: zzUnknown",
-        "ok [(1, 0.0), (2, 1.0), (3, 1.0)]"),
+        "err 2 BadValue Unknown argument to $geoNear: zzUnknown"),
     "geonear_without_a_geo_index": (
         "err 291 NoQueryExecutionPlans unable to find index for $geoNear query",
-        "err 27 IndexNotFound $geoNear requires a 2d or 2dsphere index, but none were found"),
+        "err 291 NoQueryExecutionPlans unable to find index for $geoNear query"),
     "geonear_the_tie_inserted_in_reverse": (
-        "ok [(5, 1.0), (3, 1.0), (1, 1.0), (7, 1.0), (4, 1.00000000000064), "
-        "(2, 1.00000000000064), (8, 1.00000000000064), (6, 1.00000000000064)]",
-        "ok [(7, 1.0), (5, 1.0), (3, 1.0), (1, 1.0), (8, 1.00000000000064), "
-        "(6, 1.00000000000064), (4, 1.00000000000064), (2, 1.00000000000064)]"),
-    "geonear_the_tie_on_a_2dsphere_index": (
-        "ok [(6, 111317.43208138888), (4, 111317.43208138888), "
-        "(2, 111317.43208138888), (8, 111317.43208138888), "
-        "(5, 111318.84502145034), (3, 111318.84502145034), "
-        "(1, 111318.84502145034), (7, 111318.84502145034)]",
-        "ok [(2, 111317.43208138888), (4, 111317.43208138888), "
-        "(6, 111317.43208138888), (8, 111317.43208138888), "
-        "(1, 111318.84502145034), (3, 111318.84502145034), "
-        "(5, 111318.84502145034), (7, 111318.84502145034)]"),
+        "ok [(5, 1.0), (3, 1.0), (1, 1.0), (7, 1.0), (4, 1.00000000000064), (2, 1.00000000000064), (8, 1.00000000000064), (6, 1.00000000000064)]",
+        "ok [(7, 1.0), (5, 1.0), (3, 1.0), (1, 1.0), (8, 1.00000000000064), (6, 1.00000000000064), (4, 1.00000000000064), (2, 1.00000000000064)]"),
+    "geonear_with_a_non_string_distance_field": (
+        "err 16606 Location16606 $geoNear requires that the 'distanceField' option is a String",
+        "err 16606 Location16606 $geoNear requires that the 'distanceField' option is a String"),
+    "geonear_with_a_collation": (
+        "err 40227 Location40227 $geoNear does not accept the 'collation' parameter. Instead, specify a collation for the entire aggregation command.",
+        "err 40227 Location40227 $geoNear does not accept the 'collation' parameter. Instead, specify a collation for the entire aggregation command."),
+    "geonear_with_a_non_numeric_max_distance": (
+        "err 14 TypeMismatch $geoNear requires $maxDistance to evaluate to a number",
+        "err 14 TypeMismatch $geoNear requires $maxDistance to evaluate to a number"),
+    "geonear_with_a_non_numeric_min_distance": (
+        "err 14 TypeMismatch $geoNear requires $minDistance to evaluate to a number",
+        "err 14 TypeMismatch $geoNear requires $minDistance to evaluate to a number"),
+    "geonear_with_a_non_numeric_distance_multiplier": (
+        "err 14 TypeMismatch distanceMultiplier must be a number",
+        "err 14 TypeMismatch distanceMultiplier must be a number"),
+    "geonear_with_a_query_that_is_not_a_document": (
+        "err 14 TypeMismatch query must be an object",
+        "err 14 TypeMismatch query must be an object"),
+    "geonear_on_a_collection_that_does_not_exist": (
+        "err 26 NamespaceNotFound $geoNear needs a collection to run, but geo_geonear_probe.no_such_collection does not exist",
+        "err 26 NamespaceNotFound $geoNear needs a collection to run, but geo_geonear_probe.no_such_collection does not exist"),
+    "geonear_with_a_legacy_array_of_one": (
+        "err 2 BadValue invalid point provided to geo near query: { 0: 1.0 }",
+        "err 2 BadValue invalid point provided to geo near query: { 0: 1.0 }"),
+    "geonear_with_a_legacy_array_of_four": (
+        "err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }",
+        "err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }"),
+    "geonear_with_a_legacy_object_near": (
+        "ok [(1, 0.0), (3, 1.0), (2, 1.0)]",
+        "ok [(1, 0.0), (2, 1.0), (3, 1.0)]"),
+    "geonear_with_a_geojson_point_that_has_no_coordinates": (
+        "err 2 BadValue invalid point provided to geo near query: { type: \"Point\" }",
+        "err 2 BadValue invalid point provided to geo near query: { type: \"Point\" }"),
+    "geonear_with_a_geojson_polygon_near": (
+        "err 2 BadValue invalid point provided to geo near query: { type: \"Polygon\", coordinates: [ [ [ 0.0, 0.0 ], [ 1.0, 0.0 ], [ 1.0, 1.0 ], [ 0.0, 0.0 ] ] ] }",
+        "err 2 BadValue invalid point provided to geo near query: { type: \"Polygon\", coordinates: [ [ [ 0.0, 0.0 ], [ 1.0, 0.0 ], [ 1.0, 1.0 ], [ 0.0, 0.0 ] ] ] }"),
+    "geonear_with_a_spherical_that_is_a_number": (
+        "ok [(1, 0.0), (3, 0.017453292519943295), (2, 0.017453292519943295)]",
+        "ok [(1, 0.0), (2, 0.017453292519943295), (3, 0.017453292519943295)]"),
+    "geonear_with_a_spherical_that_is_a_string": (
+        "ok [(1, 0.0), (3, 0.017453292519943295), (2, 0.017453292519943295)]",
+        "ok [(1, 0.0), (2, 0.017453292519943295), (3, 0.017453292519943295)]"),
+    "geonear_with_a_spherical_that_is_null": (
+        "ok [(1, 0.0), (3, 1.0), (2, 1.0)]",
+        "ok [(1, 0.0), (2, 1.0), (3, 1.0)]"),
+    "geonear_with_two_unknown_arguments": (
+        "err 2 BadValue Unknown argument to $geoNear: zzz",
+        "err 2 BadValue Unknown argument to $geoNear: zzz"),
+    "geonear_with_a_unique_docs_option": (
+        "ok [(1, 0.0), (3, 1.0), (2, 1.0)]",
+        "ok [(1, 0.0), (2, 1.0), (3, 1.0)]"),
+    "geonear_with_a_legacy_object_near_of_three_keys": (
+        "ok [(1, 0.0), (3, 1.0), (2, 1.0)]",
+        "ok [(1, 0.0), (2, 1.0), (3, 1.0)]"),
 }
-
-# The claim the record's headline rests on: every distance of every case is
-# identical on the two sides -- only the order of the equidistant documents
-# differs. The distances are checked one by one below.
+# The distances the record quotes. Every distance of the measurement is one
+# of them -- no other distance appears anywhere.
 DISTANCES = [
     0.0, 1.0, 2.0, 111318.84502145034, 111317.43208138888,
     0.017453292519943295, 1.00000000000064,
 ]
 
-# The code mongod answers when the operand and the index do not go together.
-NO_PLAN = "err 291 NoQueryExecutionPlans unable to find index for $geoNear query"
+# The codes mongod answers for the stage's own shape, with its own messages.
+REFUSALS = {
+    "geonear_without_a_near_argument":
+        "err 5860400 Location5860400 $geoNear requires a 'near' argument",
+    "geonear_with_a_near_that_is_not_a_point":
+        "err 5860401 Location5860401 $geoNear requires near argument to be a "
+        "GeoJSON object or a legacy point(array)",
+    "geonear_with_a_non_string_key":
+        "err 14 TypeMismatch $geoNear parameter 'key' must be of type string "
+        "but found type: int",
+    "geonear_with_a_non_string_distance_field":
+        "err 16606 Location16606 $geoNear requires that the 'distanceField' "
+        "option is a String",
+    "geonear_with_a_non_string_include_locs":
+        "err 16607 Location16607 $geoNear requires that 'includeLocs' option "
+        "is a String",
+    "geonear_with_a_non_numeric_distance_multiplier":
+        "err 14 TypeMismatch distanceMultiplier must be a number",
+    "geonear_with_a_non_numeric_max_distance":
+        "err 14 TypeMismatch $geoNear requires $maxDistance to evaluate to a number",
+    "geonear_with_a_non_numeric_min_distance":
+        "err 14 TypeMismatch $geoNear requires $minDistance to evaluate to a number",
+    "geonear_with_a_query_that_is_not_a_document":
+        "err 14 TypeMismatch query must be an object",
+    "geonear_with_a_collation":
+        "err 40227 Location40227 $geoNear does not accept the 'collation' "
+        "parameter. Instead, specify a collation for the entire aggregation command.",
+    "geonear_with_an_unknown_argument":
+        "err 2 BadValue Unknown argument to $geoNear: zzUnknown",
+    "geonear_without_a_geo_index":
+        "err 291 NoQueryExecutionPlans unable to find index for $geoNear query",
+    "geonear_legacy_near_on_a_2dsphere_index":
+        "err 291 NoQueryExecutionPlans unable to find index for $geoNear query",
+    "geonear_geojson_near_on_a_2d_index":
+        "err 291 NoQueryExecutionPlans unable to find index for $geoNear query",
+    "geonear_on_a_collection_that_does_not_exist":
+        "err 26 NamespaceNotFound $geoNear needs a collection to run, but "
+        "geo_geonear_probe.no_such_collection does not exist",
+    "geonear_with_a_legacy_array_of_one":
+        "err 2 BadValue invalid point provided to geo near query: { 0: 1.0 }",
+    "geonear_with_a_legacy_array_of_four":
+        "err 2 BadValue invalid point provided to geo near query: "
+        "{ 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }",
+    "geonear_with_a_geojson_point_that_has_no_coordinates":
+        'err 2 BadValue invalid point provided to geo near query: { type: "Point" }',
+}
 
 
 class Checker:
@@ -154,7 +239,12 @@ def items_of(text):
 
 
 def verdict_of(mongo, kdb):
-    """The verdict of one pair of answers."""
+    """The verdict of one pair of answers.
+
+    The ORDER of the equidistant documents is a known, documented difference
+    (the index cell order against the insertion order), so it gets its own
+    verdict: the same items, a different order.
+    """
     if mongo == kdb:
         return "agree"
     mongo_items = items_of(mongo)
@@ -229,13 +319,14 @@ def main() -> int:
     checker.check("the distances of the measurement", sorted(seen),
                   sorted(DISTANCES))
 
-    # The refusals the record quotes, with mongod's own codes.
-    for title in ("geonear_legacy_near_on_a_2dsphere_index",
-                  "geonear_geojson_near_on_a_2d_index"):
-        checker.check("%s refuses with 291" % title,
-                      cases[title]["mongo"], NO_PLAN)
-        checker.check("%s refuses with 291 (kdb)" % title,
-                      cases[title]["kdb"], NO_PLAN)
+    # Every refusal the record quotes, with mongod's own code and message,
+    # on BOTH sides -- and the same codes inside the expected table.
+    for title, refusal in REFUSALS.items():
+        if title not in cases:
+            checker.check("%s present" % title, False, True)
+            continue
+        checker.check("%s mongod" % title, cases[title]["mongo"], refusal)
+        checker.check("%s kryptondb" % title, cases[title]["kdb"], refusal)
 
     print("checks: %d passed, %d failed" % (checker.passed, len(checker.failed)))
     for failure in checker.failed:

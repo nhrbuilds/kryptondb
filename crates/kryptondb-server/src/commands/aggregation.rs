@@ -28,6 +28,21 @@ fn stage_error(code: i32, code_name: &str, msg: String) -> Document {
     doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name }
 }
 
+/// mongod's refusal for a `$geoNear` operand that is not a point (probed
+/// 8.3.9): the offending value is named in mongod's own rendering -- a
+/// legacy array as a document keyed by the element's index.
+fn invalid_geo_near_point(value: &Bson) -> Document {
+    let rendered = match value {
+        Bson::Array(items) => kryptondb_core::document::render_index_document(items),
+        other => kryptondb_core::document::render_json_value(other),
+    };
+    stage_error(
+        2,
+        "BadValue",
+        format!("invalid point provided to geo near query: {}", rendered),
+    )
+}
+
 /// The metadata/introspection stage names, which are only ever valid as the
 /// FIRST stage (probed 8.3.9: anything else is 40602).
 ///
@@ -603,7 +618,7 @@ fn validate_sort_spec(
                     ),
                 ));
             }
-            Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) => {
+            Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_) => {
                 let direction = match value {
                     Bson::Int32(i) => *i,
                     Bson::Int64(i) => *i as i32,
@@ -1808,76 +1823,197 @@ pub fn run_pipeline(
                         "codeName": "BadValue",
                     });
                 };
-                // The indexed field: mongod uses the collection's only
-                // geospatial index when `key` is absent (probe 19 ran
+                // mongod's own order of refusals for the stage's spec
+                // (probed 8.3.9): the collection, then a missing `near`,
+                // then the types of `key`, `distanceField` and `includeLocs`,
+                // then the numbers, then `query`, then `collation`, then an
+                // unknown argument, then the shape of the `near` itself,
+                // and only then the index.
+                if !engine
+                    .list_collections(db)
+                    .map(|names| names.iter().any(|name| name == coll))
+                    .unwrap_or(false)
+                {
+                    return Err(stage_error(
+                        26,
+                        "NamespaceNotFound",
+                        format!(
+                            "$geoNear needs a collection to run, but {}.{} does not exist",
+                            db, coll
+                        ),
+                    ));
+                }
+                let Some(near) = spec.get("near").cloned() else {
+                    return Err(stage_error(
+                        5860400,
+                        "Location5860400",
+                        "$geoNear requires a 'near' argument".to_string(),
+                    ));
+                };
+                // The indexed field: a string, or absent -- then mongod uses
+                // the collection's only geospatial index (probe 19 ran
                 // $geoNear without a key).
-                let key = spec
-                    .get_str("key")
-                    .ok()
-                    .map(|s| s.to_string())
-                    .or_else(|| engine.only_geo_index_field(db, coll, snapshot))
-                    .unwrap_or_default();
+                let key = match spec.get("key") {
+                    None => engine
+                        .only_geo_index_field(db, coll, snapshot)
+                        .unwrap_or_default(),
+                    Some(Bson::String(name)) => name.clone(),
+                    Some(other) => {
+                        return Err(stage_error(
+                            14,
+                            "TypeMismatch",
+                            format!(
+                            "$geoNear parameter 'key' must be of type string but found type: {}",
+                            bson_type_name(other)
+                        ),
+                        ))
+                    }
+                };
+                // `distanceField` and `includeLocs` are strings.
+                if let Some(value) = spec.get("distanceField") {
+                    if !matches!(value, Bson::String(_)) {
+                        return Err(stage_error(
+                            16606,
+                            "Location16606",
+                            "$geoNear requires that the 'distanceField' option is a String"
+                                .to_string(),
+                        ));
+                    }
+                }
+                if let Some(value) = spec.get("includeLocs") {
+                    if !matches!(value, Bson::String(_)) {
+                        return Err(stage_error(
+                            16607,
+                            "Location16607",
+                            "$geoNear requires that 'includeLocs' option is a String".to_string(),
+                        ));
+                    }
+                }
+                // The distances are numbers.
+                if let Some(value) = spec.get("distanceMultiplier") {
+                    if !matches!(value, Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_)) {
+                        return Err(stage_error(
+                            14,
+                            "TypeMismatch",
+                            "distanceMultiplier must be a number".to_string(),
+                        ));
+                    }
+                }
+                for field in ["maxDistance", "minDistance"] {
+                    if let Some(value) = spec.get(field) {
+                        if !matches!(value, Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_)) {
+                            return Err(stage_error(
+                                14,
+                                "TypeMismatch",
+                                format!("$geoNear requires ${} to evaluate to a number", field),
+                            ));
+                        }
+                    }
+                }
+                // `query` is a filter document.
+                let extra_query = match spec.get("query") {
+                    None => None,
+                    Some(Bson::Document(filter)) => Some(filter.clone()),
+                    Some(_) => {
+                        return Err(stage_error(
+                            14,
+                            "TypeMismatch",
+                            "query must be an object".to_string(),
+                        ))
+                    }
+                };
+                // `collation` belongs to the aggregation, not to the stage.
+                if spec.contains_key("collation") {
+                    return Err(stage_error(
+                        40227,
+                        "Location40227",
+                        "$geoNear does not accept the 'collation' parameter. Instead, specify a collation for the entire aggregation command.".to_string(),
+                    ));
+                }
+                // An argument mongod does not know.
+                const KNOWN_ARGUMENTS: [&str; 10] = [
+                    "near",
+                    "key",
+                    "distanceField",
+                    "includeLocs",
+                    "spherical",
+                    "maxDistance",
+                    "minDistance",
+                    "distanceMultiplier",
+                    "query",
+                    "uniqueDocs",
+                ];
+                for name in spec.keys() {
+                    if !KNOWN_ARGUMENTS.contains(&name.as_str()) {
+                        return Err(stage_error(
+                            2,
+                            "BadValue",
+                            format!("Unknown argument to $geoNear: {}", name),
+                        ));
+                    }
+                }
+                // The `near` itself: a GeoJSON point, or a legacy point -- an
+                // array of two or three numbers, or an {x, y} object. The bool
+                // marks a LEGACY point, which decides the index the stage can
+                // ride and the unit of the distance.
+                let (near_point, legacy_operand) = match &near {
+                    Bson::Document(shape) => {
+                        if shape.contains_key("type") {
+                            match kryptondb_core::geo::parse_geometry(&near) {
+                                Ok(kryptondb_core::geo::Geometry::Point(point)) => (point, false),
+                                _ => return Err(invalid_geo_near_point(&near)),
+                            }
+                        } else {
+                            match kryptondb_core::geo::parse_point_with_altitude(&near) {
+                                Ok(point) => (point, true),
+                                Err(_) => return Err(invalid_geo_near_point(&near)),
+                            }
+                        }
+                    }
+                    Bson::Array(items) if items.len() == 2 || items.len() == 3 => {
+                        match kryptondb_core::geo::parse_point_with_altitude(&near) {
+                            Ok(point) => (point, true),
+                            Err(_) => return Err(invalid_geo_near_point(&near)),
+                        }
+                    }
+                    Bson::Array(_) => return Err(invalid_geo_near_point(&near)),
+                    _ => {
+                        return Err(stage_error(
+                            5860401,
+                            "Location5860401",
+                            "$geoNear requires near argument to be a GeoJSON object or a legacy point(array)".to_string(),
+                        ))
+                    }
+                };
+                // The index the stage rides.
                 let index_type = match engine.geo_index_for(db, coll, snapshot, &key) {
                     Ok(Some(t)) => t,
                     Ok(None) => {
-                        // Either the collection has no geospatial index at
-                        // all, or `key` names a field it does not cover.
-                        let any = engine
-                            .list_indexes(db, coll)
-                            .iter()
-                            .any(|i| i.geo.is_some());
-                        let msg = if any {
-                            "unable to find index for $geoNear query"
-                        } else {
-                            "$geoNear requires a 2d or 2dsphere index, but none were found"
-                        };
-                        let code = if any { 291_i32 } else { 27_i32 };
-                        return Err(doc! {
-                            "ok": 0.0,
-                            "errmsg": msg,
-                            "code": code,
-                            "codeName": if any { "NoQueryExecutionPlans" } else { "IndexNotFound" },
-                        });
+                        return Err(stage_error(
+                            291,
+                            "NoQueryExecutionPlans",
+                            "unable to find index for $geoNear query".to_string(),
+                        ));
                     }
                     Err(e) => return Err(map_engine_error(e)),
                 };
-                let near = spec.get("near").cloned().unwrap_or(Bson::Null);
-                // `near` is a GeoJSON point or a legacy coordinate pair. The
-                // bool marks a LEGACY pair, which decides the index the
-                // stage can ride and the unit of the distance.
-                let (near_point, legacy_operand) = match &near {
-                    Bson::Document(_) => match kryptondb_core::geo::parse_geometry(&near) {
-                        Ok(kryptondb_core::geo::Geometry::Point(p)) => (p, false),
-                        Ok(_) => {
-                            return Err(doc! {
-                                "ok": 0.0,
-                                "errmsg": "near must be a Point",
-                                "code": 2_i32,
-                                "codeName": "BadValue",
-                            })
-                        }
-                        Err(e) => {
-                            return Err(doc! {
-                                "ok": 0.0,
-                                "errmsg": e,
-                                "code": 2_i32,
-                                "codeName": "BadValue",
-                            })
-                        }
-                    },
-                    other => match kryptondb_core::geo::parse_point(other) {
-                        Ok(p) => (p, true),
-                        Err(e) => {
-                            return Err(doc! {
-                                "ok": 0.0,
-                                "errmsg": e,
-                                "code": 2_i32,
-                                "codeName": "BadValue",
-                            })
-                        }
-                    },
+                // `spherical` is mongod's truthiness, not a boolean: only
+                // `false`, a zero and `null` measure on the plane (probed
+                // 8.3.9) -- every other value measures on the sphere.
+                let spherical = match spec.get("spherical") {
+                    None => false,
+                    Some(Bson::Boolean(flag)) => *flag,
+                    Some(Bson::Int32(value)) => *value != 0,
+                    Some(Bson::Int64(value)) => *value != 0,
+                    Some(Bson::Double(value)) => *value != 0.0,
+                    Some(Bson::Decimal128(value)) => value
+                        .to_string()
+                        .parse::<f64>()
+                        .map(|v| v != 0.0)
+                        .unwrap_or(true),
+                    Some(Bson::Null) => false,
+                    Some(_) => true,
                 };
-                let spherical = matches!(spec.get("spherical"), Some(Bson::Boolean(true)));
                 // The operand and the index go together (probed 8.3.9): a
                 // legacy pair rides a `2d` index -- or a `2dsphere` one with
                 // `spherical: true` -- and a GeoJSON point rides a `2dsphere`
@@ -1904,7 +2040,6 @@ pub fn run_pipeline(
                 let min_distance = spec.get("minDistance").and_then(|v| v.as_f64());
                 let distance_field = spec.get_str("distanceField").ok().map(|s| s.to_string());
                 let include_locs = spec.get_str("includeLocs").ok().map(|s| s.to_string());
-                let extra_query = spec.get_document("query").ok().cloned();
                 if let Some(q) = &extra_query {
                     if let Err(e) = kryptondb_core::document::validate_filter(q) {
                         return Err(crate::commands::common::filter_error_reply(e));

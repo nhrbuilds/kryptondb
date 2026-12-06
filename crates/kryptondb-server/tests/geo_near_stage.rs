@@ -45,6 +45,10 @@ fn router() -> Router {
     engine
         .create_index("t", "s2ds", &doc! { "loc": "2dsphere" })
         .unwrap();
+    // A collection with NO geospatial index.
+    engine
+        .insert_documents("t", "plain", vec![doc! { "_id": 1, "loc": [0.0, 0.0] }])
+        .unwrap();
     Router::new(engine)
 }
 
@@ -179,4 +183,191 @@ fn the_bounds_and_the_multiplier_ride_the_same_distance() {
     let mut measured = distances(&reply);
     measured.sort_by_key(|(id, _)| *id);
     assert_eq!(measured, vec![(1, 0.0), (2, 2.0), (3, 2.0)], "{:?}", reply);
+}
+
+/// The stage's own shape: mongod's refusals, in mongod's order.
+#[test]
+fn the_stage_refuses_what_mongod_refuses() {
+    let router = router();
+    // A missing `near`.
+    let reply = geo_near(&router, "l2d", doc! { "key": "loc", "distanceField": "d" });
+    assert_eq!(
+        error_of(&reply),
+        (5860400, "$geoNear requires a 'near' argument".to_string()),
+        "{:?}",
+        reply
+    );
+    // A `near` that is not a point at all.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": 5, "key": "loc", "distanceField": "d" },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (
+            5860401,
+            "$geoNear requires near argument to be a GeoJSON object or a legacy point(array)"
+                .to_string()
+        ),
+        "{:?}",
+        reply
+    );
+    // A `key` that is not a string.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [0.0, 0.0], "key": 5, "distanceField": "d" },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (
+            14,
+            "$geoNear parameter 'key' must be of type string but found type: int".to_string()
+        ),
+        "{:?}",
+        reply
+    );
+    // A `distanceField` that is not a string.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [0.0, 0.0], "key": "loc", "distanceField": 5 },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (
+            16606,
+            "$geoNear requires that the 'distanceField' option is a String".to_string()
+        ),
+        "{:?}",
+        reply
+    );
+    // An `includeLocs` that is not a string.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [0.0, 0.0], "key": "loc", "distanceField": "d", "includeLocs": 5 },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (
+            16607,
+            "$geoNear requires that 'includeLocs' option is a String".to_string()
+        ),
+        "{:?}",
+        reply
+    );
+    // An argument mongod does not know.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [0.0, 0.0], "key": "loc", "distanceField": "d", "zzUnknown": 1 },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (2, "Unknown argument to $geoNear: zzUnknown".to_string()),
+        "{:?}",
+        reply
+    );
+    // A collection with no geospatial index at all.
+    let reply = geo_near(
+        &router,
+        "plain",
+        doc! { "near": [0.0, 0.0], "key": "loc", "distanceField": "d" },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (291, "unable to find index for $geoNear query".to_string()),
+        "{:?}",
+        reply
+    );
+}
+
+/// The `near` operand of the stage: a legacy pair of two or three numbers,
+/// a legacy {x, y} object, and a GeoJSON point -- and nothing else.
+#[test]
+fn the_operand_of_the_stage_is_mongods() {
+    let router = router();
+    // One number: refused, and the array is named.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [1.0], "key": "loc", "distanceField": "d" },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (
+            2,
+            "invalid point provided to geo near query: { 0: 1.0 }".to_string()
+        ),
+        "{:?}",
+        reply
+    );
+    // Four numbers: refused, and every element is named.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [1.0, 2.0, 3.0, 4.0], "key": "loc", "distanceField": "d" },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (
+            2,
+            "invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }"
+                .to_string()
+        ),
+        "{:?}",
+        reply
+    );
+    // A GeoJSON point without coordinates: refused, and the document is named.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": { "type": "Point" }, "key": "loc", "distanceField": "d" },
+    );
+    assert_eq!(
+        error_of(&reply),
+        (
+            2,
+            "invalid point provided to geo near query: { type: \"Point\" }".to_string()
+        ),
+        "{:?}",
+        reply
+    );
+    // A legacy {x, y} object: answered, like the pair.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": { "x": 0.0, "y": 0.0 }, "key": "loc", "distanceField": "d" },
+    );
+    let mut measured = distances(&reply);
+    measured.sort_by_key(|(id, _)| *id);
+    assert_eq!(measured, vec![(1, 0.0), (2, 1.0), (3, 1.0)], "{:?}", reply);
+}
+
+/// `spherical` is mongod's truthiness, not a boolean: only `false`, a zero
+/// and `null` measure on the plane.
+#[test]
+fn a_spherical_that_is_not_a_boolean_is_still_spherical() {
+    let router = router();
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [0.0, 0.0], "key": "loc", "distanceField": "d",
+        "spherical": 5 },
+    );
+    let mut measured = distances(&reply);
+    measured.sort_by_key(|(id, _)| *id);
+    assert_eq!(measured[1], (2, 0.017453292519943295), "{:?}", reply);
+    // A zero measures on the plane.
+    let reply = geo_near(
+        &router,
+        "l2d",
+        doc! { "near": [0.0, 0.0], "key": "loc", "distanceField": "d",
+        "spherical": 0 },
+    );
+    let mut measured = distances(&reply);
+    measured.sort_by_key(|(id, _)| *id);
+    assert_eq!(measured[1], (2, 1.0), "{:?}", reply);
 }

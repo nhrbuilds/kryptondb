@@ -7,7 +7,7 @@
 | Reference (mongod) | `db version v8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27099 |
 | Reference (KryptonDB) | release binary, `buildInfo.version 8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27199 |
 | Probe | `scripts/perf-campaign/probe_strictness_matrix.py` |
-| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (5,341 lines) |
+| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (5,340 lines) |
 | Machine-readable table | `scripts/perf-campaign/results/2026-12-06/strictness-matrix.json` |
 | Recorded | 2026-12-06 |
 
@@ -98,12 +98,12 @@ An unknown key inside a stage document. mongod closes these too, with the same `
 | `$match`, `$project`, `$group`, `$sort`, `$addFields`, `$limit` | accepted | accepted |
 | `$unwind` | **refused** — `code 28811`, `unrecognized option to $unwind stage: zzUnknown` | accepted |
 | `$bucket` | **refused** — `code 40197`, `Unrecognized option to $bucket: zzUnknown.` | accepted |
-| `$geoNear` | **refused** — `code 2`, `Unknown argument to $geoNear: zzUnknown` | accepted |
+| `$geoNear` | **refused** — `code 2`, `Unknown argument to $geoNear: zzUnknown` | **refused** — the same code and message |
 | `$lookup` | **refused** — `code 40415`, `BSON field '$lookup.zzUnknown' is an unknown field.` | accepted |
 | `$setWindowFields` | **refused** — `code 40415`, `BSON field '$setWindowFields.zzUnknown' is an unknown field.` | accepted |
 | `$merge` | **refused** — `code 40415`, `BSON field '$merge.zzUnknown' is an unknown field.` | accepted |
 
-Six of twelve stages accept an unknown key that mongod refuses. The three `40415` rows are the cheap ones to close — the same closed-set mechanism as Phase 6, applied to the stage name. The three code-2/28811/40197 rows need mongod's exact message.
+Five of twelve stages accept an unknown key that mongod refuses (the `$geoNear` row is closed: the stage refuses an unknown argument with mongod's own code 2 and message). The three `40415` rows are the cheap ones to close — the same closed-set mechanism as Phase 6, applied to the stage name. The three code-2/28811/40197 rows need mongod's exact message.
 
 ### Query operator documents
 
