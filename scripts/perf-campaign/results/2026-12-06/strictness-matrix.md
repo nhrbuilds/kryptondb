@@ -7,7 +7,7 @@
 | Reference (mongod) | `db version v8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27099 |
 | Reference (KryptonDB) | release binary, `buildInfo.version 8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27199 |
 | Probe | `scripts/perf-campaign/probe_strictness_matrix.py` |
-| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (5,349 lines) |
+| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (5,348 lines) |
 | Machine-readable table | `scripts/perf-campaign/results/2026-12-06/strictness-matrix.json` |
 | Recorded | 2026-12-06 |
 
@@ -132,13 +132,13 @@ Four operator rows diverge. The three geo ones are the known plan gaps 4 and 5 �
 | specification | mongod | KryptonDB |
 |---|---|---|
 | unknown field | refused | refused (same) |
-| `weights` with an **int** value | **accepted** | **refused** `code 67`, `weights must be numbers` |
+| `weights` with an **int** value | **accepted** | **accepted** |
 | `weights` with a double value | accepted | accepted |
 | `storageEngine` | **refused** `code 2` (wiredTiger config invalid) | **accepted** |
 | `bucketSize` | **accepted** | **refused** `code 197` |
 | `hidden`, `partialFilterExpression`, `expireAfterSeconds`, `collation`, `sparse`, `unique`, `2dsphere`, `2d`, `text`, `wildcard`, `default_language`, `bits`, `min`/`max`, `background`, `hashed` | accepted | accepted |
 
-The int-weight row was re-measured on its own after the first probe timed out on it (`weights` was measured twice: the first run hit a 15 s socket timeout and reported `unreachable`; a dedicated probe then accepted `weights: {a: 5}` and `listIndexes` echoed `weights: {a: 5}` as an int). This is plan gap 1 — the server parses weights with `bson`'s `as_f64`, which matches only `Bson::Double`, while the repo's own `kryptondb_core::document::as_f64` matches Int32, Int64, Double and Decimal128. The `bucketSize` row is plan gap 2.
+The int-weight row was re-measured on its own after the first probe timed out on it (`weights` was measured twice: the first run hit a 15 s socket timeout and reported `unreachable`; a dedicated probe then accepted `weights: {a: 5}` and `listIndexes` echoed `weights: {a: 5}` as an int). It was plan gap 1 — the server parsed weights with `bson`'s `as_f64`, which matches only `Bson::Double`, while the repo's own `kryptondb_core::document::as_f64` matches Int32, Int64, Double and Decimal128. **It is closed now**: a text index's weight is an integer everywhere, mongod's conversion rules apply, and the echo is mongod's. The measured contract is in the [text index weights record](text-weights.md). The `bucketSize` row is plan gap 2.
 
 ### Concern shapes
 

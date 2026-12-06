@@ -161,8 +161,8 @@ pub struct IndexSpec {
 /// The options a `createIndexes` request carries for a text index.
 #[derive(Clone, Debug)]
 pub struct TextIndexOptions {
-    /// Per-field weights. A field without an explicit weight weighs 1.0.
-    pub weights: Vec<(String, f64)>,
+    /// Per-field weights. A field without an explicit weight weighs 1.
+    pub weights: Vec<(String, i32)>,
     /// The language of documents without a language override.
     pub default_language: String,
     /// The document field holding a per-document language, if any.
@@ -311,14 +311,19 @@ impl IndexSpec {
             None
         } else {
             let options = text_options.unwrap_or_default();
-            let weights = if options.weights.is_empty() {
-                text_fields
-                    .iter()
-                    .map(|f| (f.clone(), 1.0))
-                    .collect::<Vec<(String, f64)>>()
-            } else {
-                options.weights.clone()
-            };
+            // mongod's weight map: every text field of the key weighs 1
+            // unless the client weighted it, an explicitly weighted field
+            // that is not in the key keeps its weight, and the map is
+            // sorted by field name (probed against mongod 8.3.9).
+            let mut weight_map: std::collections::BTreeMap<String, i32> =
+                std::collections::BTreeMap::new();
+            for field in &text_fields {
+                weight_map.insert(field.clone(), crate::text::DEFAULT_WEIGHT);
+            }
+            for (field, weight) in &options.weights {
+                weight_map.insert(field.clone(), *weight);
+            }
+            let weights: Vec<(String, i32)> = weight_map.into_iter().collect();
             Some(TextIndexSpec {
                 fields: text_fields.clone(),
                 weights,

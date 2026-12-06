@@ -98,7 +98,7 @@ fn document_scores_match_mongod() {
 fn scores_accumulate_over_fields_and_use_the_weights() {
     let spec = TextIndexSpec {
         fields: vec!["t".to_string(), "u".to_string()],
-        weights: vec![("t".to_string(), 5.0), ("u".to_string(), 2.0)],
+        weights: vec![("t".to_string(), 5), ("u".to_string(), 2)],
         default_language: "english".to_string(),
         language_override: None,
     };
@@ -587,7 +587,7 @@ fn the_ranking_of_a_generated_corpus_matches_mongod() {
 
     let spec = TextIndexSpec {
         fields: vec!["body".to_string(), "title".to_string()],
-        weights: vec![("title".to_string(), 3.0)],
+        weights: vec![("title".to_string(), 3)],
         default_language: "english".to_string(),
         language_override: None,
     };
@@ -655,7 +655,7 @@ fn a_negated_term_removes_documents_from_a_corpus() {
 
     let spec = TextIndexSpec {
         fields: vec!["body".to_string(), "title".to_string()],
-        weights: vec![("title".to_string(), 3.0)],
+        weights: vec![("title".to_string(), 3)],
         default_language: "english".to_string(),
         language_override: None,
     };

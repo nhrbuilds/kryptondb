@@ -317,9 +317,15 @@ fn text_from_doc(doc: &Document) -> Option<TextIndexSpec> {
     let weights = doc
         .get_document("weights")
         .map(|weights| {
+            // The stored weight may be an int32, an int64, a double or a
+            // decimal (a catalog written before the weights became integers
+            // holds doubles): mongod's conversion applies to all of them,
+            // and a weight that is not a number is dropped.
             weights
                 .iter()
-                .filter_map(|(field, weight)| weight.as_f64().map(|w| (field.clone(), w)))
+                .filter_map(|(field, weight)| {
+                    crate::text::weight_to_int32(weight).map(|w| (field.clone(), w))
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -406,12 +412,38 @@ mod tests {
         let mut spec = sample_spec();
         spec.text = Some(TextIndexSpec {
             fields: vec!["body".into()],
-            weights: vec![("body".into(), 2.0)],
+            weights: vec![("body".into(), 2)],
             default_language: "english".into(),
             language_override: Some("lang".into()),
         });
         let back = index_from_doc(&index_to_doc(&spec)).unwrap();
         assert_eq!(back, spec);
+    }
+
+    /// A catalog written before the weights became integers holds doubles;
+    /// reading one applies mongod's conversion instead of dropping the
+    /// weight.
+    #[test]
+    fn a_text_index_weight_survives_a_double_in_the_catalog() {
+        let mut spec = sample_spec();
+        spec.text = Some(TextIndexSpec {
+            fields: vec!["body".into()],
+            weights: vec![("body".into(), 2)],
+            default_language: "english".into(),
+            language_override: Some("lang".into()),
+        });
+        let mut stored = index_to_doc(&spec);
+        stored.insert(
+            "text",
+            doc! {
+                "fields": ["body"],
+                "defaultLanguage": "english",
+                "weights": { "body": 2.0 },
+                "languageOverride": "lang",
+            },
+        );
+        let back = index_from_doc(&stored).unwrap();
+        assert_eq!(back.text.unwrap().weights, vec![("body".to_string(), 2)]);
     }
 
     #[test]

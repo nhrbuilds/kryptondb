@@ -406,8 +406,9 @@ fn text_index_is_echoed() {
     assert_eq!(
         text.get("weights")
             .and_then(|w| w.as_document())
-            .and_then(|w| w.get_f64("a").ok()),
-        Some(3.0)
+            .and_then(|w| w.get_i32("a").ok()),
+        Some(3),
+        "mongod echoes the weight as an int32"
     );
     assert_eq!(text.get_str("default_language"), Ok("english"));
     assert_eq!(text.get_str("language_override"), Ok("lang"));

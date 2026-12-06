@@ -531,6 +531,67 @@ pub fn dec_to_f64(d: &Dec128) -> f64 {
     sign * render_finite_magnitude(d)
 }
 
+/// The int32 a decimal rounds to, the way mongod converts a text index
+/// weight: round half to even, then saturate at the int32 range.
+///
+/// Probed against mongod 8.3.9: 2.5 → 2, 3.5 → 4, 99999.5 → 100000,
+/// 1E20 → 2147483647, NaN → 0, ±Infinity → the int32 bounds.
+pub fn dec_to_i32_half_even(d: &Decimal128) -> i32 {
+    let v = decode(d);
+    if v.nan {
+        return 0;
+    }
+    if v.inf {
+        return if v.neg { i32::MIN } else { i32::MAX };
+    }
+    let Some(magnitude) = rounded_magnitude(v.coeff, v.exp) else {
+        // The value does not fit a u128, so it is past the int32 range.
+        return if v.neg { i32::MIN } else { i32::MAX };
+    };
+    if magnitude > i32::MAX as u128 {
+        return if v.neg { i32::MIN } else { i32::MAX };
+    }
+    let value = magnitude as i32;
+    if v.neg && value != 0 {
+        -value
+    } else {
+        value
+    }
+}
+
+/// The magnitude of a decimal, rounded to an integer half to even.
+/// `None` when the value does not fit a u128.
+fn rounded_magnitude(coeff: u128, exp: i32) -> Option<u128> {
+    if coeff == 0 {
+        return Some(0);
+    }
+    if exp >= 0 {
+        // An exact integer: coeff × 10^exp.
+        let mut value = coeff;
+        for _ in 0..exp {
+            value = value.checked_mul(10)?;
+        }
+        return Some(value);
+    }
+    let scale = (-exp) as u32;
+    if scale > 38 {
+        // Below one tenth: the value rounds to zero (10^38 already exceeds
+        // every decimal128 coefficient, so the half case cannot happen).
+        return Some(0);
+    }
+    let p = 10u128.pow(scale);
+    let q = coeff / p;
+    let r = coeff % p;
+    let twice = r.checked_mul(2)?;
+    // Round half to even: a remainder above half rounds away, a remainder
+    // of exactly half rounds to the even neighbour.
+    if twice > p || (twice == p && q % 2 == 1) {
+        Some(q + 1)
+    } else {
+        Some(q)
+    }
+}
+
 fn render_finite_magnitude(d: &Dec128) -> f64 {
     // The exact path first: it computes the SAME nearest f64 the string
     // path's parser computes, without the string round-trip.
@@ -1720,6 +1781,22 @@ mod tests {
             Some(e) => e.to_string(),
             None => format!("unencodable {:?}", v),
         }
+    }
+
+    /// mongod's text index weight conversion, probed against mongod
+    /// 8.3.9: round half to even, then saturate at the int32 range.
+    #[test]
+    fn a_weight_rounds_half_to_even_and_saturates() {
+        assert_eq!(dec_to_i32_half_even(&d128("2.5")), 2);
+        assert_eq!(dec_to_i32_half_even(&d128("3.5")), 4);
+        assert_eq!(dec_to_i32_half_even(&d128("0.5")), 0);
+        assert_eq!(dec_to_i32_half_even(&d128("99.5")), 100);
+        assert_eq!(dec_to_i32_half_even(&d128("99999.5")), 100000);
+        assert_eq!(dec_to_i32_half_even(&d128("1E20")), i32::MAX);
+        assert_eq!(dec_to_i32_half_even(&d128("-1.5")), -2);
+        assert_eq!(dec_to_i32_half_even(&d128("NaN")), 0);
+        assert_eq!(dec_to_i32_half_even(&d128("Infinity")), i32::MAX);
+        assert_eq!(dec_to_i32_half_even(&d128("-Infinity")), i32::MIN);
     }
 
     #[test]

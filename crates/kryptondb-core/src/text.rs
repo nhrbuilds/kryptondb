@@ -67,15 +67,19 @@ use bson::{Bson, Document};
 use rust_stemmers::{Algorithm, Stemmer};
 
 /// Default weight of an indexed field.
-pub const DEFAULT_WEIGHT: f64 = 1.0;
+pub const DEFAULT_WEIGHT: i32 = 1;
 
 /// The description of a `text` index.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextIndexSpec {
     /// The indexed fields, in declaration order.
     pub fields: Vec<String>,
-    /// Per field weights; fields that are not listed weigh `1.0`.
-    pub weights: Vec<(String, f64)>,
+    /// Per field weights; fields that are not listed weigh `1`.
+    ///
+    /// mongod's weights are integers: every numeric weight is converted to
+    /// an int32 (probed against mongod 8.3.9), so the map holds the
+    /// converted values, not the client's own numeric type.
+    pub weights: Vec<(String, i32)>,
     /// The language used for documents that carry no language override.
     pub default_language: String,
     /// The document field that holds a per-document language override.
@@ -83,13 +87,90 @@ pub struct TextIndexSpec {
 }
 
 impl TextIndexSpec {
-    /// The weight of `field`, or `1.0` when the field has no explicit weight.
+    /// The weight of `field`, or `1` when the field has no explicit weight.
     pub fn weight_for(&self, field: &str) -> f64 {
         self.weights
             .iter()
             .find(|(name, _)| name == field)
-            .map(|(_, weight)| *weight)
-            .unwrap_or(DEFAULT_WEIGHT)
+            .map(|(_, weight)| *weight as f64)
+            .unwrap_or(DEFAULT_WEIGHT as f64)
+    }
+}
+
+/// mongod's conversion of a text index weight to an int32, probed against
+/// mongod 8.3.9:
+///
+/// * an int32 is taken as it is;
+/// * an int64 saturates at the int32 range (2147483648 → 2147483647,
+///   -2147483649 → -2147483648);
+/// * a double truncates toward zero (1.5 → 1, -2.7 → -2, NaN → 0, and the
+///   infinities saturate);
+/// * a decimal128 rounds half to even (2.5 → 2, 3.5 → 4, 99999.5 → 100000).
+///
+/// `None` for a value that is not a number at all.
+pub fn weight_to_int32(value: &Bson) -> Option<i32> {
+    match value {
+        Bson::Int32(i) => Some(*i),
+        Bson::Int64(i) => Some(if *i > i32::MAX as i64 {
+            i32::MAX
+        } else if *i < i32::MIN as i64 {
+            i32::MIN
+        } else {
+            *i as i32
+        }),
+        Bson::Double(d) => Some(double_to_int32(*d)),
+        Bson::Decimal128(d) => Some(crate::dec128::dec_to_i32_half_even(d)),
+        _ => None,
+    }
+}
+
+/// A double truncated toward zero into the int32 range (NaN is zero).
+fn double_to_int32(value: f64) -> i32 {
+    if value.is_nan() {
+        return 0;
+    }
+    let truncated = value.trunc();
+    if truncated >= i32::MAX as f64 {
+        i32::MAX
+    } else if truncated <= i32::MIN as f64 {
+        i32::MIN
+    } else {
+        truncated as i32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// mongod's text index weight conversion, probed against mongod 8.3.9.
+    #[test]
+    fn a_weight_becomes_an_int32_like_mongod() {
+        assert_eq!(weight_to_int32(&Bson::Int32(5)), Some(5));
+        assert_eq!(weight_to_int32(&Bson::Int64(2147483648)), Some(2147483647));
+        assert_eq!(
+            weight_to_int32(&Bson::Int64(-2147483649)),
+            Some(-2147483648)
+        );
+        assert_eq!(weight_to_int32(&Bson::Double(1.5)), Some(1));
+        assert_eq!(weight_to_int32(&Bson::Double(99.5)), Some(99));
+        assert_eq!(weight_to_int32(&Bson::Double(-2.7)), Some(-2));
+        assert_eq!(weight_to_int32(&Bson::Double(f64::NAN)), Some(0));
+        assert_eq!(
+            weight_to_int32(&Bson::Double(f64::INFINITY)),
+            Some(2147483647)
+        );
+        assert_eq!(weight_to_int32(&Bson::Double(1e20)), Some(2147483647));
+        assert_eq!(
+            weight_to_int32(&Bson::Decimal128("2.5".parse().unwrap())),
+            Some(2)
+        );
+        assert_eq!(
+            weight_to_int32(&Bson::Decimal128("99999.5".parse().unwrap())),
+            Some(100000)
+        );
+        assert_eq!(weight_to_int32(&Bson::Boolean(true)), None);
+        assert_eq!(weight_to_int32(&Bson::String("x".into())), None);
     }
 }
 

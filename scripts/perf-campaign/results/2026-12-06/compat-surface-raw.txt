@@ -134,8 +134,7 @@
   min/max                    mongod=accepted       kryptondb=accepted      
   bits                       mongod=accepted       kryptondb=accepted      
   default_language           mongod=accepted       kryptondb=accepted      
-  weights                    mongod=accepted       kryptondb=refused          <-- DIFFERS
-      kryptondb: weights must be numbers
+  weights                    mongod=accepted       kryptondb=accepted      
 === BSON TYPES
   int32                      mongod=accepted       kryptondb=accepted      
       both:      round-trip

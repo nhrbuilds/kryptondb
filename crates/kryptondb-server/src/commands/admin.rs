@@ -786,22 +786,28 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         // field set is closed, unknown fields are invalid (197), and the
         // key pattern obeys the plugin rules, all with the spec echoed
         // mongod-style.
-        if let Err((code, code_name, msg)) = validate_index_spec(&idoc) {
-            return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
-        }
+        let weights = match validate_index_spec(&idoc) {
+            Ok(weights) => weights,
+            Err((code, code_name, msg)) => {
+                return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
+            }
+        };
         let Some(Bson::Document(key)) = idoc.get("key") else {
             continue;
         };
-        specs.push(IndexRequest::from_spec(&idoc, key.clone()));
+        specs.push(IndexRequest::from_spec(&idoc, key.clone(), weights));
         raw_specs.push(idoc.clone());
     }
     // Single-index createIndex form: {createIndex: coll, key: {...}, name:...}
     if specs.is_empty() {
         if let Some(Bson::Document(key)) = body.get("key") {
-            if let Err((code, code_name, msg)) = validate_index_spec(body) {
-                return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
-            }
-            specs.push(IndexRequest::from_spec(body, key.clone()));
+            let weights = match validate_index_spec(body) {
+                Ok(weights) => weights,
+                Err((code, code_name, msg)) => {
+                    return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
+                }
+            };
+            specs.push(IndexRequest::from_spec(body, key.clone(), weights));
             raw_specs.push(body.clone());
         }
     }
@@ -880,22 +886,8 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
             .values()
             .any(|v| matches!(v, Bson::String(s) if s == "text"))
         {
-            let mut weights: Vec<(String, f64)> = Vec::new();
-            if let Some(w) = &req.weights {
-                for (field, value) in w {
-                    let Some(weight) = value.as_f64() else {
-                        return doc! {
-                            "ok": 0.0,
-                            "errmsg": "weights must be numbers",
-                            "code": 67_i32,
-                            "codeName": "InvalidOptions",
-                        };
-                    };
-                    weights.push((field.clone(), weight));
-                }
-            }
             Some(kryptondb_core::collection::TextIndexOptions {
-                weights,
+                weights: req.weights.clone(),
                 default_language: req
                     .default_language
                     .clone()
@@ -964,6 +956,10 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
     reply
 }
 
+/// A text index's weights, converted the way mongod converts them: an
+/// int32 per field.
+type TextWeights = Vec<(String, i32)>;
+
 /// One `createIndexes` entry: the key pattern plus its options.
 struct IndexRequest {
     key: Document,
@@ -973,8 +969,9 @@ struct IndexRequest {
     sparse: bool,
     partial_filter: Option<Document>,
     collation: Option<Document>,
-    /// The text index's per-field weights.
-    weights: Option<Document>,
+    /// The text index's per-field weights, already converted the way
+    /// mongod converts them (integers).
+    weights: TextWeights,
     /// The text index's default language.
     default_language: Option<String>,
     /// The document field holding a per-document language.
@@ -982,7 +979,7 @@ struct IndexRequest {
 }
 
 impl IndexRequest {
-    fn from_spec(spec: &Document, key: Document) -> Self {
+    fn from_spec(spec: &Document, key: Document, weights: TextWeights) -> Self {
         let name = match spec.get("name") {
             Some(Bson::String(s)) => Some(s.clone()),
             _ => None,
@@ -995,7 +992,7 @@ impl IndexRequest {
             sparse: matches!(spec.get("sparse"), Some(Bson::Boolean(true))),
             partial_filter: spec.get_document("partialFilterExpression").ok().cloned(),
             collation: spec.get_document("collation").ok().cloned(),
-            weights: spec.get_document("weights").ok().cloned(),
+            weights,
             default_language: spec.get_str("default_language").ok().map(|s| s.to_string()),
             language_override: spec
                 .get_str("language_override")
@@ -1009,7 +1006,7 @@ impl IndexRequest {
 /// set, key-pattern value rules, and the plugin rules. Errors carry mongod's
 /// code and the "Error in specification" context with the spec echoed
 /// mongod-style (probes 12d/12e/12f).
-fn validate_index_spec(idoc: &Document) -> Result<(), (i32, &'static str, String)> {
+fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static str, String)> {
     fn render(d: &Document) -> String {
         kryptondb_core::collection::render_mongod_spec(d)
     }
@@ -1221,14 +1218,74 @@ fn validate_index_spec(idoc: &Document) -> Result<(), (i32, &'static str, String
     }
     // Plugin-only fields: weights belong to text, wildcardProjection to a
     // wildcard index, clustered requires unique.
-    if idoc.contains_key("weights") && plugin.as_deref() != Some("text") {
-        return Err((
-            67,
-            "CannotCreateIndex",
-            format!(
-                "Error in specification {echo} :: caused by :: Invalid index specification {echo}; the field 'weights' can only be specified with text indexes"
-            ),
-        ));
+    //
+    // The text index's weights, the way mongod reads them (probed against
+    // mongod 8.3.9): the field's own type first (a value that is neither
+    // an object nor a string nor an array is a TypeMismatch), then the
+    // index type (weights only exist on a text index), then the weights'
+    // own shape (a string or an array is not an object), then every
+    // weight's type, and only then every weight's range.
+    let mut weights: TextWeights = Vec::new();
+    if let Some(value) = idoc.get("weights") {
+        let not_a_text_index = |echo: &str| {
+            (
+                67_i32,
+                "CannotCreateIndex",
+                format!(
+                    "Error in specification {echo} :: caused by :: Invalid index specification {echo}; the field 'weights' can only be specified with text indexes"
+                ),
+            )
+        };
+        match value {
+            Bson::Document(map) => {
+                if plugin.as_deref() != Some("text") {
+                    return Err(not_a_text_index(&echo));
+                }
+                for (field, weight) in map {
+                    let Some(weight) = kryptondb_core::text::weight_to_int32(weight) else {
+                        return Err((
+                            67,
+                            "CannotCreateIndex",
+                            fixed(idoc, "weight for text index needs numeric type".into()),
+                        ));
+                    };
+                    // mongod's interval is the exclusive one (0, 100000).
+                    if weight <= 0 || weight >= 100_000 {
+                        return Err((
+                            67,
+                            "CannotCreateIndex",
+                            fixed(
+                                idoc,
+                                format!(
+                                    "text index weight must be in the exclusive interval (0,100000) but found: {weight}"
+                                ),
+                            ),
+                        ));
+                    }
+                    weights.push((field.clone(), weight));
+                }
+            }
+            Bson::String(_) | Bson::Array(_) => {
+                if plugin.as_deref() != Some("text") {
+                    return Err(not_a_text_index(&echo));
+                }
+                return Err((
+                    67,
+                    "CannotCreateIndex",
+                    fixed(idoc, "text index option 'weights' must be an object".into()),
+                ));
+            }
+            other => {
+                return Err((
+                    14,
+                    "TypeMismatch",
+                    format!(
+                        "Error in specification {echo} :: caused by :: The field 'weights' must be an object, but got {}",
+                        bson_type_label(other)
+                    ),
+                ));
+            }
+        }
     }
     if idoc.contains_key("wildcardProjection") && plugin.as_deref() != Some("$**") {
         return Err((
@@ -1248,7 +1305,7 @@ fn validate_index_spec(idoc: &Document) -> Result<(), (i32, &'static str, String
             ),
         ));
     }
-    Ok(())
+    Ok(weights)
 }
 
 /// `dropIndexes`: by name, by key pattern, or `*` (every index but `_id`).
@@ -1694,7 +1751,12 @@ pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
             }
             // A text index echoes its weights and language configuration, a
             // geospatial index its version, like mongod.
+            //
+            // mongod stores a text index under its internal key
+            // (_fts/_ftsx), and listIndexes reports THAT key, not the one
+            // the client wrote (probed 8.3.9).
             if let Some(text) = info.text {
+                entry.insert("key", doc! { "_fts": "text", "_ftsx": 1_i32 });
                 let mut weights = Document::new();
                 for (field, weight) in &text.weights {
                     weights.insert(field.clone(), *weight);
@@ -1748,7 +1810,14 @@ pub(crate) fn bson_type_label(value: &Bson) -> &'static str {
         Bson::Binary(_) => "binData",
         Bson::Decimal128(_) => "decimal",
         Bson::Timestamp(_) => "timestamp",
-        _ => "unknown",
+        Bson::RegularExpression(_) => "regex",
+        Bson::JavaScriptCode(_) => "javascript",
+        Bson::JavaScriptCodeWithScope(_) => "javascriptWithScope",
+        Bson::Symbol(_) => "symbol",
+        Bson::Undefined => "undefined",
+        Bson::MinKey => "minKey",
+        Bson::MaxKey => "maxKey",
+        Bson::DbPointer(_) => "dbPointer",
     }
 }
 

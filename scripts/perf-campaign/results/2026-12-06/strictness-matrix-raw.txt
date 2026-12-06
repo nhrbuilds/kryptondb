@@ -5233,11 +5233,10 @@
       mongod:    code=2  unknown operator: $maxDistance
 === INDEX SPECIFICATIONS
   unknown field                          mongod=known-refused  kryptondb=known-refused 
-  weights int                            mongod=accepted       kryptondb=known-refused    <-- DIFFERS
-      kryptondb: code=67  weights must be numbers
+  weights int                            mongod=accepted       kryptondb=accepted      
   weights double                         mongod=accepted       kryptondb=accepted      
   storageEngine                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
-      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796527631:726263][3166725:0x7f6cea1436c0], wiredtiger_config_
+      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796536987:870850][3166725:0x7f6cea1436c0], wiredtiger_config_
   bucketSize                             mongod=accepted       kryptondb=known-refused    <-- DIFFERS
       kryptondb: code=197  Error in specification { key: { a: 1 }, name: "a_1", bucketSize: 100 } :: caused by :: The field 'bucketSize' is not valid for an index specification. Specification: { key: { a: 1 }, name: "a_1", bucketSize: 100 }
   hidden                                 mongod=accepted       kryptondb=accepted      

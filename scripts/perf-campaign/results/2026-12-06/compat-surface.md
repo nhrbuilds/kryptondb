@@ -44,7 +44,7 @@ command name in the diff is sent to both servers so that "advertised" and
 | missing commands, bucketed | 203 | — | — | disjoint buckets, sum checked by the probe |
 | aggregation stages | 40 | 36 | 4 | 1 real (KryptonDB is the superset), 3 message-only |
 | query operators | 36 | 33 | 3 | **1 gap**, 2 permissive |
-| index options | 19 | 16 | 3 | **2 gaps**, 1 permissive |
+| index options | 19 | 17 | 2 | **1 gap**, 1 permissive |
 | BSON types | 18 | 18 | 0 | — |
 | read options | 11 | 8 | 3 | 3 permissive |
 | write options | 6 | 6 | 0 | — |
@@ -206,17 +206,22 @@ find index for $geoNear query"* — `$near` needs a 2d index, not 2dsphere).
 
 ## 5. THE INDEX OPTION SURFACE: 19 options
 
-**16 of 19 are identical.** Accepted by both: `unique`, `sparse`,
+**17 of 19 are identical.** Accepted by both: `unique`, `sparse`,
 `partialFilterExpression`, `expireAfterSeconds`, `collation`, `hashed`,
 `text`, `2d`, `2dsphere`, `wildcard`, `hidden`, `background`,
-`min`/`max`, `bits`, `default_language`, and the plain index.
+`min`/`max`, `bits`, `default_language`, `weights`, and the plain index.
 
-**The two real gaps — mongod accepts, KryptonDB refuses:**
+**The one real gap — mongod accepts, KryptonDB refuses:**
 
 | option | mongod 8.3.9 | KryptonDB 1.1.0 | what it costs |
 |---|---|---|---|
-| `weights` | accepted | **refused**: *"weights must be numbers"* | **text-index weighting** — you cannot boost or demote a field in a `text` index |
 | `bucketSize` | accepted | **refused**: *"The field 'bucketSize' is not valid for an index specification"* | **the time-series bucket index** — the fine-grained bucket optimisation for time-series collections |
+
+The `weights` row was a gap when this record was first measured (KryptonDB
+refused an integer weight with *"weights must be numbers"*). It is closed
+now: the weight of a text index is an integer, mongod's conversion rules
+apply, and the echo is mongod's. The measured contract is in the
+[text index weights record](text-weights.md).
 
 **The one where KryptonDB is the looser of the two:** `storageEngine` on
 `createIndexes`. mongod refuses it (the option belongs to collection
@@ -308,20 +313,19 @@ of an equidistant pair.
 ## THE GAPS THAT MATTER, IN ONE LIST
 
 **Inside KryptonDB's purpose (a single-node, in-memory, disposable
-development database) — 9 items:**
+development database) — 8 items:**
 
-1. **`weights` on a text index** — refused by KryptonDB, accepted by mongod.
-2. **`bucketSize` on a time-series index** — refused by KryptonDB, accepted
+1. **`bucketSize` on a time-series index** — refused by KryptonDB, accepted
    by mongod.
-3. **`$nearSphere` with the legacy array form** — works on mongod, errors on
+2. **`$nearSphere` with the legacy array form** — works on mongod, errors on
    KryptonDB (the `$geometry` form works on both).
-4. **`applyOps` / `appendOplogNote`** — no oplog, so no oplog replay and no
+3. **`applyOps` / `appendOplogNote`** — no oplog, so no oplog replay and no
    oplog restore path.
-5. **`internalRenameIfOptionsAndIndexesMatch`** — the rename fast path.
-6. **`getDatabaseVersion`** — the version stamp `mongodump` reads.
-7. **`features`** — no feature-advertisement stamp.
-8. **`dbCheck`** — no collection consistency checker.
-9. **`$geoNear` tie-break order** on equidistant points.
+4. **`internalRenameIfOptionsAndIndexesMatch`** — the rename fast path.
+5. **`getDatabaseVersion`** — the version stamp `mongodump` reads.
+6. **`features`** — no feature-advertisement stamp.
+7. **`dbCheck`** — no collection consistency checker.
+8. **`$geoNear` tie-break order** on equidistant points.
 
 **Plus the advertisement defects of §2:** four names dispatched but not
 advertised (`connPoolSync`, `flushRouterConfig`, `saslContinue`,
