@@ -91,13 +91,13 @@ def main() -> int:
     both_refused = categories.get(("known-refused", "known-refused"), 0)
     both_accepted = categories.get(("accepted", "accepted"), 0)
 
-    c.check("looser pairs (mongod refuses, kdb accepts)", looser, 1203)
-    c.check("unknown-field refusals accepted by kdb", unknown_accepted, 984)
-    c.check("mongod accepts, kdb refuses", accepted_refused, 104)
-    c.check("both refuse", both_refused, 356)
-    c.check("both accept", both_accepted, 398)
+    c.check("looser pairs (mongod refuses, kdb accepts)", looser, 1243)
+    c.check("unknown-field refusals accepted by kdb", unknown_accepted, 1017)
+    c.check("mongod accepts, kdb refuses", accepted_refused, 106)
+    c.check("both refuse", both_refused, 364)
+    c.check("both accept", both_accepted, 404)
     unknown_refused = categories.get(("unknown-field", "known-refused"), 0)
-    c.check("mongod unknown-field, kdb refuses for another reason", unknown_refused, 353)
+    c.check("mongod unknown-field, kdb refuses for another reason", unknown_refused, 365)
     c.check("every pair is in exactly one category",
             sum(categories.values()), sum(len(r) for r in cmd_rows.values()))
     c.check("looser + not-looser == total pairs",
@@ -107,7 +107,7 @@ def main() -> int:
     # -- the per-command table in the record --
     c.check("commands in the table", len(table), 34)
     c.check("candidate fields per command",
-            sorted({len(v["fields"]) for v in table.values()}), [71])
+            sorted({len(v["fields"]) for v in table.values()}), [73])
     c.check("command rows in the raw file", len(cmd_rows), 34)
 
     # -- the IDL type names the record lists --
@@ -121,17 +121,38 @@ def main() -> int:
     # -- the number the record's own table sums to --
     total_unknown = sum(1 for rows in cmd_rows.values()
                          for mongod, _kdb in rows.values() if mongod == "unknown-field")
-    c.check("total unknown-field refusals", total_unknown, 1337)
-    c.check("total pairs", sum(len(r) for r in cmd_rows.values()), 2414)
+    c.check("total unknown-field refusals", total_unknown, 1382)
+    c.check("total pairs", sum(len(r) for r in cmd_rows.values()), 2482)
 
     # -- every number the record quotes must appear in it --
-    for number in ("1,203", "1,020", "183", "984", "104", "356", "398",
-                   "1,337", "2,414", "5,203", "709", "353", "356"):
+    for number in ("1,243", "1,056", "187", "1,017", "106", "729",
+                   "1,382", "2,482", "5,349", "364", "365", "404"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- the raw file must be the one the record describes --
     c.check("raw file line count",
-            len(open(raw_path).read().splitlines()), 5203)
+            len(open(raw_path).read().splitlines()), 5349)
+
+    # -- the query-settings family must be in the table, with its own
+    #    refusal shape, and the record must quote the measured codes -----
+    for command in ("find", "aggregate", "distinct"):
+        row = table.get(command, {}).get("fields", {}).get("querySettings")
+        if row is None:
+            c.check("querySettings is in the table for %s" % command, False, True)
+            continue
+        c.check("mongod refuses querySettings on %s" % command,
+                row["mongod"] != "accepted", True)
+        c.check("kryptondb accepts querySettings on %s" % command,
+                row["kryptondb"], "accepted")
+    c.check("querySettings on find carries mongod's 7923000",
+            table["find"]["fields"]["querySettings"]["mongod_code"], 7923000)
+    c.check("querySettings on aggregate carries mongod's 7708001",
+            table["aggregate"]["fields"]["querySettings"]["mongod_code"], 7708001)
+    c.check("queryKnobs on find is refused in the 40415 IDL form",
+            table["find"]["fields"]["queryKnobs"]["mongod_code"], 40415)
+    for code in ("7923000", "7708001"):
+        c.check("record quotes the measured querySettings code %s" % code,
+                code in doc, True)
 
     print("checks passed: %d" % c.passed)
     if c.failed:

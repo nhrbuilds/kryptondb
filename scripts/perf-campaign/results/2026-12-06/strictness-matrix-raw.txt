@@ -116,6 +116,10 @@
       mongod:    code=40415  BSON field 'aggregate.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'aggregate.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'aggregate.queryKnobs' is an unknown field.
+  querySettings                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=7708001  BSON field 'querySettings' is an unknown field
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'aggregate.readPreference' is an unknown field.
@@ -304,6 +308,12 @@
   query                                  mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=13  appendOplogNote may only be run against the admin database.
       kryptondb: code=59  no such command: 'appendOplogNote'
+  queryKnobs                             mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=13  appendOplogNote may only be run against the admin database.
+      kryptondb: code=59  no such command: 'appendOplogNote'
+  querySettings                          mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=13  appendOplogNote may only be run against the admin database.
+      kryptondb: code=59  no such command: 'appendOplogNote'
   readConcern                            mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=13  appendOplogNote may only be run against the admin database.
       kryptondb: code=59  no such command: 'appendOplogNote'
@@ -472,6 +482,10 @@
       kryptondb: code=59  no such command: 'applyOps'
   query                                  mongod=accepted       kryptondb=known-refused    <-- DIFFERS
       kryptondb: code=59  no such command: 'applyOps'
+  queryKnobs                             mongod=accepted       kryptondb=known-refused    <-- DIFFERS
+      kryptondb: code=59  no such command: 'applyOps'
+  querySettings                          mongod=accepted       kryptondb=known-refused    <-- DIFFERS
+      kryptondb: code=59  no such command: 'applyOps'
   readConcern                            mongod=accepted       kryptondb=known-refused    <-- DIFFERS
       kryptondb: code=59  no such command: 'applyOps'
   readPreference                         mongod=accepted       kryptondb=known-refused    <-- DIFFERS
@@ -611,6 +625,10 @@
       mongod:    code=40415  BSON field 'buildInfo.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'buildInfo.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'buildInfo.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'buildInfo.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'buildInfo.readPreference' is an unknown field.
@@ -800,77 +818,83 @@
   query                                  mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_46'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  readConcern                            mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  queryKnobs                             mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_47'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  readPreference                         mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  querySettings                          mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_48'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  remove                                 mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  readConcern                            mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_49'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  returnKey                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  readPreference                         mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_50'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  sessionId                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  remove                                 mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_51'
+      kryptondb: code=59  no such command: 'checkShardingIndex'
+  returnKey                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_52'
+      kryptondb: code=59  no such command: 'checkShardingIndex'
+  sessionId                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_53'
       kryptondb: code=59  no such command: 'checkShardingIndex'
   shardVersion                           mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40414  BSON field 'ShardVersion.e' is missing but a required field
       kryptondb: code=59  no such command: 'checkShardingIndex'
   showRecordId                           mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
-      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_53'
-      kryptondb: code=59  no such command: 'checkShardingIndex'
-  singleBatch                            mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
-      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_54'
-      kryptondb: code=59  no such command: 'checkShardingIndex'
-  size                                   mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_55'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  skip                                   mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  singleBatch                            mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_56'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  sort                                   mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  size                                   mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_57'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  tailable                               mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  skip                                   mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_58'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  timeField                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  sort                                   mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_59'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  timeseries                             mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  tailable                               mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_60'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  transactionOptions                     mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  timeField                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_61'
+      kryptondb: code=59  no such command: 'checkShardingIndex'
+  timeseries                             mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_62'
+      kryptondb: code=59  no such command: 'checkShardingIndex'
+  transactionOptions                     mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_63'
       kryptondb: code=59  no such command: 'checkShardingIndex'
   txnNumber                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=14  BSON field 'checkShardingIndex.txnNumber' is the wrong type 'int', expected type 'long'
       kryptondb: code=59  no such command: 'checkShardingIndex'
   update                                 mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
-      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_63'
-      kryptondb: code=59  no such command: 'checkShardingIndex'
-  upsert                                 mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
-      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_64'
-      kryptondb: code=59  no such command: 'checkShardingIndex'
-  validationAction                       mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_65'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  validationLevel                        mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  upsert                                 mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_66'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  validator                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  validationAction                       mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_67'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  viewOn                                 mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  validationLevel                        mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_68'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  writeConcern                           mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  validator                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_69'
       kryptondb: code=59  no such command: 'checkShardingIndex'
-  zzUnknownField                         mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+  viewOn                                 mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_70'
+      kryptondb: code=59  no such command: 'checkShardingIndex'
+  writeConcern                           mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_71'
+      kryptondb: code=59  no such command: 'checkShardingIndex'
+  zzUnknownField                         mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=73  Invalid namespace specified 'sm_checkShardingIndex_72'
       kryptondb: code=59  no such command: 'checkShardingIndex'
 === COMMAND collMod
   $clusterTime                           mongod=accepted       kryptondb=accepted      
@@ -960,6 +984,10 @@
       mongod:    code=40415  BSON field 'collMod.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'collMod.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'collMod.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'collMod.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'collMod.readPreference' is an unknown field.
@@ -1052,6 +1080,8 @@
   pipeline                               mongod=accepted       kryptondb=accepted      
   projection                             mongod=accepted       kryptondb=accepted      
   query                                  mongod=accepted       kryptondb=accepted      
+  queryKnobs                             mongod=accepted       kryptondb=accepted      
+  querySettings                          mongod=accepted       kryptondb=accepted      
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=accepted       kryptondb=accepted      
   remove                                 mongod=accepted       kryptondb=accepted      
@@ -1168,6 +1198,10 @@
       mongod:    code=40415  BSON field 'connectionStatus.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'connectionStatus.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'connectionStatus.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'connectionStatus.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'connectionStatus.readPreference' is an unknown field.
@@ -1299,6 +1333,10 @@
   projection                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'count.projection' is an unknown field.
   query                                  mongod=accepted       kryptondb=accepted      
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'count.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'count.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'count.readPreference' is an unknown field.
@@ -1475,66 +1513,72 @@
   query                                  mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.query' is an unknown field.
       kryptondb: code=48  Collection [sm_matrix.sm_create_46] already exists.
-  readConcern                            mongod=accepted       kryptondb=known-refused    <-- DIFFERS
+  queryKnobs                             mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'create.queryKnobs' is an unknown field.
       kryptondb: code=48  Collection [sm_matrix.sm_create_47] already exists.
+  querySettings                          mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'create.querySettings' is an unknown field.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_48] already exists.
+  readConcern                            mongod=accepted       kryptondb=known-refused    <-- DIFFERS
+      kryptondb: code=48  Collection [sm_matrix.sm_create_49] already exists.
   readPreference                         mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.readPreference' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_48] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_50] already exists.
   remove                                 mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.remove' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_49] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_51] already exists.
   returnKey                              mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.returnKey' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_50] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_52] already exists.
   sessionId                              mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.sessionId' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_51] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_53] already exists.
   shardVersion                           mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40414  BSON field 'ShardVersion.e' is missing but a required field
-      kryptondb: code=48  Collection [sm_matrix.sm_create_52] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_54] already exists.
   showRecordId                           mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.showRecordId' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_53] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_55] already exists.
   singleBatch                            mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.singleBatch' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_54] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_56] already exists.
   size                                   mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=72  the 'capped' field needs to be true when either the 'size' or 'max' fields are present
-      kryptondb: code=48  Collection [sm_matrix.sm_create_55] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_57] already exists.
   skip                                   mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.skip' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_56] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_58] already exists.
   sort                                   mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.sort' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_57] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_59] already exists.
   tailable                               mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.tailable' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_58] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_60] already exists.
   timeField                              mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.timeField' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_59] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_61] already exists.
   timeseries                             mongod=known-refused  kryptondb=known-refused 
   transactionOptions                     mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.transactionOptions' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_61] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_63] already exists.
   txnNumber                              mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=14  BSON field 'create.txnNumber' is the wrong type 'int', expected type 'long'
-      kryptondb: code=48  Collection [sm_matrix.sm_create_62] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_64] already exists.
   update                                 mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.update' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_63] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_65] already exists.
   upsert                                 mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.upsert' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_64] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_66] already exists.
   validationAction                       mongod=known-refused  kryptondb=known-refused 
   validationLevel                        mongod=known-refused  kryptondb=known-refused 
   validator                              mongod=known-refused  kryptondb=known-refused 
   viewOn                                 mongod=known-refused  kryptondb=known-refused 
   writeConcern                           mongod=accepted       kryptondb=known-refused    <-- DIFFERS
-      kryptondb: code=48  Collection [sm_matrix.sm_create_69] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_71] already exists.
   zzUnknownField                         mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'create.zzUnknownField' is an unknown field.
-      kryptondb: code=48  Collection [sm_matrix.sm_create_70] already exists.
+      kryptondb: code=48  Collection [sm_matrix.sm_create_72] already exists.
 === COMMAND createIndexes
   $clusterTime                           mongod=accepted       kryptondb=accepted      
   $db                                    mongod=accepted       kryptondb=accepted      
@@ -1623,6 +1667,10 @@
       mongod:    code=40415  BSON field 'createIndexes.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'createIndexes.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'createIndexes.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'createIndexes.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'createIndexes.readPreference' is an unknown field.
@@ -1804,6 +1852,12 @@
   query                                  mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field '.query' is an unknown field.
       kryptondb: code=59  no such command: 'dbCheck'
+  queryKnobs                             mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field '.queryKnobs' is an unknown field.
+      kryptondb: code=59  no such command: 'dbCheck'
+  querySettings                          mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field '.querySettings' is an unknown field.
+      kryptondb: code=59  no such command: 'dbCheck'
   readConcern                            mongod=accepted       kryptondb=known-refused    <-- DIFFERS
       kryptondb: code=59  no such command: 'dbCheck'
   readPreference                         mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
@@ -1961,6 +2015,10 @@
       mongod:    code=40415  BSON field 'delete.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'delete.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'delete.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'delete.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'delete.readPreference' is an unknown field.
@@ -2092,6 +2150,10 @@
   projection                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'distinctCommandRequest.projection' is an unknown field.
   query                                  mongod=accepted       kryptondb=accepted      
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'distinctCommandRequest.queryKnobs' is an unknown field.
+  querySettings                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=7923000  BSON field 'querySettings' is an unknown field
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'distinctCommandRequest.readPreference' is an unknown field.
@@ -2228,6 +2290,10 @@
       mongod:    code=40415  BSON field 'drop.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'drop.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'drop.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'drop.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'drop.readPreference' is an unknown field.
@@ -2407,6 +2473,12 @@
       kryptondb: code=27  index not found with name [a_1]
   query                                  mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'dropIndexes.query' is an unknown field.
+      kryptondb: code=27  index not found with name [a_1]
+  queryKnobs                             mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'dropIndexes.queryKnobs' is an unknown field.
+      kryptondb: code=27  index not found with name [a_1]
+  querySettings                          mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'dropIndexes.querySettings' is an unknown field.
       kryptondb: code=27  index not found with name [a_1]
   readConcern                            mongod=accepted       kryptondb=known-refused    <-- DIFFERS
       kryptondb: code=27  index not found with name [a_1]
@@ -2613,6 +2685,12 @@
   query                                  mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'features.query' is an unknown field.
       kryptondb: code=59  no such command: 'features'
+  queryKnobs                             mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'features.queryKnobs' is an unknown field.
+      kryptondb: code=59  no such command: 'features'
+  querySettings                          mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'features.querySettings' is an unknown field.
+      kryptondb: code=59  no such command: 'features'
   readConcern                            mongod=accepted       kryptondb=known-refused    <-- DIFFERS
       kryptondb: code=59  no such command: 'features'
   readPreference                         mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
@@ -2759,6 +2837,10 @@
   projection                             mongod=accepted       kryptondb=accepted      
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'FindCommandRequest.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'FindCommandRequest.queryKnobs' is an unknown field.
+  querySettings                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=7923000  BSON field 'querySettings' is an unknown field
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'FindCommandRequest.readPreference' is an unknown field.
@@ -2881,6 +2963,10 @@
   projection                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'findAndModify.projection' is an unknown field.
   query                                  mongod=accepted       kryptondb=accepted      
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'findAndModify.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'findAndModify.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'findAndModify.readPreference' is an unknown field.
@@ -3062,6 +3148,12 @@
       mongod:    code=13  flushRouterConfig may only be run against the admin database.
       kryptondb: code=203  Sharding is not enabled
   query                                  mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=13  flushRouterConfig may only be run against the admin database.
+      kryptondb: code=203  Sharding is not enabled
+  queryKnobs                             mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=13  flushRouterConfig may only be run against the admin database.
+      kryptondb: code=203  Sharding is not enabled
+  querySettings                          mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=13  flushRouterConfig may only be run against the admin database.
       kryptondb: code=203  Sharding is not enabled
   readConcern                            mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
@@ -3278,6 +3370,12 @@
   query                                  mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'getDatabaseVersion.query' is an unknown field.
       kryptondb: code=59  no such command: 'getDatabaseVersion'
+  queryKnobs                             mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'getDatabaseVersion.queryKnobs' is an unknown field.
+      kryptondb: code=59  no such command: 'getDatabaseVersion'
+  querySettings                          mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'getDatabaseVersion.querySettings' is an unknown field.
+      kryptondb: code=59  no such command: 'getDatabaseVersion'
   readConcern                            mongod=known-refused  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=13  getDatabaseVersion may only be run against the admin database.
       kryptondb: code=59  no such command: 'getDatabaseVersion'
@@ -3446,6 +3544,10 @@
       mongod:    code=40415  BSON field 'getMore.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'getMore.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'getMore.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'getMore.querySettings' is an unknown field.
   readConcern                            mongod=known-refused  kryptondb=accepted         <-- DIFFERS
       mongod:    code=14  BSON field 'getMore.getMore' is the wrong type 'int', expected type 'long'
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
@@ -3544,6 +3646,8 @@
   pipeline                               mongod=known-refused  kryptondb=known-refused 
   projection                             mongod=known-refused  kryptondb=known-refused 
   query                                  mongod=known-refused  kryptondb=known-refused 
+  queryKnobs                             mongod=known-refused  kryptondb=known-refused 
+  querySettings                          mongod=known-refused  kryptondb=known-refused 
   readConcern                            mongod=known-refused  kryptondb=known-refused 
   readPreference                         mongod=known-refused  kryptondb=known-refused 
   remove                                 mongod=known-refused  kryptondb=known-refused 
@@ -3622,6 +3726,8 @@
   pipeline                               mongod=accepted       kryptondb=accepted      
   projection                             mongod=accepted       kryptondb=accepted      
   query                                  mongod=accepted       kryptondb=accepted      
+  queryKnobs                             mongod=accepted       kryptondb=accepted      
+  querySettings                          mongod=accepted       kryptondb=accepted      
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=accepted       kryptondb=accepted      
   remove                                 mongod=accepted       kryptondb=accepted      
@@ -3736,6 +3842,10 @@
       mongod:    code=40415  BSON field 'insert.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'insert.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'insert.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'insert.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'insert.readPreference' is an unknown field.
@@ -3924,6 +4034,12 @@
   query                                  mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'internalRenameIfOptionsAndIndexesMatch.toCollection' is an unknown field.
       kryptondb: code=59  no such command: 'internalRenameIfOptionsAndIndexesMatch'
+  queryKnobs                             mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'internalRenameIfOptionsAndIndexesMatch.toCollection' is an unknown field.
+      kryptondb: code=59  no such command: 'internalRenameIfOptionsAndIndexesMatch'
+  querySettings                          mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
+      mongod:    code=40415  BSON field 'internalRenameIfOptionsAndIndexesMatch.toCollection' is an unknown field.
+      kryptondb: code=59  no such command: 'internalRenameIfOptionsAndIndexesMatch'
   readConcern                            mongod=unknown-field  kryptondb=known-refused    <-- DIFFERS
       mongod:    code=40415  BSON field 'internalRenameIfOptionsAndIndexesMatch.toCollection' is an unknown field.
       kryptondb: code=59  no such command: 'internalRenameIfOptionsAndIndexesMatch'
@@ -4092,6 +4208,10 @@
       mongod:    code=14  BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'
   query                                  mongod=known-refused  kryptondb=accepted         <-- DIFFERS
       mongod:    code=14  BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'
+  queryKnobs                             mongod=known-refused  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=14  BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'
+  querySettings                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=14  BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'
   readConcern                            mongod=known-refused  kryptondb=accepted         <-- DIFFERS
       mongod:    code=14  BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'
   readPreference                         mongod=known-refused  kryptondb=accepted         <-- DIFFERS
@@ -4226,6 +4346,10 @@
       mongod:    code=40415  BSON field 'listCollections.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'listCollections.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'listCollections.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'listCollections.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'listCollections.readPreference' is an unknown field.
@@ -4369,6 +4493,10 @@
       mongod:    code=40415  BSON field 'listDatabases.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'listDatabases.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'listDatabases.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'listDatabases.querySettings' is an unknown field.
   readConcern                            mongod=known-refused  kryptondb=accepted         <-- DIFFERS
       mongod:    code=13  listDatabases may only be run against the admin database.
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
@@ -4505,6 +4633,10 @@
       mongod:    code=40415  BSON field 'listIndexes.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'listIndexes.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'listIndexes.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'listIndexes.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'listIndexes.readPreference' is an unknown field.
@@ -4641,6 +4773,10 @@
       mongod:    code=40415  BSON field 'ping.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'ping.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'ping.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'ping.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'ping.readPreference' is an unknown field.
@@ -4784,6 +4920,10 @@
       mongod:    code=59  no such command: 'runtimeStatus'
   query                                  mongod=known-refused  kryptondb=accepted         <-- DIFFERS
       mongod:    code=59  no such command: 'runtimeStatus'
+  queryKnobs                             mongod=known-refused  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=59  no such command: 'runtimeStatus'
+  querySettings                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=59  no such command: 'runtimeStatus'
   readConcern                            mongod=known-refused  kryptondb=accepted         <-- DIFFERS
       mongod:    code=59  no such command: 'runtimeStatus'
   readPreference                         mongod=known-refused  kryptondb=accepted         <-- DIFFERS
@@ -4882,6 +5022,8 @@
   pipeline                               mongod=accepted       kryptondb=accepted      
   projection                             mongod=accepted       kryptondb=accepted      
   query                                  mongod=accepted       kryptondb=accepted      
+  queryKnobs                             mongod=accepted       kryptondb=accepted      
+  querySettings                          mongod=accepted       kryptondb=accepted      
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=accepted       kryptondb=accepted      
   remove                                 mongod=accepted       kryptondb=accepted      
@@ -4995,6 +5137,10 @@
       mongod:    code=40415  BSON field 'update.projection' is an unknown field.
   query                                  mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'update.query' is an unknown field.
+  queryKnobs                             mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'update.queryKnobs' is an unknown field.
+  querySettings                          mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
+      mongod:    code=40415  BSON field 'update.querySettings' is an unknown field.
   readConcern                            mongod=accepted       kryptondb=accepted      
   readPreference                         mongod=unknown-field  kryptondb=accepted         <-- DIFFERS
       mongod:    code=40415  BSON field 'update.readPreference' is an unknown field.
@@ -5091,7 +5237,7 @@
       kryptondb: code=67  weights must be numbers
   weights double                         mongod=accepted       kryptondb=accepted      
   storageEngine                          mongod=known-refused  kryptondb=accepted         <-- DIFFERS
-      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796526098:870599][3166725:0x7f6cea1436c0], wiredtiger_config_
+      mongod:    code=2  Error in specification { key: { a: 1 }, name: "a_1", storageEngine: { wiredTiger: { configString: "x=1" } }, v: 2 } :: caused by :: 22: Invalid argument - . [1796527631:726263][3166725:0x7f6cea1436c0], wiredtiger_config_
   bucketSize                             mongod=accepted       kryptondb=known-refused    <-- DIFFERS
       kryptondb: code=197  Error in specification { key: { a: 1 }, name: "a_1", bucketSize: 100 } :: caused by :: The field 'bucketSize' is not valid for an index specification. Specification: { key: { a: 1 }, name: "a_1", bucketSize: 100 }
   hidden                                 mongod=accepted       kryptondb=accepted      

@@ -7,13 +7,13 @@
 | Reference (mongod) | `db version v8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27099 |
 | Reference (KryptonDB) | release binary, `buildInfo.version 8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27199 |
 | Probe | `scripts/perf-campaign/probe_strictness_matrix.py` |
-| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (5,203 lines) |
+| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (5,349 lines) |
 | Machine-readable table | `scripts/perf-campaign/results/2026-12-06/strictness-matrix.json` |
 | Recorded | 2026-12-06 |
 
 ## What was measured
 
-34 commands × 71 candidate fields = 2,414 command probes against each server, plus 12 aggregation-stage documents, 15 query-operator documents, 20 index specifications, 12 concern shapes, and a driver-field inventory taken from the in-repo `mongodb` 3.10.2 crate.
+34 commands × 73 candidate fields = 2,482 command probes against each server, plus 12 aggregation-stage documents, 15 query-operator documents, 20 index specifications, 12 concern shapes, and a driver-field inventory taken from the in-repo `mongodb` 3.10.2 crate.
 
 Each candidate field is sent with a value of a plausible shape, so a refusal is about the **name**, not about a nonsense value. Each refusal is classified:
 
@@ -27,22 +27,23 @@ The IDL type name is read out of mongod's own refusal message — KryptonDB has 
 
 | | count |
 |---|---|
-| (command, field) pairs where mongod refuses and KryptonDB accepts | **1,203** |
-| … of which the refusal is genuinely about **that field** | **1,020** |
-| … of which the refusal is about the **base body** (an artifact of how the probe was built, not a strictness difference) | **183** |
-| pairs where mongod refuses as an unknown field and KryptonDB accepts | **984** |
-| pairs where mongod accepts and KryptonDB refuses | 104 |
-| pairs where both refuse, but for different reasons | 709 (356 same-reason + 353 where mongod says *unknown field* and KryptonDB refuses for another reason) |
-| pairs where both accept | 398 |
+| (command, field) pairs where mongod refuses and KryptonDB accepts | **1,243** |
+| … of which the refusal is genuinely about **that field** | **1,056** |
+| … of which the refusal is about the **base body** (an artifact of how the probe was built, not a strictness difference) | **187** |
+| pairs where mongod refuses as an unknown field and KryptonDB accepts | **1,017** |
+| pairs where mongod accepts and KryptonDB refuses | 106 |
+| pairs where both refuse, but for different reasons | 729 (364 same-reason + 365 where mongod says *unknown field* and KryptonDB refuses for another reason) |
+| pairs where both accept | 404 |
 
-The 183 artifact rows are not noise to be ignored — they are measured and classified, because a reader of the raw file must be able to tell them apart. They fall into four groups:
+The 187 artifact rows are not noise to be ignored — they are measured and classified, because a reader of the raw file must be able to tell them apart. They fall into four groups:
 
 1. **`runtimeStatus` is not a mongod command** — `code 59`, `such command: 'runtimeStatus'` (70 rows). mongod answers every field of it with `59`, so the field set was never exercised;
 2. **`killCursors` / `getMore` need a long, not an int** — `cursors`/`getMore` sent as int32, mongod wants int64 (`code 14`). 79 rows;
 3. **`listDatabases` is admin-only** — `code 13`, `may only be run against the admin database` (11 rows);
-4. **`shardVersion` needs a populated document** — `code 40414`, `field 'ShardVersion.e' is missing`, one row per command (21 rows), plus two one-off value refusals (`expireAfterSeconds` on a non-clustered collection, an unused `arrayFilters`).
+4. **`shardVersion` needs a populated document** — `code 40414`, `field 'ShardVersion.e' is missing`, one row per command (21 rows), plus two one-off value refusals (`expireAfterSeconds` on a non-clustered collection, an unused `arrayFilters`);
+5. **`querySettings` is refused per command, not by the IDL** — `code 7923000` on `find` and `distinct`, `code 7708001` on `aggregate`, with the bare name `querySettings` and **no IDL type name**. This is a different refusal shape from the `40415` rows, and Phase 6 must reproduce it as such. `queryKnobs` *is* refused in the `40415` IDL form (`FindCommandRequest.queryKnobs` on `find`, `distinctCommandRequest.queryKnobs` on `distinct`).
 
-Those rows are **not** strictness differences and Phase 6 must not act on them.
+Those rows are **not** strictness differences and Phase 6 must not act on them. The `querySettings` rows are a different matter: mongod refuses the field on every command that carries it, and **KryptonDB accepts it**, which is a silent wrong answer — the query-settings family stays refused until it can be implemented.
 
 ## Where KryptonDB is looser than mongod, per command
 
@@ -50,41 +51,41 @@ Those rows are **not** strictness differences and Phase 6 must not act on them.
 
 | command | IDL type name | mongod refuses the field | mongod does not refuse | KryptonDB looser (field-level) | KryptonDB looser (base-body artifact) |
 |---|---|---|---|---|---|
-| `aggregate` | `aggregate` | 51 | 20 | 52 | 1 |
-| `appendOplogNote` | not measured | 0 | 71 | 0 | 0 |
-| `applyOps` | not measured | 0 | 71 | 0 | 0 |
-| `buildInfo` | `buildInfo` | 59 | 12 | 61 | 1 |
-| `checkShardingIndex` | not measured | 0 | 71 | 0 | 0 |
-| `collMod` | `collMod` | 52 | 19 | 54 | 2 |
-| `connPoolSync` | not measured | 0 | 71 | 2 | 1 |
-| `connectionStatus` | `connectionStatus` | 59 | 12 | 61 | 1 |
-| `count` | `count` | 53 | 18 | 55 | 1 |
-| `create` | `create` | 47 | 24 | 0 | 0 |
-| `createIndexes` | `createIndexes` | 57 | 14 | 59 | 1 |
-| `dbCheck` | _(empty)_ | 59 | 12 | 0 | 0 |
-| `delete` | `delete` | 56 | 15 | 57 | 1 |
-| `distinct` | `distinctCommandRequest` | 55 | 16 | 57 | 1 |
-| `drop` | `drop` | 59 | 12 | 60 | 1 |
-| `dropIndexes` | `dropIndexes` | 58 | 13 | 0 | 0 |
-| `features` | `features` | 59 | 12 | 0 | 0 |
-| `find` | `FindCommandRequest` | 39 | 32 | 41 | 1 |
-| `findAndModify` | `findAndModify` | 45 | 26 | 46 | 2 |
-| `flushRouterConfig` | not measured | 0 | 71 | 0 | 0 |
-| `getDatabaseVersion` | `getDatabaseVersion` | 59 | 12 | 0 | 0 |
-| `getMore` | `getMore` | 57 | 14 | 58 | 12 |
-| `getParameter` | not measured | 0 | 71 | 0 | 0 |
-| `hello` | not measured | 0 | 71 | 2 | 1 |
-| `insert` | `insert` | 57 | 14 | 58 | 1 |
-| `internalRenameIfOptionsAndIndexesMatch` | `internalRenameIfOptionsAndIndexesMatch` | 71 | 0 | 0 | 0 |
-| `killCursors` | not measured | 0 | 71 | 2 | 68 |
-| `listCollections` | `listCollections` | 56 | 15 | 58 | 1 |
-| `listDatabases` | `listDatabases` | 57 | 14 | 58 | 12 |
-| `listIndexes` | `listIndexes` | 58 | 13 | 60 | 1 |
-| `ping` | `ping` | 59 | 12 | 61 | 1 |
-| `runtimeStatus` | not measured | 0 | 71 | 0 | 70 |
-| `serverStatus` | not measured | 0 | 71 | 2 | 1 |
-| `update` | `update` | 55 | 16 | 56 | 1 |
-| **total** | | **1337** | **2414** | **1020** | **183** |
+| `aggregate` | `aggregate` | 52 | 21 | 54 | 1 |
+| `appendOplogNote` | not measured | 0 | 73 | 0 | 0 |
+| `applyOps` | not measured | 0 | 73 | 0 | 0 |
+| `buildInfo` | `buildInfo` | 61 | 12 | 63 | 1 |
+| `checkShardingIndex` | not measured | 0 | 73 | 0 | 0 |
+| `collMod` | `collMod` | 54 | 19 | 56 | 2 |
+| `connPoolSync` | not measured | 0 | 73 | 2 | 1 |
+| `connectionStatus` | `connectionStatus` | 61 | 12 | 63 | 1 |
+| `count` | `count` | 55 | 18 | 57 | 1 |
+| `create` | `create` | 49 | 24 | 0 | 0 |
+| `createIndexes` | `createIndexes` | 59 | 14 | 61 | 1 |
+| `dbCheck` | _(empty)_ | 61 | 12 | 0 | 0 |
+| `delete` | `delete` | 58 | 15 | 59 | 1 |
+| `distinct` | `distinctCommandRequest` | 56 | 17 | 59 | 1 |
+| `drop` | `drop` | 61 | 12 | 62 | 1 |
+| `dropIndexes` | `dropIndexes` | 60 | 13 | 0 | 0 |
+| `features` | `features` | 61 | 12 | 0 | 0 |
+| `find` | `FindCommandRequest` | 40 | 33 | 43 | 1 |
+| `findAndModify` | `findAndModify` | 47 | 26 | 48 | 2 |
+| `flushRouterConfig` | not measured | 0 | 73 | 0 | 0 |
+| `getDatabaseVersion` | `getDatabaseVersion` | 61 | 12 | 0 | 0 |
+| `getMore` | `getMore` | 59 | 14 | 60 | 12 |
+| `getParameter` | not measured | 0 | 73 | 0 | 0 |
+| `hello` | not measured | 0 | 73 | 2 | 1 |
+| `insert` | `insert` | 59 | 14 | 60 | 1 |
+| `internalRenameIfOptionsAndIndexesMatch` | `internalRenameIfOptionsAndIndexesMatch` | 73 | 0 | 0 | 0 |
+| `killCursors` | not measured | 0 | 73 | 2 | 70 |
+| `listCollections` | `listCollections` | 58 | 15 | 60 | 1 |
+| `listDatabases` | `listDatabases` | 59 | 14 | 60 | 12 |
+| `listIndexes` | `listIndexes` | 60 | 13 | 62 | 1 |
+| `ping` | `ping` | 61 | 12 | 63 | 1 |
+| `runtimeStatus` | not measured | 0 | 73 | 0 | 72 |
+| `serverStatus` | not measured | 0 | 73 | 2 | 1 |
+| `update` | `update` | 57 | 16 | 58 | 1 |
+| **total** | | **1382** | **1100** | **1056** | **187** |
 
 ## Stage documents, operator documents, index specifications, concerns
 
@@ -167,10 +168,27 @@ None of these is a driver break: the driver does not send them at the top level,
 
 Two rows initially looked like driver breaks — `dropIndexes` with `writeConcern` and with `comment` — because KryptonDB answered `code 27`, `index not found with name [a_1]`, while mongod accepted. A dedicated probe showed this is an **artifact of the probe, not a divergence**: the first `dropIndexes` call in the pair drops the index, so the second call finds it gone. Run against a fresh collection with the index present, KryptonDB accepts `writeConcern` and `comment` on `dropIndexes`. The raw file keeps the original rows because they are the measurement; this paragraph is the correction.
 
+## The query-settings family, measured
+
+§querySettings§ and §queryKnobs§ are MongoDB 9.0 features, so mongod 8.3.9 must refuse them — and it does, in **two different shapes**:
+
+| field | mongod 8.3.9 | KryptonDB |
+|---|---|---|
+| §querySettings§ on §find§ | §code 7923000§, §BSON field 'querySettings' is an unknown field§ | **accepted** |
+| §querySettings§ on §distinct§ | §code 7923000§, same message | **accepted** |
+| §querySettings§ on §aggregate§ | §code 7708001§, same message | **accepted** |
+| §queryKnobs§ on §find§ | §code 40415§, §BSON field 'FindCommandRequest.queryKnobs' is an unknown field.§ | **accepted** |
+| §queryKnobs§ on §distinct§ | §code 40415§, §BSON field 'distinctCommandRequest.queryKnobs' is an unknown field.§ | **accepted** |
+| §queryKnobs§ on §aggregate§ | §code 40415§, §BSON field 'aggregate.queryKnobs' is an unknown field.§ | **accepted** |
+
+Two consequences for Phase 6:
+
+1. **§querySettings§ is refused without an IDL type name**, with a per-command code and the bare field name. It is the only refusal in this table that is not the §40415§ IDL form, so the validator needs a second message shape for it;
+2. **KryptonDB accepts and ignores both**, which is a silent wrong answer rather than a refusal. The plan's rule is that a field KryptonDB cannot honour must not be accepted, so the family stays refused until it can be implemented. The 9.0 behaviour is Phase 1c and needs the owner's MongoDB 9.0.x.
 ## What Phase 6 enforces, from this table
 
-1. **A per-command closed field set, per reference version.** For each command, the fields mongod does **not** refuse as unknown are the ones the command accepts; everything mongod refuses as unknown (1,337 measured pairs) must be refused by KryptonDB too. The set is per command — `readPreference` is unknown on `aggregate` but known on `find` — so a single shared allowlist is wrong.
-2. **The message must carry mongod's IDL type name** (`FindCommandRequest` for `find`, `distinctCommandRequest` for `distinct`, `WriteConcernOptions` for `writeConcern`). 23 of the 34 commands have a measured IDL type name; `dbCheck` has an **empty** one (mongod writes `BSON field '.afterClusterTime' is an unknown field.`); the other 10 are listed as *not measured* rather than guessed (see the appendix).
+1. **A per-command closed field set, per reference version.** For each command, the fields mongod does **not** refuse as unknown are the ones the command accepts; everything mongod refuses as unknown (1,382 measured pairs) must be refused by KryptonDB too. The set is per command — `readPreference` is unknown on `aggregate` but known on `find` — so a single shared allowlist is wrong.
+2. **The message must carry mongod's IDL type name** (`FindCommandRequest` for `find`, `distinctCommandRequest` for `distinct`, `WriteConcernOptions` for `writeConcern`). 23 of the 34 commands have a measured IDL type name; `dbCheck` has an **empty** one (mongod writes `BSON field '.afterClusterTime' is an unknown field.`); the other 10 are listed as *not measured* rather than guessed (see the appendix). `querySettings` is the one refusal mongod makes **without** an IDL type name, with a per-command code instead.
 3. **Driver-sent fields stay accepted** — the `$readPreference` / `lsid` / `$db` / `$clusterTime` / `comment` / `readConcern` / `writeConcern` / `maxTimeMS` / `apiVersion` set, plus `allowDiskUse` and `allowPartialResults` on `find`, plus the handshake fields `backpressure`, `loadBalanced`, `compression`, `client`, `speculativeAuthenticate`, `saslSupportedMechs`.
 4. **The per-reference rule.** This table is measured against 8.3.9. Where the owner moved a surface to MongoDB 9.0 (the eleven 9.0-only items), Phase 6 uses the 9.0 set instead. A 9.0 measurement that contradicts a row closed here is a stop-and-ask, not a silent re-target.
 
@@ -179,247 +197,247 @@ Two rows initially looked like driver breaks — `dropIndexes` with `writeConcer
 - It says nothing about **result values** — only about acceptance, refusal, code, codeName and errmsg. The value- and BSON-type-level divergences live in the Phase 1b backlog re-measurement.
 - It says nothing about the **out-of-purpose** 196 commands; the 35 probed here are the commands KryptonDB dispatches or is expected to dispatch.
 - It does not measure **9.0**; that is Phase 1c and needs the owner's MongoDB 9.0.x.
-- The 71 candidate fields are a **candidate set**, not the whole IDL. A field outside it is untested by this probe; `zzUnknownField` is in the set and mongod refuses it everywhere it has an IDL, which is the control that proves the probe works.
+- The 73 candidate fields are a **candidate set**, not the whole IDL. A field outside it is untested by this probe; `zzUnknownField` is in the set and mongod refuses it everywhere it has an IDL, which is the control that proves the probe works. `querySettings` and `queryKnobs` are in the set because both are 9.0-only features that mongod 8.3.9 must refuse.
 
 ## Appendix — the measured per-command field sets
 
-Each command below lists the 71 candidate fields split by what mongod 8.3.9 did with them. The **refuses** list is the set Phase 6 must refuse in KryptonDB; the **does not refuse** list is the set it must keep accepting. The appendix is generated from `strictness-matrix.json`, which the probe writes in the same run as the raw output.
+Each command below lists the 73 candidate fields split by what mongod 8.3.9 did with them. The **refuses** list is the set Phase 6 must refuse in KryptonDB; the **does not refuse** list is the set it must keep accepting. The appendix is generated from `strictness-matrix.json`, which the probe writes in the same run as the raw output.
 ### `aggregate`
 
 IDL type name mongod uses: `aggregate`
 
-- mongod **refuses as an unknown field** (51): `afterClusterTime`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursors`, `expireAfterSeconds`, `fields`, `filter`, `granularity`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
-- mongod **does not refuse** (20): `$clusterTime`, `$db`, `$readPreference`, `allowDiskUse`, `apiStrict`, `apiVersion`, `bypassDocumentValidation`, `collation`, `comment`, `cursor`, `explain`, `hint`, `let`, `lsid`, `maxTimeMS`, `pipeline`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
+- mongod **refuses as an unknown field** (52): `afterClusterTime`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursors`, `expireAfterSeconds`, `fields`, `filter`, `granularity`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `projection`, `query`, `queryKnobs`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **does not refuse** (21): `$clusterTime`, `$db`, `$readPreference`, `allowDiskUse`, `apiStrict`, `apiVersion`, `bypassDocumentValidation`, `collation`, `comment`, `cursor`, `explain`, `hint`, `let`, `lsid`, `maxTimeMS`, `pipeline`, `querySettings`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `appendOplogNote`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `applyOps`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `buildInfo`
 
 IDL type name mongod uses: `buildInfo`
 
-- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (61): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (12): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `checkShardingIndex`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `collMod`
 
 IDL type name mongod uses: `collMod`
 
-- mongod **refuses as an unknown field** (52): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `explain`, `fields`, `filter`, `granularity`, `hint`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `zzUnknownField`
+- mongod **refuses as an unknown field** (54): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `explain`, `fields`, `filter`, `granularity`, `hint`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `zzUnknownField`
 - mongod **does not refuse** (19): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `expireAfterSeconds`, `index`, `lsid`, `maxTimeMS`, `pipeline`, `readConcern`, `shardVersion`, `txnNumber`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`
 
 ### `connPoolSync`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `connectionStatus`
 
 IDL type name mongod uses: `connectionStatus`
 
-- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (61): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (12): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `count`
 
 IDL type name mongod uses: `count`
 
-- mongod **refuses as an unknown field** (53): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `filter`, `granularity`, `index`, `indexes`, `key`, `let`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (55): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `filter`, `granularity`, `index`, `indexes`, `key`, `let`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (18): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `collation`, `comment`, `fields`, `hint`, `limit`, `lsid`, `maxTimeMS`, `query`, `readConcern`, `shardVersion`, `skip`, `txnNumber`, `writeConcern`
 
 ### `create`
 
 IDL type name mongod uses: `create`
 
-- mongod **refuses as an unknown field** (47): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `skip`, `sort`, `tailable`, `timeField`, `transactionOptions`, `update`, `upsert`, `zzUnknownField`
+- mongod **refuses as an unknown field** (49): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `skip`, `sort`, `tailable`, `timeField`, `transactionOptions`, `update`, `upsert`, `zzUnknownField`
 - mongod **does not refuse** (24): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `capped`, `clusteredIndex`, `collation`, `comment`, `expireAfterSeconds`, `lsid`, `max`, `maxTimeMS`, `pipeline`, `readConcern`, `shardVersion`, `size`, `timeseries`, `txnNumber`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`
 
 ### `createIndexes`
 
 IDL type name mongod uses: `createIndexes`
 
-- mongod **refuses as an unknown field** (57): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (14): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `commitQuorum`, `indexes`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `dbCheck`
 
 IDL type name mongod uses: **(empty)**
 
-- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (61): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (12): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `delete`
 
 IDL type name mongod uses: `delete`
 
-- mongod **refuses as an unknown field** (56): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (58): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (15): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `bypassDocumentValidation`, `comment`, `let`, `lsid`, `maxTimeMS`, `ordered`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `distinct`
 
 IDL type name mongod uses: `distinctCommandRequest`
 
-- mongod **refuses as an unknown field** (55): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `index`, `indexes`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
-- mongod **does not refuse** (16): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `collation`, `comment`, `hint`, `key`, `lsid`, `maxTimeMS`, `query`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
+- mongod **refuses as an unknown field** (56): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `index`, `indexes`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `queryKnobs`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **does not refuse** (17): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `collation`, `comment`, `hint`, `key`, `lsid`, `maxTimeMS`, `query`, `querySettings`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `drop`
 
 IDL type name mongod uses: `drop`
 
-- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (61): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (12): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `dropIndexes`
 
 IDL type name mongod uses: `dropIndexes`
 
-- mongod **refuses as an unknown field** (58): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (60): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (13): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `index`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `features`
 
 IDL type name mongod uses: `features`
 
-- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (61): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (12): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `find`
 
 IDL type name mongod uses: `FindCommandRequest`
 
-- mongod **refuses as an unknown field** (39): `afterClusterTime`, `arrayFilters`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `granularity`, `index`, `indexes`, `key`, `maxAwaitTimeMS`, `metaField`, `name`, `nameOnly`, `new`, `ordered`, `pipeline`, `query`, `readPreference`, `remove`, `sessionId`, `size`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
-- mongod **does not refuse** (32): `$clusterTime`, `$db`, `$readPreference`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `awaitData`, `batchSize`, `collation`, `comment`, `filter`, `hint`, `let`, `limit`, `lsid`, `max`, `maxTimeMS`, `min`, `noCursorTimeout`, `oplogReplay`, `projection`, `readConcern`, `returnKey`, `shardVersion`, `showRecordId`, `singleBatch`, `skip`, `sort`, `tailable`, `txnNumber`, `writeConcern`
+- mongod **refuses as an unknown field** (40): `afterClusterTime`, `arrayFilters`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `granularity`, `index`, `indexes`, `key`, `maxAwaitTimeMS`, `metaField`, `name`, `nameOnly`, `new`, `ordered`, `pipeline`, `query`, `queryKnobs`, `readPreference`, `remove`, `sessionId`, `size`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **does not refuse** (33): `$clusterTime`, `$db`, `$readPreference`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `awaitData`, `batchSize`, `collation`, `comment`, `filter`, `hint`, `let`, `limit`, `lsid`, `max`, `maxTimeMS`, `min`, `noCursorTimeout`, `oplogReplay`, `projection`, `querySettings`, `readConcern`, `returnKey`, `shardVersion`, `showRecordId`, `singleBatch`, `skip`, `sort`, `tailable`, `txnNumber`, `writeConcern`
 
 ### `findAndModify`
 
 IDL type name mongod uses: `findAndModify`
 
-- mongod **refuses as an unknown field** (45): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `awaitData`, `bucketSize`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `filter`, `granularity`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `readPreference`, `returnKey`, `sessionId`, `showRecordId`, `size`, `skip`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (47): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `awaitData`, `bucketSize`, `capped`, `clusteredIndex`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `filter`, `granularity`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `queryKnobs`, `querySettings`, `readPreference`, `returnKey`, `sessionId`, `showRecordId`, `size`, `skip`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (26): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `arrayFilters`, `batchSize`, `bypassDocumentValidation`, `collation`, `comment`, `fields`, `hint`, `let`, `lsid`, `maxTimeMS`, `new`, `query`, `readConcern`, `remove`, `shardVersion`, `singleBatch`, `sort`, `txnNumber`, `update`, `upsert`, `writeConcern`
 
 ### `flushRouterConfig`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `getDatabaseVersion`
 
 IDL type name mongod uses: `getDatabaseVersion`
 
-- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (61): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (12): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `getMore`
 
 IDL type name mongod uses: `getMore`
 
-- mongod **refuses as an unknown field** (57): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (14): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `batchSize`, `collection`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `getParameter`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `hello`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `insert`
 
 IDL type name mongod uses: `insert`
 
-- mongod **refuses as an unknown field** (57): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (14): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `bypassDocumentValidation`, `comment`, `lsid`, `maxTimeMS`, `ordered`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `internalRenameIfOptionsAndIndexesMatch`
 
 IDL type name mongod uses: `internalRenameIfOptionsAndIndexesMatch`
 
-- mongod **refuses as an unknown field** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
-- mongod **does not refuse** (0): _none of the 71 candidates_
+- mongod **refuses as an unknown field** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **does not refuse** (0): _none of the 73 candidates_
 
 ### `killCursors`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `listCollections`
 
 IDL type name mongod uses: `listCollections`
 
-- mongod **refuses as an unknown field** (56): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (58): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (15): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `cursor`, `filter`, `lsid`, `maxTimeMS`, `nameOnly`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `listDatabases`
 
 IDL type name mongod uses: `listDatabases`
 
-- mongod **refuses as an unknown field** (57): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (14): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `filter`, `lsid`, `maxTimeMS`, `nameOnly`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `listIndexes`
 
 IDL type name mongod uses: `listIndexes`
 
-- mongod **refuses as an unknown field** (58): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (60): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (13): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `cursor`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `ping`
 
 IDL type name mongod uses: `ping`
 
-- mongod **refuses as an unknown field** (59): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (61): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (12): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `comment`, `lsid`, `maxTimeMS`, `readConcern`, `shardVersion`, `txnNumber`, `writeConcern`
 
 ### `runtimeStatus`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `serverStatus`
 
 IDL type name mongod uses: **not measured**
 
-- mongod **refuses as an unknown field** (0): _none of the 71 candidates_
-- mongod **does not refuse** (71): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
+- mongod **refuses as an unknown field** (0): _none of the 73 candidates_
+- mongod **does not refuse** (73): `$clusterTime`, `$db`, `$readPreference`, `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `apiStrict`, `apiVersion`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `bypassDocumentValidation`, `capped`, `clusteredIndex`, `collation`, `collection`, `comment`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `let`, `limit`, `lsid`, `max`, `maxAwaitTimeMS`, `maxTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `ordered`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readConcern`, `readPreference`, `remove`, `returnKey`, `sessionId`, `shardVersion`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `txnNumber`, `update`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `writeConcern`, `zzUnknownField`
 
 ### `update`
 
 IDL type name mongod uses: `update`
 
-- mongod **refuses as an unknown field** (55): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `pipeline`, `projection`, `query`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
+- mongod **refuses as an unknown field** (57): `afterClusterTime`, `allowDiskUse`, `allowPartialResults`, `arrayFilters`, `awaitData`, `batchSize`, `bucketSize`, `capped`, `clusteredIndex`, `collation`, `collection`, `commitQuorum`, `cursor`, `cursors`, `expireAfterSeconds`, `explain`, `fields`, `filter`, `granularity`, `hint`, `index`, `indexes`, `key`, `limit`, `max`, `maxAwaitTimeMS`, `metaField`, `min`, `name`, `nameOnly`, `new`, `noCursorTimeout`, `oplogReplay`, `pipeline`, `projection`, `query`, `queryKnobs`, `querySettings`, `readPreference`, `remove`, `returnKey`, `sessionId`, `showRecordId`, `singleBatch`, `size`, `skip`, `sort`, `tailable`, `timeField`, `timeseries`, `transactionOptions`, `upsert`, `validationAction`, `validationLevel`, `validator`, `viewOn`, `zzUnknownField`
 - mongod **does not refuse** (16): `$clusterTime`, `$db`, `$readPreference`, `apiStrict`, `apiVersion`, `bypassDocumentValidation`, `comment`, `let`, `lsid`, `maxTimeMS`, `ordered`, `readConcern`, `shardVersion`, `txnNumber`, `update`, `writeConcern`
 
 

@@ -108,6 +108,11 @@ V = {
     "afterClusterTime": Timestamp(1, 1),
     "shardVersion": [],
     "zzUnknownField": 1,
+    # The query-settings family. mongod 8.3.9 refuses querySettings with a
+    # PER-COMMAND code (7923000 on find/distinct, 7708001 on aggregate) and
+    # no IDL type name, and refuses queryKnobs with the 40415 IDL form.
+    "querySettings": {},
+    "queryKnobs": {},
 }
 
 # Every candidate field, tried against every command: a field mongod refuses

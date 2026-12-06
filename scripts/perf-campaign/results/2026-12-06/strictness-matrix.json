@@ -518,6 +518,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'aggregate.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'aggregate.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "known-refused",
+    "mongod_code": 7708001,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'querySettings' is an unknown field"
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -1294,6 +1316,28 @@
     "mongod_message": "appendOplogNote may only be run against the admin database."
    },
    "query": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'appendOplogNote'",
+    "mongod": "known-refused",
+    "mongod_code": 13,
+    "mongod_code_name": null,
+    "mongod_message": "appendOplogNote may only be run against the admin database."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'appendOplogNote'",
+    "mongod": "known-refused",
+    "mongod_code": 13,
+    "mongod_code_name": null,
+    "mongod_message": "appendOplogNote may only be run against the admin database."
+   },
+   "querySettings": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 59,
@@ -2090,6 +2134,28 @@
     "mongod_code_name": null,
     "mongod_message": ""
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'applyOps'",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'applyOps'",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
    "readConcern": {
     "differs": true,
     "kryptondb": "known-refused",
@@ -2875,6 +2941,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'buildInfo.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'buildInfo.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'buildInfo.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,
@@ -3662,7 +3750,7 @@
     "mongod_code_name": null,
     "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_46'"
    },
-   "readConcern": {
+   "queryKnobs": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 59,
@@ -3673,7 +3761,7 @@
     "mongod_code_name": null,
     "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_47'"
    },
-   "readPreference": {
+   "querySettings": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 59,
@@ -3684,7 +3772,7 @@
     "mongod_code_name": null,
     "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_48'"
    },
-   "remove": {
+   "readConcern": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 59,
@@ -3695,7 +3783,7 @@
     "mongod_code_name": null,
     "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_49'"
    },
-   "returnKey": {
+   "readPreference": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 59,
@@ -3706,7 +3794,7 @@
     "mongod_code_name": null,
     "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_50'"
    },
-   "sessionId": {
+   "remove": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 59,
@@ -3716,6 +3804,28 @@
     "mongod_code": 73,
     "mongod_code_name": null,
     "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_51'"
+   },
+   "returnKey": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'checkShardingIndex'",
+    "mongod": "known-refused",
+    "mongod_code": 73,
+    "mongod_code_name": null,
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_52'"
+   },
+   "sessionId": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'checkShardingIndex'",
+    "mongod": "known-refused",
+    "mongod_code": 73,
+    "mongod_code_name": null,
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_53'"
    },
    "shardVersion": {
     "differs": true,
@@ -3737,7 +3847,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_53'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_55'"
    },
    "singleBatch": {
     "differs": true,
@@ -3748,7 +3858,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_54'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_56'"
    },
    "size": {
     "differs": true,
@@ -3759,7 +3869,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_55'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_57'"
    },
    "skip": {
     "differs": true,
@@ -3770,7 +3880,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_56'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_58'"
    },
    "sort": {
     "differs": true,
@@ -3781,7 +3891,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_57'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_59'"
    },
    "tailable": {
     "differs": true,
@@ -3792,7 +3902,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_58'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_60'"
    },
    "timeField": {
     "differs": true,
@@ -3803,7 +3913,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_59'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_61'"
    },
    "timeseries": {
     "differs": true,
@@ -3814,7 +3924,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_60'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_62'"
    },
    "transactionOptions": {
     "differs": true,
@@ -3825,7 +3935,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_61'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_63'"
    },
    "txnNumber": {
     "differs": true,
@@ -3847,7 +3957,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_63'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_65'"
    },
    "upsert": {
     "differs": true,
@@ -3858,7 +3968,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_64'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_66'"
    },
    "validationAction": {
     "differs": true,
@@ -3869,7 +3979,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_65'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_67'"
    },
    "validationLevel": {
     "differs": true,
@@ -3880,7 +3990,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_66'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_68'"
    },
    "validator": {
     "differs": true,
@@ -3891,7 +4001,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_67'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_69'"
    },
    "viewOn": {
     "differs": true,
@@ -3902,7 +4012,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_68'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_70'"
    },
    "writeConcern": {
     "differs": true,
@@ -3913,7 +4023,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_69'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_71'"
    },
    "zzUnknownField": {
     "differs": true,
@@ -3924,7 +4034,7 @@
     "mongod": "known-refused",
     "mongod_code": 73,
     "mongod_code_name": null,
-    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_70'"
+    "mongod_message": "Invalid namespace specified 'sm_checkShardingIndex_72'"
    }
   },
   "idl_type": null
@@ -4447,6 +4557,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'collMod.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'collMod.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'collMod.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,
@@ -5224,6 +5356,28 @@
     "mongod_message": ""
    },
    "query": {
+    "differs": false,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
+   "queryKnobs": {
+    "differs": false,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
+   "querySettings": {
     "differs": false,
     "kryptondb": "accepted",
     "kryptondb_code": null,
@@ -6020,6 +6174,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'connectionStatus.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'connectionStatus.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'connectionStatus.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -6806,6 +6982,28 @@
     "mongod_code_name": null,
     "mongod_message": ""
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'count.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'count.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -7249,7 +7447,7 @@
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_15' already exists, but with different options: { uuid: UUID(\"fbe6a3cb-d6ba-4b03-930d-1a6476b7d024\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_15' already exists, but with different options: { uuid: UUID(\"d247a434-ece9-48bf-828a-788c0a109682\") }"
    },
    "collection": {
     "differs": true,
@@ -7592,12 +7790,34 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'create.query' is an unknown field."
    },
-   "readConcern": {
+   "queryKnobs": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
     "kryptondb_message": "Collection [sm_matrix.sm_create_47] already exists.",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'create.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 48,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "Collection [sm_matrix.sm_create_48] already exists.",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'create.querySettings' is an unknown field."
+   },
+   "readConcern": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 48,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "Collection [sm_matrix.sm_create_49] already exists.",
     "mongod": "accepted",
     "mongod_code": null,
     "mongod_code_name": null,
@@ -7608,7 +7828,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_48] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_50] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7619,7 +7839,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_49] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_51] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7630,7 +7850,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_50] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_52] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7641,7 +7861,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_51] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_53] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7652,7 +7872,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_52] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_54] already exists.",
     "mongod": "known-refused",
     "mongod_code": 40414,
     "mongod_code_name": null,
@@ -7663,7 +7883,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_53] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_55] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7674,7 +7894,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_54] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_56] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7685,7 +7905,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_55] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_57] already exists.",
     "mongod": "known-refused",
     "mongod_code": 72,
     "mongod_code_name": null,
@@ -7696,7 +7916,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_56] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_58] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7707,7 +7927,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_57] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_59] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7718,7 +7938,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_58] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_60] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7729,7 +7949,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_59] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_61] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7740,18 +7960,18 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_60] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_62] already exists.",
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_60' already exists, but is not a timeseries collection"
+    "mongod_message": "namespace 'sm_matrix.sm_create_62' already exists, but is not a timeseries collection"
    },
    "transactionOptions": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_61] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_63] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7762,7 +7982,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_62] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_64] already exists.",
     "mongod": "known-refused",
     "mongod_code": 14,
     "mongod_code_name": null,
@@ -7773,7 +7993,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_63] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_65] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7784,7 +8004,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_64] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_66] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -7795,51 +8015,51 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_65] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_67] already exists.",
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_65' already exists, but with different options: { uuid: UUID(\"45690cf6-7e83-4b82-b29f-c648ccfd185b\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_67' already exists, but with different options: { uuid: UUID(\"f9058b3f-c125-4fc5-80fa-e9c4ffde5aac\") }"
    },
    "validationLevel": {
     "differs": false,
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_66] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_68] already exists.",
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_66' already exists, but with different options: { uuid: UUID(\"e04c2859-65dc-42b3-91f1-8081702d0c74\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_68' already exists, but with different options: { uuid: UUID(\"aa55241a-6634-4e1c-b2cc-ab3acbc15703\") }"
    },
    "validator": {
     "differs": false,
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_67] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_69] already exists.",
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_67' already exists, but with different options: { uuid: UUID(\"fdc6b0e2-8b29-44d7-97db-80ffe2bfd304\") }"
+    "mongod_message": "namespace 'sm_matrix.sm_create_69' already exists, but with different options: { uuid: UUID(\"837100f6-5f06-454c-9ce4-a917e72da249\") }"
    },
    "viewOn": {
     "differs": false,
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "namespace 'sm_matrix.sm_create_68' already exists, but is a collection rather than a view",
+    "kryptondb_message": "namespace 'sm_matrix.sm_create_70' already exists, but is a collection rather than a view",
     "mongod": "known-refused",
     "mongod_code": 48,
     "mongod_code_name": null,
-    "mongod_message": "namespace 'sm_matrix.sm_create_68' already exists, but is a collection rather than a view"
+    "mongod_message": "namespace 'sm_matrix.sm_create_70' already exists, but is a collection rather than a view"
    },
    "writeConcern": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_69] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_71] already exists.",
     "mongod": "accepted",
     "mongod_code": null,
     "mongod_code_name": null,
@@ -7850,7 +8070,7 @@
     "kryptondb": "known-refused",
     "kryptondb_code": 48,
     "kryptondb_code_name": null,
-    "kryptondb_message": "Collection [sm_matrix.sm_create_70] already exists.",
+    "kryptondb_message": "Collection [sm_matrix.sm_create_72] already exists.",
     "mongod": "unknown-field",
     "mongod_code": 40415,
     "mongod_code_name": null,
@@ -8377,6 +8597,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'createIndexes.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'createIndexes.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'createIndexes.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,
@@ -9164,6 +9406,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field '.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'dbCheck'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field '.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'dbCheck'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field '.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": true,
     "kryptondb": "known-refused",
@@ -9949,6 +10213,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'delete.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'delete.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'delete.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,
@@ -10736,6 +11022,28 @@
     "mongod_code_name": null,
     "mongod_message": ""
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'distinctCommandRequest.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "known-refused",
+    "mongod_code": 7923000,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'querySettings' is an unknown field"
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -11521,6 +11829,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'drop.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'drop.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'drop.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,
@@ -12308,6 +12638,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'dropIndexes.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 27,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "index not found with name [a_1]",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'dropIndexes.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 27,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "index not found with name [a_1]",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'dropIndexes.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": true,
     "kryptondb": "known-refused",
@@ -13093,6 +13445,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'features.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'features'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'features.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'features'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'features.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": true,
@@ -13880,6 +14254,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'FindCommandRequest.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'FindCommandRequest.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "known-refused",
+    "mongod_code": 7923000,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'querySettings' is an unknown field"
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -14666,6 +15062,28 @@
     "mongod_code_name": null,
     "mongod_message": ""
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'findAndModify.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'findAndModify.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -15442,6 +15860,28 @@
     "mongod_message": "flushRouterConfig may only be run against the admin database."
    },
    "query": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 203,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "Sharding is not enabled",
+    "mongod": "known-refused",
+    "mongod_code": 13,
+    "mongod_code_name": null,
+    "mongod_message": "flushRouterConfig may only be run against the admin database."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 203,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "Sharding is not enabled",
+    "mongod": "known-refused",
+    "mongod_code": 13,
+    "mongod_code_name": null,
+    "mongod_message": "flushRouterConfig may only be run against the admin database."
+   },
+   "querySettings": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 203,
@@ -16238,6 +16678,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'getDatabaseVersion.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'getDatabaseVersion'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'getDatabaseVersion.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'getDatabaseVersion'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'getDatabaseVersion.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": true,
     "kryptondb": "known-refused",
@@ -17024,6 +17486,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'getMore.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'getMore.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'getMore.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": true,
     "kryptondb": "accepted",
@@ -17800,6 +18284,28 @@
     "mongod_message": "getParameter may only be run against the admin database."
    },
    "query": {
+    "differs": false,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 13,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "getParameter may only be run against the admin database.",
+    "mongod": "known-refused",
+    "mongod_code": 13,
+    "mongod_code_name": null,
+    "mongod_message": "getParameter may only be run against the admin database."
+   },
+   "queryKnobs": {
+    "differs": false,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 13,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "getParameter may only be run against the admin database.",
+    "mongod": "known-refused",
+    "mongod_code": 13,
+    "mongod_code_name": null,
+    "mongod_message": "getParameter may only be run against the admin database."
+   },
+   "querySettings": {
     "differs": false,
     "kryptondb": "known-refused",
     "kryptondb_code": 13,
@@ -18596,6 +19102,28 @@
     "mongod_code_name": null,
     "mongod_message": ""
    },
+   "queryKnobs": {
+    "differs": false,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
+   "querySettings": {
+    "differs": false,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -19382,6 +19910,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'insert.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'insert.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'insert.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -20158,6 +20708,28 @@
     "mongod_message": "BSON field 'internalRenameIfOptionsAndIndexesMatch.toCollection' is an unknown field."
    },
    "query": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'internalRenameIfOptionsAndIndexesMatch'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'internalRenameIfOptionsAndIndexesMatch.toCollection' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "known-refused",
+    "kryptondb_code": 59,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "no such command: 'internalRenameIfOptionsAndIndexesMatch'",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'internalRenameIfOptionsAndIndexesMatch.toCollection' is an unknown field."
+   },
+   "querySettings": {
     "differs": true,
     "kryptondb": "known-refused",
     "kryptondb_code": 59,
@@ -20954,6 +21526,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'"
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "known-refused",
+    "mongod_code": 14,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'"
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "known-refused",
+    "mongod_code": 14,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'killCursors.cursors.0' is the wrong type 'int', expected type 'long'"
+   },
    "readConcern": {
     "differs": true,
     "kryptondb": "accepted",
@@ -21739,6 +22333,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'listCollections.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'listCollections.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'listCollections.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,
@@ -22526,6 +23142,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'listDatabases.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'listDatabases.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'listDatabases.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": true,
     "kryptondb": "accepted",
@@ -23311,6 +23949,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'listIndexes.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'listIndexes.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'listIndexes.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,
@@ -24098,6 +24758,28 @@
     "mongod_code_name": null,
     "mongod_message": "BSON field 'ping.query' is an unknown field."
    },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'ping.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'ping.querySettings' is an unknown field."
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -24874,6 +25556,28 @@
     "mongod_message": "no such command: 'runtimeStatus'"
    },
    "query": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "known-refused",
+    "mongod_code": 59,
+    "mongod_code_name": null,
+    "mongod_message": "no such command: 'runtimeStatus'"
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "known-refused",
+    "mongod_code": 59,
+    "mongod_code_name": null,
+    "mongod_message": "no such command: 'runtimeStatus'"
+   },
+   "querySettings": {
     "differs": true,
     "kryptondb": "accepted",
     "kryptondb_code": null,
@@ -25670,6 +26374,28 @@
     "mongod_code_name": null,
     "mongod_message": ""
    },
+   "queryKnobs": {
+    "differs": false,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
+   "querySettings": {
+    "differs": false,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "accepted",
+    "mongod_code": null,
+    "mongod_code_name": null,
+    "mongod_message": ""
+   },
    "readConcern": {
     "differs": false,
     "kryptondb": "accepted",
@@ -26455,6 +27181,28 @@
     "mongod_code": 40415,
     "mongod_code_name": null,
     "mongod_message": "BSON field 'update.query' is an unknown field."
+   },
+   "queryKnobs": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'update.queryKnobs' is an unknown field."
+   },
+   "querySettings": {
+    "differs": true,
+    "kryptondb": "accepted",
+    "kryptondb_code": null,
+    "kryptondb_code_name": null,
+    "kryptondb_message": "",
+    "mongod": "unknown-field",
+    "mongod_code": 40415,
+    "mongod_code_name": null,
+    "mongod_message": "BSON field 'update.querySettings' is an unknown field."
    },
    "readConcern": {
     "differs": false,

@@ -89,7 +89,7 @@ def main() -> int:
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 29)
+    c.check("open items listed", len(open_ids), 30)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
     c.check("non-agree cases", len(non_agree), 42)
     c.check("every open item is a non-agree case or a documented pair",
@@ -167,6 +167,7 @@ def main() -> int:
         "expression $currentDate",
         "$mergeObjects inside $setWindowFields",
         "an immutable _id update",
+        "the validator collection's own definition",
     ]
     for title in open_titles:
         case = by_title.get(title)

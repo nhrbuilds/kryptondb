@@ -79,9 +79,9 @@ The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measu
 | O21 | **`validationLevel: "constraint"`** | `72`, `not supported with current FCV` (a 9.0 feature) | `9` | `crates/kryptondb-server/src/commands/admin.rs:549` |
 | O22 | **`$currentOp` with an unknown option** | `40415`, `BSON field '$currentOp.bogusOption' is an unknown field.` | answers `[]` | `crates/kryptondb-server/src/commands/aggregation.rs:1038-1050` |
 | O23 | **`$planCacheStats` on admin** | `73`, `a collection is required` | answers `[]` | same |
-| O24 | **`$currentOp` on admin** | live entries (4 rows) | `[]` | same |
+| O24 | **`$currentOp` on admin** | live entries (the count depends on what is running on the host — 4 rows at the time of measurement) | `[]` | same |
 | O25 | **`$listClusterCatalog` on admin** | 82 entries | **0 entries** | `crates/kryptondb-server/src/commands/aggregation.rs:966-984` |
-| O26 | **`$listCatalog` on admin** | 82 entries, each with `idxIdent` and `md.indexes` | 48 entries, **no `idxIdent`, no `md.indexes`** | same |
+| O26 | **`$listCatalog` on admin** | 82 entries (one per collection on the host), each with `idxIdent` and `md.indexes` | 48 entries (one per collection it holds), **no `idxIdent`, no `md.indexes`** | same |
 
 O25/O26 are partly an artefact of the machine: mongod's 82 entries include every database on the host, KryptonDB's 48 its own. The **structural** part — `idxIdent` and `md.indexes` missing, `$listClusterCatalog` empty — is the divergence, and it is measured on both.
 
@@ -92,6 +92,9 @@ O25/O26 are partly an artefact of the machine: mongod's 82 entries include every
 | O27 | **`features`** | `[{js: {utf8: true}, oidMachine: …, ok: 1.0}]` | `59`, no such command |
 | O28 | **`dbCheck`** | `{ok: 1.0}` | `59` |
 | O29 | **`getDatabaseVersion`** | `14` (the argument must be a string) | `59` |
+| O30 | **`listCollections` does not echo a collection's `validator`** | the `options` carry `{validator: {a: {$type: "int"}}}` | the `options` are `{}` — the validator is **not** echoed back | `crates/kryptondb-server/src/commands/admin.rs:381-400` |
+
+O30 was found by the probe's own §listCollections§ case, which the record did not previously cite. The handler builds the `options` echo from the time-series and pre/post-image settings only, so a collection's §validator§ is stored but not reported. A driver that reads the validator back through §listCollections§ sees an empty §options§.
 
 ### 4. Deliberate, and recorded as such
 
