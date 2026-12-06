@@ -22,6 +22,14 @@ reading a list out of the source:
      the RESULT SETS compared, because "accepted" is not "the same answer",
      in every FORM mongod accepts (2dsphere and 2d, legacy array and
      $geometry), plus the $geoNear ORDER.
+ 10. the DISPATCH surface — for every command name in the diff, whether the
+     server actually HANDLES it or merely ADVERTISES it. A listCommands
+     diff cannot tell those two states apart, and they are different: a
+     name that is dispatched but not advertised is invisible in the diff,
+     and a name that is advertised but not dispatched answers code 59.
+     The names whose reply would change the server's state, stop it, or
+     take a lock are NOT sent; the probe prints which ones it skipped and
+     why, so the gap is stated rather than hidden.
 
 Every answer is a MEASUREMENT of the two live servers, so the record it
 feeds can be re-checked at any time. Where the two servers answer
@@ -416,6 +424,69 @@ def command_sets(client):
     return set(commands.keys()) if isinstance(commands, dict) else {c["name"] for c in commands}
 
 
+# Commands whose reply would CHANGE the server's state, stop it, or take a
+# lock. They are never sent to a server: the probe prints each one it
+# skipped and the reason, so the measurement states its own limit.
+DISPATCH_DENYLIST = {
+    "shutdown": "would stop the server",
+    "dropDatabase": "would drop a database",
+    "fsync": "takes the flush lock",
+    "killAllSessions": "would end every session",
+    "_killOperations": "would kill running operations",
+    "sealDatabase": "would seal the database",
+    "forkDatabase": "would create a branch",
+    "pinDatabase": "would pin the database",
+}
+
+
+def reference_version(client):
+    """Which server this measurement is against: the server's own answer."""
+    try:
+        ver = client.admin.command("buildInfo").get("version", "unknown")
+    except Exception as exc:  # noqa: BLE001
+        return "unknown (%s)" % short(exc)
+    try:
+        fcv = client.admin.command({"getParameter": 1,
+                                    "featureCompatibilityVersion": 1})
+        ver += " fcv=%s" % fcv.get("featureCompatibilityVersion", {}).get("version", "?")
+    except Exception:  # noqa: BLE001
+        pass
+    return ver
+
+
+def probe_dispatch(client, names):
+    """Is each name HANDLED, or only advertised?
+
+    The unknown-command answer is code 59 on both servers, so a name that
+    comes back with 59 is not dispatched; any other answer -- including a
+    real error about a missing argument -- means the router knows the name.
+    """
+    out = {}
+    for name in names:
+        if name in DISPATCH_DENYLIST:
+            out[name] = ("skipped", DISPATCH_DENYLIST[name])
+            continue
+        try:
+            client["compat_dispatch"].command({name: 1})
+            out[name] = ("dispatched", "")
+        except Exception as exc:  # noqa: BLE001
+            code = getattr(exc, "code", None)
+            if code == 59 or "no such command" in str(exc).lower():
+                out[name] = ("not dispatched", short(exc))
+            elif code is None:
+                # No code means the server is unreachable: that is a probe
+                # failure, not a compatibility answer.
+                raise
+            else:
+                out[name] = ("dispatched", short(exc))
+    return out
+
+
+def dispatch_state(advertised, name, dispatch):
+    adv = "advertised" if name in advertised else "not-advertised"
+    return "%s/%s" % (adv, dispatch[0])
+
+
 # The missing commands, in DISJOINT buckets: every command falls in exactly
 # one bucket, so the buckets add up to the number that is missing.
 CATEGORY_RULES = [
@@ -506,6 +577,8 @@ def main() -> int:
                         serverSelectionTimeoutMS=8000, socketTimeoutMS=15000)
     kdb = MongoClient("mongodb://127.0.0.1:%d/?directConnection=true" % args.kryptondb_port,
                       serverSelectionTimeoutMS=8000, socketTimeoutMS=15000)
+    print("=== REFERENCE mongod %s" % reference_version(mongo))
+    print("=== REFERENCE kryptondb %s" % reference_version(kdb))
     seed(mongo)
     seed(kdb)
 
@@ -536,6 +609,43 @@ def main() -> int:
         print_section(title, a, b)
 
     print_section("FEATURES", probe_features(mongo), probe_features(kdb))
+
+    # The DISPATCH probe runs LAST: it sends command names to both servers,
+    # and a name that turned out to be live would change the server's state.
+    # The names that could do harm are skipped, and the skip is printed.
+    diff_names = sorted(cm ^ ck)
+    disp_m = probe_dispatch(mongo, diff_names)
+    disp_k = probe_dispatch(kdb, diff_names)
+    print("=== DISPATCH PROBE (%d names in the diff)" % len(diff_names))
+    for name in diff_names:
+        print("  %-46s mongod=%-30s kryptondb=%-30s"
+              % (name, dispatch_state(cm, name, disp_m[name]),
+                 dispatch_state(ck, name, disp_k[name])))
+        if disp_m[name][0] == "skipped" or disp_k[name][0] == "skipped":
+            reason = (disp_m[name][1] if disp_m[name][0] == "skipped"
+                      else disp_k[name][1])
+            print("      skipped: " + reason)
+    for server_label, adv, disp in (("mongod", cm, disp_m),
+                                     ("kryptondb", ck, disp_k)):
+        for label, names in (
+                ("dispatched but NOT advertised",
+                 [n for n in diff_names if disp[n][0] == "dispatched" and n not in adv]),
+                ("advertised but NOT dispatched",
+                 [n for n in diff_names if n in adv and disp[n][0] == "not dispatched"]),
+                ("neither advertised nor dispatched",
+                 [n for n in diff_names if n not in adv and disp[n][0] == "not dispatched"]),
+        ):
+            print("  SUMMARY %-10s %-32s %3d: %s"
+                  % (server_label, label, len(names),
+                     " ".join(names) if names else "(none)"))
+
+    print("=== LIVENESS")
+    for label, client in (("mongod", mongo), ("kryptondb", kdb)):
+        try:
+            client.admin.command("ping")
+            print("  %-10s alive, version=%s" % (label, reference_version(client)))
+        except Exception as exc:  # noqa: BLE001
+            print("  %-10s DEAD: %s" % (label, short(exc)))
 
     mongo.close()
     kdb.close()

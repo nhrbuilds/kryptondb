@@ -1,3 +1,5 @@
+=== REFERENCE mongod 8.3.9 fcv=8.3
+=== REFERENCE kryptondb 8.3.9 fcv=8.3
 === COMMANDS mongod=291 kryptondb=97 missing=203
   missing in kryptondb: _addShard _configsvrAbortReshardCollection _configsvrAddShard _configsvrAddShardToZone _configsvrBalancerCollectionStatus _configsvrBalancerStart _configsvrBalancerStatus _configsvrBalancerStop _configsvrCheckClusterMetadataConsistency _configsvrCheckMetadataConsistency _configsvrCleanupReshardCollection _configsvrClearJumboFlag _configsvrCollMod _configsvrCommitChunkMigration _configsvrCommitChunkSplit _configsvrCommitChunksMerge _configsvrCommitMergeAllChunksOnShard _configsvrCommitMovePrimary _configsvrCommitRefineCollectionShardKey _configsvrCommitReshardCollection _configsvrCommitShardRemoval _configsvrConfigureCollectionBalancing _configsvrCreateDatabase _configsvrEnsureChunkVersionIsGreaterThan _configsvrGetHistoricalPlacement _configsvrMoveRange _configsvrRemoveChunks _configsvrRemoveShard _configsvrRemoveShardFromZone _configsvrRemoveTags _configsvrRepairShardedCollectionChunksHistory _configsvrResetPlacementHistory _configsvrReshardCollection _configsvrRunRestore _configsvrSetAllowMigrations _configsvrSetClusterParameter _configsvrSetUserWriteBlockMode _configsvrShardDrainingStatus _configsvrStartShardDraining _configsvrStopShardDraining _configsvrTransitionFromDedicatedConfigServer _configsvrTransitionToDedicatedConfigServer _configsvrUpdateZoneKeyRange _flushDatabaseCacheUpdates _flushDatabaseCacheUpdatesWithWriteConcern _flushReshardingStateChange _flushRoutingTableCacheUpdates _flushRoutingTableCacheUpdatesWithWriteConcern _flushShardRegistry _getNextSessionMods _getUserCacheGeneration _isSelf _killOperations _mergeAuthzCollections _migrateClone _recvChunkAbort _recvChunkCommit _recvChunkReleaseCritSec _recvChunkStart _recvChunkStatus _refreshQueryAnalyzerConfiguration _shardsvrAbortReshardCollection _shardsvrBeginMigrationBlockingOperation _shardsvrChangePrimary _shardsvrCheckCanConnectToConfigServer _shardsvrCheckMetadataConsistency _shardsvrCheckMetadataConsistencyParticipant _shardsvrCleanupReshardCollection _shardsvrCleanupStructuredEncryptionData _shardsvrCloneAuthoritativeMetadata _shardsvrCloneCatalogData _shardsvrCollMod _shardsvrCollModParticipant _shardsvrCommitCreateDatabaseMetadata _shardsvrCommitDropDatabaseMetadata _shardsvrCommitReshardCollection _shardsvrCompactStructuredEncryptionData _shardsvrConvertToCapped _shardsvrConvertToCappedParticipant _shardsvrCoordinateMultiUpdate _shardsvrCreateCollection _shardsvrCreateCollectionParticipant _shardsvrDrainOngoingDDLOperations _shardsvrDropCollection _shardsvrDropCollectionIfUUIDNotMatchingWithWriteConcern _shardsvrDropCollectionParticipant _shardsvrDropDatabase _shardsvrDropDatabaseParticipant _shardsvrDropIndexes _shardsvrDropIndexesParticipant _shardsvrEndMigrationBlockingOperation _shardsvrFetchCollMetadata _shardsvrGetStatsForBalancing _shardsvrJoinDDLCoordinators _shardsvrJoinMigrations _shardsvrMergeAllChunksOnShard _shardsvrMergeChunks _shardsvrMovePrimary _shardsvrMovePrimaryEnterCriticalSection _shardsvrMovePrimaryExitCriticalSection _shardsvrMoveRange _shardsvrNotifyShardingEvent _shardsvrParticipantBlock _shardsvrRecreateRangeDeletionTasks _shardsvrRecreateRangeDeletionTasksParticipant _shardsvrRefineCollectionShardKey _shardsvrRenameCollection _shardsvrRenameCollectionParticipant _shardsvrRenameCollectionParticipantUnblock _shardsvrRenameIndexMetadata _shardsvrReshardCollection _shardsvrReshardDonorInitialize _shardsvrReshardRecipientClone _shardsvrReshardRecipientCriticalSectionStarted _shardsvrReshardRecipientInitialize _shardsvrReshardingOperationTime _shardsvrResolveView _shardsvrSetAllowMigrations _shardsvrSetClusterParameter _shardsvrSetUserWriteBlockMode _shardsvrTimeseriesUpgradeDowngradeCommit _shardsvrTimeseriesUpgradeDowngradePrepare _shardsvrUntrackUnsplittableCollection _shardsvrUpgradeDowngradeViewlessTimeseries _shardsvrValidateShardKeyCandidate _transferMods analyzeShardKey appendOplogNote applyOps authenticate autoSplitVector checkShardingIndex cleanupOrphaned cleanupStructuredEncryptionData clusterAbortTransaction clusterAggregate clusterBulkWrite clusterCommitTransaction clusterCount clusterDelete clusterFind clusterGetMore clusterInsert clusterUpdate compactStructuredEncryptionData configureQueryAnalyzer connPoolSync coordinateCommitTransaction createRole createSearchIndexes createUser dbCheck dropAllRolesFromDatabase dropAllUsersFromDatabase dropRole dropSearchIndex dropUser features flushRouterConfig getDatabaseVersion getQueryableEncryptionCountInfo getShardMap getShardVersion grantPrivilegesToRole grantRolesToRole grantRolesToUser internalRenameIfOptionsAndIndexesMatch invalidateUserCache listDatabasesForAllTenants listSearchIndexes logout prepareTransaction replSetAbortPrimaryCatchUp replSetFreeze replSetGetConfig replSetGetRBID replSetGetStatus replSetHeartbeat replSetInitiate replSetMaintenance replSetReconfig replSetRequestVotes replSetResizeOplog replSetStepDown replSetStepUp replSetSyncFrom replSetUpdatePosition revokePrivilegesFromRole revokeRolesFromRole revokeRolesFromUser rolesInfo saslContinue saslStart shardingState splitChunk splitVector transitionToShardedCluster updateRole updateSearchIndex updateUser usersInfo voteAbortIndexBuild voteCommitIndexBuild
   kryptondb only: createIndex endSessionsForDatabase forkDatabase listForks pinDatabase pingDatabase sealDatabase unpinDatabase unsealDatabase
@@ -248,3 +250,229 @@
   collMod on a missing ns    mongod=refused        kryptondb=error            <-- DIFFERS
       mongod:    ns does not exist
       kryptondb: CollectionNotFound: compat_features.no_such_ns
+=== DISPATCH PROBE (212 names in the diff)
+  _addShard                                      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrAbortReshardCollection               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrAddShard                             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrAddShardToZone                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrBalancerCollectionStatus             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrBalancerStart                        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrBalancerStatus                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrBalancerStop                         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCheckClusterMetadataConsistency      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCheckMetadataConsistency             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCleanupReshardCollection             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrClearJumboFlag                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCollMod                              mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitChunkMigration                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitChunkSplit                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitChunksMerge                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitMergeAllChunksOnShard          mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitMovePrimary                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitRefineCollectionShardKey       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitReshardCollection              mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCommitShardRemoval                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrConfigureCollectionBalancing         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrCreateDatabase                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrEnsureChunkVersionIsGreaterThan      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrGetHistoricalPlacement               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrMoveRange                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrRemoveChunks                         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrRemoveShard                          mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrRemoveShardFromZone                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrRemoveTags                           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrRepairShardedCollectionChunksHistory mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrResetPlacementHistory                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrReshardCollection                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrRunRestore                           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrSetAllowMigrations                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrSetClusterParameter                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrSetUserWriteBlockMode                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrShardDrainingStatus                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrStartShardDraining                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrStopShardDraining                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrTransitionFromDedicatedConfigServer  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrTransitionToDedicatedConfigServer    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _configsvrUpdateZoneKeyRange                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _flushDatabaseCacheUpdates                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _flushDatabaseCacheUpdatesWithWriteConcern     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _flushReshardingStateChange                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _flushRoutingTableCacheUpdates                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _flushRoutingTableCacheUpdatesWithWriteConcern mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _flushShardRegistry                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _getNextSessionMods                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _getUserCacheGeneration                        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _isSelf                                        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _killOperations                                mongod=advertised/skipped             kryptondb=not-advertised/skipped        
+      skipped: would kill running operations
+  _mergeAuthzCollections                         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _migrateClone                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _recvChunkAbort                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _recvChunkCommit                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _recvChunkReleaseCritSec                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _recvChunkStart                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _recvChunkStatus                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _refreshQueryAnalyzerConfiguration             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrAbortReshardCollection                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrBeginMigrationBlockingOperation       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrChangePrimary                         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCheckCanConnectToConfigServer         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCheckMetadataConsistency              mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCheckMetadataConsistencyParticipant   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCleanupReshardCollection              mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCleanupStructuredEncryptionData       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCloneAuthoritativeMetadata            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCloneCatalogData                      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCollMod                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCollModParticipant                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCommitCreateDatabaseMetadata          mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCommitDropDatabaseMetadata            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCommitReshardCollection               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCompactStructuredEncryptionData       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrConvertToCapped                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrConvertToCappedParticipant            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCoordinateMultiUpdate                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCreateCollection                      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrCreateCollectionParticipant           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDrainOngoingDDLOperations             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDropCollection                        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDropCollectionIfUUIDNotMatchingWithWriteConcern mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDropCollectionParticipant             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDropDatabase                          mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDropDatabaseParticipant               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDropIndexes                           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrDropIndexesParticipant                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrEndMigrationBlockingOperation         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrFetchCollMetadata                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrGetStatsForBalancing                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrJoinDDLCoordinators                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrJoinMigrations                        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrMergeAllChunksOnShard                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrMergeChunks                           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrMovePrimary                           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrMovePrimaryEnterCriticalSection       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrMovePrimaryExitCriticalSection        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrMoveRange                             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrNotifyShardingEvent                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrParticipantBlock                      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrRecreateRangeDeletionTasks            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrRecreateRangeDeletionTasksParticipant mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrRefineCollectionShardKey              mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrRenameCollection                      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrRenameCollectionParticipant           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrRenameCollectionParticipantUnblock    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrRenameIndexMetadata                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrReshardCollection                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrReshardDonorInitialize                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrReshardRecipientClone                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrReshardRecipientCriticalSectionStarted mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrReshardRecipientInitialize            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrReshardingOperationTime               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrResolveView                           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrSetAllowMigrations                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrSetClusterParameter                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrSetUserWriteBlockMode                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrTimeseriesUpgradeDowngradeCommit      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrTimeseriesUpgradeDowngradePrepare     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrUntrackUnsplittableCollection         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrUpgradeDowngradeViewlessTimeseries    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _shardsvrValidateShardKeyCandidate             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  _transferMods                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  analyzeShardKey                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  appendOplogNote                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  applyOps                                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  authenticate                                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  autoSplitVector                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  checkShardingIndex                             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  cleanupOrphaned                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  cleanupStructuredEncryptionData                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterAbortTransaction                        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterAggregate                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterBulkWrite                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterCommitTransaction                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterCount                                   mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterDelete                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterFind                                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterGetMore                                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterInsert                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  clusterUpdate                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  compactStructuredEncryptionData                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  configureQueryAnalyzer                         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  connPoolSync                                   mongod=advertised/dispatched          kryptondb=not-advertised/dispatched     
+  coordinateCommitTransaction                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  createIndex                                    mongod=not-advertised/not dispatched  kryptondb=advertised/dispatched         
+  createRole                                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  createSearchIndexes                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  createUser                                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  dbCheck                                        mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  dropAllRolesFromDatabase                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  dropAllUsersFromDatabase                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  dropRole                                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  dropSearchIndex                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  dropUser                                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  endSessionsForDatabase                         mongod=not-advertised/not dispatched  kryptondb=advertised/dispatched         
+  features                                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  flushRouterConfig                              mongod=advertised/dispatched          kryptondb=not-advertised/dispatched     
+  forkDatabase                                   mongod=not-advertised/skipped         kryptondb=advertised/skipped            
+      skipped: would create a branch
+  getDatabaseVersion                             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  getQueryableEncryptionCountInfo                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  getShardMap                                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  getShardVersion                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  grantPrivilegesToRole                          mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  grantRolesToRole                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  grantRolesToUser                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  internalRenameIfOptionsAndIndexesMatch         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  invalidateUserCache                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  listDatabasesForAllTenants                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  listForks                                      mongod=not-advertised/not dispatched  kryptondb=advertised/dispatched         
+  listSearchIndexes                              mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  logout                                         mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  pinDatabase                                    mongod=not-advertised/skipped         kryptondb=advertised/skipped            
+      skipped: would pin the database
+  pingDatabase                                   mongod=not-advertised/not dispatched  kryptondb=advertised/not dispatched     
+  prepareTransaction                             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetAbortPrimaryCatchUp                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetFreeze                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetGetConfig                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetGetRBID                                 mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetGetStatus                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetHeartbeat                               mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetInitiate                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetMaintenance                             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetReconfig                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetRequestVotes                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetResizeOplog                             mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetStepDown                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetStepUp                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetSyncFrom                                mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  replSetUpdatePosition                          mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  revokePrivilegesFromRole                       mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  revokeRolesFromRole                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  revokeRolesFromUser                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  rolesInfo                                      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  saslContinue                                   mongod=advertised/dispatched          kryptondb=not-advertised/dispatched     
+  saslStart                                      mongod=advertised/dispatched          kryptondb=not-advertised/dispatched     
+  sealDatabase                                   mongod=not-advertised/skipped         kryptondb=advertised/skipped            
+      skipped: would seal the database
+  shardingState                                  mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  splitChunk                                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  splitVector                                    mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  transitionToShardedCluster                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  unpinDatabase                                  mongod=not-advertised/not dispatched  kryptondb=advertised/dispatched         
+  unsealDatabase                                 mongod=not-advertised/not dispatched  kryptondb=advertised/dispatched         
+  updateRole                                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  updateSearchIndex                              mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  updateUser                                     mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  usersInfo                                      mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  voteAbortIndexBuild                            mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  voteCommitIndexBuild                           mongod=advertised/dispatched          kryptondb=not-advertised/not dispatched 
+  SUMMARY mongod     dispatched but NOT advertised      0: (none)
+  SUMMARY mongod     advertised but NOT dispatched      0: (none)
+  SUMMARY mongod     neither advertised nor dispatched   6: createIndex endSessionsForDatabase listForks pingDatabase unpinDatabase unsealDatabase
+  SUMMARY kryptondb  dispatched but NOT advertised      4: connPoolSync flushRouterConfig saslContinue saslStart
+  SUMMARY kryptondb  advertised but NOT dispatched      1: pingDatabase
+  SUMMARY kryptondb  neither advertised nor dispatched 198: _addShard _configsvrAbortReshardCollection _configsvrAddShard _configsvrAddShardToZone _configsvrBalancerCollectionStatus _configsvrBalancerStart _configsvrBalancerStatus _configsvrBalancerStop _configsvrCheckClusterMetadataConsistency _configsvrCheckMetadataConsistency _configsvrCleanupReshardCollection _configsvrClearJumboFlag _configsvrCollMod _configsvrCommitChunkMigration _configsvrCommitChunkSplit _configsvrCommitChunksMerge _configsvrCommitMergeAllChunksOnShard _configsvrCommitMovePrimary _configsvrCommitRefineCollectionShardKey _configsvrCommitReshardCollection _configsvrCommitShardRemoval _configsvrConfigureCollectionBalancing _configsvrCreateDatabase _configsvrEnsureChunkVersionIsGreaterThan _configsvrGetHistoricalPlacement _configsvrMoveRange _configsvrRemoveChunks _configsvrRemoveShard _configsvrRemoveShardFromZone _configsvrRemoveTags _configsvrRepairShardedCollectionChunksHistory _configsvrResetPlacementHistory _configsvrReshardCollection _configsvrRunRestore _configsvrSetAllowMigrations _configsvrSetClusterParameter _configsvrSetUserWriteBlockMode _configsvrShardDrainingStatus _configsvrStartShardDraining _configsvrStopShardDraining _configsvrTransitionFromDedicatedConfigServer _configsvrTransitionToDedicatedConfigServer _configsvrUpdateZoneKeyRange _flushDatabaseCacheUpdates _flushDatabaseCacheUpdatesWithWriteConcern _flushReshardingStateChange _flushRoutingTableCacheUpdates _flushRoutingTableCacheUpdatesWithWriteConcern _flushShardRegistry _getNextSessionMods _getUserCacheGeneration _isSelf _mergeAuthzCollections _migrateClone _recvChunkAbort _recvChunkCommit _recvChunkReleaseCritSec _recvChunkStart _recvChunkStatus _refreshQueryAnalyzerConfiguration _shardsvrAbortReshardCollection _shardsvrBeginMigrationBlockingOperation _shardsvrChangePrimary _shardsvrCheckCanConnectToConfigServer _shardsvrCheckMetadataConsistency _shardsvrCheckMetadataConsistencyParticipant _shardsvrCleanupReshardCollection _shardsvrCleanupStructuredEncryptionData _shardsvrCloneAuthoritativeMetadata _shardsvrCloneCatalogData _shardsvrCollMod _shardsvrCollModParticipant _shardsvrCommitCreateDatabaseMetadata _shardsvrCommitDropDatabaseMetadata _shardsvrCommitReshardCollection _shardsvrCompactStructuredEncryptionData _shardsvrConvertToCapped _shardsvrConvertToCappedParticipant _shardsvrCoordinateMultiUpdate _shardsvrCreateCollection _shardsvrCreateCollectionParticipant _shardsvrDrainOngoingDDLOperations _shardsvrDropCollection _shardsvrDropCollectionIfUUIDNotMatchingWithWriteConcern _shardsvrDropCollectionParticipant _shardsvrDropDatabase _shardsvrDropDatabaseParticipant _shardsvrDropIndexes _shardsvrDropIndexesParticipant _shardsvrEndMigrationBlockingOperation _shardsvrFetchCollMetadata _shardsvrGetStatsForBalancing _shardsvrJoinDDLCoordinators _shardsvrJoinMigrations _shardsvrMergeAllChunksOnShard _shardsvrMergeChunks _shardsvrMovePrimary _shardsvrMovePrimaryEnterCriticalSection _shardsvrMovePrimaryExitCriticalSection _shardsvrMoveRange _shardsvrNotifyShardingEvent _shardsvrParticipantBlock _shardsvrRecreateRangeDeletionTasks _shardsvrRecreateRangeDeletionTasksParticipant _shardsvrRefineCollectionShardKey _shardsvrRenameCollection _shardsvrRenameCollectionParticipant _shardsvrRenameCollectionParticipantUnblock _shardsvrRenameIndexMetadata _shardsvrReshardCollection _shardsvrReshardDonorInitialize _shardsvrReshardRecipientClone _shardsvrReshardRecipientCriticalSectionStarted _shardsvrReshardRecipientInitialize _shardsvrReshardingOperationTime _shardsvrResolveView _shardsvrSetAllowMigrations _shardsvrSetClusterParameter _shardsvrSetUserWriteBlockMode _shardsvrTimeseriesUpgradeDowngradeCommit _shardsvrTimeseriesUpgradeDowngradePrepare _shardsvrUntrackUnsplittableCollection _shardsvrUpgradeDowngradeViewlessTimeseries _shardsvrValidateShardKeyCandidate _transferMods analyzeShardKey appendOplogNote applyOps authenticate autoSplitVector checkShardingIndex cleanupOrphaned cleanupStructuredEncryptionData clusterAbortTransaction clusterAggregate clusterBulkWrite clusterCommitTransaction clusterCount clusterDelete clusterFind clusterGetMore clusterInsert clusterUpdate compactStructuredEncryptionData configureQueryAnalyzer coordinateCommitTransaction createRole createSearchIndexes createUser dbCheck dropAllRolesFromDatabase dropAllUsersFromDatabase dropRole dropSearchIndex dropUser features getDatabaseVersion getQueryableEncryptionCountInfo getShardMap getShardVersion grantPrivilegesToRole grantRolesToRole grantRolesToUser internalRenameIfOptionsAndIndexesMatch invalidateUserCache listDatabasesForAllTenants listSearchIndexes logout prepareTransaction replSetAbortPrimaryCatchUp replSetFreeze replSetGetConfig replSetGetRBID replSetGetStatus replSetHeartbeat replSetInitiate replSetMaintenance replSetReconfig replSetRequestVotes replSetResizeOplog replSetStepDown replSetStepUp replSetSyncFrom replSetUpdatePosition revokePrivilegesFromRole revokeRolesFromRole revokeRolesFromUser rolesInfo shardingState splitChunk splitVector transitionToShardedCluster updateRole updateSearchIndex updateUser usersInfo voteAbortIndexBuild voteCommitIndexBuild
+=== LIVENESS
+  mongod     alive, version=8.3.9 fcv=8.3
+  kryptondb  alive, version=8.3.9 fcv=8.3

@@ -199,7 +199,7 @@ is never used on a write path.
 
 ## What is not included
 
-- KryptonDB implements a subset of MongoDB commands and behavior. It does not promise full MongoDB compatibility. Check the [readiness notes](readiness.md) and test the features your app uses. The measured gap against mongod 8.3.9 — which commands, stages, operators and index options are missing, and which are deliberately out of scope — is in the [compatibility surface record](../scripts/perf-campaign/results/2026-12-06/compat-surface.md).
+- KryptonDB implements a subset of MongoDB commands and behavior. It does not promise full MongoDB compatibility. Check the [readiness notes](readiness.md) and test the features your app uses. The measured gap against mongod 8.3.9 — which commands, stages, operators and index options are missing, which are deliberately out of scope, and which commands the server answers without advertising them — is in the [compatibility surface record](../scripts/perf-campaign/results/2026-12-06/compat-surface.md). Every number in that record is re-checked against the raw probe output by `scripts/perf-campaign/check_compat_surface.py`, so the record cannot drift from the measurement.
 - The default mode keeps data in memory. Stopping or restarting the server removes all databases and branches.
 - `--data-dir` enables an experimental write-ahead log. Database deletion and branch expiry are not restart-safe in that mode. Do not use it for data you need to keep.
 - The server has no authentication or TLS. It listens on loopback by default. Do not bind it to an untrusted network.
