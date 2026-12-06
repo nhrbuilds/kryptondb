@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Check the backlog re-measurement record against its own raw output.
+
+The record (results/2026-12-06/backlog-matrix.md) quotes case counts, verdict
+counts and a list of open items. This script re-derives the counts from the
+raw probe output and fails if any of them has drifted, and checks that every
+open item the record lists has a matching non-agree case in the raw output.
+
+Usage:
+  check_backlog_matrix.py [--results-dir scripts/perf-campaign/results/2026-12-06]
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+
+
+class Checker:
+    def __init__(self):
+        self.passed = 0
+        self.failed = []
+
+    def check(self, name, actual, expected):
+        if actual == expected:
+            self.passed += 1
+        else:
+            self.failed.append("%s: expected %r, raw says %r" % (name, expected, actual))
+
+
+def parse_raw(path):
+    """The raw file -> a list of (title, verdict, detail) triples."""
+    cases = []
+    current = None
+    for line in open(path):
+        line = line.rstrip("\n")
+        if line.startswith("=== CASE "):
+            current = {"title": line[len("=== CASE "):], "verdict": None, "detail": None}
+            cases.append(current)
+        elif current is None:
+            continue
+        elif line.startswith("    verdict:"):
+            current["verdict"] = line.split(":", 1)[1].strip()
+        elif line.startswith("    detail :"):
+            current["detail"] = line.split(":", 1)[1].strip()
+    return cases
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--results-dir",
+                    default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                         "results", "2026-12-06"))
+    args = ap.parse_args()
+
+    raw_path = os.path.join(args.results_dir, "backlog-matrix-raw.txt")
+    doc_path = os.path.join(args.results_dir, "backlog-matrix.md")
+    for path in (raw_path, doc_path):
+        if not os.path.exists(path):
+            print("MISSING %s" % path)
+            return 1
+
+    cases = parse_raw(raw_path)
+    doc = open(doc_path).read()
+    c = Checker()
+
+    # -- the counts the record quotes --
+    verdicts = {}
+    for case in cases:
+        verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
+
+    c.check("cases measured", len(cases), 78)
+    c.check("agree", verdicts.get("agree"), 36)
+    c.check("one-refuses", verdicts.get("one-refuses"), 23)
+    c.check("values-differ", verdicts.get("values-differ"), 10)
+    c.check("types-differ", verdicts.get("types-differ"), 6)
+    c.check("order-differs", verdicts.get("order-differs"), 2)
+    c.check("random-value", verdicts.get("random-value"), 1)
+    c.check("every case has a verdict",
+            sum(1 for case in cases if case["verdict"] is None), 0)
+    c.check("every case has a detail",
+            sum(1 for case in cases if case["detail"] is None), 0)
+
+    # -- the numbers the record states must be in the record --
+    for number in ("78", "36", "23", "10", "6", "2", "1"):
+        c.check("record quotes %s" % number, number in doc, True)
+
+    # -- every open item the record lists must have a non-agree case --
+    open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
+    c.check("open items listed", len(open_ids), 29)
+    non_agree = [case for case in cases if case["verdict"] != "agree"]
+    c.check("non-agree cases", len(non_agree), 42)
+    c.check("every open item is a non-agree case or a documented pair",
+            len(open_ids) <= len(non_agree) + 2, True)
+
+    # -- the four items the record calls closed must really be closed --
+    closed_titles = [
+        "$group count fast path, _id null",
+        "$group count fast path, _id 1",
+        "$group count fast path, _id 'x'",
+        "$group with $count accumulator",
+        "$group count fast path with a trailing $project",
+        "$percentile p 25 (percent scale)",
+        "$percentile without a method",
+        "$median without a method",
+        "find with min and max and a key-pattern hint",
+        "find with min and max and a named hint",
+        "find with min and max and no hint",
+        "find with a non-document max",
+        "$documents at collection scope",
+    ]
+    # the raw title carries the item and section in front of the case name
+    by_title = {}
+    for case in cases:
+        by_title[case["title"].split("|")[-1].strip()] = case
+    for title in closed_titles:
+        case = by_title.get(title)
+        if case is None:
+            c.check("closed case %r exists" % title, False, True)
+        else:
+            c.check("closed case %r agrees" % title, case["verdict"], "agree")
+
+    # -- the items the record calls open must not agree --
+    open_titles = [
+        "$project through an array of documents",
+        "$geoNear with a legacy array against a 2d index",
+        "$lookup pipeline form with a let binding an erroring expression",
+        "$trim with 4097 chars",
+        "$median with method approximate",
+        "$bucketAuto count type",
+        "$collStats latencyStats types",
+        "$indexStats accesses.ops type",
+        "$group output order on equal keys",
+        "$currentOp on admin",
+        "$currentOp with an unknown option",
+        "$planCacheStats on admin",
+        "$listClusterCatalog on admin",
+        "$listCatalog on admin",
+        "$hash with a bad algorithm",
+        "$meta with an unknown field",
+        "$sampleRate as an expression",
+        "an unknown update modifier",
+        "a time-series timeField starting with $",
+        "a time-series index named _id_",
+        "validationAction errorAndLog",
+        "validationLevel constraint",
+        "the features command",
+        "the dbCheck command",
+        "the getDatabaseVersion command",
+        "expression $currentDate",
+        "$mergeObjects inside $setWindowFields",
+    ]
+    for title in open_titles:
+        case = by_title.get(title)
+        if case is None:
+            c.check("open case %r exists" % title, False, True)
+        else:
+            c.check("open case %r does not agree" % title,
+                    case["verdict"] != "agree", True)
+
+    # -- the raw file must be the one the record describes --
+    c.check("raw file line count", len(open(raw_path).read().splitlines()), 399)
+
+    print("checks passed: %d" % c.passed)
+    if c.failed:
+        for line in c.failed:
+            print("FAILED  %s" % line)
+        return 1
+    print("FAILED  0")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

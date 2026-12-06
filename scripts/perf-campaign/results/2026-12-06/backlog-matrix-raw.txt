@@ -1,0 +1,399 @@
+=== REFERENCE mongod 8.3.9
+=== REFERENCE kryptondb 8.3.9
+=== CASE S1.1 | research-9.0 1.1 | $group count fast path, _id null
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': None, 'n': 1}]
+    kryptondb : [{'_id': None, 'n': 1}]
+=== CASE S1.1 | research-9.0 1.1 | $group count fast path, _id 1
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'n': 1}]
+    kryptondb : [{'_id': 1, 'n': 1}]
+=== CASE S1.1 | research-9.0 1.1 | $group count fast path, _id 'x'
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 'x', 'n': 1}]
+    kryptondb : [{'_id': 'x', 'n': 1}]
+=== CASE S1.1 | research-9.0 1.1 | $group with $count accumulator
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': None, 'c': 1}]
+    kryptondb : [{'_id': None, 'c': 1}]
+=== CASE S1.1 | research-9.0 1.1 | $group count fast path with a trailing $project
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': None, 'n': 1}]
+    kryptondb : [{'_id': None, 'n': 1}]
+=== CASE S1.1 | research-9.0 1.1 | $group with a non-constant _id
+    verdict: order-differs
+    detail : reply order: mongod ["'b'", "'a'"] vs kryptondb ["'a'", "'b'"]
+    mongod    : [{'_id': 'b', 'n': 3}, {'_id': 'a', 'n': 3}]
+    kryptondb : [{'_id': 'a', 'n': 3}, {'_id': 'b', 'n': 3}]
+=== CASE S1.2 | research-9.0 1.2 | $geoNear distance, GeoJSON near, identical point
+    verdict: agree
+    detail : 3 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 0.0}, {'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 111318.84502145034}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [0.
+    kryptondb : [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 0.0}, {'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 111318.84502145034}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [0.
+=== CASE S1.2 | research-9.0 1.2 | $geoNear distance, GeoJSON near, one degree apart
+    verdict: agree
+    detail : 3 document(s) identical, values and types
+    mongod    : [{'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 0.0}, {'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 111318.84502145034}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [0.
+    kryptondb : [{'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 0.0}, {'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 111318.84502145034}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [0.
+=== CASE S1.2 | research-9.0 1.2 | $geoNear distance, LEGACY near, identical point
+    verdict: values-differ
+    detail : $.d: mongod 0.017453292519943295 vs kryptondb 111318.84502145034
+    mongod    : [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 0.0}, {'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 0.017453292519943295}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [
+    kryptondb : [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 0.0}, {'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 111318.84502145034}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [0.
+=== CASE S1.2 | research-9.0 1.2 | $geoNear distance, LEGACY near, one degree apart
+    verdict: values-differ
+    detail : $.d: mongod 0.017453292519943295 vs kryptondb 111318.84502145034
+    mongod    : [{'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 0.0}, {'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 0.017453292519943295}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [
+    kryptondb : [{'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 0.0}, {'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 111318.84502145034}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [0.
+=== CASE S1.2 | research-9.0 1.2 | $nearSphere maxDistance 0 against a coincident point
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}}]
+    kryptondb : [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}}]
+=== CASE S1.2 | research-9.0 1.2 | $near maxDistance 0 against a coincident point
+    verdict: agree
+    detail : both refused with code 291
+    mongod    : error code=291  unable to find index for $geoNear query
+    kryptondb : error code=291  unable to find index for $geoNear query
+=== CASE S1.3 | research-9.0 1.3 | $percentile p 0.5 with method approximate
+    verdict: types-differ
+    detail : $.p[0]: mongod double vs kryptondb int32 (5.0 | 5)
+    mongod    : [{'_id': None, 'p': [5.0]}]
+    kryptondb : [{'_id': None, 'p': [5]}]
+=== CASE S1.3 | research-9.0 1.3 | $percentile p 25 (percent scale)
+    verdict: agree
+    detail : both refused with code 7750303
+    mongod    : error code=7750303  The $percentile 'p' field must be an array of numbers from [0.0, 1.0], but found: 25
+    kryptondb : error code=7750303  The $percentile 'p' field must be an array of numbers from [0.0, 1.0], but found: 25
+=== CASE S1.3 | research-9.0 1.3 | $percentile without a method
+    verdict: agree
+    detail : both refused with code 40414
+    mongod    : error code=40414  BSON field '$percentile.method' is missing but a required field
+    kryptondb : error code=40414  BSON field '$percentile.method' is missing but a required field
+=== CASE S1.3 | research-9.0 1.3 | $median with method approximate
+    verdict: types-differ
+    detail : $.p: mongod double vs kryptondb int32 (5.0 | 5)
+    mongod    : [{'_id': None, 'p': 5.0}]
+    kryptondb : [{'_id': None, 'p': 5}]
+=== CASE S1.3 | research-9.0 1.3 | $median without a method
+    verdict: agree
+    detail : both refused with code 40414
+    mongod    : error code=40414  BSON field '$median.method' is missing but a required field
+    kryptondb : error code=40414  BSON field '$median.method' is missing but a required field
+=== CASE S2 | research-9.0 2 | expression $similarityCosine
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'x': None}]
+    kryptondb : [{'_id': 1, 'x': None}]
+=== CASE S2 | research-9.0 2 | expression $setIsSubset
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'x': True}]
+    kryptondb : [{'_id': 1, 'x': True}]
+=== CASE S2 | research-9.0 2 | expression $in
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'x': False}]
+    kryptondb : [{'_id': 1, 'x': False}]
+=== CASE S2 | research-9.0 2 | expression $rand
+    verdict: random-value
+    detail : $.x: mongod 0.9052457325454255 vs kryptondb 0.38903026392629847
+    mongod    : [{'_id': 1, 'x': 0.9052457325454255}]
+    kryptondb : [{'_id': 1, 'x': 0.38903026392629847}]
+=== CASE S2 | research-9.0 2 | expression $currentDate
+    verdict: one-refuses
+    detail : kryptondb refused with code 168
+    mongod    : [{'_id': 1, 'x': datetime.datetime(2026, 12, 6, 3, 10, 57, 349000)}]
+    kryptondb : error code=168  unknown operator: $currentDate
+=== CASE S2 | research-9.0 2 | expression $convert to array
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'x': None}]
+    kryptondb : [{'_id': 1, 'x': None}]
+=== CASE S2 | research-9.0 2 | expression $convert to object
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'x': None}]
+    kryptondb : [{'_id': 1, 'x': None}]
+=== CASE S2 | research-9.0 2 | $mergeObjects inside $setWindowFields
+    verdict: one-refuses
+    detail : kryptondb refused with code 40324
+    mongod    : [{'_id': 1, 'g': 'a', 'o': {'a': 1}}, {'_id': 2, 'g': 'b', 'o': {'b': 2}}]
+    kryptondb : error code=40324  unsupported $setWindowFields operator $mergeObjects
+=== CASE S2 | research-9.0 2 | $mergeObjects with object inputs
+    verdict: agree
+    detail : 2 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'o': {'a': 1, 'z': 1}}, {'_id': 2, 'o': {'b': 2, 'z': 1}}]
+    kryptondb : [{'_id': 1, 'o': {'a': 1, 'z': 1}}, {'_id': 2, 'o': {'b': 2, 'z': 1}}]
+=== CASE S3 | research-9.0 3 | the features command
+    verdict: one-refuses
+    detail : kryptondb refused with code 59
+    mongod    : [{'js': {'utf8': True}, 'oidMachine': 3950440146, 'ok': 1.0}]
+    kryptondb : error code=59  no such command: 'features'
+=== CASE S3 | research-9.0 3 | the dbCheck command
+    verdict: one-refuses
+    detail : kryptondb refused with code 59
+    mongod    : [{'ok': 1.0}]
+    kryptondb : error code=59  no such command: 'dbCheck'
+=== CASE S3 | research-9.0 3 | the getDatabaseVersion command
+    verdict: one-refuses
+    detail : both refused, different codes: mongod 14 / kryptondb 59
+    mongod    : error code=14  BSON field 'getDatabaseVersion.getDatabaseVersion' is the wrong type 'int', expected type 'string'
+    kryptondb : error code=59  no such command: 'getDatabaseVersion'
+=== CASE S4 | research-9.0 4 | find with min and max and a key-pattern hint
+    verdict: agree
+    detail : 2 document(s) identical, values and types
+    mongod    : [{'_id': 4, 'n': 4, 'g': 'a', 's': 'x4'}, {'_id': 5, 'n': 5, 'g': 'b', 's': 'x5'}]
+    kryptondb : [{'_id': 4, 'n': 4, 'g': 'a', 's': 'x4'}, {'_id': 5, 'n': 5, 'g': 'b', 's': 'x5'}]
+=== CASE S4 | research-9.0 4 | find with min and max and a named hint
+    verdict: agree
+    detail : 2 document(s) identical, values and types
+    mongod    : [{'_id': 4, 'n': 4, 'g': 'a', 's': 'x4'}, {'_id': 5, 'n': 5, 'g': 'b', 's': 'x5'}]
+    kryptondb : [{'_id': 4, 'n': 4, 'g': 'a', 's': 'x4'}, {'_id': 5, 'n': 5, 'g': 'b', 's': 'x5'}]
+=== CASE S4 | research-9.0 4 | find with min and max and no hint
+    verdict: agree
+    detail : both refused with code 291
+    mongod    : error code=291  When using min()/max() a hint of which index to use must be provided
+    kryptondb : error code=291  When using min()/max() a hint of which index to use must be provided
+=== CASE S4 | research-9.0 4 | find with a non-document max
+    verdict: agree
+    detail : both refused with code 14
+    mongod    : error code=14  Expected field maxto be of type object
+    kryptondb : error code=14  Expected field max to be of type object
+=== CASE S5 | research-9.0 5 | $group $count accumulator type
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': None, 'c': 6}]
+    kryptondb : [{'_id': None, 'c': 6}]
+=== CASE S5 | research-9.0 5 | $bucket count type
+    verdict: agree
+    detail : 2 document(s) identical, values and types
+    mongod    : [{'_id': 0, 'count': 3}, {'_id': 3, 'count': 3}]
+    kryptondb : [{'_id': 0, 'count': 3}, {'_id': 3, 'count': 3}]
+=== CASE S5 | research-9.0 5 | $bucketAuto count type
+    verdict: types-differ
+    detail : $._id.max: mongod int32 vs kryptondb null (5 | None)
+    mongod    : [{'_id': {'min': 0, 'max': 3}, 'count': 3}, {'_id': {'min': 3, 'max': 5}, 'count': 3}]
+    kryptondb : [{'_id': {'min': 0, 'max': 3}, 'count': 3}, {'_id': {'min': 3, 'max': None}, 'count': 3}]
+=== CASE S5 | research-9.0 5 | $collStats storageStats types
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 369000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSi
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 376000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSize': 46, 'freeStor
+=== CASE S5 | research-9.0 5 | $collStats storageSize and totalIndexSize (engine accounting)
+    verdict: values-differ
+    detail : $.storageStats.storageSize: mongod 4096 vs kryptondb 46
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 386000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSi
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 392000), 'storageStats': {'size': 46, 'count': 2, 'avgObjSize': 23, 'numOrphanDocs': 0, 'storageSize': 46, 'freeStor
+=== CASE S5 | research-9.0 5 | $collStats latencyStats types
+    verdict: types-differ
+    detail : $.latencyStats.commands.latency: mongod int32 vs kryptondb document
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 399000), 'latencyStats': {'commands': {'latency': 23761, 'ops': 1, 'queryableEncryptionLatencyMicr
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 400000), 'latencyStats': {'commands': {'latency': {'high': 0, 'low': 0, 'unsigned': False}, 'ops': {'high': 0, 'low'
+=== CASE S5 | research-9.0 5 | $indexStats accesses.ops type
+    verdict: types-differ
+    detail : $.accesses.ops: mongod int32 vs kryptondb document
+    mongod    : [{'name': 'k_1', 'key': {'k': 1}, 'host': 'nhrdev-workspace-mini:27099', 'accesses': {'ops': 0, 'since': datetime.datetime(2026, 12, 6, 3, 10, 57, 168000)}, 'spec': {'v': 2, 'key': {'k': 1}, 'name': 'k_1'}}, {'name': '_i
+    kryptondb : [{'name': '_id_', 'key': {'_id': 1}, 'host': 'localhost', 'accesses': {'ops': {'high': 0, 'low': 0, 'unsigned': False}, 'since': datetime.datetime(2026, 12, 6, 3, 10, 57, 401000)}, 'spec': {'v': 2, 'key': {'_id': 1}, 'na
+=== CASE S5 | research-9.0 5 | $collStats count type
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'ns': 'sm_backlog.stats', 'host': 'nhrdev-workspace-mini:27099', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 402000), 'count': 2}]
+    kryptondb : [{'ns': 'sm_backlog.stats', 'host': 'localhost', 'localTime': datetime.datetime(2026, 12, 6, 3, 10, 57, 402000), 'count': 2}]
+=== CASE S6 | research-9.0 6 | $currentOp on admin
+    verdict: values-differ
+    detail : document count: mongod 4, kryptondb 0
+    mongod    : [{'type': 'op', 'host': 'nhrdev-workspace-mini:27099', 'desc': 'conn190', 'connectionId': 190, 'client': '127.0.0.1:41600', 'clientMetadata': {'driver': {'name': 'PyMongo|c', 'version': '4.20.2|'}, 'os': {'type': 'Linux'
+    kryptondb : []
+=== CASE S6 | research-9.0 6 | $currentOp with an unknown option
+    verdict: one-refuses
+    detail : mongod refused with code 40415
+    mongod    : error code=40415  BSON field '$currentOp.bogusOption' is an unknown field.
+    kryptondb : []
+=== CASE S6 | research-9.0 6 | $planCacheStats on admin
+    verdict: one-refuses
+    detail : mongod refused with code 73
+    mongod    : error code=73  {aggregate: 1} is not valid for '$planCacheStats'; a collection is required.
+    kryptondb : []
+=== CASE S6 | research-9.0 6 | $listClusterCatalog on admin
+    verdict: values-differ
+    detail : document count: mongod 82, kryptondb 0
+    mongod    : [{'ns': 'wireprobe.t', 'db': 'wireprobe', 'type': 'collection', 'options': {}, 'info': {'readOnly': False, 'uuid': Binary(b'=\xad\x1c\xe3\xef\xc1M\x17\x92\x19\x9b\xf5br\\=', 4)}, 'idIndex': {'v': 2, 'key': {'_id': 1}, 'n
+    kryptondb : []
+=== CASE S6 | research-9.0 6 | $listCatalog on admin
+    verdict: values-differ
+    detail : document count: mongod 82, kryptondb 48
+    mongod    : [{'db': 'admin', 'name': 'system.version', 'type': 'collection', 'md': {'ns': 'admin.system.version', 'options': {'uuid': Binary(b'\x96\x1fgd=\x8bD\xbf\x87\xff\xb5\xee=6\xb1\xc7', 4)}, 'indexes': [{'spec': {'v': 2, 'key'
+    kryptondb : [{'db': 'csprobe', 'name': 'cs', 'type': 'collection', 'md': {'ns': 'csprobe.cs', 'options': {'uuid': Binary(b'\xb9y7#\xb0}H\x00\xb1|\xca\xf9v\xf87\xf9', 4)}}, 'ident': 'b9793723-b07d-4800-b17c-caf976f837f9', 'ns': 'cspr
+=== CASE S6 | research-9.0 6 | $documents at collection scope
+    verdict: agree
+    detail : both refused with code 73
+    mongod    : error code=73  '$documents' can only be run with database or cluster-level aggregation {aggregate: 1}
+    kryptondb : error code=73  '$documents' can only be run with database or cluster-level aggregation {aggregate: 1}
+=== CASE S7 | research-9.0 7 | $lookup pipeline form with a let binding a missing field
+    verdict: agree
+    detail : 3 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'k': None, 'out': [{'_id': 2}]}, {'_id': 2, 'out': [{'_id': 2}]}, {'_id': 3, 'k': 'v', 'out': [{'_id': 2}]}]
+    kryptondb : [{'_id': 1, 'k': None, 'out': [{'_id': 2}]}, {'_id': 2, 'out': [{'_id': 2}]}, {'_id': 3, 'k': 'v', 'out': [{'_id': 2}]}]
+=== CASE S7 | research-9.0 7 | $lookup pipeline form with a let binding an erroring expression
+    verdict: one-refuses
+    detail : mongod refused with code 14
+    mongod    : error code=14  Executor error during aggregate command on namespace: sm_backlog.local :: caused by :: $add only supports numeric or date types, not string
+    kryptondb : [{'_id': 1, 'k': None, 'out': [{'_id': 1, 'k': None}]}, {'_id': 2, 'out': [{'_id': 1, 'k': None}]}, {'_id': 3, 'k': 'v', 'out': [{'_id': 1, 'k': None}]}]
+=== CASE S7 | research-9.0 7 | $trim with 4097 chars
+    verdict: one-refuses
+    detail : mongod refused with code 12066800
+    mongod    : error code=12066800  Failed to optimize pipeline :: caused by :: $trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    kryptondb : [{'_id': 1, 'x': 'x'}]
+=== CASE S7 | research-9.0 7 | $ltrim with 4097 chars
+    verdict: one-refuses
+    detail : mongod refused with code 12066800
+    mongod    : error code=12066800  Failed to optimize pipeline :: caused by :: $ltrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    kryptondb : [{'_id': 1, 'x': 'x  '}]
+=== CASE S7 | research-9.0 7 | $rtrim with 4097 chars
+    verdict: one-refuses
+    detail : mongod refused with code 12066800
+    mongod    : error code=12066800  Failed to optimize pipeline :: caused by :: $rtrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    kryptondb : [{'_id': 1, 'x': '  x'}]
+=== CASE S7 | research-9.0 7 | $hash with a bad algorithm
+    verdict: one-refuses
+    detail : both refused, different codes: mongod 10754002 / kryptondb 168
+    mongod    : error code=10754002  Executor error during aggregate command on namespace: sm_backlog.typed :: caused by :: Currently, the only supported algorithms for $hash are 'md5', 'sha256' and 'xxh64', found: bogus
+    kryptondb : error code=168  Currently, the only supported algorithms for $hash are 'md5', 'sha256' and 'xxh64', found: bogus
+=== CASE S7 | research-9.0 7 | $hexHash with a bad algorithm
+    verdict: one-refuses
+    detail : both refused, different codes: mongod 10754002 / kryptondb 168
+    mongod    : error code=10754002  Executor error during aggregate command on namespace: sm_backlog.typed :: caused by :: Currently, the only supported algorithms for $hash are 'md5', 'sha256' and 'xxh64', found: bogus
+    kryptondb : error code=168  Currently, the only supported algorithms for $hexHash are 'md5', 'sha256' and 'xxh64', found: bogus
+=== CASE S7 | research-9.0 7 | $meta with an unknown field
+    verdict: one-refuses
+    detail : both refused, different codes: mongod 17308 / kryptondb 168
+    mongod    : error code=17308  Invalid $project :: caused by :: Unsupported $meta field: bogusValue
+    kryptondb : error code=168  Unsupported $meta field: bogusValue
+=== CASE S7 | research-9.0 7 | $meta searchRootDocumentId
+    verdict: one-refuses
+    detail : both refused, different codes: mongod 40218 / kryptondb 168
+    mongod    : error code=40218  query requires $search root document id metadata, but it is not available
+    kryptondb : error code=168  Unsupported $meta field: searchRootDocumentId
+=== CASE S7 | research-9.0 7 | $sampleRate as an expression
+    verdict: one-refuses
+    detail : both refused, different codes: mongod 31325 / kryptondb 168
+    mongod    : error code=31325  Invalid $project :: caused by :: Unknown expression $sampleRate
+    kryptondb : error code=168  unknown operator: $sampleRate
+=== CASE S7 | research-9.0 7 | $sampleRate as a query predicate
+    verdict: agree
+    detail : both refused with code 2
+    mongod    : error code=2  argument to $sampleRate must be a numeric type
+    kryptondb : error code=2  $sampleRate requires a numeric argument
+=== CASE S7 | research-9.0 7 | $covariancePop inside $group
+    verdict: agree
+    detail : both refused with code 40237
+    mongod    : error code=40237  The $covariancePop accumulator is a unary operator
+    kryptondb : error code=40237  The $covariancePop accumulator is a unary operator
+=== CASE S7 | research-9.0 7 | an unknown update modifier
+    verdict: values-differ
+    detail : $.writeErrors[0].code: mongod 9 vs kryptondb 2
+    mongod    : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 9, 'errmsg': 'Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array'}], 'nModified': 0, 'ok': 1.0}]
+    kryptondb : [{'n': 0, 'writeErrors': [{'index': 0, 'code': 2, 'errmsg': 'unsupported update operator $bogus'}], 'nModified': 0, 'ok': 1.0}]
+=== CASE S7 | research-9.0 7 | $group output order on equal keys
+    verdict: order-differs
+    detail : reply order: mongod ["'b'", "'a'"] vs kryptondb ["'a'", "'b'"]
+    mongod    : [{'_id': 'b', 'n': 3}, {'_id': 'a', 'n': 3}]
+    kryptondb : [{'_id': 'a', 'n': 3}, {'_id': 'b', 'n': 3}]
+=== CASE S7 | research-9.0 7 | $median approximate output type
+    verdict: types-differ
+    detail : $.p: mongod double vs kryptondb int32 (5.0 | 5)
+    mongod    : [{'_id': None, 'p': 5.0}]
+    kryptondb : [{'_id': None, 'p': 5}]
+=== CASE S7 | research-9.0 7 | $geoNear with legacy coordinates
+    verdict: one-refuses
+    detail : mongod refused with code 291
+    mongod    : error code=291  unable to find index for $geoNear query
+    kryptondb : [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'd': 0.0}, {'_id': 2, 'loc': {'type': 'Point', 'coordinates': [1.0, 0.0]}, 'd': 111318.84502145034}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': [0.
+=== CASE S7 | research-9.0 7 | $geoNear with a legacy array against a 2d index
+    verdict: values-differ
+    detail : document count: mongod 2, kryptondb 0
+    mongod    : [{'_id': 1, 'p2': [0.0, 0.0], 'd': 0.0}, {'_id': 2, 'p2': [1.0, 0.0], 'd': 1.0}]
+    kryptondb : []
+=== CASE S8 | research-9.0 8 | validationAction errorAndLog
+    verdict: one-refuses
+    detail : kryptondb refused with code 9
+    mongod    : [{'ok': 1.0}]
+    kryptondb : error code=9  Enumeration value for 'validationAction' is not a valid value; expected 'error' or 'warn', got 'errorAndLog'
+=== CASE S8 | research-9.0 8 | validationLevel constraint
+    verdict: one-refuses
+    detail : both refused, different codes: mongod 72 / kryptondb 9
+    mongod    : error code=72  Validation level 'constraint' is not supported with current FCV
+    kryptondb : error code=9  Enumeration value for 'validationLevel' is not a valid value; expected 'off', 'moderate' or 'strict', got 'constraint'
+=== CASE S7 | research-9.0 7 | a time-series timeField starting with $
+    verdict: one-refuses
+    detail : mongod refused with code 2
+    mongod    : error code=2  The 'timeField' or 'metaField' cannot start with '$'
+    kryptondb : [{'ok': 1.0}]
+=== CASE S7 | research-9.0 7 | a time-series metaField starting with $
+    verdict: one-refuses
+    detail : mongod refused with code 2
+    mongod    : error code=2  The 'timeField' or 'metaField' cannot start with '$'
+    kryptondb : [{'ok': 1.0}]
+=== CASE S7 | research-9.0 7 | a time-series index named _id_
+    verdict: one-refuses
+    detail : mongod refused with code 2
+    mongod    : error code=2  The index name '_id_' is reserved for the _id index, which must have key pattern {_id: 1}, found key: { control.min.t: 1, control.max.t: 1 }
+    kryptondb : [{'ok': 1.0, 'numIndexesBefore': 0, 'numIndexesAfter': 1}]
+=== CASE S7 | research-9.0 7 | a time-series index named t_1
+    verdict: one-refuses
+    detail : kryptondb refused with code 85
+    mongod    : [{'numIndexesBefore': 0, 'numIndexesAfter': 1, 'createdCollectionAutomatically': False, 'ok': 1.0}]
+    kryptondb : error code=85  Index already exists with a different name: _id_
+=== CASE S10 | research-9.0 4 | the hello reply's wire and message limits
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'isWritablePrimary': True, 'topologyVersion': {'processId': ObjectId('6b14a6dad2ee76ebf837d5fd'), 'counter': 0}, 'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'localTime':
+    kryptondb : [{'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'topologyVersion': {'processId': ObjectId('6b14a7de40db3511407c2ce4'), 'counter': 0}, 'logicalSessionTimeoutMinutes': 30, 'co
+=== CASE S10 | research-9.0 4 | the hello reply's isWritablePrimary
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'isWritablePrimary': True, 'topologyVersion': {'processId': ObjectId('6b14a6dad2ee76ebf837d5fd'), 'counter': 0}, 'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'localTime':
+    kryptondb : [{'maxBsonObjectSize': 16777216, 'maxMessageSizeBytes': 48000000, 'maxWriteBatchSize': 100000, 'topologyVersion': {'processId': ObjectId('6b14a7de40db3511407c2ce4'), 'counter': 0}, 'logicalSessionTimeoutMinutes': 30, 'co
+=== CASE B1 | roadmap B1 | $project through an array of documents
+    verdict: values-differ
+    detail : $.x: only kryptondb has it
+    mongod    : [{'_id': 1, 'x': [10, 20, 30]}, {'_id': 2, 'x': []}]
+    kryptondb : [{'_id': 1, 'x': None}, {'_id': 2}]
+=== CASE B1 | roadmap B1 | $project through an array of scalars
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'x': [1, 2, 3]}]
+    kryptondb : [{'_id': 1, 'x': [1, 2, 3]}]
+=== CASE B1 | roadmap B1 | $project one level into an array of documents
+    verdict: values-differ
+    detail : $.x: only kryptondb has it
+    mongod    : [{'x': [10, 20, 30]}, {'x': []}]
+    kryptondb : [{'x': None}, {}]
+=== CASE B14 | post-1.0.0 #1 | comparison against a missing field
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'i': 1, 'l': 2, 'd': 1.5, 's': 'x'}]
+    kryptondb : [{'_id': 1, 'i': 1, 'l': 2, 'd': 1.5, 's': 'x'}]
+=== CASE B14 | post-1.0.0 #1 | comparison against a missing field, $eq
+    verdict: agree
+    detail : 1 document(s) identical, values and types
+    mongod    : [{'_id': 1, 'i': 1, 'l': 2, 'd': 1.5, 's': 'x'}]
+    kryptondb : [{'_id': 1, 'i': 1, 'l': 2, 'd': 1.5, 's': 'x'}]
+=== CASE B14 | post-1.0.0 #1 | comparison against a missing field, $gt
+    verdict: agree
+    detail : 0 document(s) identical, values and types
+    mongod    : []
+    kryptondb : []
+=== SUMMARY
+    agree          36
+    one-refuses    23
+    order-differs  2
+    random-value   1
+    types-differ   6
+    values-differ  10
