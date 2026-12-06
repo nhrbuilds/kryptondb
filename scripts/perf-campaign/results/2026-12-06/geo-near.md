@@ -81,9 +81,10 @@ without an S2 cell index.
 * **A bound beside a GeoJSON operand**: code **2**, *"geo near accepts just one
   argument when querying for a GeoJSON point. Extra field found: $maxDistance:
   0.75"*. The check runs **before** the index rule: on a `2d` index the same query
-  is code 2, not 291. The number is rendered the JSON way (`0.75`, `1000`, `1.0`,
-  `1e+20`). The rule belongs to the `{$geometry: ...}` wrapper only: a **bare**
-  GeoJSON point takes a sibling, and mongod answers that query.
+  is code 2, not 291. The number is rendered the JSON way (the
+  [geo strictness record](geo-strictness.md) measures the renderings). The rule
+  belongs to the `{$geometry: ...}` wrapper only: a **bare** GeoJSON point takes
+  a sibling, and mongod answers that query.
 * **A bound that is not a number, or is negative**: mongod's own codes.
   **Beside** the operand they are 16895 (`$maxDistance must be a number`), 16893
   (`$minDistance must be a number`), 16896 (`$maxDistance must be
@@ -117,10 +118,11 @@ named, and these are measured but not implemented yet:
   documents in insertion order.
 * Still open: `$natural` with `$near`: mongod refuses it with code 2
   (*"geoNear expression not allowed with $natural sort order"*).
-* Still open: the operand's own shape -- a non-document operand (*"near must
-  be first in: { $near: 5 }"*), an array with fewer than two numbers (*"invalid
-  point provided to geo near query: { 0: 1.0 }"*), and an array with MORE than
-  two numbers, which mongod accepts (it reads the first two).
+* Still open: the operand's own shape -- a non-document operand, an array with
+  fewer than two numbers, and an array with MORE than two numbers, which mongod
+  accepts (it reads the first two). The
+  [geo strictness record](geo-strictness.md) measures all three, with mongod's
+  exact messages.
 
 ## The units, measured
 

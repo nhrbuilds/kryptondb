@@ -3282,7 +3282,7 @@ fn refuse_extra_geo_field(ops: &Document, operator: &str) -> Result<(), PlanErro
             format!(
                 "can't parse extra field: {}: {}",
                 name,
-                render_json_value(value)
+                crate::document::render_json_value(value)
             ),
         ));
     }
@@ -3686,7 +3686,7 @@ impl CollectionState {
                                 format!(
                                     "geo near accepts just one argument when querying for a GeoJSON point. Extra field found: {}: {}",
                                     field,
-                                    render_json_value(value),
+                                    crate::document::render_json_value(value),
                                 ),
                             ));
                         }
@@ -3787,7 +3787,7 @@ impl CollectionState {
                             2,
                             format!(
                                 "invalid point provided to geo near query: {}",
-                                render_json_value(&Bson::Document(d.clone()))
+                                crate::document::render_json_value(&Bson::Document(d.clone()))
                             ),
                         ));
                     }
@@ -3804,7 +3804,7 @@ impl CollectionState {
                         2,
                         format!(
                             "invalid point provided to geo near query: {}",
-                            render_json_value(&Bson::Document(d.clone()))
+                            crate::document::render_json_value(&Bson::Document(d.clone()))
                         ),
                     ));
                 };
@@ -3863,59 +3863,6 @@ impl PlanError {
     /// A malformed shape is a BadValue, like mongod's.
     fn new_code2(message: String) -> PlanError {
         PlanError::new(2, message)
-    }
-}
-
-/// A value as mongod renders it in an error message: the JSON style
-/// (`1.0`, `1e+20`, an integer as it came in).
-fn render_json_value(value: &Bson) -> String {
-    match value {
-        Bson::Int32(i) => i.to_string(),
-        Bson::Int64(i) => i.to_string(),
-        Bson::Double(d) => {
-            if d.is_finite() && d.fract() == 0.0 && d.abs() < 1e16 {
-                // A whole double keeps its fraction: mongod prints `1.0`.
-                format!("{:.1}", d)
-            } else {
-                // Rust's Debug prints the shortest form (`1e20`); the
-                // exponent carries a sign and two digits, like JSON's.
-                let text = format!("{:?}", d);
-                match text.split_once('e') {
-                    Some((mantissa, exponent)) => {
-                        let (sign, digits) = match exponent.strip_prefix('-') {
-                            Some(digits) => ("-", digits),
-                            None => ("+", exponent),
-                        };
-                        let digits = if digits.len() < 2 {
-                            format!("0{}", digits)
-                        } else {
-                            digits.to_string()
-                        };
-                        format!("{}e{}{}", mantissa, sign, digits)
-                    }
-                    None => text,
-                }
-            }
-        }
-        Bson::String(s) => format!("\"{}\"", s),
-        Bson::Boolean(b) => b.to_string(),
-        Bson::Null => "null".to_string(),
-        Bson::Document(d) => {
-            let parts: Vec<String> = d
-                .iter()
-                .map(|(k, v)| format!("{}: {}", k, render_json_value(v)))
-                .collect();
-            if parts.is_empty() {
-                "{}".to_string()
-            } else {
-                format!("{{ {} }}", parts.join(", "))
-            }
-        }
-        Bson::Array(a) => {
-            let parts: Vec<String> = a.iter().map(render_json_value).collect();
-            format!("[ {} ]", parts.join(", "))
-        }
-        other => format!("{:?}", other),
     }
 }
 

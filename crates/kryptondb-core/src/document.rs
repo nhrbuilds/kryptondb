@@ -3138,13 +3138,18 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
             // mongod: `$where` is top-level only, bound to the whole document.
             return Err("$where cannot be applied to a field".to_string());
         }
-        // A geo SHAPE's document is closed by the geo planner, which
-        // reports mongod's "can't parse extra field" for any sibling --
-        // before the unknown-operator refusal (probed 8.3.9: a
-        // $geoWithin with a $bogus sibling answers "can't parse extra
-        // field: $bogus: 1", not "unknown operator: $bogus").
-        let geo_shape = spec.contains_key("$geoWithin") || spec.contains_key("$geoIntersects");
-        if !QUERY_OPERATORS.contains(&op.as_str()) && !geo_shape {
+        if !QUERY_OPERATORS.contains(&op.as_str()) {
+            // A geo SHAPE's document is closed: mongod's "can't parse extra
+            // field" comes before the unknown-operator refusal, in EVERY
+            // path (probed 8.3.9: find, count, distinct, $and, $not,
+            // $elemMatch and aggregate all answer "can't parse extra
+            // field: $bogus: 1" for a $geoWithin with an unknown sibling).
+            if spec.contains_key("$geoWithin") || spec.contains_key("$geoIntersects") {
+                return Err(format!(
+                    "can't parse extra field: {op}: {}",
+                    render_json_value(arg)
+                ));
+            }
             return Err(format!("unknown operator: {op}"));
         }
         // The distance bounds are ARGUMENTS of `$near`/`$nearSphere`, not
@@ -3592,6 +3597,59 @@ pub fn validate_projection(projection: &Document) -> Result<(), String> {
         return Err("cannot mix inclusion and exclusion in projection".into());
     }
     Ok(())
+}
+
+/// A value as mongod renders it in an error message: the JSON style
+/// (`1.0`, `1e+20`, an integer as it came in).
+pub fn render_json_value(value: &Bson) -> String {
+    match value {
+        Bson::Int32(i) => i.to_string(),
+        Bson::Int64(i) => i.to_string(),
+        Bson::Double(d) => {
+            if d.is_finite() && d.fract() == 0.0 && d.abs() < 1e16 {
+                // A whole double keeps its fraction: mongod prints `1.0`.
+                format!("{:.1}", d)
+            } else {
+                // Rust's Debug prints the shortest form (`1e20`); the
+                // exponent carries a sign and two digits, like JSON's.
+                let text = format!("{:?}", d);
+                match text.split_once('e') {
+                    Some((mantissa, exponent)) => {
+                        let (sign, digits) = match exponent.strip_prefix('-') {
+                            Some(digits) => ("-", digits),
+                            None => ("+", exponent),
+                        };
+                        let digits = if digits.len() < 2 {
+                            format!("0{}", digits)
+                        } else {
+                            digits.to_string()
+                        };
+                        format!("{}e{}{}", mantissa, sign, digits)
+                    }
+                    None => text,
+                }
+            }
+        }
+        Bson::String(s) => format!("\"{}\"", s),
+        Bson::Boolean(b) => b.to_string(),
+        Bson::Null => "null".to_string(),
+        Bson::Document(d) => {
+            let parts: Vec<String> = d
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k, render_json_value(v)))
+                .collect();
+            if parts.is_empty() {
+                "{}".to_string()
+            } else {
+                format!("{{ {} }}", parts.join(", "))
+            }
+        }
+        Bson::Array(a) => {
+            let parts: Vec<String> = a.iter().map(render_json_value).collect();
+            format!("[ {} ]", parts.join(", "))
+        }
+        other => format!("{:?}", other),
+    }
 }
 
 #[cfg(test)]

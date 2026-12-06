@@ -31,6 +31,31 @@ fn find(router: &Router, coll: &str, filter: Document) -> Document {
         .body
 }
 
+fn count(router: &Router, coll: &str, filter: Document) -> Document {
+    router
+        .handle(op(doc! { "count": coll, "query": filter, "$db": "t" }))
+        .body
+}
+
+fn distinct(router: &Router, coll: &str, key: &str, filter: Document) -> Document {
+    router
+        .handle(op(
+            doc! { "distinct": coll, "key": key, "query": filter, "$db": "t" },
+        ))
+        .body
+}
+
+fn aggregate(router: &Router, coll: &str, filter: Document) -> Document {
+    router
+        .handle(op(doc! {
+            "aggregate": coll,
+            "pipeline": [{ "$match": filter }],
+            "cursor": {},
+            "$db": "t",
+        }))
+        .body
+}
+
 fn error_of(reply: &Document) -> (i32, String) {
     let code = match reply.get("code") {
         Some(Bson::Int32(c)) => *c,
@@ -94,6 +119,41 @@ fn a_geo_shape_takes_no_sibling() {
             assert_eq!(code, 2, "{:?}", reply);
             assert_eq!(msg, message, "{:?}", reply);
         }
+    }
+}
+
+/// The shape's extra field is refused in EVERY path, like mongod's:
+/// find, count, distinct, `$and`, `$not`, `$elemMatch` and aggregate all
+/// answer "can't parse extra field: $bogus: 1".
+#[test]
+fn a_geo_shape_takes_no_sibling_in_every_path() {
+    let router = router();
+    insert(
+        &router,
+        "t",
+        vec![doc! { "_id": 1, "arr": [doc! { "loc": [0.0, 0.0] }] }],
+    );
+    index(&router, "t", "2d");
+    let shape = doc! { "$geoWithin": polygon(), "$bogus": 1 };
+    for filter in [
+        doc! { "loc": shape.clone() },
+        doc! { "arr": { "$elemMatch": { "loc": shape.clone() } } },
+        doc! { "loc": { "$not": shape.clone() } },
+        doc! { "$and": [doc! { "loc": shape.clone() }] },
+    ] {
+        let reply = find(&router, "t", filter);
+        let (code, msg) = error_of(&reply);
+        assert_eq!(code, 2, "{:?}", reply);
+        assert_eq!(msg, "can't parse extra field: $bogus: 1", "{:?}", reply);
+    }
+    for reply in [
+        count(&router, "t", doc! { "loc": shape.clone() }),
+        distinct(&router, "t", "loc", doc! { "loc": shape.clone() }),
+        aggregate(&router, "t", doc! { "loc": shape.clone() }),
+    ] {
+        let (code, msg) = error_of(&reply);
+        assert_eq!(code, 2, "{:?}", reply);
+        assert_eq!(msg, "can't parse extra field: $bogus: 1", "{:?}", reply);
     }
 }
 
