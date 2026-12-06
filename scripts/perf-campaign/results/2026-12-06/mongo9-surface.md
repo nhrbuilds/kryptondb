@@ -65,6 +65,10 @@ memory counters), `queryPlanner` (`hasSortStage`, `usedDisk`,
 (`sum`, `max`, `min`, `sumOfSquares`), the three counts are `Int64` and the
 sum of squares a `Decimal128`.
 
+**The `$queryStats` answer is live**: the counters, the number of documents and the
+`asOf` stamp change between two runs, so the checker compares its *shape* -- the
+namespace, the metric groups and the metric names -- and not its numbers.
+
 ## 3. `validationLevel: "constraint"`
 
 | the command | mongod 8.3.9 | mongod 9.0.8 |
@@ -112,3 +116,35 @@ The **`analyze` command** is new in 9.0: mongod 8.3.9 answers `code 59`
 and refuses the probed field with `code 40415` (`IDLUnknownField`), *"BSON field
 'analyze.keyPattern' is an unknown field."*. It is **not** one of the eleven, so under
 the owner's decision it stays an 8.3.9-parity row -- recorded here, not implemented.
+
+## 8. Where KryptonDB stands against the 9.0 reference
+
+The probe measures a third column: **KryptonDB 1.1.0** answers the same 23 cases.
+Of the 23, **13 match the 9.0 reference exactly**, 3 match the 8.3.9 one, 4 are
+refused differently and 4 differ outright.
+
+**The query-settings family is closed.** All seven `querySettings` cases match
+9.0.8 exactly: the document is accepted, a `maxTimeMS` of the wrong type is refused
+with code 14 and the field's own path, and a knob that may not be set is refused
+with code 12194501. The reference does **not** apply a command-level `maxTimeMS` to
+that query -- the setting belongs to the query SHAPE -- so KryptonDB accepts the
+field and honours it exactly as far as mongod honours it.
+
+**The open rows, measured:**
+
+| the surface | KryptonDB 1.1.0 | what is needed |
+|---|---|---|
+| `validationLevel: "constraint"` | refuses it | accept it, as 9.0.8 does |
+| `renameCollection` on a time-series collection | refuses it, like 8.3.9 | accept it, as 9.0.8 does |
+| the `$queryStats` output | no documents, like 8.3.9 | the 9.0 metrics shape |
+| `$queryStats` with an unknown field | accepted | refuse it with code 40415 |
+| a document whose geo key is not a point | **accepted** (the write succeeds) | refuse it with code 16804, *"location object expected, location array not in correct format"*, and report it in `writeErrors` |
+
+The last row is a **silent wrong answer**: KryptonDB stores a document mongod
+refuses. The 510/511 codes themselves stay unreachable -- both references answer
+16804 in the probed paths -- but the 16804 check itself is reachable and is missing.
+
+**Out of scope under the owner's decision** (measured here, not implemented): the
+`setQuerySettings`, `removeQuerySettings` and `configureQueryAnalyzer` commands
+(8.3.9 has them too, so they keep their 8.3.9 measurement) and the `analyze`
+command (9.0-only, but not one of the eleven).

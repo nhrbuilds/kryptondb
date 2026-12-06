@@ -24,6 +24,63 @@ pub(crate) fn get_db_from_body(body: &Document) -> String {
     "test".to_string()
 }
 
+/// mongod 9.0's `querySettings` field (probed 9.0.8): the field is a
+/// document, its `maxTimeMS` is a number, and a `queryKnobs` entry names
+/// a knob that may not be set through QuerySettings.
+///
+/// The reference does NOT apply a command-level `maxTimeMS` to that query
+/// -- the setting belongs to the query SHAPE, not to the command -- so the
+/// field is accepted and honoured exactly as far as mongod honours it.
+pub fn validate_query_settings(command: &str, body: &Document) -> Result<(), Document> {
+    let Some(settings) = body.get("querySettings") else {
+        return Ok(());
+    };
+    let Bson::Document(settings) = settings else {
+        return Err(doc! {
+            "ok": 0.0,
+            "errmsg": format!(
+                "BSON field '{}.querySettings' is the wrong type '{}', expected type 'object'",
+                command,
+                crate::commands::aggregation::bson_type_name(settings)
+            ),
+            "code": 14_i32,
+            "codeName": "TypeMismatch",
+        });
+    };
+    if let Some(value) = settings.get("maxTimeMS") {
+        if !matches!(
+            value,
+            Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_)
+        ) {
+            return Err(doc! {
+                "ok": 0.0,
+                "errmsg": format!(
+                    "BSON field '{}.querySettings.maxTimeMS' is the wrong type '{}', expected types '[int, double, decimal, long]'",
+                    command,
+                    crate::commands::aggregation::bson_type_name(value)
+                ),
+                "code": 14_i32,
+                "codeName": "TypeMismatch",
+            });
+        }
+    }
+    if let Some(Bson::Document(knobs)) = settings.get("queryKnobs") {
+        // No knob may be set through QuerySettings (probed 9.0.8): the
+        // first one is the one mongod names.
+        if let Some(knob) = knobs.keys().next() {
+            return Err(doc! {
+                "ok": 0.0,
+                "errmsg": format!(
+                    "failed to parse query knob {}: query knob not settable via QuerySettings: {}",
+                    knob, knob
+                ),
+                "code": 12194501_i32,
+                "codeName": "Location12194501",
+            });
+        }
+    }
+    Ok(())
+}
 pub fn as_i64(v: &Bson) -> Option<i64> {
     match v {
         Bson::Int32(i) => Some(*i as i64),

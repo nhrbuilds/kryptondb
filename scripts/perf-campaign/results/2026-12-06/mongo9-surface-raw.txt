@@ -4,141 +4,191 @@
 # differs: 7
 # refuses-differ: 4
 # same: 12
+# kdb differs: 4
+# kdb matches-8.3.9: 3
+# kdb matches-9.0: 13
+# kdb refuses-differ: 3
 === CASE querySettings on find
     verdict: differs
+    kdb verdict: matches-9.0
     command: {'find': 'vals', 'querySettings': {}}
     8.3.9 : err 7923000 Location7923000 BSON field 'querySettings' is an unknown field
     9.0.8 : ok ns='mongo9_surface_probe.vals' docs=1 first={_id: int(1), a: int(1)}
+    kdb   : ok ns='mongo9_surface_probe.vals' docs=1 first={_id: int(1), a: int(1)}
 
 === CASE querySettings with a maxTimeMS on find
     verdict: differs
+    kdb verdict: matches-9.0
     command: {'find': 'vals', 'querySettings': {'maxTimeMS': 1000}}
     8.3.9 : err 7923000 Location7923000 BSON field 'querySettings' is an unknown field
     9.0.8 : ok ns='mongo9_surface_probe.vals' docs=1 first={_id: int(1), a: int(1)}
+    kdb   : ok ns='mongo9_surface_probe.vals' docs=1 first={_id: int(1), a: int(1)}
 
 === CASE querySettings with a maxTimeMS of the wrong type
     verdict: refuses-differ
+    kdb verdict: matches-9.0
     command: {'find': 'vals', 'querySettings': {'maxTimeMS': 'x'}}
     8.3.9 : err 7923000 Location7923000 BSON field 'querySettings' is an unknown field
     9.0.8 : err 14 TypeMismatch BSON field 'find.querySettings.maxTimeMS' is the wrong type 'string', expected types '[int, double, decimal, long]'
+    kdb   : err 14 TypeMismatch BSON field 'find.querySettings.maxTimeMS' is the wrong type 'string', expected types '[int, double, decimal, long]'
 
 === CASE querySettings with a query knob
     verdict: refuses-differ
+    kdb verdict: matches-9.0
     command: {'find': 'vals', 'querySettings': {'queryKnobs': {'maxTimeMS': 1000}}}
     8.3.9 : err 7923000 Location7923000 BSON field 'querySettings' is an unknown field
     9.0.8 : err 12194501 Location12194501 failed to parse query knob maxTimeMS: query knob not settable via QuerySettings: maxTimeMS
+    kdb   : err 12194501 Location12194501 failed to parse query knob maxTimeMS: query knob not settable via QuerySettings: maxTimeMS
 
 === CASE querySettings with an unknown query knob
     verdict: refuses-differ
+    kdb verdict: matches-9.0
     command: {'find': 'vals', 'querySettings': {'queryKnobs': {'bogus': 1}}}
     8.3.9 : err 7923000 Location7923000 BSON field 'querySettings' is an unknown field
     9.0.8 : err 12194501 Location12194501 failed to parse query knob bogus: query knob not settable via QuerySettings: bogus
+    kdb   : err 12194501 Location12194501 failed to parse query knob bogus: query knob not settable via QuerySettings: bogus
 
 === CASE querySettings on aggregate
     verdict: differs
+    kdb verdict: matches-9.0
     command: {'aggregate': 'vals', 'pipeline': [], 'cursor': {}, 'querySettings': {'maxTimeMS': 1000}}
     8.3.9 : err 7708001 Location7708001 BSON field 'querySettings' is an unknown field
     9.0.8 : ok ns='mongo9_surface_probe.vals' docs=1 first={_id: int(1), a: int(1)}
+    kdb   : ok ns='mongo9_surface_probe.vals' docs=1 first={_id: int(1), a: int(1)}
 
 === CASE querySettings on distinct
     verdict: differs
+    kdb verdict: matches-9.0
     command: {'distinct': 'vals', 'key': 'a', 'querySettings': {'maxTimeMS': 1000}}
     8.3.9 : err 7923000 Location7923000 BSON field 'querySettings' is an unknown field
     9.0.8 : ok {values: [int(1)], ok: float(1.0)}
+    kdb   : ok {values: [int(1)], ok: float(1.0)}
 
 === CASE setQuerySettings with a short hash
     verdict: same
+    kdb verdict: refuses-differ
     command: {'setQuerySettings': 'aabbccdd', 'settings': {'maxTimeMS': 1000}}
     8.3.9 : err 16 InvalidLength Unsupported SHA256Block hash length: 4
     9.0.8 : err 16 InvalidLength Unsupported SHA256Block hash length: 4
+    kdb   : err 2 BadValue Hash input is not a hex string
 
 === CASE removeQuerySettings with a short hash
     verdict: same
+    kdb verdict: refuses-differ
     command: {'removeQuerySettings': 'aabbccdd'}
     8.3.9 : err 16 InvalidLength Unsupported SHA256Block hash length: 4
     9.0.8 : err 16 InvalidLength Unsupported SHA256Block hash length: 4
+    kdb   : err 2 BadValue Hash input is not a hex string
 
 === CASE configureQueryAnalyzer
     verdict: same
+    kdb verdict: refuses-differ
     command: {'configureQueryAnalyzer': {'mode': 'off'}}
     8.3.9 : err 40414 IDLFailedToParse BSON field 'configureQueryAnalyzer.mode' is missing but a required field
     9.0.8 : err 40414 IDLFailedToParse BSON field 'configureQueryAnalyzer.mode' is missing but a required field
+    kdb   : err 59 CommandNotFound no such command: 'configureQueryAnalyzer'
 
 === CASE $queryStats outside the admin database
     verdict: same
+    kdb verdict: matches-9.0
     command: {'aggregate': 'vals', 'pipeline': [{'$queryStats': {}}], 'cursor': {}}
     8.3.9 : err 73 InvalidNamespace $queryStats must be run against the 'admin' database with {aggregate: 1}
     9.0.8 : err 73 InvalidNamespace $queryStats must be run against the 'admin' database with {aggregate: 1}
+    kdb   : err 73 InvalidNamespace $queryStats must be run against the 'admin' database with {aggregate: 1}
 
 === CASE $queryStats with an unknown field
     verdict: same
+    kdb verdict: differs
     command: {'aggregate': 1, 'pipeline': [{'$queryStats': {'latencySLO': 1}}], 'cursor': {}}
     8.3.9 : err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.
     9.0.8 : err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.
+    kdb   : ok ns='admin.$cmd.aggregate' docs=0 first=-
 
 === CASE $queryStats on the admin database
     verdict: differs
+    kdb verdict: matches-8.3.9
     command: {'aggregate': 1, 'pipeline': [{'$queryStats': {}}], 'cursor': {}}
     8.3.9 : ok ns='admin.$cmd.aggregate' docs=0 first=-
-    9.0.8 : ok ns='admin.$cmd.aggregate' docs=7 first={key: {queryShape: {cmdNs: {db: str('config'), coll: str('transactions')}, command: str('find'), filter: {lastWriteDate: {$lt: str('?date')}}, projection: {_id: bool(True)}, sort: {_id: int(1)}}, readConcern: {}, collectionType: str('collection')}, keyHash: str('aDYAHcAwx3EbW7Xto6mGAP//dQ8xCfbIrWsqW5i0piI='), queryShapeHash: str('2A74A6762C0685343F57D35C749D2D73F27D30885460E21B7827D0E811290E74'), metrics: {lastExecutionMicros: Int64(457), execCount: Int64(2), totalExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}, cpuNanos: {sum: Int64(784852), max: Int64(577940), min: Int64(206912), sumOfSquares: Decimal128(Decimal128('376827219344'))}, workingTimeMillis: {sum: Int64(1), max: Int64(1), min: Int64(0), sumOfSquares: Decimal128(Decimal128('1'))}, cursor: {firstResponseExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}}, queryExec: {docsReturned: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, docsExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, bytesRead: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, readTimeMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, delinquentAcquisitions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, maxAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalTimeQueuedMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAdmissions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, wasLoadShed: {true: Int64(0), false: Int64(2)}, wasDeprioritized: {true: Int64(0), false: Int64(2)}, wasMarkedNonDeprioritizable: {true: Int64(0), false: Int64(2)}, numInterruptChecksPerSec: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, overdueInterruptApproxMaxMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, peakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, clusterPeakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, queryPlanner: {hasSortStage: {true: Int64(0), false: Int64(2)}, usedDisk: {true: Int64(0), false: Int64(2)}, fromMultiPlanner: {true: Int64(0), false: Int64(2)}, fromPlanCache: {true: Int64(0), false: Int64(2)}, planShapeCounters: {patterns: {ixscanFetchProject: Int64(2)}, nodes: {ixscanNoFilter: Int64(2), fetchWithFilter: Int64(2), projectionSimple: Int64(2)}, accessPaths: {ixscanFetch: Int64(2), btreeIxscan: Int64(2), uniqueIxscan: Int64(2), boundsFullScan: Int64(2)}}, planningTimeMicros: {sum: Int64(1448), max: Int64(1024), min: Int64(424), sumOfSquares: Decimal128(Decimal128('1228352'))}, costBasedRanker: {cardinalityEstimationMethods: {Histogram: Int64(0), Sampling: Int64(0), Heuristics: Int64(0), Mixed: Int64(0), Metadata: Int64(0), Code: Int64(0)}, nDocsSampled: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}}, writes: {nMatched: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nModified: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpdateOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleteOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, firstSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 10, 17, 56, 584000)), latestSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 11, 22, 56, 582000))}, asOf: datetime(datetime.datetime(2026, 12, 6, 12, 32, 31, 398000))}
+    9.0.8 : ok ns='admin.$cmd.aggregate' docs=9 first={key: {queryShape: {cmdNs: {db: str('config'), coll: str('transactions')}, command: str('find'), filter: {lastWriteDate: {$lt: str('?date')}}, projection: {_id: bool(True)}, sort: {_id: int(1)}}, readConcern: {}, collectionType: str('collection')}, keyHash: str('aDYAHcAwx3EbW7Xto6mGAP//dQ8xCfbIrWsqW5i0piI='), queryShapeHash: str('2A74A6762C0685343F57D35C749D2D73F27D30885460E21B7827D0E811290E74'), metrics: {lastExecutionMicros: Int64(457), execCount: Int64(2), totalExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}, cpuNanos: {sum: Int64(784852), max: Int64(577940), min: Int64(206912), sumOfSquares: Decimal128(Decimal128('376827219344'))}, workingTimeMillis: {sum: Int64(1), max: Int64(1), min: Int64(0), sumOfSquares: Decimal128(Decimal128('1'))}, cursor: {firstResponseExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}}, queryExec: {docsReturned: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, docsExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, bytesRead: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, readTimeMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, delinquentAcquisitions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, maxAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalTimeQueuedMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAdmissions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, wasLoadShed: {true: Int64(0), false: Int64(2)}, wasDeprioritized: {true: Int64(0), false: Int64(2)}, wasMarkedNonDeprioritizable: {true: Int64(0), false: Int64(2)}, numInterruptChecksPerSec: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, overdueInterruptApproxMaxMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, peakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, clusterPeakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, queryPlanner: {hasSortStage: {true: Int64(0), false: Int64(2)}, usedDisk: {true: Int64(0), false: Int64(2)}, fromMultiPlanner: {true: Int64(0), false: Int64(2)}, fromPlanCache: {true: Int64(0), false: Int64(2)}, planShapeCounters: {patterns: {ixscanFetchProject: Int64(2)}, nodes: {ixscanNoFilter: Int64(2), fetchWithFilter: Int64(2), projectionSimple: Int64(2)}, accessPaths: {ixscanFetch: Int64(2), btreeIxscan: Int64(2), uniqueIxscan: Int64(2), boundsFullScan: Int64(2)}}, planningTimeMicros: {sum: Int64(1448), max: Int64(1024), min: Int64(424), sumOfSquares: Decimal128(Decimal128('1228352'))}, costBasedRanker: {cardinalityEstimationMethods: {Histogram: Int64(0), Sampling: Int64(0), Heuristics: Int64(0), Mixed: Int64(0), Metadata: Int64(0), Code: Int64(0)}, nDocsSampled: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}}, writes: {nMatched: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nModified: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpdateOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleteOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, firstSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 10, 17, 56, 584000)), latestSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 11, 22, 56, 582000))}, asOf: datetime(datetime.datetime(2026, 12, 6, 12, 56, 42, 698000))}
+    kdb   : ok ns='admin.$cmd.aggregate' docs=0 first=-
 
 === CASE create with validationLevel constraint
     verdict: differs
+    kdb verdict: differs
     command: {'create': 'c_constraint', 'validator': {'a': {'$gt': 0}}, 'validationLevel': 'constraint'}
     8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
     9.0.8 : ok {ok: float(1.0)}
+    kdb   : err 9 FailedToParse Enumeration value for 'validationLevel' is not a valid value; expected 'off', 'moderate' or 'strict', got 'constraint'
 
 === CASE create with validationLevel strict
     verdict: same
+    kdb verdict: matches-9.0
     command: {'create': 'c_strict', 'validator': {'a': {'$gt': 0}}, 'validationLevel': 'strict'}
     8.3.9 : ok {ok: float(1.0)}
     9.0.8 : ok {ok: float(1.0)}
+    kdb   : ok {ok: float(1.0)}
 
 === CASE insert a geo key that is not a point
     verdict: same
+    kdb verdict: differs
     command: {'insert': 'geo', 'documents': [{'_id': 1, 'loc': {'type': 'Point', 'coordinates': ['a', 'b']}}]}
     8.3.9 : ok {n: int(0), writeErrors: [{index: int(0), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}
     9.0.8 : ok {n: int(0), writeErrors: [{index: int(0), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}
+    kdb   : ok {n: int(1), ok: float(1.0)}
 
 === CASE bulk insert a geo key that is not a point
     verdict: same
+    kdb verdict: differs
     command: {'insert': 'geo', 'documents': [{'_id': 2, 'loc': [0, 0]}, {'_id': 3, 'loc': {'type': 'Point', 'coordinates': ['a', 'b']}}]}
     8.3.9 : ok {n: int(1), writeErrors: [{index: int(1), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}
     9.0.8 : ok {n: int(1), writeErrors: [{index: int(1), code: int(16804), errmsg: str('location object expected, location array not in correct format')}], ok: float(1.0)}
+    kdb   : ok {n: int(2), ok: float(1.0)}
 
 === CASE find on a time-series collection
     verdict: same
+    kdb verdict: matches-9.0
     command: {'find': 'ts'}
     8.3.9 : ok ns='mongo9_surface_probe.ts' docs=0 first=-
     9.0.8 : ok ns='mongo9_surface_probe.ts' docs=0 first=-
+    kdb   : ok ns='mongo9_surface_probe.ts' docs=0 first=-
 
 === CASE listIndexes on a time-series collection
     verdict: same
+    kdb verdict: matches-9.0
     command: {'listIndexes': 'ts'}
     8.3.9 : ok ns='mongo9_surface_probe.ts' docs=1 first={v: int(2), key: {m: int(1), t: int(1)}, name: str('m_1_t_1')}
     9.0.8 : ok ns='mongo9_surface_probe.ts' docs=1 first={v: int(2), key: {m: int(1), t: int(1)}, name: str('m_1_t_1')}
+    kdb   : ok ns='mongo9_surface_probe.ts' docs=1 first={v: int(2), key: {m: int(1), t: int(1)}, name: str('m_1_t_1')}
 
 === CASE rename a time-series collection
     verdict: differs
+    kdb verdict: matches-8.3.9
     command: {'renameCollection': 'mongo9_surface_probe.ts', 'to': 'mongo9_surface_probe.ts_renamed'}
     8.3.9 : err 166 CommandNotSupportedOnView cannot rename view: mongo9_surface_probe.ts
     9.0.8 : ok {ok: float(1.0)}
+    kdb   : err 166 CommandNotSupportedOnView cannot rename view: mongo9_surface_probe.ts
 
 === CASE getParameter net.wireObjectCheck
     verdict: same
+    kdb verdict: matches-9.0
     command: {'getParameter': 1, 'net.wireObjectCheck': 1}
     8.3.9 : err 72 InvalidOptions no option found to get
     9.0.8 : err 72 InvalidOptions no option found to get
+    kdb   : err 72 InvalidOptions no option found to get
 
 === CASE setParameter net.wireObjectCheck
     verdict: same
+    kdb verdict: matches-9.0
     command: {'setParameter': 1, 'net.wireObjectCheck': False}
     8.3.9 : err 72 InvalidOptions attempted to set unrecognized parameter [net.wireObjectCheck], use help:true to see options 
     9.0.8 : err 72 InvalidOptions attempted to set unrecognized parameter [net.wireObjectCheck], use help:true to see options 
+    kdb   : err 72 InvalidOptions attempted to set unrecognized parameter [net.wireObjectCheck], use help:true to see options 
 
 === CASE the analyze command
     verdict: refuses-differ
+    kdb verdict: matches-8.3.9
     command: {'analyze': 'mongo9_surface_probe.vals', 'keyPattern': {'a': 1}}
     8.3.9 : err 59 CommandNotFound no such command: 'analyze'
     9.0.8 : err 40415 IDLUnknownField BSON field 'analyze.keyPattern' is an unknown field.
+    kdb   : err 59 CommandNotFound no such command: 'analyze'
 

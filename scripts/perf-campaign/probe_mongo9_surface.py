@@ -12,7 +12,7 @@ never as an absence.
 
 Usage:
   probe_mongo9_surface.py [--mongo-port 27099] [--mongo9-port 27100]
-                           [--out <raw output file>]
+                           [--kryptondb-port 27199] [--out <raw output file>]
 """
 from __future__ import annotations
 
@@ -191,6 +191,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mongo-port", type=int, default=27099)
     ap.add_argument("--mongo9-port", type=int, default=27100)
+    ap.add_argument("--kryptondb-port", type=int, default=27199)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -200,7 +201,10 @@ def main() -> int:
     mongo9 = MongoClient(
         "mongodb://127.0.0.1:%d/?directConnection=true" % args.mongo9_port,
         serverSelectionTimeoutMS=8000)
-    for client in (mongo, mongo9):
+    kdb = MongoClient(
+        "mongodb://127.0.0.1:%d/?directConnection=true" % args.kryptondb_port,
+        serverSelectionTimeoutMS=8000)
+    for client in (mongo, mongo9, kdb):
         setup(client)
     version8 = mongo.admin.command("buildInfo")["version"]
     version9 = mongo9.admin.command("buildInfo")["version"]
@@ -211,10 +215,12 @@ def main() -> int:
 
     lines = []
     counts = {}
+    kdb_counts = {}
     cases = build_cases()
     for title, body, admin in cases:
         answer8 = run(mongo, body, admin)
         answer9 = run(mongo9, body, admin)
+        answerk = run(kdb, body, admin)
         if answer8 == answer9:
             verdict = "same"
         elif answer9.startswith("err") and answer8.startswith("err"):
@@ -222,11 +228,22 @@ def main() -> int:
         else:
             verdict = "differs"
         counts[verdict] = counts.get(verdict, 0) + 1
+        if answerk == answer9:
+            kdb_verdict = "matches-9.0"
+        elif answerk == answer8:
+            kdb_verdict = "matches-8.3.9"
+        elif answerk.startswith("err") and answer9.startswith("err"):
+            kdb_verdict = "refuses-differ"
+        else:
+            kdb_verdict = "differs"
+        kdb_counts[kdb_verdict] = kdb_counts.get(kdb_verdict, 0) + 1
         lines.append("=== CASE %s" % title)
         lines.append("    verdict: %s" % verdict)
+        lines.append("    kdb verdict: %s" % kdb_verdict)
         lines.append("    command: %r" % (body,))
         lines.append("    8.3.9 : %s" % answer8)
         lines.append("    9.0.8 : %s" % answer9)
+        lines.append("    kdb   : %s" % answerk)
         lines.append("")
 
     header = [
@@ -238,6 +255,8 @@ def main() -> int:
     ]
     for verdict in sorted(counts):
         header.append("# %s: %d" % (verdict, counts[verdict]))
+    for verdict in sorted(kdb_counts):
+        header.append("# kdb %s: %d" % (verdict, kdb_counts[verdict]))
     header.append("")
     text = chr(10).join(lines)
     if args.out:

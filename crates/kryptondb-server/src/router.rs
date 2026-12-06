@@ -447,6 +447,12 @@ impl Router {
                 return Ok(self.record_retry_keys(retry_keys, response));
             }
             "find" => {
+                // mongod 9.0's `querySettings` field, validated before the
+                // byte lane: the field's own rules, mongod's messages.
+                if let Err(reply) = crate::commands::common::validate_query_settings("find", &body)
+                {
+                    return Ok(reply);
+                }
                 // The byte lane first (wire only): a one-batch find answers
                 // with the records' own bytes; direct callers get the same
                 // find as a parsed reply.
@@ -474,12 +480,24 @@ impl Router {
                 return Ok(response);
             }
             "aggregate" => {
+                if let Err(reply) =
+                    crate::commands::common::validate_query_settings("aggregate", &body)
+                {
+                    return Ok(reply);
+                }
                 let response = crud::handle_aggregate(engine, &self.cursors, &body);
                 tag_transaction_cursor(&response, transaction.as_ref(), &self.cursors);
                 return Ok(response);
             }
             "count" => return Ok(crud::handle_count(engine, &body)),
-            "distinct" => return Ok(crud::handle_distinct(engine, &body)),
+            "distinct" => {
+                if let Err(reply) =
+                    crate::commands::common::validate_query_settings("distinct", &body)
+                {
+                    return Ok(reply);
+                }
+                return Ok(crud::handle_distinct(engine, &body));
+            }
             "update" => {
                 if let Some(cached) = self.replay_retry(&body) {
                     return Ok(cached);
