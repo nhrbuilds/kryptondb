@@ -497,6 +497,11 @@ pub(crate) fn find_batch(
     }
 }
 
+/// A `{$natural: 1|-1}` sort: the insertion order, which no index serves.
+fn sort_is_natural(sort: &Document) -> bool {
+    sort.len() == 1 && sort.contains_key("$natural")
+}
+
 pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Document {
     let coll = match body.get("find") {
         Some(Bson::String(s)) => s.clone(),
@@ -660,6 +665,23 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
     if let Some(s) = &sort {
         if let Err(e) = kryptondb_core::document::validate_sort(s) {
             return doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" };
+        }
+        // mongod refuses a `$natural` sort with the near family (probed
+        // 8.3.9, code 2): the two orders are exclusive. The refusal comes
+        // BEFORE the index rule -- a collection without a geospatial index
+        // answers it too.
+        if sort_is_natural(s)
+            && filter
+                .as_ref()
+                .map(kryptondb_core::document::filter_has_near_operator)
+                .unwrap_or(false)
+        {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "geoNear expression not allowed with $natural sort order",
+                "code": 2_i32,
+                "codeName": "BadValue",
+            };
         }
         // A sort by the text score only exists when the query searches for
         // it (probed 8.3.9: 40218).
@@ -1783,6 +1805,16 @@ pub fn handle_find_and_modify(engine: &Engine, body: &Document) -> Document {
                 "errmsg": "query requires text score metadata, but it is not available",
                 "code": 40218_i32,
                 "codeName": "Location40218",
+            };
+        }
+        // The `$natural` order and the near family are exclusive (probed
+        // 8.3.9, code 2), like in `find`.
+        if sort_is_natural(s) && kryptondb_core::document::filter_has_near_operator(&filter) {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "geoNear expression not allowed with $natural sort order",
+                "code": 2_i32,
+                "codeName": "BadValue",
             };
         }
     }

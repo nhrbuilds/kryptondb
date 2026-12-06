@@ -18,8 +18,8 @@ import sys
 
 # The numbers the record quotes, re-derived from the raw output below.
 CASES = 24
-AGREE = 22
-ONE_REFUSES = 2
+AGREE = 24
+ONE_REFUSES = 0
 REFUSES_DIFFER = 0
 
 # The outcomes the record quotes, case by case: the mongod answer and the
@@ -99,10 +99,10 @@ EXPECTED = {
          "err 5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
     "natural_sort_with_near":
         ("err 2 geoNear expression not allowed with $natural sort order",
-         "ok [1, 2]"),
+         "err 2 geoNear expression not allowed with $natural sort order"),
     "natural_sort_with_near_sphere":
         ("err 2 geoNear expression not allowed with $natural sort order",
-         "ok [1, 2]"),
+         "err 2 geoNear expression not allowed with $natural sort order"),
 }
 
 

@@ -2704,6 +2704,53 @@ pub const UPDATE_OPERATORS: &[&str] = &[
 /// Reject filters that `matches` cannot evaluate faithfully. Without this, an
 /// unsupported operator like `$foo` would silently match nothing (or worse,
 /// produce a different result on the indexed and scan paths).
+/// Does the filter carry a near operator, mongod's way (probed 8.3.9)?
+///
+/// The near operators live in a FIELD's operator document: at the top level
+/// of the filter, or inside `$and`/`$or`/`$nor`/`$elemMatch`. A nested plain
+/// document (`{a: {b: {$near: …}}}`) is an equality match on the
+/// sub-document, not a geospatial query, and mongod answers it.
+pub fn filter_has_near_operator(filter: &Document) -> bool {
+    for (key, value) in filter {
+        match key.as_str() {
+            "$and" | "$or" | "$nor" => {
+                if let Some(items) = value.as_array() {
+                    if items
+                        .iter()
+                        .any(|item| item.as_document().is_some_and(filter_has_near_operator))
+                    {
+                        return true;
+                    }
+                }
+            }
+            "$elemMatch" => {
+                if let Some(inner) = value.as_document() {
+                    if filter_has_near_operator(inner) {
+                        return true;
+                    }
+                }
+            }
+            _ => {
+                if let Some(ops) = value.as_document() {
+                    if ops.contains_key("$near")
+                        || ops.contains_key("$nearSphere")
+                        || ops.contains_key("$geoNear")
+                    {
+                        return true;
+                    }
+                    // A field's own `$elemMatch` carries a filter of its own.
+                    if let Some(inner) = ops.get("$elemMatch").and_then(|v| v.as_document()) {
+                        if filter_has_near_operator(inner) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 pub fn validate_filter(filter: &Document) -> Result<(), String> {
     validate_filter_inner(filter, 0)
 }

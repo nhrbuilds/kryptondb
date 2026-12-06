@@ -108,6 +108,26 @@ def build_cases():
           "sort": {"$natural": 1}, "limit": 1}),
         ("natural_sort_without_near", legacy,
          {"find": legacy, "filter": {"loc": [0.0, 0.0]}, "sort": {"$natural": 1}}),
+        ("natural_sort_with_near_in_an_and", legacy,
+         {"find": legacy, "filter": {"$and": [{"loc": {"$near": [0.0, 0.0]}}]},
+          "sort": {"$natural": 1}}),
+        ("natural_sort_with_an_elem_match", legacy,
+         {"find": legacy,
+          "filter": {"arr": {"$elemMatch": {"loc": {"$near": [0.0, 0.0]}}}},
+          "sort": {"$natural": 1}}),
+        ("natural_sort_with_a_nested_field", legacy,
+         {"find": legacy, "filter": {"a": {"b": {"$near": [0.0, 0.0]}}},
+          "sort": {"$natural": 1}}),
+        ("natural_sort_with_near_without_a_geo_index", "noidx",
+         {"find": "noidx", "filter": {"loc": {"$near": [0.0, 0.0]}},
+          "sort": {"$natural": 1}}),
+        ("find_and_modify_with_a_natural_sort", legacy,
+         {"findAndModify": legacy, "query": {"loc": {"$near": [0.0, 0.0]}},
+          "sort": {"$natural": 1}, "update": {"$set": {"x": 2}}}),
+        ("match_with_a_nested_field", legacy,
+         {"aggregate": legacy,
+          "pipeline": [{"$match": {"a": {"b": {"$near": [0.0, 0.0]}}}}],
+          "cursor": {}}),
         # -- `$near` inside an aggregation `$match` --
         ("near_in_an_aggregation_match", legacy,
          {"aggregate": legacy, "pipeline": [{"$match": {"loc": {"$near": [0.0, 0.0]}}}],
@@ -167,6 +187,15 @@ def setup(client):
     db.create_collection("t2d")
     db.command({"createIndexes": "t2d", "indexes": [{"key": {"loc": "2d"}, "name": "g"}]})
     db["t2d"].insert_many([
+        {"_id": 1, "loc": [0.0, 0.0], "arr": [{"loc": [0.0, 0.0]}]},
+        {"_id": 2, "loc": [1.0, 0.0], "arr": [{"loc": [1.0, 0.0]}]},
+    ])
+    try:
+        db.drop_collection("noidx")
+    except Exception:
+        pass
+    db.create_collection("noidx")
+    db["noidx"].insert_many([
         {"_id": 1, "loc": [0.0, 0.0], "arr": [{"loc": [0.0, 0.0]}]},
         {"_id": 2, "loc": [1.0, 0.0], "arr": [{"loc": [1.0, 0.0]}]},
     ])

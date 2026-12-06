@@ -324,7 +324,10 @@ fn pipeline_has_near_match(pipeline: &[Document]) -> bool {
     for stage in pipeline {
         for (name, spec) in stage {
             if name == "$match" {
-                if spec.as_document().is_some_and(document_has_near_operator) {
+                if spec
+                    .as_document()
+                    .is_some_and(kryptondb_core::document::filter_has_near_operator)
+                {
                     return true;
                 }
             }
@@ -357,28 +360,6 @@ fn pipeline_has_near_match(pipeline: &[Document]) -> bool {
                         }
                     }
                 }
-            }
-        }
-    }
-    false
-}
-
-/// Does the document carry a near operator, at any depth?
-fn document_has_near_operator(doc: &Document) -> bool {
-    for (key, value) in doc {
-        if matches!(key.as_str(), "$near" | "$nearSphere" | "$geoNear") {
-            return true;
-        }
-        if let Some(child) = value.as_document() {
-            if document_has_near_operator(child) {
-                return true;
-            }
-        } else if let Some(items) = value.as_array() {
-            if items
-                .iter()
-                .any(|item| item.as_document().is_some_and(document_has_near_operator))
-            {
-                return true;
             }
         }
     }

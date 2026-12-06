@@ -1,8 +1,7 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
-# cases: 48
-# agree: 44
-# one-refuses: 4
+# cases: 54
+# agree: 54
 === CASE operand_a_number
     verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$near': 5}}}
@@ -196,34 +195,70 @@
     kdb    : err 34413 Location34413 invalid argument in geo near query: zzUnknown
 
 === CASE natural_sort_with_near
-    verdict: one-refuses
+    verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
     mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
-    kdb    : ok [1, 2]
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
 
 === CASE natural_sort_descending_with_near
-    verdict: one-refuses
+    verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': -1}}
     mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
-    kdb    : ok [2, 1]
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
 
 === CASE natural_sort_with_near_sphere
-    verdict: one-refuses
+    verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$nearSphere': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
     mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
-    kdb    : ok [1, 2]
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
 
 === CASE natural_sort_with_near_and_a_limit
-    verdict: one-refuses
+    verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}, 'limit': 1}
     mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
-    kdb    : ok [1]
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
 
 === CASE natural_sort_without_near
     verdict: agree
     command: {'find': 't2d', 'filter': {'loc': [0.0, 0.0]}, 'sort': {'$natural': 1}}
     mongo  : ok [1]
     kdb    : ok [1]
+
+=== CASE natural_sort_with_near_in_an_and
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'$and': [{'loc': {'$near': [0.0, 0.0]}}]}, 'sort': {'$natural': 1}}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
+
+=== CASE natural_sort_with_an_elem_match
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'arr': {'$elemMatch': {'loc': {'$near': [0.0, 0.0]}}}}, 'sort': {'$natural': 1}}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
+
+=== CASE natural_sort_with_a_nested_field
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'a': {'b': {'$near': [0.0, 0.0]}}}, 'sort': {'$natural': 1}}
+    mongo  : ok []
+    kdb    : ok []
+
+=== CASE natural_sort_with_near_without_a_geo_index
+    verdict: agree
+    command: {'find': 'noidx', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
+
+=== CASE find_and_modify_with_a_natural_sort
+    verdict: agree
+    command: {'findAndModify': 't2d', 'query': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}, 'update': {'$set': {'x': 2}}}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : err 2 BadValue geoNear expression not allowed with $natural sort order
+
+=== CASE match_with_a_nested_field
+    verdict: agree
+    command: {'aggregate': 't2d', 'pipeline': [{'$match': {'a': {'b': {'$near': [0.0, 0.0]}}}}], 'cursor': {}}
+    mongo  : ok []
+    kdb    : ok []
 
 === CASE near_in_an_aggregation_match
     verdict: agree

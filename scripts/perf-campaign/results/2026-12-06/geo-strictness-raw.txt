@@ -1,8 +1,7 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
 # cases: 24
-# agree: 22
-# one-refuses: 2
+# agree: 24
 === CASE standalone_min_distance
     verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$minDistance': 1}}}
@@ -130,16 +129,16 @@
     kdb    : err 2 invalid point provided to geo near query: { foo: 1 }
 
 === CASE natural_sort_with_near
-    verdict: one-refuses
+    verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
     mongo  : err 2 geoNear expression not allowed with $natural sort order
-    kdb    : ok [1, 2]
+    kdb    : err 2 geoNear expression not allowed with $natural sort order
 
 === CASE natural_sort_with_near_sphere
-    verdict: one-refuses
+    verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$nearSphere': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
     mongo  : err 2 geoNear expression not allowed with $natural sort order
-    kdb    : ok [1, 2]
+    kdb    : err 2 geoNear expression not allowed with $natural sort order
 
 === CASE near_in_an_aggregation_match
     verdict: agree

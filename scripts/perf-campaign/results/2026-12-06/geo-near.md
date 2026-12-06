@@ -119,8 +119,10 @@ named, and these are measured but not implemented yet:
   sorting geospatial data..."*), and KryptonDB refuses it the same way now --
   in every `$match` of the pipeline, including the ones inside `$facet`,
   `$lookup` and `$unionWith`.
-* Still open: `$natural` with `$near`: mongod refuses it with code 2
-  (*"geoNear expression not allowed with $natural sort order"*).
+* **Closed**: `$natural` with `$near`: mongod refuses it with code 2
+  (*"geoNear expression not allowed with $natural sort order"*), and KryptonDB
+  refuses it the same way now -- in `find` and in `findAndModify`, and before
+  the index rule.
 * **Closed**: the operand's own shape -- a non-document operand, an array with
   fewer than two numbers, an array with MORE than two numbers (mongod accepts
   two or three, and reads the first two), and a `$geometry` that is not a point

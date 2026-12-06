@@ -4,7 +4,7 @@
 **8.3**, on 127.0.0.1:27099. The KryptonDB side is the **1.1.0** binary built from this
 tree, on 127.0.0.1:27199.
 
-**Measured by** `scripts/perf-campaign/probe_geo_near_open.py` (48 cases). Every answer
+**Measured by** `scripts/perf-campaign/probe_geo_near_open.py` (54 cases). Every answer
 quoted below -- its code, its codeName and its message -- is re-derived from the raw
 output by `scripts/perf-campaign/check_geo_near_open.py`, so this record cannot drift
 from the measurement.
@@ -14,7 +14,8 @@ answer like mongod, without mongod's codeName. This record re-measures them in f
 and widens them: the operand's own shape, the unknown sibling beside `$near`, the
 `$natural` sort order, and the near family inside an aggregation.
 
-**The headline:** 44 of the 48 cases agree exactly; the 4 that differ are answered by
+**The headline:** all 54 cases agree exactly -- mongod and KryptonDB answer the same
+way, with the same code, the same codeName and the same message.
 mongod and refused by KryptonDB (the `$natural` sort order, section 4).
 
 ## 1. The operand's own shape -- implemented
@@ -109,15 +110,28 @@ with an unknown **operator** (`$zzUnknown`) and no near clause keeps the generic
 refusal, code 2 *"unknown operator: $zzUnknown"*. A plain field name beside the near
 clause (`zzUnknown`) is not an operator at all -- it is the sibling mongod refuses.
 
-## 4. `$natural` with the near family -- open
+## 4. `$natural` with the near family -- implemented
+
+The `$natural` order and the near family are exclusive: mongod refuses the query.
 
 | the query | mongod 8.3.9 | KryptonDB 1.1.0 |
 |---|---|---|
-| `find` with `sort: {$natural: 1}` and `$near` | `code 2`, *"geoNear expression not allowed with $natural sort order"* | **accepted** |
-| the same with `{$natural: -1}` | the same | **accepted** |
-| the same with `$nearSphere` | the same | **accepted** |
-| the same with a `limit` | the same | **accepted** |
+| `find` with `sort: {$natural: 1}` and `$near` | `code 2`, *"geoNear expression not allowed with $natural sort order"* | the same |
+| the same with `{$natural: -1}` | the same | the same |
+| the same with `$nearSphere` | the same | the same |
+| the same with a `limit` | the same | the same |
+| the same inside `$and` | the same | the same |
+| the same inside `$elemMatch` | the same | the same |
+| the same in a `findAndModify` | the same | the same |
+| the same on a collection **without** a geospatial index | the same | the same |
 | `{$natural: 1}` without a near | **accepted** | the same |
+| a **nested field** (`{a: {b: {$near: …}}}`) with `{$natural: 1}` | **accepted** | the same |
 
-The refusal comes **before** the index rule: a collection without a geospatial index
-answers it too.
+Two rules the measurement pins down:
+
+* the refusal comes **before** the index rule -- a collection without a geospatial
+  index answers it too;
+* the near operator must be in a **field's operator document**: a nested plain document
+  (`{a: {b: {$near: …}}}`) is an equality match on the sub-document, not a geospatial
+  query, and mongod answers it. The same rule holds for the aggregation refusal of the
+  section above.

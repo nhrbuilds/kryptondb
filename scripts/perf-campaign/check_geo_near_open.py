@@ -18,9 +18,9 @@ import os
 import sys
 
 # The numbers the record quotes, re-derived from the raw output below.
-CASES = 48
-AGREE = 44
-ONE_REFUSES = 4
+CASES = 54
+AGREE = 54
+ONE_REFUSES = 0
 REFUSES_DIFFER = 0
 
 # The outcomes the record quotes, case by case: the mongod answer and the
@@ -124,19 +124,37 @@ EXPECTED = {
          "err 34413 Location34413 invalid argument in geo near query: zzUnknown"),
     "natural_sort_with_near":
         ("err 2 BadValue geoNear expression not allowed with $natural sort order",
-         "ok [1, 2]"),
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
     "natural_sort_descending_with_near":
         ("err 2 BadValue geoNear expression not allowed with $natural sort order",
-         "ok [2, 1]"),
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
     "natural_sort_with_near_sphere":
         ("err 2 BadValue geoNear expression not allowed with $natural sort order",
-         "ok [1, 2]"),
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
     "natural_sort_with_near_and_a_limit":
         ("err 2 BadValue geoNear expression not allowed with $natural sort order",
-         "ok [1]"),
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
     "natural_sort_without_near":
         ("ok [1]",
          "ok [1]"),
+    "natural_sort_with_near_in_an_and":
+        ("err 2 BadValue geoNear expression not allowed with $natural sort order",
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
+    "natural_sort_with_an_elem_match":
+        ("err 2 BadValue geoNear expression not allowed with $natural sort order",
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
+    "natural_sort_with_a_nested_field":
+        ("ok []",
+         "ok []"),
+    "natural_sort_with_near_without_a_geo_index":
+        ("err 2 BadValue geoNear expression not allowed with $natural sort order",
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
+    "find_and_modify_with_a_natural_sort":
+        ("err 2 BadValue geoNear expression not allowed with $natural sort order",
+         "err 2 BadValue geoNear expression not allowed with $natural sort order"),
+    "match_with_a_nested_field":
+        ("ok []",
+         "ok []"),
     "near_in_an_aggregation_match":
         ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
          "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
