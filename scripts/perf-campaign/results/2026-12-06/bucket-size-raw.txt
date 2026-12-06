@@ -1,8 +1,8 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
-# cases: 23
-# agree: 22
-# refuses-differ: 1
+# cases: 27
+# agree: 23
+# refuses-differ: 4
 === CASE accepted_int32
     verdict: agree
     spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': 100}]
@@ -109,9 +109,9 @@
 
 === CASE refused_objectid
     verdict: agree
-    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': ObjectId('6b15025830eeb4a04a0b7507')}]
-    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b15025830eeb4a04a0b7507') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
-    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b15025830eeb4a04a0b7507') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': ObjectId('6b1504493e88bd0cdc3ec3a7')}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b1504493e88bd0cdc3ec3a7') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b1504493e88bd0cdc3ec3a7') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
     mongo-bucketSize: None
     kdb-bucketSize  : None
 
@@ -176,6 +176,38 @@
     spec   : [{'key': {'a': 1}, 'name': 'a_1'}]
     mongo  : accepted
     kdb    : accepted
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE order_no_key
+    verdict: refuses-differ
+    spec   : [{'name': 'a_1', 'bucketSize': '100'}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { name: "a_1", bucketSize: "100" } :: caused by :: The field 'bucketSize' must be a number, but got string
+    kdb    : code=9 codeName=FailedToParse errmsg=Error in specification { name: "a_1", bucketSize: "100" } :: caused by :: The 'key' field is a required property of an index specification
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE order_no_name
+    verdict: refuses-differ
+    spec   : [{'key': {'a': 1}, 'bucketSize': '100'}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, bucketSize: "100" } :: caused by :: The field 'bucketSize' must be a number, but got string
+    kdb    : code=9 codeName=FailedToParse errmsg=Error in specification { key: { a: 1 }, bucketSize: "100" } :: caused by :: The 'name' field is a required property of an index specification
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE order_v3
+    verdict: refuses-differ
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'v': 3, 'bucketSize': '100'}]
+    mongo  : code=67 codeName=CannotCreateIndex errmsg=Error in specification { key: { a: 1 }, name: "a_1", v: 3, bucketSize: "100" } :: caused by :: Invalid index specification { key: { a: 1 }, name: "a_1", v: 3, bucketSize: "100" }; cannot create an index with v=3
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", v: 3, bucketSize: "100" } :: caused by :: The field 'bucketSize' must be a number, but got string
+    mongo-bucketSize: None
+    kdb-bucketSize  : None
+
+=== CASE order_unknown_field
+    verdict: agree
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': '100', 'zzUnknown': 1}]
+    mongo  : code=197 codeName=InvalidIndexSpecificationOption errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: "100", zzUnknown: 1 } :: caused by :: The field 'zzUnknown' is not valid for an index specification. Specification: { key: { a: 1 }, name: "a_1", bucketSize: "100", zzUnknown: 1 }
+    kdb    : code=197 codeName=InvalidIndexSpecificationOption errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: "100", zzUnknown: 1 } :: caused by :: The field 'zzUnknown' is not valid for an index specification. Specification: { key: { a: 1 }, name: "a_1", bucketSize: "100", zzUnknown: 1 }
     mongo-bucketSize: None
     kdb-bucketSize  : None
 

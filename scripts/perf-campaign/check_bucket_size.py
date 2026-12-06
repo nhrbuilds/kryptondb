@@ -18,8 +18,8 @@ import re
 import sys
 
 # The numbers the record quotes, re-derived from the raw output below.
-CASES = 23
-AGREE = 22
+CASES = 27
+AGREE = 23
 
 # An accepted bucket size, and the double mongod echoes it as.
 ACCEPTED = {
@@ -127,8 +127,9 @@ def main() -> int:
     c.check("agree", verdicts.get("agree", 0), AGREE)
     c.check("one-refuses", verdicts.get("one-refuses", 0), 0)
     # The binary case differs only in how the echoed spec prints the value
-    # (O32 of the text-weights record).
-    c.check("refuses-differ", verdicts.get("refuses-differ", 0), 1)
+    # (O32 of the text-weights record), and three cases differ in the ORDER
+    # of the refusals (O36 and O37 of the text-weights record).
+    c.check("refuses-differ", verdicts.get("refuses-differ", 0), 4)
     c.check("echo-differs", verdicts.get("echo-differs", 0), 0)
     c.check("every case has a verdict",
             sum(1 for case in cases.values() if case.get("verdict") is None), 0)
@@ -174,6 +175,28 @@ def main() -> int:
         else:
             c.check("KryptonDB refuses %s like mongod" % title,
                     case.get("kdb"), case.get("mongo"))
+
+    # -- the order of the refusals --
+    ORDER = {
+        "order_no_key": ("14", "9"),
+        "order_no_name": ("14", "9"),
+        "order_v3": ("67", "14"),
+    }
+    for title, (mongo_code, kdb_code) in ORDER.items():
+        case = cases.get(title)
+        if case is None:
+            c.check("the case %r exists" % title, False, True)
+            continue
+        c.check("mongod answers %s with %s" % (title, mongo_code),
+                ("code=%s " % mongo_code) in case.get("mongo", ""), True)
+        c.check("KryptonDB answers %s with %s" % (title, kdb_code),
+                ("code=%s " % kdb_code) in case.get("kdb", ""), True)
+    unknown = cases.get("order_unknown_field")
+    if unknown is None:
+        c.check("the unknown field case exists", False, True)
+    else:
+        c.check("an unknown field still wins over the bucket size type",
+                unknown.get("verdict"), "agree")
 
     # -- the option does not change the bucketing --
     buckets = cases.get("the_buckets_are_identical")

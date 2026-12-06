@@ -65,15 +65,35 @@ The type names are mongod's own: `string`, `null`, `bool`, `array`, `object`,
 { v: 2, key: { a: 1 }, name: "a_1", bucketSize: 100.0 }
 ```
 
+## The order of the refusals
+
+mongod checks the **type** of `bucketSize` before it complains about a missing
+`key` or `name`, and it checks the index **version** before the type. The
+measured pairs:
+
+| case | mongod 8.3.9 | KryptonDB 1.1.0 |
+|---|---|---|
+| `bucketSize: "100"`, no `key` | code 14 (the type) | code 9 (the missing key) |
+| `bucketSize: "100"`, no `name` | code 14 (the type) | code 9 (the missing name) |
+| `v: 3` and `bucketSize: "100"` | code 67 (the version) | code 14 (the type) |
+| an unknown field and `bucketSize: "100"` | code 197 (the unknown field) | code 197 ✓ |
+
+The first three are the **order** of the checks inside
+`validate_index_spec`, which belongs to the Phase 6 reorder (the same
+family as **O31** of the [text index weights record](text-weights.md)); they
+are recorded as **O36** (the type against a missing key or name) and **O37**
+(the type against the index version). The fourth agrees.
+
 ## The comparison
 
-23 cases: **22 agree**, **1 refuses differently**.
+27 cases: **23 agree**, **4 refuse differently**.
 
-The one that differs (`refused_binData`) agrees on the code, the codeName and
-the message; only the way the echoed specification prints a **binary** value
-differs — mongod prints `BinData(0, 78)`, KryptonDB prints `Binary(0x0, eA==)`.
-That is the spec-echo renderer, recorded as **O32** in the
-[text index weights record](text-weights.md); it is not a `bucketSize` defect.
+The one that is not an ordering case (`refused_binData`) agrees on the code,
+the codeName and the message; only the way the echoed specification prints a
+**binary** value differs — mongod prints `BinData(0, 78)`, KryptonDB prints
+`Binary(0x0, eA==)`. That is the spec-echo renderer, recorded as **O32** in
+the [text index weights record](text-weights.md); it is not a `bucketSize`
+defect.
 
 ## What this phase changed
 

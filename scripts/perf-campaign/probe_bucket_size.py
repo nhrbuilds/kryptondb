@@ -74,6 +74,19 @@ def build_cases():
                   True))
     # No bucket size at all: the echo carries none.
     cases.append(("no_bucket_size", [{"key": {"a": 1}, "name": "a_1"}], False))
+    # The order of the refusals: mongod checks the type of the option BEFORE
+    # it complains about a missing key or name, and it checks the index
+    # version before the type.
+    cases.append(("order_no_key",
+                  [{"name": "a_1", "bucketSize": "100"}], False))
+    cases.append(("order_no_name",
+                  [{"key": {"a": 1}, "bucketSize": "100"}], False))
+    cases.append(("order_v3",
+                  [{"key": {"a": 1}, "name": "a_1", "v": 3,
+                    "bucketSize": "100"}], False))
+    cases.append(("order_unknown_field",
+                  [{"key": {"a": 1}, "name": "a_1", "bucketSize": "100",
+                    "zzUnknown": 1}], False))
     return cases
 
 
