@@ -2050,6 +2050,11 @@ pub fn document_point(doc: &Document, field: &str) -> Option<Point> {
             Ok(_) => return None,
             Err(_) => {}
         }
+        // A `2d` index stores the LEGACY shape -- a coordinate pair, not a
+        // GeoJSON point -- so the pair is read the same way.
+        if let Ok(p) = parse_point(v) {
+            return Some(p);
+        }
     }
     None
 }

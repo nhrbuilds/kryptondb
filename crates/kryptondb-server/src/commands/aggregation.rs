@@ -1842,10 +1842,12 @@ pub fn run_pipeline(
                     Err(e) => return Err(map_engine_error(e)),
                 };
                 let near = spec.get("near").cloned().unwrap_or(Bson::Null);
-                // `near` is a GeoJSON point or a legacy coordinate pair.
-                let near_point = match &near {
+                // `near` is a GeoJSON point or a legacy coordinate pair. The
+                // bool marks a LEGACY pair, which decides the index the
+                // stage can ride and the unit of the distance.
+                let (near_point, legacy_operand) = match &near {
                     Bson::Document(_) => match kryptondb_core::geo::parse_geometry(&near) {
-                        Ok(kryptondb_core::geo::Geometry::Point(p)) => p,
+                        Ok(kryptondb_core::geo::Geometry::Point(p)) => (p, false),
                         Ok(_) => {
                             return Err(doc! {
                                 "ok": 0.0,
@@ -1864,7 +1866,7 @@ pub fn run_pipeline(
                         }
                     },
                     other => match kryptondb_core::geo::parse_point(other) {
-                        Ok(p) => p,
+                        Ok(p) => (p, true),
                         Err(e) => {
                             return Err(doc! {
                                 "ok": 0.0,
@@ -1876,6 +1878,24 @@ pub fn run_pipeline(
                     },
                 };
                 let spherical = matches!(spec.get("spherical"), Some(Bson::Boolean(true)));
+                // The operand and the index go together (probed 8.3.9): a
+                // legacy pair rides a `2d` index -- or a `2dsphere` one with
+                // `spherical: true` -- and a GeoJSON point rides a `2dsphere`
+                // index. Anything else has no plan.
+                let index_serves = matches!(
+                    (index_type, legacy_operand, spherical),
+                    (kryptondb_core::geo::GeoIndexType::TwoD, true, _)
+                        | (kryptondb_core::geo::GeoIndexType::TwoDSphere, true, true)
+                        | (kryptondb_core::geo::GeoIndexType::TwoDSphere, false, _)
+                );
+                if !index_serves {
+                    return Err(doc! {
+                        "ok": 0.0,
+                        "errmsg": "unable to find index for $geoNear query",
+                        "code": 291_i32,
+                        "codeName": "NoQueryExecutionPlans",
+                    });
+                }
                 let multiplier = spec
                     .get("distanceMultiplier")
                     .and_then(|v| v.as_f64())
@@ -1904,16 +1924,20 @@ pub fn run_pipeline(
                     let Some(point) = kryptondb_core::geo::document_point(&doc, &key) else {
                         continue;
                     };
-                    let distance = match (index_type, spherical) {
-                        (kryptondb_core::geo::GeoIndexType::TwoDSphere, _) => {
-                            kryptondb_core::geo::spherical_distance_meters(point, near_point)
-                        }
-                        (kryptondb_core::geo::GeoIndexType::TwoD, true) => {
-                            kryptondb_core::geo::spherical_distance_rad(point, near_point)
-                        }
-                        (kryptondb_core::geo::GeoIndexType::TwoD, false) => {
+                    // The distance UNIT follows the OPERAND and the index
+                    // (probed 8.3.9): a planar `2d` index measures in
+                    // coordinate units, a sphere in radians -- the S2 angle,
+                    // precise for the tiny angles -- and a `2dsphere` index
+                    // with a GeoJSON point measures in metres.
+                    let distance = match (index_type, legacy_operand, spherical) {
+                        (kryptondb_core::geo::GeoIndexType::TwoD, true, false) => {
                             kryptondb_core::geo::planar_distance(point, near_point)
                         }
+                        (kryptondb_core::geo::GeoIndexType::TwoDSphere, false, _) => {
+                            kryptondb_core::geo::s2_point_distance_rad(point, near_point)
+                                * kryptondb_core::geo::EARTH_RADIUS_METERS
+                        }
+                        _ => kryptondb_core::geo::s2_point_distance_rad(point, near_point),
                     } * multiplier;
                     if let Some(max) = max_distance {
                         if distance > max {
