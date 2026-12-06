@@ -518,7 +518,7 @@ impl Engine {
         // written (probed 9.0.8).
         if !geo_specs.is_empty() {
             if let Some(doc) = crate::raw::materialize_document(stored.as_bytes()) {
-                Self::check_geo_write(geo_specs, &doc, &id, false)?;
+                Self::check_geo_write(geo_specs, &doc, &id, false, None)?;
             }
         }
         // A hashed index cannot key array values: mongod fails the whole
@@ -1011,7 +1011,7 @@ impl Engine {
                 Self::check_write_doc(view, &doc, &doc, false, 0, true)?;
                 // A geospatial index refuses a document it cannot key.
                 if !geo_specs.is_empty() {
-                    Self::check_geo_write(&geo_specs, &doc, &id, false)?;
+                    Self::check_geo_write(&geo_specs, &doc, &id, false, None)?;
                 }
                 let bytes = crate::collection::doc_bytes(&doc);
                 let dk = IdKey::of(&id);

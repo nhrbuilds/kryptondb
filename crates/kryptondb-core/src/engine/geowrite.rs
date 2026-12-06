@@ -103,6 +103,40 @@ impl Engine {
             .collect()
     }
 
+    /// The geospatial indexes of a collection, when the collection exists.
+    /// A missing database or a missing collection has none, so an upsert
+    /// that creates the collection cannot be refused by an index.
+    pub(crate) fn geo_specs_of(&self, db_name: &str, coll_name: &str) -> Vec<GeoSpec> {
+        let Some(handle) = self.get_handle(db_name) else {
+            return Vec::new();
+        };
+        let db = handle.read();
+        db.get_collection(coll_name)
+            .map(|state| Self::geo_specs(&state))
+            .unwrap_or_default()
+    }
+
+    /// The geospatial refusal of a write that mongod runs through one of
+    /// its plan executors: the refusal names that executor (probed 9.0.8).
+    /// `executor` is "update" or "findAndModify".
+    ///
+    /// The collection may not exist yet -- an upsert creates it -- and then
+    /// it has no geospatial index to refuse the document.
+    pub(crate) fn check_geo_write_executor(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        doc: &Document,
+        id: &Bson,
+        executor: &'static str,
+    ) -> Result<(), EngineError> {
+        let specs = self.geo_specs_of(db_name, coll_name);
+        if specs.is_empty() {
+            return Ok(());
+        }
+        Self::check_geo_write(&specs, doc, id, false, Some(executor))
+    }
+
     /// Check a document against the collection's geospatial indexes, mongod's
     /// write rules.
     ///
@@ -114,6 +148,7 @@ impl Engine {
         doc: &Document,
         id: &Bson,
         ts_bucket_exists: bool,
+        plan_executor: Option<&'static str>,
     ) -> Result<(), EngineError> {
         for spec in specs {
             let Some(value) = first_path_value(doc, &spec.field) else {
@@ -123,19 +158,23 @@ impl Engine {
             };
             let path = format!("{}{}", spec.path_prefix, spec.path_field);
             if let Err(failure) = geo_write_check(value, spec.kind, spec.timeseries_data) {
-                let prefix = if spec.timeseries_data && ts_bucket_exists && is_index_layer(&failure)
-                {
-                    // mongod names the plan executor when the time-series
-                    // write goes through the update path (the collection
-                    // already holds a bucket) and the refusal comes from the
-                    // index layer. Every other refusal of that path is
-                    // raised by the time-series layer and is bare.
-                    "Plan executor error during update :: caused by :: "
-                } else {
-                    ""
+                let prefix = match plan_executor {
+                    Some(who) => format!("Plan executor error during {who} :: caused by :: "),
+                    None if spec.timeseries_data
+                        && ts_bucket_exists
+                        && is_index_layer(&failure) =>
+                    {
+                        // mongod names the plan executor when the time-series
+                        // write goes through the update path (the collection
+                        // already holds a bucket) and the refusal comes from
+                        // the index layer. Every other refusal of that path
+                        // is raised by the time-series layer and is bare.
+                        "Plan executor error during update :: caused by :: ".to_string()
+                    }
+                    None => String::new(),
                 };
                 return Err(geo_write_error(
-                    &failure, &path, id, value, doc, spec.code, prefix,
+                    &failure, &path, id, value, doc, spec.code, &prefix,
                 ));
             }
         }
@@ -223,11 +262,11 @@ fn geo_write_error(
         } => {
             let message = if *with_document {
                 format!(
-                    "{reason} :: caused by :: {}",
+                    "{prefix}{reason} :: caused by :: {}",
                     crate::document::render_mongod_document(doc)
                 )
             } else {
-                reason.clone()
+                format!("{prefix}{reason}")
             };
             EngineError::GeoWrite {
                 code: *code as i32,

@@ -1334,6 +1334,16 @@ pub fn map_engine_error(e: EngineError) -> Document {
             // the `errInfo` that names the failing path, the underlying
             // code and reason and the failing element.
             let mut reply = doc! { "ok": 0.0, "errmsg": message, "code": code };
+            // mongod names the refusal: the geospatial codes carry their
+            // own name, and the 2d codes are a location code (probed
+            // 9.0.8: findAndModify answers 510 with
+            // "GeoKeyExtractionFailed" and 13027 with "Location13027").
+            let code_name = match code {
+                510 => "GeoKeyExtractionFailed".to_string(),
+                511 => "GeoKeyExtractionFailedTimeseries".to_string(),
+                other => format!("Location{other}"),
+            };
+            reply.insert("codeName", code_name);
             if let Some(info) = err_info {
                 reply.insert("errInfo", info);
             }

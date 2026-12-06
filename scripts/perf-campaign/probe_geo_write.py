@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import re
 import sys
 
@@ -246,6 +247,311 @@ def measure_timeseries(db):
     return out
 
 
+BAD_POINT = {"type": "Point", "coordinates": ["a", "b"]}
+GOOD_POINT = {"type": "Point", "coordinates": [1.0, 2.0]}
+
+
+def state(fn, *fields):
+    """A short description of a document's state: absent, or the fields."""
+    doc = fn()
+    if doc is None:
+        return "absent"
+    parts = []
+    for field in fields:
+        value = doc.get(field)
+        if value is None:
+            parts.append("%s=absent" % field)
+        else:
+            parts.append(
+                "%s=%s" % (field, json.dumps(value, default=str, sort_keys=True))
+            )
+    return ", ".join(parts)
+
+
+def make_collection(db, name, index, extra=None):
+    """The collection with its geospatial index, created fresh."""
+    try:
+        db.drop_collection(name)
+    except Exception:
+        pass
+    if extra:
+        db.create_collection(name, **extra)
+    else:
+        db.create_collection(name)
+    db.command(
+        {
+            "createIndexes": name,
+            "indexes": [{"key": index, "name": "g"}],
+        }
+    )
+    return name
+
+
+def measure_updates(db):
+    """The UPDATE path: the refusal names the plan executor that ran it.
+
+    The update, the upsert, the replacement and findAndModify all refuse a
+    document the geospatial index cannot key, and the refusal carries
+    mongod's plan-executor prefix (probed 9.0.8).
+    """
+    out = []
+
+    name = make_collection(db, "g_update", {"loc": "2dsphere"})
+    db[name].insert_one({"_id": 1, "loc": GOOD_POINT})
+    out.append(
+        (
+            "update 2dsphere: $set a bad point",
+            outcome(
+                lambda: db[name].update_one(
+                    {"_id": 1}, {"$set": {"loc": BAD_POINT}}
+                )
+            ),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere: the document after the refusal",
+            state(lambda: db[name].find_one({"_id": 1}), "loc"),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere: $set a good point",
+            outcome(
+                lambda: db[name].update_one(
+                    {"_id": 1}, {"$set": {"loc": GOOD_POINT}}
+                )
+            ),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere: an upsert with a bad point",
+            outcome(
+                lambda: db[name].update_one(
+                    {"_id": 2}, {"$set": {"loc": BAD_POINT}}, upsert=True
+                )
+            ),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere: the upserted document after the refusal",
+            state(lambda: db[name].find_one({"_id": 2}), "loc"),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere: a replacement with a bad point",
+            outcome(
+                lambda: db[name].replace_one(
+                    {"_id": 1}, {"_id": 1, "loc": BAD_POINT}
+                )
+            ),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere: an update that does not touch the field",
+            outcome(
+                lambda: db[name].update_one({"_id": 1}, {"$set": {"x": 1}})
+            ),
+        )
+    )
+    out.append(
+        (
+            "findAndModify 2dsphere: $set a bad point",
+            outcome(
+                lambda: db[name].find_one_and_update(
+                    {"_id": 1}, {"$set": {"loc": BAD_POINT}}
+                )
+            ),
+        )
+    )
+    out.append(
+        (
+            "findAndModify 2dsphere: the document after the refusal",
+            state(lambda: db[name].find_one({"_id": 1}), "loc"),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere: $unset the field",
+            outcome(
+                lambda: db[name].update_one({"_id": 1}, {"$unset": {"loc": ""}})
+            ),
+        )
+    )
+
+    # The multi update: the documents it managed keep their change, and it
+    # stops at the one the index refuses.
+    multi = make_collection(db, "g_multi", {"loc": "2dsphere"})
+    db[multi].insert_many(
+        [
+            {"_id": 1, "which": 1, "loc": GOOD_POINT},
+            {"_id": 2, "which": 2, "loc": GOOD_POINT},
+        ]
+    )
+    out.append(
+        (
+            "update 2dsphere multi: the refusal",
+            outcome(
+                lambda: db[multi].update_many(
+                    {},
+                    [
+                        {
+                            "$set": {
+                                "tag": "touched",
+                                "loc": {
+                                    "$cond": {
+                                        "if": {"$eq": ["$which", 2]},
+                                        "then": BAD_POINT,
+                                        "else": GOOD_POINT,
+                                    }
+                                },
+                            }
+                        }
+                    ],
+                )
+            ),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere multi: the first document after the refusal",
+            state(lambda: db[multi].find_one({"_id": 1}), "tag"),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere multi: the second document after the refusal",
+            state(lambda: db[multi].find_one({"_id": 2}), "tag"),
+        )
+    )
+
+    # The 2d index: its own codes, under the same prefix.
+    two_d = make_collection(db, "g_update2d", {"p": "2d"})
+    db[two_d].insert_one({"_id": 1, "p": [1.0, 2.0]})
+    for label, value in (
+        ("an out of range pair", [200.0, 0.0]),
+        ("an array of one", [1.0]),
+        ("an array of strings", ["a", "b"]),
+    ):
+        out.append(
+            (
+                "update 2d: %s" % label,
+                outcome(
+                    lambda value=value: db[two_d].update_one(
+                        {"_id": 1}, {"$set": {"p": value}}
+                    )
+                ),
+            )
+        )
+
+    # A geospatial index on a dotted path.
+    dotted = make_collection(db, "g_update_dotted", {"p.q": "2dsphere"})
+    db[dotted].insert_one({"_id": 1, "p": {"q": GOOD_POINT}})
+    out.append(
+        (
+            "update 2dsphere dotted: $set a bad point",
+            outcome(
+                lambda: db[dotted].update_one(
+                    {"_id": 1}, {"$set": {"p.q": BAD_POINT}}
+                )
+            ),
+        )
+    )
+    out.append(
+        (
+            "update 2dsphere dotted: the document after the refusal",
+            state(lambda: db[dotted].find_one({"_id": 1}), "p"),
+        )
+    )
+
+    # The validator's refusal comes before the index's.
+    validated = make_collection(
+        db,
+        "g_update_validator",
+        {"loc": "2dsphere"},
+        extra={"validator": {"loc": {"$type": "object"}}},
+    )
+    db[validated].insert_one({"_id": 1, "loc": GOOD_POINT})
+    out.append(
+        (
+            "update 2dsphere: the validator refusal wins",
+            outcome(
+                lambda: db[validated].update_one(
+                    {"_id": 1}, {"$set": {"loc": 5}}
+                )
+            ),
+        )
+    )
+    return out
+
+
+
+
+def measure_wire_shapes(db):
+    """The reply's own shape: a writeError in the batch, or a command error.
+
+    The update and the insert answer with ok=1.0 and the refusal in
+    writeErrors[]; findAndModify answers with a command error of its own.
+    """
+    name = make_collection(db, "g_wire", {"loc": "2dsphere"})
+    db[name].insert_one({"_id": 1, "loc": GOOD_POINT})
+    out = []
+
+    for label, command in (
+        (
+            "wire update: the refusal rides writeErrors",
+            {
+                "update": name,
+                "updates": [
+                    {"q": {"_id": 1}, "u": {"$set": {"loc": BAD_POINT}}}
+                ],
+            },
+        ),
+        (
+            "wire insert: the refusal rides writeErrors",
+            {"insert": name, "documents": [{"_id": 2, "loc": BAD_POINT}]},
+        ),
+    ):
+        reply = db.command(command)
+        errors = reply.get("writeErrors") or []
+        first = errors[0] if errors else {}
+        out.append(
+            (
+                label,
+                "ok=%s writeErrors=%d code=%s codeName=%s"
+                % (
+                    reply.get("ok"),
+                    len(errors),
+                    first.get("code"),
+                    first.get("codeName", "absent"),
+                ),
+            )
+        )
+
+    try:
+        db.command(
+            {
+                "findAndModify": name,
+                "query": {"_id": 1},
+                "update": {"$set": {"loc": BAD_POINT}},
+            }
+        )
+        shape = "ok=1.0 (the refusal was not raised)"
+    except OperationFailure as exc:
+        details = exc.details if isinstance(exc.details, dict) else {}
+        shape = "ok=%s code=%s codeName=%s" % (
+            details.get("ok"),
+            details.get("code"),
+            details.get("codeName", "absent"),
+        )
+    out.append(("wire findAndModify: the refusal is a command error", shape))
+    return out
+
+
 def run(client, dbname):
     db = client[dbname]
     out = []
@@ -255,6 +561,8 @@ def run(client, dbname):
     out.extend(measure_dotted(db))
     out.extend(measure_two_indexes(db))
     out.extend(measure_timeseries(db))
+    out.extend(measure_updates(db))
+    out.extend(measure_wire_shapes(db))
     return out
 
 

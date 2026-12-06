@@ -98,7 +98,29 @@ timeseries 2dsphere: scalar int | err 183934 Can't extract geo keys: geo element
 timeseries 2dsphere: scalar string | err 183934 Can't extract geo keys: geo element must be an array or object: : "s"
 timeseries 2dsphere: scalar bool | err 183934 Can't extract geo keys: geo element must be an array or object: : true
 timeseries 2dsphere: missing field | ok
-timeseries meta 2dsphere: geojson point with string coordinates | err 16755 Can't extract geo keys: { _id: ObjectId('*'), control: { version: 2, min: { _id: ObjectId('*'), t: new Date(1577836800000) }, max: { _id: ObjectId('*'), t: new Date(1577836800000) }, count: 1 }, meta: { loc: { coordinates: [ "a", "b" ], type: "Point" } }, data: { _id: BinData(7, 07006B157D2B8BFE6D3C36DEB88900), t: BinData(7, 090000E8665E6F01000000) } }  Point must only contain numeric elements, instead got type string
+timeseries meta 2dsphere: geojson point with string coordinates | err 16755 Can't extract geo keys: { _id: ObjectId('*'), control: { version: 2, min: { _id: ObjectId('*'), t: new Date(1577836800000) }, max: { _id: ObjectId('*'), t: new Date(1577836800000) }, count: 1 }, meta: { loc: { coordinates: [ "a", "b" ], type: "Point" } }, data: { t: BinData(7, 090000E8665E6F01000000), _id: BinData(7, 07006B158474D06BB24A63374F1C00) } }  Point must only contain numeric elements, instead got type string
+update 2dsphere: $set a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string
+update 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $set a good point | ok
+update 2dsphere: an upsert with a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 2, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string
+update 2dsphere: the upserted document after the refusal | absent
+update 2dsphere: a replacement with a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string
+update 2dsphere: an update that does not touch the field | ok
+findAndModify 2dsphere: $set a bad point | err 16755 Plan executor error during findAndModify :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] }, x: 1 }  Point must only contain numeric elements, instead got type string
+findAndModify 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $unset the field | ok
+update 2dsphere multi: the refusal | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 2, which: 2, loc: { type: "Point", coordinates: [ "a", "b" ] }, tag: "touched" }  Point must only contain numeric elements, instead got type string
+update 2dsphere multi: the first document after the refusal | tag="touched"
+update 2dsphere multi: the second document after the refusal | tag=absent
+update 2d: an out of range pair | err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }
+update 2d: an array of one | err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }
+update 2d: an array of strings | err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format
+update 2dsphere dotted: $set a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, p: { q: { type: "Point", coordinates: [ "a", "b" ] } } }  Point must only contain numeric elements, instead got type string
+update 2dsphere dotted: the document after the refusal | p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}}
+update 2dsphere: the validator refusal wins | err 121 Plan executor error during update :: caused by :: Document failed validation
+wire update: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=16755 codeName=absent
+wire insert: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=16755 codeName=absent
+wire findAndModify: the refusal is a command error | ok=0.0 code=16755 codeName=Location16755
 # mongo9 version 9.0.8
 2dsphere geojson point with string coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
 2dsphere geojson point without coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing
@@ -200,6 +222,28 @@ timeseries 2dsphere: scalar string | err 511 Could not extract geo keys at path 
 timeseries 2dsphere: scalar bool | err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool
 timeseries 2dsphere: missing field | ok
 timeseries meta 2dsphere: geojson point with string coordinates | err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string
+update 2dsphere: $set a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $set a good point | ok
+update 2dsphere: an upsert with a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string
+update 2dsphere: the upserted document after the refusal | absent
+update 2dsphere: a replacement with a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere: an update that does not touch the field | ok
+findAndModify 2dsphere: $set a bad point | err 510 Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+findAndModify 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $unset the field | ok
+update 2dsphere multi: the refusal | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string
+update 2dsphere multi: the first document after the refusal | tag="touched"
+update 2dsphere multi: the second document after the refusal | tag=absent
+update 2d: an out of range pair | err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }
+update 2d: an array of one | err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }
+update 2d: an array of strings | err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format
+update 2dsphere dotted: $set a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere dotted: the document after the refusal | p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}}
+update 2dsphere: the validator refusal wins | err 121 Plan executor error during update :: caused by :: Document failed validation
+wire update: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=510 codeName=absent
+wire insert: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=510 codeName=absent
+wire findAndModify: the refusal is a command error | ok=0.0 code=510 codeName=GeoKeyExtractionFailed
 # kryptondb version 8.3.9
 2dsphere geojson point with string coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
 2dsphere geojson point without coordinates | err 510 Could not extract geo keys at path 'loc' for document with _id 2: Point must be an array or object, instead got type missing
@@ -301,6 +345,28 @@ timeseries 2dsphere: scalar string | err 511 Could not extract geo keys at path 
 timeseries 2dsphere: scalar bool | err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool
 timeseries 2dsphere: missing field | ok
 timeseries meta 2dsphere: geojson point with string coordinates | err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string
+update 2dsphere: $set a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $set a good point | ok
+update 2dsphere: an upsert with a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string
+update 2dsphere: the upserted document after the refusal | absent
+update 2dsphere: a replacement with a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere: an update that does not touch the field | ok
+findAndModify 2dsphere: $set a bad point | err 510 Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+findAndModify 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $unset the field | ok
+update 2dsphere multi: the refusal | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string
+update 2dsphere multi: the first document after the refusal | tag="touched"
+update 2dsphere multi: the second document after the refusal | tag=absent
+update 2d: an out of range pair | err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }
+update 2d: an array of one | err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }
+update 2d: an array of strings | err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format
+update 2dsphere dotted: $set a bad point | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere dotted: the document after the refusal | p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}}
+update 2dsphere: the validator refusal wins | err 121 Plan executor error during update :: caused by :: Document failed validation
+wire update: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=510 codeName=absent
+wire insert: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=510 codeName=absent
+wire findAndModify: the refusal is a command error | ok=0.0 code=510 codeName=GeoKeyExtractionFailed
 
 # case | mongo8 | mongo9 | kryptondb
 2dsphere geojson point with string coordinates | err 16755 Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
@@ -402,6 +468,28 @@ timeseries 2dsphere: scalar int | err 183934 Can't extract geo keys: geo element
 timeseries 2dsphere: scalar string | err 183934 Can't extract geo keys: geo element must be an array or object: : "s" | err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got string | err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got string
 timeseries 2dsphere: scalar bool | err 183934 Can't extract geo keys: geo element must be an array or object: : true | err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool | err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool
 timeseries 2dsphere: missing field | ok | ok | ok
-timeseries meta 2dsphere: geojson point with string coordinates | err 16755 Can't extract geo keys: { _id: ObjectId('*'), control: { version: 2, min: { _id: ObjectId('*'), t: new Date(1577836800000) }, max: { _id: ObjectId('*'), t: new Date(1577836800000) }, count: 1 }, meta: { loc: { coordinates: [ "a", "b" ], type: "Point" } }, data: { _id: BinData(7, 07006B157D2B8BFE6D3C36DEB88900), t: BinData(7, 090000E8665E6F01000000) } }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string
+timeseries meta 2dsphere: geojson point with string coordinates | err 16755 Can't extract geo keys: { _id: ObjectId('*'), control: { version: 2, min: { _id: ObjectId('*'), t: new Date(1577836800000) }, max: { _id: ObjectId('*'), t: new Date(1577836800000) }, count: 1 }, meta: { loc: { coordinates: [ "a", "b" ], type: "Point" } }, data: { t: BinData(7, 090000E8665E6F01000000), _id: BinData(7, 07006B158474D06BB24A63374F1C00) } }  Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string | err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string
+update 2dsphere: $set a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"} | loc={"coordinates": [1.0, 2.0], "type": "Point"} | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $set a good point | ok | ok | ok
+update 2dsphere: an upsert with a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 2, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string
+update 2dsphere: the upserted document after the refusal | absent | absent | absent
+update 2dsphere: a replacement with a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere: an update that does not touch the field | ok | ok | ok
+findAndModify 2dsphere: $set a bad point | err 16755 Plan executor error during findAndModify :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] }, x: 1 }  Point must only contain numeric elements, instead got type string | err 510 Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string
+findAndModify 2dsphere: the document after the refusal | loc={"coordinates": [1.0, 2.0], "type": "Point"} | loc={"coordinates": [1.0, 2.0], "type": "Point"} | loc={"coordinates": [1.0, 2.0], "type": "Point"}
+update 2dsphere: $unset the field | ok | ok | ok
+update 2dsphere multi: the refusal | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 2, which: 2, loc: { type: "Point", coordinates: [ "a", "b" ] }, tag: "touched" }  Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string
+update 2dsphere multi: the first document after the refusal | tag="touched" | tag="touched" | tag="touched"
+update 2dsphere multi: the second document after the refusal | tag=absent | tag=absent | tag=absent
+update 2d: an out of range pair | err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] } | err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] } | err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }
+update 2d: an array of one | err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] } | err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] } | err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }
+update 2d: an array of strings | err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format | err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format | err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format
+update 2dsphere dotted: $set a bad point | err 16755 Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, p: { q: { type: "Point", coordinates: [ "a", "b" ] } } }  Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string | err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string
+update 2dsphere dotted: the document after the refusal | p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}} | p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}} | p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}}
+update 2dsphere: the validator refusal wins | err 121 Plan executor error during update :: caused by :: Document failed validation | err 121 Plan executor error during update :: caused by :: Document failed validation | err 121 Plan executor error during update :: caused by :: Document failed validation
+wire update: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=16755 codeName=absent | ok=1.0 writeErrors=1 code=510 codeName=absent | ok=1.0 writeErrors=1 code=510 codeName=absent
+wire insert: the refusal rides writeErrors | ok=1.0 writeErrors=1 code=16755 codeName=absent | ok=1.0 writeErrors=1 code=510 codeName=absent | ok=1.0 writeErrors=1 code=510 codeName=absent
+wire findAndModify: the refusal is a command error | ok=0.0 code=16755 codeName=Location16755 | ok=0.0 code=510 codeName=GeoKeyExtractionFailed | ok=0.0 code=510 codeName=GeoKeyExtractionFailed
 
-# kryptondb matches 9.0: 100, matches 8.3.9: 0, differs: 0
+# kryptondb matches 9.0: 122, matches 8.3.9: 0, differs: 0

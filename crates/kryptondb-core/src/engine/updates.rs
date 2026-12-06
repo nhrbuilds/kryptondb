@@ -377,6 +377,9 @@ impl Engine {
         // executor plans its index work once for the whole statement.
         let specs: Vec<crate::collection::IndexSpec> =
             new_state.index_specs.values().cloned().collect();
+        // The geospatial indexes, in catalog order: mongod checks them in
+        // that order and the first refusal is the one it reports.
+        let geo_specs: Vec<super::geowrite::GeoSpec> = Self::geo_specs(new_state);
         // The `_id` is immutable, so an update never re-keys the `_id` index:
         // the record keeps the key it was stored under. The key is computed
         // only when an index needs it, a text index's postings are keyed by
@@ -418,6 +421,17 @@ impl Engine {
                 },
                 &unique_specs,
             )?;
+            // A geospatial index refuses a document it cannot key, and
+            // mongod names the plan executor that ran the update (probed
+            // 9.0.8). The unique conflict comes first: mongod checks the
+            // key before it re-keys the index (probed 9.0.8: 11000 wins
+            // over 510).
+            if !geo_specs.is_empty() {
+                if let Some(doc) = crate::raw::materialize_document(post.as_bytes()) {
+                    let id = doc.get("_id").cloned().unwrap_or(Bson::Null);
+                    Self::check_geo_write(&geo_specs, &doc, &id, false, Some("update"))?;
+                }
+            }
             let dk = if needs_dk {
                 crate::document::id_key(
                     &existing
@@ -455,6 +469,9 @@ impl Engine {
         let mut new_doc = upsert_document(filter, update).map_err(EngineError::InvalidQuery)?;
         ensure_id(&mut new_doc);
         let id = new_doc.get("_id").cloned().unwrap_or(Bson::Null);
+        // mongod runs an upsert through the update executor, so a geo
+        // refusal names that executor (probed 9.0.8).
+        self.check_geo_write_executor(db_name, coll_name, &new_doc, &id, "update")?;
         self.insert_documents(db_name, coll_name, vec![new_doc])?;
         Ok(id)
     }
@@ -472,6 +489,9 @@ impl Engine {
         apply_update_pipeline(&mut new_doc, stages).map_err(EngineError::InvalidQuery)?;
         ensure_id(&mut new_doc);
         let id = new_doc.get("_id").cloned().unwrap_or(Bson::Null);
+        // mongod runs an upsert through the update executor, so a geo
+        // refusal names that executor (probed 9.0.8).
+        self.check_geo_write_executor(db_name, coll_name, &new_doc, &id, "update")?;
         self.insert_documents(db_name, coll_name, vec![new_doc])?;
         Ok(id)
     }
@@ -702,6 +722,17 @@ impl Engine {
                 } else {
                     None
                 };
+                // mongod runs a findAndModify upsert through the
+                // findAndModify executor, so a geo refusal names it
+                // (probed 9.0.8).
+                let id_value = id.clone().unwrap_or(Bson::Null);
+                self.check_geo_write_executor(
+                    db_name,
+                    coll_name,
+                    &new_doc,
+                    &id_value,
+                    "findAndModify",
+                )?;
                 self.insert_documents(db_name, coll_name, vec![new_doc])?;
                 return Ok((value, false, id));
             }
@@ -728,6 +759,17 @@ impl Engine {
                 } else {
                     None
                 };
+                // mongod runs a findAndModify upsert through the
+                // findAndModify executor, so a geo refusal names it
+                // (probed 9.0.8).
+                let id_value = id.clone().unwrap_or(Bson::Null);
+                self.check_geo_write_executor(
+                    db_name,
+                    coll_name,
+                    &new_doc,
+                    &id_value,
+                    "findAndModify",
+                )?;
                 self.insert_documents(db_name, coll_name, vec![new_doc])?;
                 return Ok((value, false, id));
             }
@@ -849,6 +891,13 @@ impl Engine {
                 self.check_runtime_memory(growth)?;
                 Self::check_write_doc(&new_state, &old, &updated, true, 0, false)?;
                 Self::check_unique(&new_state, db_name, coll_name, &updated, Some(&id))?;
+                // A geospatial index refuses a document it cannot key, and
+                // mongod names the findAndModify plan executor (probed
+                // 9.0.8).
+                let geo_specs = Self::geo_specs(new_state);
+                if !geo_specs.is_empty() {
+                    Self::check_geo_write(&geo_specs, &updated, &id, false, Some("findAndModify"))?;
+                }
                 let post = std::sync::Arc::new(
                     crate::raw::StoredDoc::from_document(updated.clone())
                         .ok_or(EngineError::DocTooLargeUpdate)?,
@@ -886,6 +935,17 @@ impl Engine {
             } else {
                 None
             };
+            // mongod runs a findAndModify upsert through the
+            // findAndModify executor, so a geo refusal names it
+            // (probed 9.0.8).
+            let id_value = id.clone().unwrap_or(Bson::Null);
+            self.check_geo_write_executor(
+                db_name,
+                coll_name,
+                &new_doc,
+                &id_value,
+                "findAndModify",
+            )?;
             self.insert_documents(db_name, coll_name, vec![new_doc])?;
             return Ok((value, false, id));
         }

@@ -462,3 +462,221 @@ fn a_time_series_legacy_pair_outside_the_bounds_has_its_own_code() {
     assert_eq!(code_of(&err), 167551);
     assert!(message_of(&err).ends_with(": Longitude/latitude is out of bounds, lng: 200 lat: 0"));
 }
+
+/// An update that writes a value the geospatial index cannot key is
+/// refused by the writeError, and mongod names the plan executor that
+/// ran the update (probed 9.0.8).
+#[test]
+fn an_update_that_writes_a_bad_point_names_the_update_executor() {
+    let router = router();
+    with_index(&router, "c", doc! { "loc": "2dsphere" });
+    insert(
+        &router,
+        "c",
+        vec![doc! { "_id": 1, "loc": { "type": "Point", "coordinates": [1.0, 2.0] } }],
+    );
+    let reply = router.handle(op(doc! { "update": "c", "updates": [
+    { "q": { "_id": 1 }, "u": { "$set": {
+        "loc": { "type": "Point", "coordinates": ["a", "b"] } } } } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the update must be refused");
+    assert_eq!(code_of(&err), 510);
+    assert_eq!(
+        message_of(&err),
+        "Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string"
+    );
+    let info = err
+        .get_document("errInfo")
+        .expect("the writeError carries an errInfo");
+    assert_eq!(info.get_str("failingPath").unwrap(), "loc");
+    assert_eq!(info.get_i32("underlyingCode").unwrap(), 2);
+    assert_eq!(
+        info.get_document("failingElement").unwrap(),
+        &doc! { "type": "Point", "coordinates": ["a", "b"] }
+    );
+    // The document is NOT modified.
+    let found = router.handle(op(doc! { "find": "c", "filter": { "_id": 1 }, "$db": "t" }));
+    let cursor = found.body.get_document("cursor").expect("a cursor");
+    let batch = cursor.get_array("firstBatch").expect("the batch");
+    let first = batch[0]
+        .as_document()
+        .expect("the document must still be there");
+    assert_eq!(
+        first
+            .get_document("loc")
+            .unwrap()
+            .get_array("coordinates")
+            .unwrap()[0],
+        Bson::Double(1.0)
+    );
+}
+
+/// An upsert that writes a value the index cannot key is refused, and the
+/// document is not created (probed 9.0.8).
+#[test]
+fn an_update_upsert_that_writes_a_bad_point_is_refused() {
+    let router = router();
+    with_index(&router, "c", doc! { "loc": "2dsphere" });
+    let reply = router.handle(op(doc! { "update": "c", "updates": [
+    { "q": { "_id": 9 }, "u": { "$set": {
+        "loc": { "type": "Point", "coordinates": ["a", "b"] } } },
+      "upsert": true } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the upsert must be refused");
+    assert_eq!(code_of(&err), 510);
+    assert_eq!(
+        message_of(&err),
+        "Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 9: Point must only contain numeric elements, instead got type string"
+    );
+    let found = router.handle(op(doc! { "find": "c", "filter": { "_id": 9 }, "$db": "t" }));
+    let count = found.body.get_i32("n").unwrap_or(0);
+    assert_eq!(count, 0, "the upserted document must not exist");
+}
+
+/// A replacement that writes a value the index cannot key is refused the
+/// same way (probed 9.0.8).
+#[test]
+fn a_replacement_that_writes_a_bad_point_is_refused() {
+    let router = router();
+    with_index(&router, "c", doc! { "loc": "2dsphere" });
+    insert(
+        &router,
+        "c",
+        vec![doc! { "_id": 1, "loc": { "type": "Point", "coordinates": [1.0, 2.0] } }],
+    );
+    let reply = router.handle(op(doc! { "update": "c", "updates": [
+    { "q": { "_id": 1 }, "u": { "_id": 1,
+        "loc": { "type": "Point", "coordinates": ["a", "b"] } } } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the replacement must be refused");
+    assert_eq!(code_of(&err), 510);
+    assert!(message_of(&err)
+        .starts_with("Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1"));
+}
+
+/// A findAndModify that writes a value the index cannot key is a COMMAND
+/// error, and it names the findAndModify executor (probed 9.0.8).
+#[test]
+fn a_find_and_modify_that_writes_a_bad_point_names_its_executor() {
+    let router = router();
+    with_index(&router, "c", doc! { "loc": "2dsphere" });
+    insert(
+        &router,
+        "c",
+        vec![doc! { "_id": 1, "loc": { "type": "Point", "coordinates": [1.0, 2.0] } }],
+    );
+    let reply = router.handle(op(doc! { "findAndModify": "c", "query": { "_id": 1 },
+    "update": { "$set": { "loc": { "type": "Point", "coordinates": ["a", "b"] } } },
+    "$db": "t" }));
+    assert_eq!(code_of(&reply.body), 510);
+    assert_eq!(
+        message_of(&reply.body),
+        "Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string"
+    );
+    assert_eq!(
+        reply.body.get_str("codeName").unwrap(),
+        "GeoKeyExtractionFailed"
+    );
+    let info = reply
+        .body
+        .get_document("errInfo")
+        .expect("the error carries an errInfo");
+    assert_eq!(info.get_str("failingPath").unwrap(), "loc");
+}
+
+/// A findAndModify upsert that writes a value the index cannot key is
+/// refused, and the document is not created (probed 9.0.8).
+#[test]
+fn a_find_and_modify_upsert_that_writes_a_bad_point_is_refused() {
+    let router = router();
+    with_index(&router, "c", doc! { "loc": "2dsphere" });
+    let reply = router.handle(op(doc! { "findAndModify": "c", "query": { "_id": 8 },
+    "update": { "$set": { "loc": { "type": "Point", "coordinates": ["a", "b"] } } },
+    "upsert": true, "$db": "t" }));
+    assert_eq!(code_of(&reply.body), 510);
+    assert_eq!(
+        message_of(&reply.body),
+        "Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 8: Point must only contain numeric elements, instead got type string"
+    );
+    let found = router.handle(op(doc! { "find": "c", "filter": { "_id": 8 }, "$db": "t" }));
+    assert_eq!(found.body.get_i32("n").unwrap_or(0), 0);
+}
+
+/// A multi update applies the documents it managed and stops at the one
+/// the index refuses (probed 9.0.8): the earlier document keeps its
+/// change, the failing one does not.
+#[test]
+fn a_multi_update_applies_the_earlier_documents_and_stops_at_the_refusal() {
+    let router = router();
+    with_index(&router, "c", doc! { "loc": "2dsphere" });
+    insert(
+        &router,
+        "c",
+        vec![
+            doc! { "_id": 1, "which": 1, "loc": { "type": "Point", "coordinates": [1.0, 2.0] } },
+            doc! { "_id": 2, "which": 2, "loc": { "type": "Point", "coordinates": [1.0, 2.0] } },
+        ],
+    );
+    let reply = router.handle(op(doc! { "update": "c", "updates": [
+    { "q": {}, "multi": true, "u": [ { "$set": { "tag": "touched", "loc": { "$cond": {
+        "if": { "$eq": ["$which", 2] },
+        "then": { "type": "Point", "coordinates": ["a", "b"] },
+        "else": { "type": "Point", "coordinates": [1.0, 2.0] } } } } } ] } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the second document must be refused");
+    assert_eq!(code_of(&err), 510);
+    assert!(message_of(&err)
+        .starts_with("Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2"));
+    // mongod counts nothing for the failed statement.
+    assert_eq!(reply.body.get_i32("n").unwrap(), 0);
+    assert_eq!(reply.body.get_i32("nModified").unwrap(), 0);
+    // The first document kept its change, the second one did not.
+    let found = router.handle(op(
+        doc! { "find": "c", "filter": { "_id": { "$gte": 1 } }, "$db": "t" },
+    ));
+    let cursor = found.body.get_document("cursor").expect("a cursor");
+    let batch = cursor
+        .get_array("firstBatch")
+        .expect("the documents must be there");
+    let first = batch[0].as_document().unwrap();
+    let second = batch[1].as_document().unwrap();
+    assert_eq!(first.get_i32("_id").unwrap(), 1);
+    assert_eq!(first.get_str("tag").unwrap(), "touched");
+    assert_eq!(second.get_i32("_id").unwrap(), 2);
+    assert!(
+        second.get("tag").is_none(),
+        "the refused document keeps no change"
+    );
+}
+
+/// The 2d index refuses an update with its own code, under the same
+/// plan-executor prefix (probed 9.0.8).
+#[test]
+fn a_two_d_index_refuses_an_update_with_its_own_code() {
+    let router = router();
+    with_index(&router, "c", doc! { "p": "2d" });
+    insert(&router, "c", vec![doc! { "_id": 1, "p": [1.0, 2.0] }]);
+    let reply = router.handle(op(doc! { "update": "c", "updates": [
+    { "q": { "_id": 1 }, "u": { "$set": { "p": [200.0, 0.0] } } } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the update must be refused");
+    assert_eq!(code_of(&err), 13027);
+    assert_eq!(
+        message_of(&err),
+        "Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }"
+    );
+}
+
+/// An update that does not touch the indexed field is accepted, and so is
+/// one that removes the field (probed 9.0.8).
+#[test]
+fn an_update_that_does_not_touch_the_geo_field_is_accepted() {
+    let router = router();
+    with_index(&router, "c", doc! { "loc": "2dsphere" });
+    insert(
+        &router,
+        "c",
+        vec![doc! { "_id": 1, "loc": { "type": "Point", "coordinates": [1.0, 2.0] } }],
+    );
+    let reply = router.handle(op(doc! { "update": "c", "updates": [
+    { "q": { "_id": 1 }, "u": { "$set": { "x": 1 } } } ], "$db": "t" }));
+    assert!(write_error(&reply.body).is_none());
+    let reply = router.handle(op(doc! { "update": "c", "updates": [
+    { "q": { "_id": 1 }, "u": { "$unset": { "loc": "" } } } ], "$db": "t" }));
+    assert!(write_error(&reply.body).is_none());
+}

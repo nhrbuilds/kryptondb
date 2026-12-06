@@ -5,7 +5,7 @@ mongod **9.0.8** (`buildInfo.version` 9.0.8, FCV 9.0) on 127.0.0.1:27100 -- the
 MongoDB 9.0 reference, run from Docker (`mongo:9.0.8`). The KryptonDB side is the
 **1.1.0** binary built from this tree, on 127.0.0.1:27199.
 
-**Measured by** `scripts/perf-campaign/probe_geo_write.py` (100 cases). Every answer
+**Measured by** `scripts/perf-campaign/probe_geo_write.py` (122 cases). Every answer
 quoted below -- the code, the message and the refusal's shape -- is re-derived from
 the raw output by `scripts/perf-campaign/check_geo_write.py`, so this record cannot
 drift from the measurement.
@@ -16,7 +16,7 @@ a location array with one element -- every one of them stored, where mongod refu
 the document. A silent wrong answer is the worst kind, so this record measures the
 refusals themselves.
 
-**The headline:** of the **100 cases**, KryptonDB answers **100 exactly as the
+**The headline:** of the **122 cases**, KryptonDB answers **122 exactly as the
 MongoDB 9.0 reference does** and **differs on none**. The `2d` index's own codes
 (16804, 13026, 13027, 13068) are the same on 8.3.9 and on 9.0; the `2dsphere` codes
 and messages are **9.0's**, and that is the deliberate direction of this release
@@ -183,7 +183,7 @@ reports them differently:
 | 2dsphere: scalar string | code 183934 -- *Can't extract geo keys: geo element must be an array or object: : "s"* | code 511 -- *Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got string* | code 511 -- *Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got string* |
 | 2dsphere: scalar bool | code 183934 -- *Can't extract geo keys: geo element must be an array or object: : true* | code 511 -- *Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool* | code 511 -- *Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool* |
 | 2dsphere: missing field | **accepted** | **accepted** | **accepted** |
-| meta 2dsphere: geojson point with string coordinates | code 16755 -- *Can't extract geo keys: { _id: ObjectId('*'), control: { version: 2, min: { _id: ObjectId('*'), t: new Date(1577836800000) }, max: { _id: ObjectId('*'), t: new Date(1577836800000) }, count: 1 }, meta: { loc: { coordinates: [ "a", "b" ], type: "Point" } }, data: { t: BinData(7, 090000E8665E6F01000000), _id: BinData(7, 07006B1578D4713ABFE8879B2C9D00) } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string* |
+| meta 2dsphere: geojson point with string coordinates | code 16755 -- *Can't extract geo keys: { _id: ObjectId('*'), control: { version: 2, min: { _id: ObjectId('*'), t: new Date(1577836800000) }, max: { _id: ObjectId('*'), t: new Date(1577836800000) }, count: 1 }, meta: { loc: { coordinates: [ "a", "b" ], type: "Point" } }, data: { t: BinData(7, 090000E8665E6F01000000), _id: BinData(7, 07006B158423E32845444F44EB4300) } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string* | code 510 -- *Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string* |
 
 The rules behind those answers, all measured:
 
@@ -233,16 +233,81 @@ answers the same documents with `16755` (*"Can't extract geo keys: { ... }
 follows 9.0**, the decision the owner took for the eleven MongoDB 9.0-only surfaces;
 the `2d` codes are the same on both servers and are therefore followed on both.
 
-## 6. What this record does not cover
+## 6. The UPDATE path: the plan executor's name
 
-- The **update** path is not covered here: mongod refuses an update with the
-  same code, prefixed *"Plan executor error during update :: caused by :: "*, and
-  that path is measured separately.
+Writing a bad geometry was refused on the insert path; **updating** a document into
+one was silently accepted, and the bad geometry was stored. Now the update path
+refuses the document the index cannot key, in mongod's own shape.
+
+| the case | mongod 8.3.9 | mongod 9.0.8 | KryptonDB 1.1.0 |
+|---|---|---|---|
+| update 2dsphere: $set a bad point | code 16755 -- *Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* |
+| update 2dsphere: the document after the refusal | *loc={"coordinates": [1.0, 2.0], "type": "Point"}* | *loc={"coordinates": [1.0, 2.0], "type": "Point"}* | *loc={"coordinates": [1.0, 2.0], "type": "Point"}* |
+| update 2dsphere: $set a good point | **accepted** | **accepted** | **accepted** |
+| update 2dsphere: an upsert with a bad point | code 16755 -- *Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 2, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string* |
+| update 2dsphere: the upserted document after the refusal | *absent* | *absent* | *absent* |
+| update 2dsphere: a replacement with a bad point | code 16755 -- *Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* |
+| update 2dsphere: an update that does not touch the field | **accepted** | **accepted** | **accepted** |
+| findAndModify 2dsphere: $set a bad point | code 16755 -- *Plan executor error during findAndModify :: caused by :: Can't extract geo keys: { _id: 1, loc: { type: "Point", coordinates: [ "a", "b" ] }, x: 1 }  Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string* |
+| findAndModify 2dsphere: the document after the refusal | *loc={"coordinates": [1.0, 2.0], "type": "Point"}* | *loc={"coordinates": [1.0, 2.0], "type": "Point"}* | *loc={"coordinates": [1.0, 2.0], "type": "Point"}* |
+| update 2dsphere: $unset the field | **accepted** | **accepted** | **accepted** |
+| update 2dsphere multi: the refusal | code 16755 -- *Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 2, which: 2, loc: { type: "Point", coordinates: [ "a", "b" ] }, tag: "touched" }  Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string* |
+| update 2dsphere multi: the first document after the refusal | *tag="touched"* | *tag="touched"* | *tag="touched"* |
+| update 2dsphere multi: the second document after the refusal | *tag=absent* | *tag=absent* | *tag=absent* |
+| update 2d: an out of range pair | code 13027 -- *Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }* | code 13027 -- *Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }* | code 13027 -- *Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }* |
+| update 2d: an array of one | code 13068 -- *Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }* | code 13068 -- *Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }* | code 13068 -- *Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }* |
+| update 2d: an array of strings | code 16804 -- *Plan executor error during update :: caused by :: location object expected, location array not in correct format* | code 16804 -- *Plan executor error during update :: caused by :: location object expected, location array not in correct format* | code 16804 -- *Plan executor error during update :: caused by :: location object expected, location array not in correct format* |
+| update 2dsphere dotted: $set a bad point | code 16755 -- *Plan executor error during update :: caused by :: Can't extract geo keys: { _id: 1, p: { q: { type: "Point", coordinates: [ "a", "b" ] } } }  Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string* | code 510 -- *Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string* |
+| update 2dsphere dotted: the document after the refusal | *p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}}* | *p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}}* | *p={"q": {"coordinates": [1.0, 2.0], "type": "Point"}}* |
+| update 2dsphere: the validator refusal wins | code 121 -- *Plan executor error during update :: caused by :: Document failed validation* | code 121 -- *Plan executor error during update :: caused by :: Document failed validation* | code 121 -- *Plan executor error during update :: caused by :: Document failed validation* |
+
+The rules behind those answers, all measured:
+
+- The refusal **names the plan executor** that ran it: *"Plan executor error during
+  update :: caused by :: "* for the update path -- the update, the **upsert** and
+  the **replacement** -- and *"Plan executor error during findAndModify :: caused by
+  :: "* for **findAndModify**. Everything behind the prefix is the **9.0** message,
+  the same one the insert path gives, with the same `errInfo`.
+- The **code** is the `2dsphere` code 510, and the `2d` index keeps **its own**
+  codes (13027, 13068, 16804) under the same prefix -- those are the same on 8.3.9
+  and on 9.0.
+- The document is **not modified**, and an upsert that is refused **creates
+  nothing**.
+- A **multi update** applies the documents it managed and **stops** at the one the
+  index refuses: the earlier document keeps its change, the refused one does not,
+  and the statement counts **nothing** (`n` 0, `nModified` 0).
+- A geospatial index on a **dotted path** reports that path (*`p.q`*).
+- An update that does **not** touch the indexed field is accepted, and so is one
+  that **removes** the field.
+- The **validator's** refusal comes **first**: an update that breaks the validator
+  *and* the index is reported as code 121 (*"Document failed validation"*), not as a
+  geo refusal.
+
+And the reply's own **shape** differs by command:
+
+| the reply | mongod 8.3.9 | mongod 9.0.8 | KryptonDB 1.1.0 |
+|---|---|---|---|
+| wire update: the refusal rides writeErrors | *ok=1.0 writeErrors=1 code=16755 codeName=absent* | *ok=1.0 writeErrors=1 code=510 codeName=absent* | *ok=1.0 writeErrors=1 code=510 codeName=absent* |
+| wire insert: the refusal rides writeErrors | *ok=1.0 writeErrors=1 code=16755 codeName=absent* | *ok=1.0 writeErrors=1 code=510 codeName=absent* | *ok=1.0 writeErrors=1 code=510 codeName=absent* |
+| wire findAndModify: the refusal is a command error | *ok=0.0 code=16755 codeName=Location16755* | *ok=0.0 code=510 codeName=GeoKeyExtractionFailed* | *ok=0.0 code=510 codeName=GeoKeyExtractionFailed* |
+
+- The **update** and the **insert** answer `ok=1.0` with the refusal in
+  `writeErrors[]`, and that entry carries **no** `codeName`.
+- **findAndModify** answers a **command error** of its own (`ok=0.0`) that names
+  itself (`GeoKeyExtractionFailed` for the `2dsphere` code).
+
+## 7. What this record does not cover
+
 - A geo field holding an **array of geometries** (a multikey `2dsphere` index) is not
   measured here: KryptonDB reads the array as a legacy coordinate pair, mongod as a
   list of geometries. This is a known, recorded difference, not a silent one.
+- The **time-series** collection's own update path is not measured here: mongod
+  refuses every update of a time-series collection (code 72), so no geo refusal is
+  reachable on it.
+- The **duplicate key** error of the update path is a separate mechanism, measured
+  on its own.
 
 ---
 
 **Raw output:** `results/2026-12-06/geo-write-raw.txt` -- every case, every server.
-**Checker:** `scripts/perf-campaign/check_geo_write.py` (239 checks).
+**Checker:** `scripts/perf-campaign/check_geo_write.py` (286 checks).

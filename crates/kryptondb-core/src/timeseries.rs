@@ -607,7 +607,8 @@ impl Engine {
                 // collection holds a bucket, and mongod names the plan
                 // executor then (probed 9.0.8).
                 let bucket_exists = !buckets.documents.is_empty();
-                if let Err(e) = Engine::check_geo_write(&geo_specs, &doc, &id, bucket_exists) {
+                if let Err(e) = Engine::check_geo_write(&geo_specs, &doc, &id, bucket_exists, None)
+                {
                     outcome.errors.push((index, e));
                     if ordered {
                         break;

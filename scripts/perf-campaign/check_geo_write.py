@@ -21,18 +21,19 @@ import os
 import sys
 
 # The numbers the record quotes.
-CASES = 100
-AGREE_9 = 100
+CASES = 122
+AGREE_9 = 122
 AGREE_8 = 0
 DIFFER = 0
 
 # The codes the record quotes: the 2dsphere code, the time-series one (the
-# time-series path is measured separately), and the 2d index's own codes.
-CODES = [510, 511, 13026, 13027, 13068, 167551, 16804]
+# time-series path is measured separately), the 2d index's own codes, and
+# the validator's own code (121), which the update path reports first.
+CODES = [121, 510, 511, 13026, 13027, 13068, 16804, 167551]
 
 # The 2d index's codes are the same on both servers (probed): the 8.3.9
 # and the 9.0 answers of every 2d case are identical.
-TWO_D_CASES = 32
+TWO_D_CASES = 35
 
 # The expected answers: the mongod 9.0.8 answer, case by case.
 # KryptonDB answers the same (it implements the 9.0 shape).
@@ -337,6 +338,72 @@ EXPECTED = {
     "timeseries meta 2dsphere: geojson point with string coordinates": (
         "err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string",
         "err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string"),
+    "update 2dsphere: $set a bad point": (
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string",
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string"),
+    "update 2dsphere: the document after the refusal": (
+        "loc={\"coordinates\": [1.0, 2.0], \"type\": \"Point\"}",
+        "loc={\"coordinates\": [1.0, 2.0], \"type\": \"Point\"}"),
+    "update 2dsphere: $set a good point": (
+        "ok",
+        "ok"),
+    "update 2dsphere: an upsert with a bad point": (
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string",
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string"),
+    "update 2dsphere: the upserted document after the refusal": (
+        "absent",
+        "absent"),
+    "update 2dsphere: a replacement with a bad point": (
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string",
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string"),
+    "update 2dsphere: an update that does not touch the field": (
+        "ok",
+        "ok"),
+    "findAndModify 2dsphere: $set a bad point": (
+        "err 510 Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string",
+        "err 510 Plan executor error during findAndModify :: caused by :: Could not extract geo keys at path 'loc' for document with _id 1: Point must only contain numeric elements, instead got type string"),
+    "findAndModify 2dsphere: the document after the refusal": (
+        "loc={\"coordinates\": [1.0, 2.0], \"type\": \"Point\"}",
+        "loc={\"coordinates\": [1.0, 2.0], \"type\": \"Point\"}"),
+    "update 2dsphere: $unset the field": (
+        "ok",
+        "ok"),
+    "update 2dsphere multi: the refusal": (
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string",
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'loc' for document with _id 2: Point must only contain numeric elements, instead got type string"),
+    "update 2dsphere multi: the first document after the refusal": (
+        "tag=\"touched\"",
+        "tag=\"touched\""),
+    "update 2dsphere multi: the second document after the refusal": (
+        "tag=absent",
+        "tag=absent"),
+    "update 2d: an out of range pair": (
+        "err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }",
+        "err 13027 Plan executor error during update :: caused by :: point not in interval of [ -180, 180 ] :: caused by :: { _id: 1, p: [ 200.0, 0.0 ] }"),
+    "update 2d: an array of one": (
+        "err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }",
+        "err 13068 Plan executor error during update :: caused by :: geo field only has 1 element :: caused by :: { _id: 1, p: [ 1.0 ] }"),
+    "update 2d: an array of strings": (
+        "err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format",
+        "err 16804 Plan executor error during update :: caused by :: location object expected, location array not in correct format"),
+    "update 2dsphere dotted: $set a bad point": (
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string",
+        "err 510 Plan executor error during update :: caused by :: Could not extract geo keys at path 'p.q' for document with _id 1: Point must only contain numeric elements, instead got type string"),
+    "update 2dsphere dotted: the document after the refusal": (
+        "p={\"q\": {\"coordinates\": [1.0, 2.0], \"type\": \"Point\"}}",
+        "p={\"q\": {\"coordinates\": [1.0, 2.0], \"type\": \"Point\"}}"),
+    "update 2dsphere: the validator refusal wins": (
+        "err 121 Plan executor error during update :: caused by :: Document failed validation",
+        "err 121 Plan executor error during update :: caused by :: Document failed validation"),
+    "wire update: the refusal rides writeErrors": (
+        "ok=1.0 writeErrors=1 code=510 codeName=absent",
+        "ok=1.0 writeErrors=1 code=510 codeName=absent"),
+    "wire insert: the refusal rides writeErrors": (
+        "ok=1.0 writeErrors=1 code=510 codeName=absent",
+        "ok=1.0 writeErrors=1 code=510 codeName=absent"),
+    "wire findAndModify: the refusal is a command error": (
+        "ok=0.0 code=510 codeName=GeoKeyExtractionFailed",
+        "ok=0.0 code=510 codeName=GeoKeyExtractionFailed"),
 }
 
 
@@ -439,7 +506,11 @@ def main() -> int:
 
     # The 2d index's codes are the same on both servers: every 2d case has
     # an identical 8.3.9 and 9.0 answer.
-    two_d = [(case, m8, m9) for case, m8, m9, _ in rows if case.startswith("2d ")]
+    two_d = [
+        (case, m8, m9)
+        for case, m8, m9, _ in rows
+        if case.startswith("2d ") or case.startswith("update 2d: ")
+    ]
     checker.check("2d case count", len(two_d), TWO_D_CASES)
     for case, m8, m9 in two_d:
         checker.check("%s the same on both servers" % case, m8, m9)
