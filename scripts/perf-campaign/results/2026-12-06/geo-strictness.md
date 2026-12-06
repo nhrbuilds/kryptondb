@@ -70,17 +70,20 @@ whole double with its fraction, an exponent with a sign and two digits:
 
 ## What is measured but not implemented yet
 
-**18 of the 24 cases agree exactly; 6 differ.** The six are the next phase's
-work, and every one of them is measured:
+**21 of the 24 cases agree exactly; 3 differ.** The three are the next phase's work,
+and every one of them is measured -- with mongod's codeName, and in more paths, in the
+[$near open-items record](geo-near-open.md):
 
 | the case | mongod 8.3.9 | KryptonDB 1.1.0 | kind of difference |
 |---|---|---|---|
-| `$near` with a **number** operand | `code 2`, *"near must be first in: { $near: 5 }"* | *"unknown geo specifier: 5"* | a different message, both refuse |
-| `$near` with a **one-element array** | `code 2`, *"invalid point provided to geo near query: { 0: 1.0 }"* | *"Point must only contain numeric elements, instead got type missing"* | a different message, both refuse |
-| `$near` with a **three-element array** | **accepted** — the first two numbers are the point | refused: *"Point must only contain two numeric elements"* | mongod is **looser**; KryptonDB refuses a query mongod answers |
 | `$natural` with `$near` | `code 2`, *"geoNear expression not allowed with $natural sort order"* | **accepted** | mongod refuses the query |
 | `$natural` with `$nearSphere` | the same | **accepted** | mongod refuses the query |
 | `$near` inside an **aggregation** `$match` | `code 5626500`, *"$geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."* | **accepted**, in insertion order | mongod refuses the query |
 
-The last one is the reason the aggregation path does not order its results by
-distance: mongod never answers that query, so there is no order to reproduce.
+The last one is the reason the aggregation path does not order its results by distance:
+mongod never answers that query, so there is no order to reproduce.
+
+The three cases this record listed as open earlier -- a `$near` operand that is a
+number, a one-element array and a three-element array -- are **implemented** now, and
+the [open-items record](geo-near-open.md) measures the operand's whole shape, with
+mongod's codeName for every refusal.

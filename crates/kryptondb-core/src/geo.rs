@@ -493,6 +493,13 @@ pub fn parse_point(v: &Bson) -> Result<Point, String> {
     parse_flat_point(v, false)
 }
 
+/// Parse a coordinate pair that may carry the GeoJSON altitude element (a
+/// third value), the way mongod parses a GeoJSON point (8.3.9): the extra
+/// element is read and ignored.
+pub fn parse_point_with_altitude(v: &Bson) -> Result<Point, String> {
+    parse_flat_point(v, true)
+}
+
 // ---------------------------------------------------------------------------
 // Query shape parsing
 // ---------------------------------------------------------------------------

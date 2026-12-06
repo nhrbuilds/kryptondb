@@ -110,7 +110,9 @@ named, and these are measured but not implemented yet:
   a silent wrong answer, the bound being ignored.
 * Still open: an **unknown sibling** beside the operand: mongod refuses it
   with code 34413 (*"invalid argument in geo near query: zzUnknown"*); KryptonDB
-  answers the query.
+  answers the query. The
+  [open-items record](geo-near-open.md) measures it in every path, with
+  mongod's codeName.
 * Still open: `$near`/`$nearSphere` inside an **aggregation** `$match`:
   mongod refuses the query with code **5626500** (*"$geoNear, $near, and
   $nearSphere are not allowed in this context, as these operators require
@@ -118,11 +120,12 @@ named, and these are measured but not implemented yet:
   documents in insertion order.
 * Still open: `$natural` with `$near`: mongod refuses it with code 2
   (*"geoNear expression not allowed with $natural sort order"*).
-* Still open: the operand's own shape -- a non-document operand, an array with
-  fewer than two numbers, and an array with MORE than two numbers, which mongod
-  accepts (it reads the first two). The
-  [geo strictness record](geo-strictness.md) measures all three, with mongod's
-  exact messages.
+* **Closed**: the operand's own shape -- a non-document operand, an array with
+  fewer than two numbers, an array with MORE than two numbers (mongod accepts
+  two or three, and reads the first two), and a `$geometry` that is not a point
+  (mongod refuses it; KryptonDB used to answer the query). The
+  [open-items record](geo-near-open.md) measures the whole shape, with mongod's
+  codeName for every refusal.
 
 ## The units, measured
 

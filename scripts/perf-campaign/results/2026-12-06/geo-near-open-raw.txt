@@ -1,0 +1,246 @@
+# reference: mongod 8.3.9, featureCompatibilityVersion 8.3
+# kryptondb: port 27199
+# cases: 40
+# agree: 26
+# one-refuses: 7
+# refuses-differ: 7
+=== CASE operand_a_number
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': 5}}}
+    mongo  : err 2 BadValue near must be first in: { $near: 5 }
+    kdb    : err 2 BadValue near must be first in: { $near: 5 }
+
+=== CASE operand_a_number_near_sphere
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$nearSphere': 5}}}
+    mongo  : err 2 BadValue near must be first in: { $nearSphere: 5 }
+    kdb    : err 2 BadValue near must be first in: { $nearSphere: 5 }
+
+=== CASE operand_a_string
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': 'abc'}}}
+    mongo  : err 2 BadValue near must be first in: { $near: "abc" }
+    kdb    : err 2 BadValue near must be first in: { $near: "abc" }
+
+=== CASE operand_a_null
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': None}}}
+    mongo  : err 2 BadValue near must be first in: { $near: null }
+    kdb    : err 2 BadValue near must be first in: { $near: null }
+
+=== CASE operand_a_bool
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': True}}}
+    mongo  : err 2 BadValue near must be first in: { $near: true }
+    kdb    : err 2 BadValue near must be first in: { $near: true }
+
+=== CASE operand_an_empty_array
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': []}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: {}
+    kdb    : err 2 BadValue invalid point provided to geo near query: {}
+
+=== CASE operand_a_one_element_array
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [1.0]}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { 0: 1.0 }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { 0: 1.0 }
+
+=== CASE operand_a_two_element_array
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [1.0, 2.0]}}}
+    mongo  : ok [2, 1]
+    kdb    : ok [2, 1]
+
+=== CASE operand_a_three_element_array
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [1.0, 2.0, 3.0]}}}
+    mongo  : ok [2, 1]
+    kdb    : ok [2, 1]
+
+=== CASE operand_a_four_element_array
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [1.0, 2.0, 3.0, 4.0]}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0 }
+
+=== CASE operand_an_array_of_strings
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': ['a', 'b']}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { 0: "a", 1: "b" }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { 0: "a", 1: "b" }
+
+=== CASE operand_a_third_element_string
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [1.0, 2.0, 'x']}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: "x" }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { 0: 1.0, 1: 2.0, 2: "x" }
+
+=== CASE operand_a_bare_polygon
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }
+
+=== CASE operand_a_bare_point
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'type': 'Point', 'coordinates': [0.0, 0.0]}}}}
+    mongo  : ok [1, 2]
+    kdb    : ok [1, 2]
+
+=== CASE operand_a_bare_document_of_foo
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'foo': 1}}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { foo: 1 }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { foo: 1 }
+
+=== CASE operand_a_bare_point_without_coordinates
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'type': 'Point'}}}}
+    mongo  : err 2 BadValue invalid point provided to geo near query: { type: "Point" }
+    kdb    : err 2 BadValue invalid point provided to geo near query: { type: "Point" }
+
+=== CASE operand_a_bare_document_with_coordinates_only
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'coordinates': [0.0, 0.0]}}}}
+    mongo  : ok [1, 2]
+    kdb    : ok [1, 2]
+
+=== CASE operand_a_geometry_polygon
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}}}}}
+    mongo  : err 2 BadValue invalid point in geo near query $geometry argument: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }  Expected geojson geometry with type Point, but got type Polygon
+    kdb    : err 2 BadValue invalid point in geo near query $geometry argument: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }  Expected geojson geometry with type Point, but got type Polygon
+
+=== CASE operand_a_geometry_line_string
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': {'type': 'LineString', 'coordinates': [[0.0, 0.0], [1.0, 1.0]]}}}}}
+    mongo  : err 2 BadValue invalid point in geo near query $geometry argument: { type: "LineString", coordinates: [ [ 0.0, 0.0 ], [ 1.0, 1.0 ] ] }  Expected geojson geometry with type Point, but got type LineString
+    kdb    : err 2 BadValue invalid point in geo near query $geometry argument: { type: "LineString", coordinates: [ [ 0.0, 0.0 ], [ 1.0, 1.0 ] ] }  Expected geojson geometry with type Point, but got type LineString
+
+=== CASE operand_a_geometry_number
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': 5}}}}
+    mongo  : err 2 BadValue $geometry is required for geo near query
+    kdb    : err 2 BadValue $geometry is required for geo near query
+
+=== CASE operand_a_geometry_empty_document
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': {}}}}}
+    mongo  : err 2 BadValue invalid point in geo near query $geometry argument: {}  Point must be an array or object, instead got type missing
+    kdb    : err 2 BadValue invalid point in geo near query $geometry argument: {}  Point must be an array or object, instead got type missing
+
+=== CASE operand_a_geometry_with_coordinates_only
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': {'coordinates': [0.0, 0.0]}}}}}
+    mongo  : ok [1, 2]
+    kdb    : ok [1, 2]
+
+=== CASE operand_a_geometry_polygon_and_a_misspelled_key
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, 'foo': 1}}}}
+    mongo  : err 2 BadValue invalid point in geo near query $geometry argument: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }  Expected geojson geometry with type Point, but got type Polygon
+    kdb    : err 2 BadValue invalid point in geo near query $geometry argument: { type: "Polygon", coordinates: [ [ [ -1, -1 ], [ -1, 1 ], [ 1, 1 ], [ 1, -1 ], [ -1, -1 ] ] ] }  Expected geojson geometry with type Point, but got type Polygon
+
+=== CASE operand_a_geometry_point_with_an_extra_key
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'foo': 1}}}}
+    mongo  : err 2 BadValue invalid argument in geo near query: foo
+    kdb    : err 2 BadValue invalid argument in geo near query: foo
+
+=== CASE operand_a_geometry_point_with_four_coordinates
+    verdict: agree
+    command: {'find': 's2ds', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Point', 'coordinates': [0.0, 0.0, 1.0, 2.0]}}}}}
+    mongo  : ok [1, 2]
+    kdb    : ok [1, 2]
+
+=== CASE near_unknown_sibling_find
+    verdict: refuses-differ
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}
+    mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
+    kdb    : err 2 BadValue unknown operator: zzUnknown
+
+=== CASE near_unknown_sibling_count
+    verdict: refuses-differ
+    command: {'count': 't2d', 'query': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}
+    mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
+    kdb    : err 2 BadValue unknown operator: zzUnknown
+
+=== CASE near_unknown_sibling_distinct
+    verdict: refuses-differ
+    command: {'distinct': 't2d', 'key': 'loc', 'query': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}
+    mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
+    kdb    : err 2 BadValue unknown operator: zzUnknown
+
+=== CASE near_unknown_sibling_aggregate
+    verdict: refuses-differ
+    command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : err 2 BadValue unknown operator: zzUnknown
+
+=== CASE near_unknown_sibling_elem_match
+    verdict: refuses-differ
+    command: {'find': 't2d', 'filter': {'arr': {'$elemMatch': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}}}
+    mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
+    kdb    : err 2 BadValue unknown operator: zzUnknown
+
+=== CASE near_unknown_sibling_and
+    verdict: refuses-differ
+    command: {'find': 't2d', 'filter': {'$and': [{'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}]}}
+    mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
+    kdb    : err 2 BadValue unknown operator: zzUnknown
+
+=== CASE near_sphere_unknown_sibling_find
+    verdict: refuses-differ
+    command: {'find': 't2d', 'filter': {'loc': {'$nearSphere': [0.0, 0.0], 'zzUnknown': 1}}}
+    mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
+    kdb    : err 2 BadValue unknown operator: zzUnknown
+
+=== CASE natural_sort_with_near
+    verdict: one-refuses
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : ok [1, 2]
+
+=== CASE natural_sort_descending_with_near
+    verdict: one-refuses
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': -1}}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : ok [2, 1]
+
+=== CASE natural_sort_with_near_sphere
+    verdict: one-refuses
+    command: {'find': 't2d', 'filter': {'loc': {'$nearSphere': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : ok [1, 2]
+
+=== CASE natural_sort_with_near_and_a_limit
+    verdict: one-refuses
+    command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}, 'limit': 1}
+    mongo  : err 2 BadValue geoNear expression not allowed with $natural sort order
+    kdb    : ok [1]
+
+=== CASE natural_sort_without_near
+    verdict: agree
+    command: {'find': 't2d', 'filter': {'loc': [0.0, 0.0]}, 'sort': {'$natural': 1}}
+    mongo  : ok [1]
+    kdb    : ok [1]
+
+=== CASE near_in_an_aggregation_match
+    verdict: one-refuses
+    command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0]}}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : ok [1, 2]
+
+=== CASE near_sphere_in_an_aggregation_match
+    verdict: one-refuses
+    command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$nearSphere': [0.0, 0.0]}}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : ok [1, 2]
+
+=== CASE near_in_an_aggregation_match_after_a_stage
+    verdict: one-refuses
+    command: {'aggregate': 't2d', 'pipeline': [{'$limit': 5}, {'$match': {'loc': {'$near': [0.0, 0.0]}}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : ok [1, 2]
+

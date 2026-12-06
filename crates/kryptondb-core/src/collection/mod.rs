@@ -3654,7 +3654,7 @@ impl CollectionState {
             match name.as_str() {
                 "$near" | "$nearSphere" => {
                     let spherical = name == "$nearSphere";
-                    let operand = self.plan_near(value, spherical)?;
+                    let operand = self.plan_near(value, name.as_str())?;
                     // The legacy pair carries its bounds as SIBLINGS
                     // ({loc: {$near: [0,0], $maxDistance: 5}}); the GeoJSON
                     // operand carries them INSIDE itself
@@ -3763,86 +3763,122 @@ impl CollectionState {
         Ok(())
     }
 
-    /// `$near`/`$nearSphere` accepts either a GeoJSON `$geometry` or a
-    /// legacy coordinate pair, plus `$minDistance`/`$maxDistance`. The bool
-    /// in the result marks a LEGACY pair, which only a `2d` index serves.
-    fn plan_near(&self, value: &Bson, _spherical: bool) -> Result<NearOperand, PlanError> {
+    /// `$near`/`$nearSphere` accepts either a GeoJSON point (bare, or inside
+    /// `{$geometry: …}`) or a legacy coordinate pair, plus
+    /// `$minDistance`/`$maxDistance`. The bool in the result marks a LEGACY
+    /// pair, which only a `2d` index serves.
+    ///
+    /// The operand's own shape is mongod's (probed against mongod 8.3.9): a
+    /// scalar operand is *"near must be first in: { $near: 5 }"*, a legacy
+    /// array carries TWO or THREE numbers (the third is the altitude) and
+    /// anything else is *"invalid point provided to geo near query: { 0: … }"*,
+    /// and a `$geometry` that is not a point is *"invalid point in geo near
+    /// query $geometry argument: …  <reason>"*.
+    fn plan_near(&self, value: &Bson, op_name: &str) -> Result<NearOperand, PlanError> {
         let operand = match value {
             Bson::Document(d) => {
                 // The bounds INSIDE the operand document: mongod's
                 // BadValue when they are not a number, or are negative.
                 let min_distance = near_inner_bound("$minDistance", d.get("$minDistance"))?;
                 let max_distance = near_inner_bound("$maxDistance", d.get("$maxDistance"))?;
-                // A bare GeoJSON point is the operand too: mongod takes
-                // {loc: {$near: {type: "Point", coordinates: [x, y]}}}
-                // like the {$geometry: …} form. Only a point is a point.
-                if d.contains_key("type") {
-                    let shape = crate::geo::parse_shape(
-                        &Bson::Document(d.clone()),
-                        GeoIndexType::TwoDSphere,
-                    )
-                    .map_err(PlanError::new_code2)?;
-                    if !matches!(shape, GeoShape::Geometry(crate::geo::Geometry::Point(_))) {
+                if d.contains_key("$geometry") {
+                    // The `{$geometry: …}` wrapper. The geometry is a
+                    // GeoJSON POINT: mongod validates it BEFORE the
+                    // operand's other keys (probed 8.3.9: a polygon beside a
+                    // misspelled option answers the geometry's refusal).
+                    let Some(Bson::Document(geom)) = d.get("$geometry") else {
+                        return Err(PlanError::new(
+                            2,
+                            "$geometry is required for geo near query".to_string(),
+                        ));
+                    };
+                    let point = near_geometry_point(geom).map_err(|reason| {
+                        PlanError::new(
+                            2,
+                            format!(
+                                "invalid point in geo near query $geometry argument: {}  {}",
+                                crate::document::render_json_value(&Bson::Document(geom.clone())),
+                                reason,
+                            ),
+                        )
+                    })?;
+                    // The operand document's own keys are closed: a
+                    // misspelled option is mongod's "invalid argument in
+                    // geo near query". Without it the bound would be IGNORED
+                    // and the answer would be a different set of documents.
+                    for key in d.keys() {
+                        if !matches!(key.as_str(), "$geometry" | "$minDistance" | "$maxDistance") {
+                            return Err(PlanError::new(
+                                2,
+                                format!("invalid argument in geo near query: {key}"),
+                            ));
+                        }
+                    }
+                    NearOperand {
+                        shape: GeoShape::Geometry(crate::geo::Geometry::Point(point)),
+                        legacy: false,
+                        wrapped: true,
+                        min_distance,
+                        max_distance,
+                    }
+                } else {
+                    // A BARE GeoJSON point: {loc: {$near: {type: "Point",
+                    // coordinates: [x, y]}}}. Only a point is a point.
+                    let Some(point) = near_bare_point(d) else {
                         return Err(PlanError::new(
                             2,
                             format!(
                                 "invalid point provided to geo near query: {}",
-                                crate::document::render_json_value(&Bson::Document(d.clone()))
+                                crate::document::render_json_value(value)
                             ),
                         ));
-                    }
-                    return Ok(NearOperand {
-                        shape,
+                    };
+                    NearOperand {
+                        shape: GeoShape::Geometry(crate::geo::Geometry::Point(point)),
                         legacy: false,
                         wrapped: false,
                         min_distance: None,
                         max_distance: None,
-                    });
+                    }
                 }
-                let Some(Bson::Document(geom)) = d.get("$geometry") else {
+            }
+            Bson::Array(items) => {
+                // A legacy coordinate pair: mongod reads TWO or THREE
+                // numbers (the third is the altitude) and refuses anything
+                // else, naming the whole array.
+                let numeric = items
+                    .iter()
+                    .all(|v| matches!(v, Bson::Double(_) | Bson::Int32(_) | Bson::Int64(_)));
+                if !(items.len() == 2 || items.len() == 3) || !numeric {
                     return Err(PlanError::new(
                         2,
                         format!(
                             "invalid point provided to geo near query: {}",
-                            crate::document::render_json_value(&Bson::Document(d.clone()))
+                            render_index_document(items)
                         ),
                     ));
-                };
-                // The operand document's own keys are closed: a misspelled
-                // option is mongod's "invalid argument in geo near query".
-                // Without it the bound would be IGNORED and the answer would
-                // be a different set of documents.
-                for key in d.keys() {
-                    if !matches!(key.as_str(), "$geometry" | "$minDistance" | "$maxDistance") {
-                        return Err(PlanError::new(
-                            2,
-                            format!("invalid argument in geo near query: {key}"),
-                        ));
-                    }
                 }
-                let shape = crate::geo::parse_shape(
-                    &Bson::Document(geom.clone()),
-                    GeoIndexType::TwoDSphere,
-                )
-                .map_err(PlanError::new_code2)?;
                 NearOperand {
-                    shape,
-                    legacy: false,
-                    wrapped: true,
-                    min_distance,
-                    max_distance,
-                }
-            }
-            other => {
-                let shape = crate::geo::parse_shape(other, GeoIndexType::TwoD)
-                    .map_err(PlanError::new_code2)?;
-                NearOperand {
-                    shape,
+                    shape: GeoShape::Geometry(crate::geo::Geometry::Point(crate::geo::Point::new(
+                        geo_number(&items[0]),
+                        geo_number(&items[1]),
+                    ))),
                     legacy: true,
                     wrapped: false,
                     min_distance: None,
                     max_distance: None,
                 }
+            }
+            other => {
+                // A scalar operand: mongod's "near must be first in".
+                return Err(PlanError::new(
+                    2,
+                    format!(
+                        "near must be first in: {{ {}: {} }}",
+                        op_name,
+                        crate::document::render_json_value(other)
+                    ),
+                ));
             }
         };
         Ok(operand)
@@ -3864,6 +3900,85 @@ impl PlanError {
     fn new_code2(message: String) -> PlanError {
         PlanError::new(2, message)
     }
+}
+
+/// A coordinate as an f64.
+fn geo_number(value: &Bson) -> f64 {
+    match value {
+        Bson::Double(d) => *d,
+        Bson::Int32(i) => *i as f64,
+        Bson::Int64(i) => *i as f64,
+        other => {
+            let _ = other;
+            f64::NAN
+        }
+    }
+}
+
+/// A legacy coordinate array as mongod renders it in a refusal: a document
+/// keyed by the element's index.
+fn render_index_document(items: &[Bson]) -> String {
+    let doc: Document = items
+        .iter()
+        .enumerate()
+        .map(|(index, value)| (index.to_string(), value.clone()))
+        .collect();
+    crate::document::render_json_value(&Bson::Document(doc))
+}
+
+/// mongod's GeoJSON point parsing for a `$geometry` argument (probed
+/// against mongod 8.3.9): the geometry is a POINT, and the refusal names
+/// the reason.
+fn near_geometry_point(geom: &Document) -> Result<crate::geo::Point, String> {
+    match geom.get("type") {
+        Some(Bson::String(kind)) => {
+            if kind != "Point" {
+                return Err(format!(
+                    "Expected geojson geometry with type Point, but got type {}",
+                    geo_type_name(kind)
+                ));
+            }
+            near_geometry_coordinates(geom)
+        }
+        // A type that is not a string: mongod reads the geometry as a
+        // legacy flat point and names the offending element.
+        Some(_) => crate::geo::parse_point(&Bson::Document(geom.clone())),
+        None => near_geometry_coordinates(geom),
+    }
+}
+
+/// The `coordinates` of a GeoJSON point, read the way mongod reads them.
+fn near_geometry_coordinates(geom: &Document) -> Result<crate::geo::Point, String> {
+    let coords = geom
+        .get("coordinates")
+        .ok_or_else(|| "Point must be an array or object, instead got type missing".to_string())?;
+    crate::geo::parse_point_with_altitude(coords)
+}
+
+/// mongod's GeoJSON type name in a refusal: the names it knows, and
+/// "unknown" for a name it does not.
+fn geo_type_name(kind: &str) -> &'static str {
+    match kind {
+        "LineString" => "LineString",
+        "Polygon" => "Polygon",
+        "MultiPoint" => "MultiPoint",
+        "MultiLineString" => "MultiLineString",
+        "MultiPolygon" => "MultiPolygon",
+        "GeometryCollection" => "GeometryCollection",
+        _ => "unknown",
+    }
+}
+
+/// mongod's BARE GeoJSON point: a document with `coordinates`, and a
+/// `type` that is "Point" or absent.
+fn near_bare_point(d: &Document) -> Option<crate::geo::Point> {
+    match d.get("type") {
+        Some(Bson::String(kind)) if kind == "Point" => {}
+        Some(_) => return None,
+        None => {}
+    }
+    let coords = d.get("coordinates")?;
+    crate::geo::parse_point_with_altitude(coords).ok()
 }
 
 /// The distance from a document's geometry to a `$near` shape, in the unit

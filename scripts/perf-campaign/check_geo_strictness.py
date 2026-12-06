@@ -18,9 +18,9 @@ import sys
 
 # The numbers the record quotes, re-derived from the raw output below.
 CASES = 24
-AGREE = 18
-ONE_REFUSES = 4
-REFUSES_DIFFER = 2
+AGREE = 21
+ONE_REFUSES = 3
+REFUSES_DIFFER = 0
 
 # The outcomes the record quotes, case by case: the mongod answer and the
 # KryptonDB answer.
@@ -87,13 +87,13 @@ EXPECTED = {
     # -- the open items: measured, not implemented --
     "operand_a_number":
         ("err 2 near must be first in: { $near: 5 }",
-         "err 2 unknown geo specifier: 5"),
+         "err 2 near must be first in: { $near: 5 }"),
     "operand_a_one_element_array":
         ("err 2 invalid point provided to geo near query: { 0: 1.0 }",
-         "err 2 Point must only contain numeric elements, instead got type missing"),
+         "err 2 invalid point provided to geo near query: { 0: 1.0 }"),
     "operand_a_three_element_array":
         ("ok [2, 1]",
-         "err 2 Point must only contain two numeric elements"),
+         "ok [2, 1]"),
     "natural_sort_with_near":
         ("err 2 geoNear expression not allowed with $natural sort order",
          "ok [1, 2]"),

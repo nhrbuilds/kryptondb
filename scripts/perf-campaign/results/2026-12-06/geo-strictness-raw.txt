@@ -1,9 +1,8 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
 # cases: 24
-# agree: 18
-# one-refuses: 4
-# refuses-differ: 2
+# agree: 21
+# one-refuses: 3
 === CASE standalone_min_distance
     verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$minDistance': 1}}}
@@ -101,22 +100,22 @@
     kdb    : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 1e+20
 
 === CASE operand_a_number
-    verdict: refuses-differ
+    verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$near': 5}}}
     mongo  : err 2 near must be first in: { $near: 5 }
-    kdb    : err 2 unknown geo specifier: 5
+    kdb    : err 2 near must be first in: { $near: 5 }
 
 === CASE operand_a_one_element_array
-    verdict: refuses-differ
+    verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$near': [1.0]}}}
     mongo  : err 2 invalid point provided to geo near query: { 0: 1.0 }
-    kdb    : err 2 Point must only contain numeric elements, instead got type missing
+    kdb    : err 2 invalid point provided to geo near query: { 0: 1.0 }
 
 === CASE operand_a_three_element_array
-    verdict: one-refuses
+    verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$near': [1.0, 2.0, 3.0]}}}
     mongo  : ok [2, 1]
-    kdb    : err 2 Point must only contain two numeric elements
+    kdb    : ok [2, 1]
 
 === CASE operand_an_empty_document
     verdict: agree
