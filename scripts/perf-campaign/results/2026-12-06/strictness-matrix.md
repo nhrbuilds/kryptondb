@@ -170,20 +170,20 @@ Two rows initially looked like driver breaks — `dropIndexes` with `writeConcer
 
 ## The query-settings family, measured
 
-§querySettings§ and §queryKnobs§ are MongoDB 9.0 features, so mongod 8.3.9 must refuse them — and it does, in **two different shapes**:
+`querySettings` and `queryKnobs` are MongoDB 9.0 features, so mongod 8.3.9 must refuse them — and it does, in **two different shapes**:
 
 | field | mongod 8.3.9 | KryptonDB |
 |---|---|---|
-| §querySettings§ on §find§ | §code 7923000§, §BSON field 'querySettings' is an unknown field§ | **accepted** |
-| §querySettings§ on §distinct§ | §code 7923000§, same message | **accepted** |
-| §querySettings§ on §aggregate§ | §code 7708001§, same message | **accepted** |
-| §queryKnobs§ on §find§ | §code 40415§, §BSON field 'FindCommandRequest.queryKnobs' is an unknown field.§ | **accepted** |
-| §queryKnobs§ on §distinct§ | §code 40415§, §BSON field 'distinctCommandRequest.queryKnobs' is an unknown field.§ | **accepted** |
-| §queryKnobs§ on §aggregate§ | §code 40415§, §BSON field 'aggregate.queryKnobs' is an unknown field.§ | **accepted** |
+| `querySettings` on `find` | `code 7923000`, `BSON field 'querySettings' is an unknown field` | **accepted** |
+| `querySettings` on `distinct` | `code 7923000`, same message | **accepted** |
+| `querySettings` on `aggregate` | `code 7708001`, same message | **accepted** |
+| `queryKnobs` on `find` | `code 40415`, `BSON field 'FindCommandRequest.queryKnobs' is an unknown field.` | **accepted** |
+| `queryKnobs` on `distinct` | `code 40415`, `BSON field 'distinctCommandRequest.queryKnobs' is an unknown field.` | **accepted** |
+| `queryKnobs` on `aggregate` | `code 40415`, `BSON field 'aggregate.queryKnobs' is an unknown field.` | **accepted** |
 
 Two consequences for Phase 6:
 
-1. **§querySettings§ is refused without an IDL type name**, with a per-command code and the bare field name. It is the only refusal in this table that is not the §40415§ IDL form, so the validator needs a second message shape for it;
+1. **`querySettings` is refused without an IDL type name**, with a per-command code and the bare field name. It is the only refusal in this table that is not the `40415` IDL form, so the validator needs a second message shape for it;
 2. **KryptonDB accepts and ignores both**, which is a silent wrong answer rather than a refusal. The plan's rule is that a field KryptonDB cannot honour must not be accepted, so the family stays refused until it can be implemented. The 9.0 behaviour is Phase 1c and needs the owner's MongoDB 9.0.x.
 ## What Phase 6 enforces, from this table
 

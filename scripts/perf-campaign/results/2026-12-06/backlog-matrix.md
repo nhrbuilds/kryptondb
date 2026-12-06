@@ -21,7 +21,7 @@
 | same documents, **different BSON types** | 6 |
 | a random value (comparable by type only) | 1 |
 
-Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases, whose order MongoDB does not specify (see `1b§).
+Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases, whose order MongoDB does not specify (see section 1b).
 
 Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure.
 
@@ -92,9 +92,9 @@ O25/O26 are partly an artefact of the machine: mongod's 82 entries include every
 | O27 | **`features`** | `[{js: {utf8: true}, oidMachine: …, ok: 1.0}]` | `59`, no such command |
 | O28 | **`dbCheck`** | `{ok: 1.0}` | `59` |
 | O29 | **`getDatabaseVersion`** | `14` (the argument must be a string) | `59` |
-| O30 | **`listCollections` does not echo a collection's `validator`** | the `options` carry `{validator: {a: {$type: "int"}}}` | the `options` are `{}` — the validator is **not** echoed back | `crates/kryptondb-server/src/commands/admin.rs:381-400` |
+| O30 | **`listCollections` does not echo a collection's `validator`** | the `options` carry `{validator: {a: {$type: "int"}}}` | the `options` are `{}` — the validator is **not** echoed back |
 
-O30 was found by the probe's own §listCollections§ case, which the record did not previously cite. The handler builds the `options` echo from the time-series and pre/post-image settings only, so a collection's §validator§ is stored but not reported. A driver that reads the validator back through §listCollections§ sees an empty §options§.
+O30 was found by the probe's own `listCollections` case, which the record did not previously cite. The handler builds the `options` echo from the time-series and pre/post-image settings only (`crates/kryptondb-server/src/commands/admin.rs:381-400`), so a collection's `validator` is stored but not reported. A driver that reads the validator back through `listCollections` sees an empty `options`.
 
 ### 4. Deliberate, and recorded as such
 
