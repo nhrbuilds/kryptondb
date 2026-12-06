@@ -1240,12 +1240,16 @@ pub fn map_engine_error(e: EngineError) -> Document {
             key_value,
         } => {
             // mongod's shape: "E11000 duplicate key error collection: <ns>
-            // index: <name> dup key: { ... }", no codeName, but the index's
-            // key pattern and the offending key's values ride along (probed
-            // 8.3.9).
+            // index: <name> dup key: { ... }", and the index's key pattern
+            // and the offending key's values ride along (probed 8.3.9).
+            // The codeName rides along on the COMMAND errors (the
+            // findAndModify refusal, the index build failure); mongod's
+            // writeErrors never carry one, and the write-error layer
+            // drops it there.
             doc! { "ok": 0.0,
             "errmsg": format!("E11000 duplicate key error collection: {} index: {} dup key: {}", collection, index, key),
             "code": 11000_i32,
+            "codeName": "DuplicateKey",
             "keyPattern": *key_pattern,
             "keyValue": *key_value }
         }
@@ -1416,6 +1420,35 @@ pub fn map_engine_error(e: EngineError) -> Document {
         EngineError::UnsupportedInTransaction(command) => {
             doc! { "ok": 0.0, "errmsg": format!("OperationNotSupportedInTransaction: {}", command), "code": 263_i32, "codeName": "OperationNotSupportedInTransaction" }
         }
+    }
+}
+
+/// mongod's duplicate-key error, in the shape of the path that raised it.
+///
+/// The insert path's error is bare: "E11000 duplicate key error
+/// collection: <ns> index: <name> dup key: { ... }". The paths that run
+/// a **plan executor** -- the update, its upsert and findAndModify --
+/// name the executor in front of the message (probed on 8.3.9 and
+/// 9.0.8): "Plan executor error during update :: caused by :: E11000 ...".
+pub fn map_engine_error_executor(e: EngineError, executor: &str) -> Document {
+    match e {
+        EngineError::DuplicateKeyIndex {
+            collection,
+            index,
+            key,
+            key_pattern,
+            key_value,
+        } => doc! {
+            "ok": 0.0,
+            "errmsg": format!(
+                "Plan executor error during {executor} :: caused by :: E11000 duplicate key error collection: {collection} index: {index} dup key: {key}"
+            ),
+            "code": 11000_i32,
+            "codeName": "DuplicateKey",
+            "keyPattern": *key_pattern,
+            "keyValue": *key_value,
+        },
+        other => map_engine_error(other),
     }
 }
 

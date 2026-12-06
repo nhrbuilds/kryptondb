@@ -10,7 +10,7 @@ use kryptondb_core::Engine;
 use kryptondb_core::EngineError;
 
 use super::common::{bind_let, get_batch_size, get_db_from_body, let_bindings};
-use crate::router::map_engine_error;
+use crate::router::{map_engine_error, map_engine_error_executor};
 use crate::session::snapshot_for;
 
 pub use super::aggregation::handle_aggregate;
@@ -1550,9 +1550,12 @@ pub fn handle_update(
                 n_modified += md;
             }
             Err(e) => {
+                // The update path runs through mongod's update executor,
+                // and the executor names itself in front of the error it
+                // raises (probed on 8.3.9 and 9.0.8).
                 write_errors.push(Bson::Document(write_error_entry(
                     index as i32,
-                    map_engine_error(e),
+                    map_engine_error_executor(e, "update"),
                 )));
                 if ordered {
                     break;
@@ -1868,7 +1871,10 @@ pub fn handle_find_and_modify(engine: &Engine, body: &Document) -> Document {
                 plan_executor: Some("findAndModify"),
             });
         }
-        Err(e) => return map_engine_error(e),
+        // The findAndModify refusal is a COMMAND error (mongod answers
+        // ok:0.0), and it names the executor that ran the write (probed on
+        // 8.3.9 and 9.0.8).
+        Err(e) => return map_engine_error_executor(e, "findAndModify"),
     };
     let value = value.map(|d| apply_projection(vec![d], projection.as_ref()));
     let mut last_error = doc! {

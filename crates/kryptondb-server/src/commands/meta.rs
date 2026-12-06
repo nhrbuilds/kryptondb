@@ -17,7 +17,7 @@ use kryptondb_core::document::encoded_key;
 use kryptondb_core::watch::uuid_to_bson;
 use kryptondb_core::Engine;
 
-use crate::router::map_engine_error;
+use crate::router::{map_engine_error, map_engine_error_executor};
 
 fn db_name(body: &Document) -> String {
     body.get_str("$db").unwrap_or("test").to_string()
@@ -144,6 +144,15 @@ pub fn handle_bulk_write(
                 e.insert("ok", 0.0);
                 e.insert("idx", idx as i32);
                 e.insert("n", 0_i32);
+                // A bulkWrite op entry never carries a codeName (probed
+                // 8.3.9 and 9.0.8), not even when the refusal is a
+                // duplicate key.
+                e.remove("codeName");
+                // A failed update op reports nModified: 0, the insert op
+                // does not report it at all (probed 9.0.8).
+                if op.get("update").is_some() {
+                    e.insert("nModified", 0_i32);
+                }
                 results.push(e);
                 if ordered {
                     break;
@@ -244,7 +253,10 @@ fn execute_bulk_op(
                     &Document::new(),
                     None,
                 )
-                .map_err(|e| strip_ok(map_engine_error(e)))?;
+                // The bulkWrite update op runs the update executor, and
+                // the executor names itself in front of the error (probed
+                // on 8.3.9 and 9.0.8).
+                .map_err(|e| strip_ok(map_engine_error_executor(e, "update")))?;
             Ok(BulkStat {
                 matched: matched as i32,
                 modified: modified as i32,
