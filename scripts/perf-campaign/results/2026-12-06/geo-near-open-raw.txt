@@ -1,9 +1,9 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
-# cases: 40
-# agree: 26
-# one-refuses: 7
-# refuses-differ: 7
+# cases: 48
+# agree: 38
+# one-refuses: 4
+# refuses-differ: 6
 === CASE operand_a_number
     verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$near': 5}}}
@@ -173,10 +173,10 @@
     kdb    : err 2 BadValue unknown operator: zzUnknown
 
 === CASE near_unknown_sibling_aggregate
-    verdict: refuses-differ
+    verdict: agree
     command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}], 'cursor': {}}
     mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
-    kdb    : err 2 BadValue unknown operator: zzUnknown
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
 
 === CASE near_unknown_sibling_elem_match
     verdict: refuses-differ
@@ -227,20 +227,68 @@
     kdb    : ok [1]
 
 === CASE near_in_an_aggregation_match
-    verdict: one-refuses
+    verdict: agree
     command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0]}}}], 'cursor': {}}
     mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
-    kdb    : ok [1, 2]
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
 
 === CASE near_sphere_in_an_aggregation_match
-    verdict: one-refuses
+    verdict: agree
     command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$nearSphere': [0.0, 0.0]}}}], 'cursor': {}}
     mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
-    kdb    : ok [1, 2]
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
 
 === CASE near_in_an_aggregation_match_after_a_stage
-    verdict: one-refuses
+    verdict: agree
     command: {'aggregate': 't2d', 'pipeline': [{'$limit': 5}, {'$match': {'loc': {'$near': [0.0, 0.0]}}}], 'cursor': {}}
     mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+
+=== CASE near_in_an_and_match
+    verdict: agree
+    command: {'aggregate': 't2d', 'pipeline': [{'$match': {'$and': [{'loc': {'$near': [0.0, 0.0]}}]}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+
+=== CASE geo_near_in_an_aggregation_match
+    verdict: agree
+    command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd'}}}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+
+=== CASE near_in_a_facet_match
+    verdict: agree
+    command: {'aggregate': 't2d', 'pipeline': [{'$facet': {'a': [{'$match': {'loc': {'$near': [0.0, 0.0]}}}]}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+
+=== CASE near_in_a_lookup_pipeline
+    verdict: agree
+    command: {'aggregate': 't2d', 'pipeline': [{'$lookup': {'from': 't2d', 'localField': 'loc', 'foreignField': 'loc', 'as': 'x', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0]}}}]}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+
+=== CASE near_in_a_union_with_pipeline
+    verdict: agree
+    command: {'aggregate': 't2d', 'pipeline': [{'$unionWith': {'coll': 't2d', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0]}}}]}}], 'cursor': {}}
+    mongo  : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+
+=== CASE geo_within_in_an_aggregation_match
+    verdict: agree
+    command: {'aggregate': 't2d', 'pipeline': [{'$match': {'loc': {'$geoWithin': {'$box': [[0.0, 0.0], [2.0, 2.0]]}}}}], 'cursor': {}}
+    mongo  : ok [1, 2]
     kdb    : ok [1, 2]
+
+=== CASE count_with_a_near_query
+    verdict: agree
+    command: {'count': 't2d', 'query': {'loc': {'$near': [0.0, 0.0]}}}
+    mongo  : ok {'n': 2, 'ok': 1.0}
+    kdb    : ok {'n': 2, 'ok': 1.0}
+
+=== CASE distinct_with_a_near_query
+    verdict: agree
+    command: {'distinct': 't2d', 'key': 'loc', 'query': {'loc': {'$near': [0.0, 0.0]}}}
+    mongo  : ok {'values': [0.0, 1.0], 'ok': 1.0}
+    kdb    : ok {'values': [0.0, 1.0], 'ok': 1.0}
 

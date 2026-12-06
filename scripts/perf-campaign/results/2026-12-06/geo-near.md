@@ -113,11 +113,12 @@ named, and these are measured but not implemented yet:
   answers the query. The
   [open-items record](geo-near-open.md) measures it in every path, with
   mongod's codeName.
-* Still open: `$near`/`$nearSphere` inside an **aggregation** `$match`:
+* **Closed**: `$near`/`$nearSphere` inside an **aggregation** `$match`:
   mongod refuses the query with code **5626500** (*"$geoNear, $near, and
   $nearSphere are not allowed in this context, as these operators require
-  sorting geospatial data..."*). KryptonDB answers the query instead, with the
-  documents in insertion order.
+  sorting geospatial data..."*), and KryptonDB refuses it the same way now --
+  in every `$match` of the pipeline, including the ones inside `$facet`,
+  `$lookup` and `$unionWith`.
 * Still open: `$natural` with `$near`: mongod refuses it with code 2
   (*"geoNear expression not allowed with $natural sort order"*).
 * **Closed**: the operand's own shape -- a non-document operand, an array with

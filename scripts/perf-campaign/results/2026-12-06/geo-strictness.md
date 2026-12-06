@@ -70,7 +70,7 @@ whole double with its fraction, an exponent with a sign and two digits:
 
 ## What is measured but not implemented yet
 
-**21 of the 24 cases agree exactly; 3 differ.** The three are the next phase's work,
+**22 of the 24 cases agree exactly; 2 differ.** The two are the next phase's work,
 and every one of them is measured -- with mongod's codeName, and in more paths, in the
 [$near open-items record](geo-near-open.md):
 
@@ -78,12 +78,18 @@ and every one of them is measured -- with mongod's codeName, and in more paths, 
 |---|---|---|---|
 | `$natural` with `$near` | `code 2`, *"geoNear expression not allowed with $natural sort order"* | **accepted** | mongod refuses the query |
 | `$natural` with `$nearSphere` | the same | **accepted** | mongod refuses the query |
-| `$near` inside an **aggregation** `$match` | `code 5626500`, *"$geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."* | **accepted**, in insertion order | mongod refuses the query |
 
-The last one is the reason the aggregation path does not order its results by distance:
-mongod never answers that query, so there is no order to reproduce.
+The cases this record listed as open earlier are **implemented** now:
 
-The three cases this record listed as open earlier -- a `$near` operand that is a
-number, a one-element array and a three-element array -- are **implemented** now, and
-the [open-items record](geo-near-open.md) measures the operand's whole shape, with
-mongod's codeName for every refusal.
+* a `$near` operand that is a number, a one-element array and a three-element array --
+  the [open-items record](geo-near-open.md) measures the operand's whole shape, with
+  mongod's codeName for every refusal;
+* a `$near` inside an **aggregation** `$match`: mongod refuses it with code **5626500**
+  (*"$geoNear, $near, and $nearSphere are not allowed in this context, as these operators
+  require sorting geospatial data. If you do not need sort, consider using $geoWithin
+  instead. Check out https://dochub.mongodb.org/core/near-sort-operation and
+  https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."*), and
+  KryptonDB refuses it the same way now.
+
+The aggregation refusal is also why the aggregation path does not order its results by
+distance: mongod never answers that query, so there is no order to reproduce.

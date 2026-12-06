@@ -315,6 +315,76 @@ fn percentile_code_name(code: i32) -> String {
 /// mongod validates every stage's specification before the pipeline runs
 /// (probed 8.3.9): a malformed stage is a loud error carrying mongod's own
 /// code and message, never a silently skipped stage.
+/// mongod's answer for the near family inside an aggregation (probed 8.3.9,
+/// code 5626500). The `operationfor` is mongod's own spelling.
+const NEAR_IN_AGGREGATION_MESSAGE: &str = "$geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.";
+
+/// Does the pipeline carry a `$match` with a near operator in it?
+fn pipeline_has_near_match(pipeline: &[Document]) -> bool {
+    for stage in pipeline {
+        for (name, spec) in stage {
+            if name == "$match" {
+                if spec.as_document().is_some_and(document_has_near_operator) {
+                    return true;
+                }
+            }
+            // A nested pipeline: `$lookup`'s and `$unionWith`'s "pipeline".
+            if let Some(nested) = spec
+                .as_document()
+                .and_then(|d| d.get("pipeline"))
+                .and_then(|p| p.as_array())
+            {
+                let stages: Vec<Document> = nested
+                    .iter()
+                    .filter_map(|v| v.as_document().cloned())
+                    .collect();
+                if pipeline_has_near_match(&stages) {
+                    return true;
+                }
+            }
+            // `$facet`: a pipeline per bucket.
+            if name == "$facet" {
+                if let Some(buckets) = spec.as_document() {
+                    for bucket in buckets.values() {
+                        if let Some(arr) = bucket.as_array() {
+                            let stages: Vec<Document> = arr
+                                .iter()
+                                .filter_map(|v| v.as_document().cloned())
+                                .collect();
+                            if pipeline_has_near_match(&stages) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Does the document carry a near operator, at any depth?
+fn document_has_near_operator(doc: &Document) -> bool {
+    for (key, value) in doc {
+        if matches!(key.as_str(), "$near" | "$nearSphere" | "$geoNear") {
+            return true;
+        }
+        if let Some(child) = value.as_document() {
+            if document_has_near_operator(child) {
+                return true;
+            }
+        } else if let Some(items) = value.as_array() {
+            if items
+                .iter()
+                .any(|item| item.as_document().is_some_and(document_has_near_operator))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
     // mongod's plan-level metadata rules (probed 8.3.9): a `$text` match is
     // only legal as the first stage (17313), and the text-score metadata a
@@ -1161,6 +1231,19 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
     // codes and messages.
     if let Err(reply) = validate_pipeline_stages(&pipeline) {
         return reply;
+    }
+    // The near family needs a sort, and an aggregation cannot sort: mongod
+    // refuses a `$match` that carries `$near`/`$nearSphere`/`$geoNear`
+    // (probed 8.3.9, code 5626500), wherever the `$match` sits -- at the
+    // head, inside `$and`, inside `$facet`, inside a `$lookup`'s pipeline
+    // and inside a `$unionWith`'s pipeline.
+    if pipeline_has_near_match(&pipeline) {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": NEAR_IN_AGGREGATION_MESSAGE,
+            "code": 5626500_i32,
+            "codeName": "Location5626500",
+        };
     }
     // The operation's collation (the view's default is swapped in by the
     // executor's head when the namespace is a view, mismatch is 167).

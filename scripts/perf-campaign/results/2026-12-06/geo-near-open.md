@@ -4,18 +4,18 @@
 **8.3**, on 127.0.0.1:27099. The KryptonDB side is the **1.1.0** binary built from this
 tree, on 127.0.0.1:27199.
 
-**Measured by** `scripts/perf-campaign/probe_geo_near_open.py` (40 cases). Every answer
+**Measured by** `scripts/perf-campaign/probe_geo_near_open.py` (48 cases). Every answer
 quoted below -- its code, its codeName and its message -- is re-derived from the raw
-output by `scripts/perf-campaign/check_geo_near_open.py` (125 checks), so this record
-cannot drift from the measurement.
+output by `scripts/perf-campaign/check_geo_near_open.py`, so this record cannot drift
+from the measurement.
 
 The [geo strictness record](geo-strictness.md) measured six cases KryptonDB did not
 answer like mongod, without mongod's codeName. This record re-measures them in full
 and widens them: the operand's own shape, the unknown sibling beside `$near`, the
-`$natural` sort order, and the `$near` inside an aggregation `$match`.
+`$natural` sort order, and the near family inside an aggregation.
 
-**The headline:** 26 of the 40 cases agree exactly; 7 are answered by mongod and
-refused by KryptonDB; 7 are refused by both, for different reasons.
+**The headline:** 38 of the 48 cases agree exactly; 4 are answered by mongod and
+refused by KryptonDB; 6 are refused by both, for different reasons.
 
 ## 1. The operand's own shape -- implemented
 
@@ -56,37 +56,24 @@ Three rules the measurement pins down:
   *"… $geometry argument: { … }  Expected geojson geometry with type Point, but got
   type Polygon"*.
 
-## 2. The unknown sibling beside `$near` -- open
+## 2. The near family inside an aggregation -- implemented
 
-mongod's code here is **34413** (`Location34413`), not the `2` of an unknown
-operator:
-
-| the path | mongod 8.3.9 | KryptonDB 1.1.0 |
-|---|---|---|
-| `find` | `code 34413`, *"invalid argument in geo near query: zzUnknown"* | `code 2`, *"unknown operator: zzUnknown"* |
-| `count` / `distinct` / `aggregate` / `$elemMatch` / `$and` | the same | the same difference |
-| `$nearSphere` | the same | the same difference |
-
-In an aggregation `$match` the **context** refusal comes first: mongod answers
-`5626500` there, not `34413`.
-
-## 3. `$natural` with the near family -- open
+The near operators need a sort, and an aggregation cannot sort, so mongod refuses a
+`$match` that carries them:
 
 | the query | mongod 8.3.9 | KryptonDB 1.1.0 |
 |---|---|---|
-| `find` with `sort: {$natural: 1}` and `$near` | `code 2`, *"geoNear expression not allowed with $natural sort order"* | **accepted** |
-| the same with `{$natural: -1}` | the same | **accepted** |
-| the same with `$nearSphere` | the same | **accepted** |
-| the same with a `limit` | the same | **accepted** |
-| `{$natural: 1}` without a near | **accepted** | the same |
-
-## 4. `$near` inside an aggregation `$match` -- open
-
-| the query | mongod 8.3.9 | KryptonDB 1.1.0 |
-|---|---|---|
-| `$match` with `$near` | `code 5626500` (`Location5626500`) | **accepted**, in insertion order |
-| `$match` with `$nearSphere` | the same | **accepted** |
-| `$match` with `$near` after another stage | the same | **accepted** |
+| `$match` with `$near` | `code 5626500` (`Location5626500`) | the same |
+| `$match` with `$nearSphere` | the same | the same |
+| `$match` with `$geoNear` | the same | the same |
+| `$match` with `$near` inside `$and` | the same | the same |
+| `$match` with `$near` inside `$facet` | the same | the same |
+| `$match` with `$near` inside a `$lookup`'s pipeline | the same | the same |
+| `$match` with `$near` inside a `$unionWith`'s pipeline | the same | the same |
+| `$match` with `$near` after another stage | the same | the same |
+| `$match` with `$geoWithin` | **accepted** | the same |
+| `count` with `$near` | **accepted** | the same |
+| `distinct` with `$near` | **accepted** | the same |
 
 mongod's message, in full:
 
@@ -97,5 +84,35 @@ mongod's message, in full:
 
 (The `operationfor` is mongod's own spelling; the message is reproduced as it is.)
 
+The refusal belongs to the **aggregation** context: `count` and `distinct` answer a
+near query, like mongod.
+
 This is also why the aggregation path does not order its results by distance: mongod
 never answers that query, so there is no order to reproduce.
+
+## 3. The unknown sibling beside `$near` -- open
+
+mongod's code here is **34413** (`Location34413`), not the `2` of an unknown
+operator:
+
+| the path | mongod 8.3.9 | KryptonDB 1.1.0 |
+|---|---|---|
+| `find` | `code 34413`, *"invalid argument in geo near query: zzUnknown"* | `code 2`, *"unknown operator: zzUnknown"* |
+| `count` / `distinct` / `$elemMatch` / `$and` | the same | the same difference |
+| `$nearSphere` | the same | the same difference |
+
+In an aggregation `$match` the **context** refusal of the section above comes first:
+mongod answers `5626500` there, not `34413`.
+
+## 4. `$natural` with the near family -- open
+
+| the query | mongod 8.3.9 | KryptonDB 1.1.0 |
+|---|---|---|
+| `find` with `sort: {$natural: 1}` and `$near` | `code 2`, *"geoNear expression not allowed with $natural sort order"* | **accepted** |
+| the same with `{$natural: -1}` | the same | **accepted** |
+| the same with `$nearSphere` | the same | **accepted** |
+| the same with a `limit` | the same | **accepted** |
+| `{$natural: 1}` without a near | **accepted** | the same |
+
+The refusal comes **before** the index rule: a collection without a geospatial index
+answers it too.

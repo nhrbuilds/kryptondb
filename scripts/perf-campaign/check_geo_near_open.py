@@ -18,10 +18,10 @@ import os
 import sys
 
 # The numbers the record quotes, re-derived from the raw output below.
-CASES = 40
-AGREE = 26
-ONE_REFUSES = 7
-REFUSES_DIFFER = 7
+CASES = 48
+AGREE = 38
+ONE_REFUSES = 4
+REFUSES_DIFFER = 6
 
 # The outcomes the record quotes, case by case: the mongod answer and the
 # KryptonDB answer.
@@ -112,7 +112,7 @@ EXPECTED = {
          "err 2 BadValue unknown operator: zzUnknown"),
     "near_unknown_sibling_aggregate":
         ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
-         "err 2 BadValue unknown operator: zzUnknown"),
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
     "near_unknown_sibling_elem_match":
         ("err 34413 Location34413 invalid argument in geo near query: zzUnknown",
          "err 2 BadValue unknown operator: zzUnknown"),
@@ -139,13 +139,37 @@ EXPECTED = {
          "ok [1]"),
     "near_in_an_aggregation_match":
         ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
-         "ok [1, 2]"),
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
     "near_sphere_in_an_aggregation_match":
         ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
-         "ok [1, 2]"),
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
     "near_in_an_aggregation_match_after_a_stage":
         ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
+    "near_in_an_and_match":
+        ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
+    "geo_near_in_an_aggregation_match":
+        ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
+    "near_in_a_facet_match":
+        ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
+    "near_in_a_lookup_pipeline":
+        ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
+    "near_in_a_union_with_pipeline":
+        ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
+         "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
+    "geo_within_in_an_aggregation_match":
+        ("ok [1, 2]",
          "ok [1, 2]"),
+    "count_with_a_near_query":
+        ("ok {'n': 2, 'ok': 1.0}",
+         "ok {'n': 2, 'ok': 1.0}"),
+    "distinct_with_a_near_query":
+        ("ok {'values': [0.0, 1.0], 'ok': 1.0}",
+         "ok {'values': [0.0, 1.0], 'ok': 1.0}"),
 }
 
 

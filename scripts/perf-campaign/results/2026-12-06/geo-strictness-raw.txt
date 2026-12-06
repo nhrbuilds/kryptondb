@@ -1,8 +1,8 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
 # cases: 24
-# agree: 21
-# one-refuses: 3
+# agree: 22
+# one-refuses: 2
 === CASE standalone_min_distance
     verdict: agree
     command: {'find': 'c', 'filter': {'loc': {'$minDistance': 1}}}
@@ -142,8 +142,8 @@
     kdb    : ok [1, 2]
 
 === CASE near_in_an_aggregation_match
-    verdict: one-refuses
+    verdict: agree
     command: {'aggregate': 'c', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0]}}}], 'cursor': {}}
     mongo  : err 5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
-    kdb    : ok [1, 2]
+    kdb    : err 5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
 
