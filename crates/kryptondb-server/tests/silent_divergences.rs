@@ -332,7 +332,7 @@ fn inc_and_mul_update_semantics_match_mongod() {
     assert_eq!(err.get_i32("code"), Ok(14), "{:?}", err);
     assert_eq!(
         err.get_str("errmsg"),
-        Ok("Cannot increment with non-numeric argument: {v: \"x\"}")
+        Ok("Plan executor error during update :: caused by :: Cannot increment with non-numeric argument: {v: \"x\"}")
     );
 }
 

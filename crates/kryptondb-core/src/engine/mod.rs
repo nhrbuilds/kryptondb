@@ -123,6 +123,14 @@ pub enum EngineError {
         /// The plan-executor prefix of the message, when mongod uses one.
         plan_executor: Option<&'static str>,
     },
+    /// A write that the UPDATE MODIFIERS refuse: mongod's own code
+    /// (2 `BadValue`, 14 `TypeMismatch`) and its message. The message is
+    /// BARE: the command that ran the write names the plan executor in
+    /// front of it ("Plan executor error during update :: caused by ::
+    /// ...", "... during findAndModify :: ..."), so the prefix cannot
+    /// live in the engine.
+    #[error("{message}")]
+    UpdateRefused { code: i32, message: String },
     /// A write that mongod refuses because it touches the primary key:
     /// its code (66 `ImmutableField`, 53 `InvalidIdField`, 28
     /// `PathNotViable`) and its message. The message is BARE: the plan
@@ -172,6 +180,51 @@ impl From<crate::collection::PlanError> for EngineError {
         EngineError::QueryPlan {
             code: error.code,
             message: error.message,
+        }
+    }
+}
+
+/// mongod's refusal of a write, from the update modifiers: its own
+/// code and the message WITHOUT the plan-executor prefix.
+#[derive(Clone, Debug)]
+pub struct UpdateRefusal {
+    /// mongod's code: 2 (`BadValue`) or 14 (`TypeMismatch`).
+    pub code: i32,
+    /// mongod's own text, bare.
+    pub message: String,
+}
+
+/// What an update modifier can refuse with: a refusal that carries
+/// mongod's own code, or a message whose code the wire layer derives
+/// from its text.
+#[derive(Clone, Debug)]
+pub enum UpdateError {
+    /// mongod's own code and text.
+    Refused(UpdateRefusal),
+    /// A message the wire layer maps by its text.
+    Message(String),
+}
+
+impl From<UpdateRefusal> for UpdateError {
+    fn from(refusal: UpdateRefusal) -> Self {
+        UpdateError::Refused(refusal)
+    }
+}
+
+impl From<String> for UpdateError {
+    fn from(message: String) -> Self {
+        UpdateError::Message(message)
+    }
+}
+
+impl From<UpdateError> for EngineError {
+    fn from(error: UpdateError) -> Self {
+        match error {
+            UpdateError::Refused(refusal) => EngineError::UpdateRefused {
+                code: refusal.code,
+                message: refusal.message,
+            },
+            UpdateError::Message(message) => EngineError::InvalidQuery(message),
         }
     }
 }
@@ -1982,17 +2035,33 @@ fn as_i64(v: &Bson) -> Option<i64> {
     }
 }
 
-/// MongoDB type word for error messages.
+/// mongod's name for the type of a value, as it appears in a write
+/// error: the BSON type names (probed on 8.3.9 and 9.0.8 -- an int is
+/// "int", a long is "long", a double is "double", an ObjectId is
+/// "objectId"), NOT the coarse words "number" and "value".
 fn type_word(v: &Bson) -> &'static str {
     match v {
+        Bson::Double(_) => "double",
+        Bson::String(_) => "string",
         Bson::Document(_) => "object",
         Bson::Array(_) => "array",
-        Bson::String(_) => "string",
-        Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) => "number",
+        Bson::Binary(_) => "binData",
+        Bson::ObjectId(_) => "objectId",
         Bson::Boolean(_) => "bool",
         Bson::DateTime(_) => "date",
         Bson::Null => "null",
-        _ => "value",
+        Bson::RegularExpression(_) => "regex",
+        Bson::Symbol(_) => "symbol",
+        Bson::JavaScriptCode(_) => "javascript",
+        Bson::JavaScriptCodeWithScope(_) => "javascriptWithScope",
+        Bson::DbPointer(_) => "dbPointer",
+        Bson::Undefined => "undefined",
+        Bson::Timestamp(_) => "timestamp",
+        Bson::Decimal128(_) => "decimal",
+        Bson::Int32(_) => "int",
+        Bson::Int64(_) => "long",
+        Bson::MinKey => "minKey",
+        Bson::MaxKey => "maxKey",
     }
 }
 
@@ -2220,41 +2289,53 @@ fn render_id(v: &Bson) -> String {
 
 /// mongod's writeError text for an overflowing Long `$inc`/`$mul`
 /// (probed 8.3.9: code 2, "Plan executor error during update :: caused by
-/// :: Failed to apply $inc operations to current value ...").
-fn update_overflow_err(op: &str, cur: &Bson, doc: &Document) -> String {
-    format!(
-        "Plan executor error during update :: caused by :: Failed to apply {op} operations to current value ({}) for document {{_id: {}}}",
-        mongod_update_value(cur),
-        render_id(doc.get("_id").unwrap_or(&Bson::Null)),
-    )
+/// :: Failed to apply $inc operations to current value ..."). The
+/// message travels BARE: the command that ran the write prefixes it.
+fn update_overflow_err(op: &str, cur: &Bson, doc: &Document) -> UpdateRefusal {
+    UpdateRefusal {
+        code: 2,
+        message: format!(
+            "Failed to apply {op} operations to current value ({}) for document {{_id: {}}}",
+            mongod_update_value(cur),
+            render_id(doc.get("_id").unwrap_or(&Bson::Null)),
+        ),
+    }
 }
 
 /// mongod's writeError text for `$inc`/`$mul` against a non-numeric field
-/// (probed 8.3.9: code 14, "Cannot apply $inc to a value of non-numeric
-/// type. {_id: 1} has the field 'v' of non-numeric type string"). The
-/// message names the field's LAST path segment, like mongod.
-fn update_type_err(op: &str, cur: &Bson, field: &str, doc: &Document) -> String {
+/// (probed 8.3.9 and 9.0.8: code 14, "Cannot apply $inc to a value of
+/// non-numeric type. {_id: 1} has the field 'v' of non-numeric type
+/// string"). The message names the field's LAST path segment, like
+/// mongod, and the type it found by its BSON name. It travels BARE: the
+/// command that ran the write prefixes it.
+fn update_type_err(op: &str, cur: &Bson, field: &str, doc: &Document) -> UpdateRefusal {
     let leaf = field.rsplit('.').next().unwrap_or(field);
-    format!(
-        "Plan executor error during update :: caused by :: Cannot apply {op} to a value of non-numeric type. {{_id: {}}} has the field '{leaf}' of non-numeric type {}",
-        render_id(doc.get("_id").unwrap_or(&Bson::Null)),
-        type_word(cur),
-    )
+    UpdateRefusal {
+        code: 14,
+        message: format!(
+            "Cannot apply {op} to a value of non-numeric type. {{_id: {}}} has the field '{leaf}' of non-numeric type {}",
+            render_id(doc.get("_id").unwrap_or(&Bson::Null)),
+            type_word(cur),
+        ),
+    }
 }
 
 /// mongod's writeError text for a non-numeric `$inc`/`$mul` argument
-/// (probed 8.3.9: code 14, "Cannot increment with non-numeric argument:
-/// {v: \"x\"}").
-fn update_arg_err(op: &str, spec: &Document) -> String {
+/// (probed 8.3.9 and 9.0.8: code 14, "Cannot increment with non-numeric
+/// argument: {v: \"x\"}").
+fn update_arg_err(op: &str, spec: &Document) -> UpdateRefusal {
     let verb = if op == "$mul" {
         "multiply"
     } else {
         "increment"
     };
-    format!(
-        "Cannot {verb} with non-numeric argument: {}",
-        shell_bson(&Bson::Document(spec.clone()))
-    )
+    UpdateRefusal {
+        code: 14,
+        message: format!(
+            "Cannot {verb} with non-numeric argument: {}",
+            shell_bson(&Bson::Document(spec.clone()))
+        ),
+    }
 }
 
 /// mongod's `$inc` (MutableVector::inc):
@@ -2269,7 +2350,7 @@ fn inc_value(
     field: &str,
     spec: &Document,
     doc: &Document,
-) -> Result<Bson, String> {
+) -> Result<Bson, UpdateRefusal> {
     let Some(dk) = update_num_kind(delta) else {
         return Err(update_arg_err("$inc", spec));
     };
@@ -2286,7 +2367,10 @@ fn inc_value(
             let y = numeric_view(delta);
             crate::dec128::encode(&crate::dec128::dec_add(&x, &y))
                 .map(Bson::Decimal128)
-                .ok_or_else(|| "decimal $inc overflowed".to_string())
+                .ok_or_else(|| UpdateRefusal {
+                    code: 2,
+                    message: "decimal $inc overflowed".to_string(),
+                })
         }
         UpdateNum::Double => Ok(Bson::Double(
             crate::document::as_f64(cur).unwrap_or(0.0)
@@ -2321,7 +2405,7 @@ fn mul_value(
     field: &str,
     spec: &Document,
     doc: &Document,
-) -> Result<Bson, String> {
+) -> Result<Bson, UpdateRefusal> {
     let Some(fk) = update_num_kind(factor) else {
         return Err(update_arg_err("$mul", spec));
     };
@@ -2346,7 +2430,10 @@ fn mul_value(
             let y = numeric_view(factor);
             crate::dec128::encode(&crate::dec128::dec_mul(&x, &y))
                 .map(Bson::Decimal128)
-                .ok_or_else(|| "decimal $mul overflowed".to_string())
+                .ok_or_else(|| UpdateRefusal {
+                    code: 2,
+                    message: "decimal $mul overflowed".to_string(),
+                })
         }
         UpdateNum::Double => Ok(Bson::Double(
             crate::document::as_f64(cur).unwrap_or(0.0)
@@ -2499,7 +2586,7 @@ pub fn apply_update_doc(
     update: &Document,
     matched: &std::collections::HashMap<String, usize>,
     array_filters: &Document,
-) -> Result<(), String> {
+) -> Result<(), UpdateError> {
     for (key, value) in update {
         match key.as_str() {
             "$set" => {
@@ -2547,10 +2634,10 @@ pub fn apply_update_doc(
                                 Bson::Document(d) if d.contains_key("$each") => {
                                     let Some(elements) = d.get("$each").and_then(|v| v.as_array())
                                     else {
-                                        return Err(
+                                        return Err(UpdateError::Message(
                                             "The argument to $each in $addToSet must be an array"
                                                 .to_string(),
-                                        );
+                                        ));
                                     };
                                     (elements.clone(), None, None, None)
                                 }
@@ -2566,11 +2653,32 @@ pub fn apply_update_doc(
                                 None => Vec::new(),
                                 Some(Bson::Array(a)) => a,
                                 Some(other) => {
-                                    return Err(format!(
-                                        "The field '{}' must be an array but is of type {}",
-                                        target,
-                                        type_word(&other)
-                                    ));
+                                    // mongod refuses an array operator
+                                    // against a field that is not an
+                                    // array, and its two sentences
+                                    // differ (probed 8.3.9 and 9.0.8):
+                                    //  * $push names the WHOLE path and
+                                    //    prints the document the write
+                                    //    refused,
+                                    //  * $addToSet names the LAST
+                                    //    segment and prints no
+                                    //    document.
+                                    let word = type_word(&other);
+                                    let message = if key == "$addToSet" {
+                                        let leaf = target.rsplit('.').next().unwrap_or(&target);
+                                        format!(
+                                            "Cannot apply $addToSet to non-array field. Field named '{leaf}' has non-array type {word}"
+                                        )
+                                    } else {
+                                        format!(
+                                            "The field '{target}' must be an array but is of type {word} in document {{_id: {}}}",
+                                            render_id(doc.get("_id").unwrap_or(&Bson::Null))
+                                        )
+                                    };
+                                    return Err(UpdateError::Refused(UpdateRefusal {
+                                        code: 2,
+                                        message,
+                                    }));
                                 }
                             };
                             if key == "$push" {
@@ -2627,10 +2735,11 @@ pub fn apply_update_doc(
                                 // field that is not an array (probed 8.3.9
                                 // and 9.0.8: code 2).
                                 Some(_) => {
-                                    return Err(
-                                        "Plan executor error during update :: caused by :: Cannot apply $pull to a non-array value"
+                                    return Err(UpdateError::Refused(UpdateRefusal {
+                                        code: 2,
+                                        message: "Cannot apply $pull to a non-array value"
                                             .to_string(),
-                                    );
+                                    }));
                                 }
                                 None => {}
                             }
@@ -2642,7 +2751,9 @@ pub fn apply_update_doc(
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
                         let Some(ban) = val.as_array() else {
-                            return Err("$pullAll requires an array".to_string());
+                            return Err(UpdateError::Message(
+                                "$pullAll requires an array".to_string(),
+                            ));
                         };
                         for target in expand_update_path(doc, path, matched, array_filters)? {
                             match get_update_path(doc, &target).cloned() {
@@ -2659,10 +2770,11 @@ pub fn apply_update_doc(
                                 // field that is not an array (probed 8.3.9
                                 // and 9.0.8: code 2).
                                 Some(_) => {
-                                    return Err(
-                                        "Plan executor error during update :: caused by :: Cannot apply $pull to a non-array value"
+                                    return Err(UpdateError::Refused(UpdateRefusal {
+                                        code: 2,
+                                        message: "Cannot apply $pull to a non-array value"
                                             .to_string(),
-                                    );
+                                    }));
                                 }
                                 None => {}
                             }
@@ -2769,10 +2881,13 @@ pub fn apply_update_doc(
                             // that is not an array (probed 8.3.9 and
                             // 9.0.8: code 14).
                             Some(other) => {
-                                return Err(format!(
-                                    "Plan executor error during update :: caused by :: Path '{path}' contains an element of non-array type '{}'",
-                                    bson_type_name(&other)
-                                ));
+                                return Err(UpdateError::Refused(UpdateRefusal {
+                                    code: 14,
+                                    message: format!(
+                                        "Path '{path}' contains an element of non-array type '{}'",
+                                        bson_type_name(&other)
+                                    ),
+                                }));
                             }
                             None => {}
                         }
@@ -3073,7 +3188,7 @@ fn upsert_document(filter: &Document, update: &Document) -> Result<Document, Eng
         let empty_matched = std::collections::HashMap::new();
         let empty_filters = Document::new();
         apply_update_doc(&mut b, update, &empty_matched, &empty_filters)
-            .map_err(EngineError::InvalidQuery)?;
+            .map_err(EngineError::from)?;
         if let Some(Bson::Document(d)) = on_insert {
             for (path, val) in &d {
                 set_nested(&mut b, path, val.clone());

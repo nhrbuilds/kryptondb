@@ -6,11 +6,10 @@ answers for every way a write can touch the primary key: 170 cases
 measured on mongod 8.3.9 and on mongod 9.0.8, which agree on every
 one of them, and what KryptonDB answers.
 
-Three rows are the exception: the $push and $addToSet type errors
-answer mongod code but not its wording, and that wording belongs to
-the NEXT mechanism (the operator error messages). The record names
-them, and this script checks that they are exactly those three and
-that both answers are the ones the record quotes.
+KryptonDB answers ALL of them, exactly like the MongoDB 9.0
+reference: the three $push/$addToSet rows that the operator-error
+mechanism owned were closed by it, and this script checks that they
+stay closed.
 
 Usage:
   check_immutable_id.py [--results-dir scripts/perf-campaign/results/2026-12-06]
@@ -27,32 +26,24 @@ import sys
 CASES = 170
 
 # The number of cases KryptonDB answers exactly like the MongoDB 9.0
-# reference.
-MATCHING = 167
+# reference: all of them.
+MATCHING = 170
 
-# The three rows the NEXT mechanism owns: mongod answer and
-# KryptonDB answer, each as (code, message).
-KNOWN_ROWS = {
+# The three rows the OPERATOR-ERROR mechanism closed: their mongod
+# answers, each as (code, message). They are checked against the
+# reference, and against KryptonDB, so they cannot drift back.
+CLOSED_ROWS = {
     "push_scalar": (
-        (
-            2,
-            "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type int in document {_id: 1}",
-        ),
-        (2, "The field '_id' must be an array but is of type number"),
+        2,
+        "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type int in document {_id: 1}",
     ),
     "addtoset_scalar": (
-        (
-            2,
-            "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int",
-        ),
-        (2, "The field '_id' must be an array but is of type number"),
+        2,
+        "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int",
     ),
     "push_doc_id": (
-        (
-            2,
-            "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type object in document {_id: { a: 1 }}",
-        ),
-        (2, "The field '_id' must be an array but is of type object"),
+        2,
+        "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type object in document {_id: { a: 1 }}",
     ),
 }
 
@@ -125,26 +116,24 @@ def main() -> int:
             differing.append(case)
     checker.check("the references agree", agree, CASES)
 
-    # Every case: KryptonDB answers the MongoDB 9.0 reference, except
-    # the three rows the next mechanism owns.
+    # Every case: KryptonDB answers the MongoDB 9.0 reference.
     checker.check("matching count", matching, MATCHING)
-    checker.check("differing cases", sorted(differing), sorted(KNOWN_ROWS))
+    checker.check("differing cases", sorted(differing), [])
     for case in data["cases"]:
-        if case in KNOWN_ROWS:
-            continue
         checker.check(
             "%s kryptondb" % case,
             by[case]["kryptondb"],
             by[case]["mongo9.0.8"],
         )
 
-    # The known rows: both answers are the ones the record quotes.
-    for case, (mongo, kdb) in KNOWN_ROWS.items():
+    # The three rows the operator-error mechanism closed: both answers
+    # are the ones the record quotes.
+    for case, expected in CLOSED_ROWS.items():
         if case not in by:
             checker.check("%s present" % case, False, True)
             continue
-        checker.check("%s mongo9" % case, answer(by[case]["mongo9.0.8"]), mongo)
-        checker.check("%s kryptondb" % case, answer(by[case]["kryptondb"]), kdb)
+        checker.check("%s mongo9" % case, answer(by[case]["mongo9.0.8"]), expected)
+        checker.check("%s kryptondb" % case, answer(by[case]["kryptondb"]), expected)
 
     # The refusals the record quotes, one by one: the code each of
     # them carries.

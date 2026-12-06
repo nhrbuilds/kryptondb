@@ -1195,3 +1195,54 @@ fn an_id_range_answers_in_the_id_order() {
     // A range that can hold no value holds none.
     assert!(ids(doc! { "_id": { "$gt": 9, "$lt": 5 } }).is_empty());
 }
+
+#[test]
+fn wire_names_the_plan_executor_that_refused_the_write() {
+    // The update modifiers refuse a write against a field that is not
+    // an array, and the command that refuses it names the plan executor
+    // (probed on 8.3.9 and 9.0.8): the update says "during update",
+    // findAndModify says "during findAndModify".
+    let e = Arc::new(Engine::new());
+    e.insert_documents("test", "c", vec![doc! {"_id": 1, "f": 5}])
+        .unwrap();
+    let r = Router::new(e.clone());
+
+    let resp = r.handle(op(doc! {
+        "update": "c",
+        "updates": [{"q": {"_id": 1}, "u": {"$push": {"f": 1}}}],
+        "$db": "test",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+    let errs = resp.body.get_array("writeErrors").expect("writeErrors");
+    let err = errs[0].as_document().unwrap();
+    assert_eq!(err.get("code"), Some(&Bson::Int32(2)));
+    assert_eq!(
+        err.get("errmsg"),
+        Some(&Bson::String(
+            "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}"
+                .to_string(),
+        ))
+    );
+    // a writeError carries no codeName (probed 8.3.9).
+    assert_eq!(err.get("codeName"), None);
+
+    let resp = r.handle(op(doc! {
+        "findAndModify": "c",
+        "query": {"_id": 1},
+        "update": {"$push": {"f": 1}},
+        "$db": "test",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(0.0)));
+    assert_eq!(resp.body.get("code"), Some(&Bson::Int32(2)));
+    assert_eq!(
+        resp.body.get("codeName"),
+        Some(&Bson::String("BadValue".to_string()))
+    );
+    assert_eq!(
+        resp.body.get("errmsg"),
+        Some(&Bson::String(
+            "Plan executor error during findAndModify :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}"
+                .to_string(),
+        ))
+    );
+}

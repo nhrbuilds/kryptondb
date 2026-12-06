@@ -62,7 +62,9 @@ document, not of the statement.
 The 170 cases cover every operator, the replacement, the pipeline, the
 upsert, `findAndModify`, the insert and the bulk write. mongod 8.3.9 and
 mongod 9.0.8 agree on EVERY one of them, and KryptonDB answers the
-mongod 9.0.8 reference on all but the three rows of section 4.
+mongod 9.0.8 reference on EVERY one of them: **170 of 170**, byte for
+byte. The three rows that used to differ (section 4) were closed by the
+operator-error mechanism, whose own record is `operator-errors.md`.
 
 | what the write does | mongod 8.3.9 | mongod 9.0.8 | KryptonDB |
 | --- | --- | --- | --- |
@@ -99,22 +101,25 @@ and `pipe_id_str_over_i32` carry 66, `upsert_conflict` carries 66,
 `insert_array_id` and `bulkwrite_array_id` carry 53, `fam_set_diff`
 carries 66 and `fam_repl_array` carries 53.
 
-## 4. The three rows the next mechanism owns
+## 4. The three rows that are now closed
 
-The `$push` and `$addToSet` type errors answer mongod's CODE (2) but
-not its wording: mongod names the type it found and prints the document
-(`The field '_id' must be an array but is of type int in document
-{_id: 1}`), KryptonDB says `The field '_id' must be an array but is of
-type number`. The wording belongs to the NEXT mechanism (the operator
-error messages), which fixes it for every field and not only for the
-`_id`. The three rows are named in the checker, so the difference cannot
-grow unnoticed.
+The `$push` and `$addToSet` type errors used to answer mongod's CODE (2)
+but not its wording: mongod names the type it found and prints the
+document (`The field '_id' must be an array but is of type int in
+document {_id: 1}`), KryptonDB said `The field '_id' must be an array but
+is of type number`. The operator-error mechanism fixed them for every
+field and not only for the `_id`, and the checker below pins all three
+so they cannot drift back.
 
 | case | mongod 9.0.8 | KryptonDB |
 | --- | --- | --- |
-| `push_scalar` | 2, `The field '_id' must be an array but is of type int in document {_id: 1}` | 2, `The field '_id' must be an array but is of type number` |
-| `addtoset_scalar` | 2, `Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int` | 2, `The field '_id' must be an array but is of type number` |
-| `push_doc_id` | 2, `The field '_id' must be an array but is of type object in document {_id: { a: 1 }}` | 2, `The field '_id' must be an array but is of type object` |
+| `push_scalar` | 2, `The field '_id' must be an array but is of type int in document {_id: 1}` | the same, byte for byte |
+| `addtoset_scalar` | 2, `Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int` | the same, byte for byte |
+| `push_doc_id` | 2, `The field '_id' must be an array but is of type object in document {_id: { a: 1 }}` | the same, byte for byte |
+
+The plan-executor prefix travels with them: the messages above are the
+BARE mongod text, and the update command puts `Plan executor error
+during update :: caused by ::` in front of it.
 
 ## 5. What this record does not cover
 
@@ -127,6 +132,7 @@ grow unnoticed.
   it takes in the record are other measurements.
 * The **`$push`/`$addToSet` wording**, the **type word** of an error
   (`number` against mongod's `int`) and the **document the error prints**
-  belong to the next mechanism.
+  were the next mechanism's; they are closed now and measured on their
+  own in `operator-errors.md`.
 * The **change stream**: a write that leaves the `_id` as it was changes
   nothing, and so publishes no event (measured on 8.3.9 and 9.0.8).

@@ -8102,12 +8102,12 @@
   },
   {
    "case": "push_scalar",
-   "line": "writeerr n=0 nModified=0 errs=[(2, 0, \"The field '_id' must be an array but is of type number\")]",
+   "line": "writeerr n=0 nModified=0 errs=[(2, 0, \"Plan executor error during update :: caused by :: The field '_id' must be an array but is of type int in document {_id: 1}\")]",
    "result": {
     "errors": [
      {
       "code": 2,
-      "errmsg": "The field '_id' must be an array but is of type number",
+      "errmsg": "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type int in document {_id: 1}",
       "index": 0
      }
     ],
@@ -8124,12 +8124,12 @@
   },
   {
    "case": "addtoset_scalar",
-   "line": "writeerr n=0 nModified=0 errs=[(2, 0, \"The field '_id' must be an array but is of type number\")]",
+   "line": "writeerr n=0 nModified=0 errs=[(2, 0, \"Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int\")]",
    "result": {
     "errors": [
      {
       "code": 2,
-      "errmsg": "The field '_id' must be an array but is of type number",
+      "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int",
       "index": 0
      }
     ],
@@ -9414,12 +9414,12 @@
   },
   {
    "case": "push_doc_id",
-   "line": "writeerr n=0 nModified=0 errs=[(2, 0, \"The field '_id' must be an array but is of type object\")]",
+   "line": "writeerr n=0 nModified=0 errs=[(2, 0, \"Plan executor error during update :: caused by :: The field '_id' must be an array but is of type object in document {_id: { a: 1 }}\")]",
    "result": {
     "errors": [
      {
       "code": 2,
-      "errmsg": "The field '_id' must be an array but is of type object",
+      "errmsg": "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type object in document {_id: { a: 1 }}",
       "index": 0
      }
     ],

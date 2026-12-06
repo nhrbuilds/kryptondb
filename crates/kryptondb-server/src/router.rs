@@ -1374,6 +1374,12 @@ pub fn map_engine_error(e: EngineError) -> Document {
             eprintln!("FATAL: the durable log failed: {msg}");
             std::process::exit(1);
         }
+        EngineError::UpdateRefused { code, message } => {
+            // A write the update modifiers refused: mongod's own code
+            // and its own text. The message is BARE here; the paths that
+            // run a plan executor prefix it (see map_engine_error_executor).
+            doc! { "ok": 0.0, "errmsg": message, "code": code, "codeName": code_name(code) }
+        }
         EngineError::QueryPlan { code, message } => {
             // A query that cannot be served: mongod's own code and message
             // (a missing text index, a missing geospatial index, a malformed
@@ -1391,24 +1397,6 @@ pub fn map_engine_error(e: EngineError) -> Document {
                 // An unknown stage in an update pipeline: mongod's
                 // Location40324.
                 doc! { "ok": 0.0, "errmsg": msg, "code": 40324_i32, "codeName": "Location40324" }
-            } else if msg
-                .starts_with("Plan executor error during update :: caused by :: Cannot apply $pull")
-            {
-                // mongod's `$pull`/`$pullAll` against a field that is not
-                // an array is a BadValue (probed 8.3.9 and 9.0.8: code 2).
-                doc! { "ok": 0.0, "errmsg": msg, "code": 2_i32, "codeName": "BadValue" }
-            } else if msg.starts_with("Plan executor error during update :: caused by :: Path '") {
-                // mongod's `$pop` against a field that is not an array is
-                // a TypeMismatch (probed 8.3.9 and 9.0.8: code 14).
-                doc! { "ok": 0.0, "errmsg": msg, "code": 14_i32, "codeName": "TypeMismatch" }
-            } else if msg
-                .starts_with("Plan executor error during update :: caused by :: Cannot apply")
-                || msg.starts_with("Cannot increment with non-numeric argument")
-                || msg.starts_with("Cannot multiply with non-numeric argument")
-            {
-                // mongod's `$inc`/`$mul` against a non-numeric field or
-                // argument is a TypeMismatch (probed 8.3.9: code 14).
-                doc! { "ok": 0.0, "errmsg": msg, "code": 14_i32, "codeName": "TypeMismatch" }
             } else if let Some((code, name)) =
                 crate::commands::aggregation::expression_error_code(&msg)
             {
@@ -1463,6 +1451,22 @@ pub fn map_engine_error_executor(e: EngineError, executor: &str) -> Document {
             "keyPattern": *key_pattern,
             "keyValue": *key_value,
         },
+        EngineError::UpdateRefused { code, message } => {
+            // The paths that run a PLAN EXECUTOR -- the update, its
+            // upsert, findAndModify and the bulkWrite's update op --
+            // name the executor in front of the message (probed on
+            // 8.3.9 and 9.0.8): "Plan executor error during update ::
+            // caused by :: Cannot apply $pull to a non-array value", and
+            // findAndModify names ITSELF: "... during findAndModify ::
+            // caused by :: ...". The bulkWrite's update op names
+            // "update", like the update command does.
+            doc! {
+                "ok": 0.0,
+                "errmsg": format!("Plan executor error during {executor} :: caused by :: {message}"),
+                "code": code,
+                "codeName": code_name(code),
+            }
+        }
         EngineError::IdRefused { code, message } => {
             // The paths that run a PLAN EXECUTOR -- the update, its
             // upsert and findAndModify -- name the executor in front of
