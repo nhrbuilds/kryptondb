@@ -1,157 +1,250 @@
-=== COMMANDS mongod=291 kryptondb=97
+=== COMMANDS mongod=291 kryptondb=97 missing=203
   missing in kryptondb: _addShard _configsvrAbortReshardCollection _configsvrAddShard _configsvrAddShardToZone _configsvrBalancerCollectionStatus _configsvrBalancerStart _configsvrBalancerStatus _configsvrBalancerStop _configsvrCheckClusterMetadataConsistency _configsvrCheckMetadataConsistency _configsvrCleanupReshardCollection _configsvrClearJumboFlag _configsvrCollMod _configsvrCommitChunkMigration _configsvrCommitChunkSplit _configsvrCommitChunksMerge _configsvrCommitMergeAllChunksOnShard _configsvrCommitMovePrimary _configsvrCommitRefineCollectionShardKey _configsvrCommitReshardCollection _configsvrCommitShardRemoval _configsvrConfigureCollectionBalancing _configsvrCreateDatabase _configsvrEnsureChunkVersionIsGreaterThan _configsvrGetHistoricalPlacement _configsvrMoveRange _configsvrRemoveChunks _configsvrRemoveShard _configsvrRemoveShardFromZone _configsvrRemoveTags _configsvrRepairShardedCollectionChunksHistory _configsvrResetPlacementHistory _configsvrReshardCollection _configsvrRunRestore _configsvrSetAllowMigrations _configsvrSetClusterParameter _configsvrSetUserWriteBlockMode _configsvrShardDrainingStatus _configsvrStartShardDraining _configsvrStopShardDraining _configsvrTransitionFromDedicatedConfigServer _configsvrTransitionToDedicatedConfigServer _configsvrUpdateZoneKeyRange _flushDatabaseCacheUpdates _flushDatabaseCacheUpdatesWithWriteConcern _flushReshardingStateChange _flushRoutingTableCacheUpdates _flushRoutingTableCacheUpdatesWithWriteConcern _flushShardRegistry _getNextSessionMods _getUserCacheGeneration _isSelf _killOperations _mergeAuthzCollections _migrateClone _recvChunkAbort _recvChunkCommit _recvChunkReleaseCritSec _recvChunkStart _recvChunkStatus _refreshQueryAnalyzerConfiguration _shardsvrAbortReshardCollection _shardsvrBeginMigrationBlockingOperation _shardsvrChangePrimary _shardsvrCheckCanConnectToConfigServer _shardsvrCheckMetadataConsistency _shardsvrCheckMetadataConsistencyParticipant _shardsvrCleanupReshardCollection _shardsvrCleanupStructuredEncryptionData _shardsvrCloneAuthoritativeMetadata _shardsvrCloneCatalogData _shardsvrCollMod _shardsvrCollModParticipant _shardsvrCommitCreateDatabaseMetadata _shardsvrCommitDropDatabaseMetadata _shardsvrCommitReshardCollection _shardsvrCompactStructuredEncryptionData _shardsvrConvertToCapped _shardsvrConvertToCappedParticipant _shardsvrCoordinateMultiUpdate _shardsvrCreateCollection _shardsvrCreateCollectionParticipant _shardsvrDrainOngoingDDLOperations _shardsvrDropCollection _shardsvrDropCollectionIfUUIDNotMatchingWithWriteConcern _shardsvrDropCollectionParticipant _shardsvrDropDatabase _shardsvrDropDatabaseParticipant _shardsvrDropIndexes _shardsvrDropIndexesParticipant _shardsvrEndMigrationBlockingOperation _shardsvrFetchCollMetadata _shardsvrGetStatsForBalancing _shardsvrJoinDDLCoordinators _shardsvrJoinMigrations _shardsvrMergeAllChunksOnShard _shardsvrMergeChunks _shardsvrMovePrimary _shardsvrMovePrimaryEnterCriticalSection _shardsvrMovePrimaryExitCriticalSection _shardsvrMoveRange _shardsvrNotifyShardingEvent _shardsvrParticipantBlock _shardsvrRecreateRangeDeletionTasks _shardsvrRecreateRangeDeletionTasksParticipant _shardsvrRefineCollectionShardKey _shardsvrRenameCollection _shardsvrRenameCollectionParticipant _shardsvrRenameCollectionParticipantUnblock _shardsvrRenameIndexMetadata _shardsvrReshardCollection _shardsvrReshardDonorInitialize _shardsvrReshardRecipientClone _shardsvrReshardRecipientCriticalSectionStarted _shardsvrReshardRecipientInitialize _shardsvrReshardingOperationTime _shardsvrResolveView _shardsvrSetAllowMigrations _shardsvrSetClusterParameter _shardsvrSetUserWriteBlockMode _shardsvrTimeseriesUpgradeDowngradeCommit _shardsvrTimeseriesUpgradeDowngradePrepare _shardsvrUntrackUnsplittableCollection _shardsvrUpgradeDowngradeViewlessTimeseries _shardsvrValidateShardKeyCandidate _transferMods analyzeShardKey appendOplogNote applyOps authenticate autoSplitVector checkShardingIndex cleanupOrphaned cleanupStructuredEncryptionData clusterAbortTransaction clusterAggregate clusterBulkWrite clusterCommitTransaction clusterCount clusterDelete clusterFind clusterGetMore clusterInsert clusterUpdate compactStructuredEncryptionData configureQueryAnalyzer connPoolSync coordinateCommitTransaction createRole createSearchIndexes createUser dbCheck dropAllRolesFromDatabase dropAllUsersFromDatabase dropRole dropSearchIndex dropUser features flushRouterConfig getDatabaseVersion getQueryableEncryptionCountInfo getShardMap getShardVersion grantPrivilegesToRole grantRolesToRole grantRolesToUser internalRenameIfOptionsAndIndexesMatch invalidateUserCache listDatabasesForAllTenants listSearchIndexes logout prepareTransaction replSetAbortPrimaryCatchUp replSetFreeze replSetGetConfig replSetGetRBID replSetGetStatus replSetHeartbeat replSetInitiate replSetMaintenance replSetReconfig replSetRequestVotes replSetResizeOplog replSetStepDown replSetStepUp replSetSyncFrom replSetUpdatePosition revokePrivilegesFromRole revokeRolesFromRole revokeRolesFromUser rolesInfo saslContinue saslStart shardingState splitChunk splitVector transitionToShardedCluster updateRole updateSearchIndex updateUser usersInfo voteAbortIndexBuild voteCommitIndexBuild
   kryptondb only: createIndex endSessionsForDatabase forkDatabase listForks pinDatabase pingDatabase sealDatabase unpinDatabase unsealDatabase
+=== MISSING COMMANDS BY CATEGORY (disjoint buckets, sum=203, missing=203)
+  sharded-cluster internals                      137
+  replica set and elections                       17
+  authentication and RBAC                         21
+  Atlas Search                                     6
+  queryable encryption                             3
+  cluster-level aggregation and transactions      12
+  in scope for a standalone server                 7
+      appendOplogNote applyOps connPoolSync dbCheck features getDatabaseVersion internalRenameIfOptionsAndIndexesMatch
+  SUM_CHECK OK
 === STAGES
-  $match                     mongod=accepted                       kryptondb=accepted                      
-  $project                   mongod=accepted                       kryptondb=accepted                      
-  $group                     mongod=accepted                       kryptondb=accepted                      
-  $sort                      mongod=accepted                       kryptondb=accepted                      
-  $limit                     mongod=accepted                       kryptondb=accepted                      
-  $skip                      mongod=accepted                       kryptondb=accepted                      
-  $count                     mongod=accepted                       kryptondb=accepted                      
-  $unwind                    mongod=accepted                       kryptondb=accepted                      
-  $addFields                 mongod=accepted                       kryptondb=accepted                      
-  $set                       mongod=accepted                       kryptondb=accepted                      
-  $unset                     mongod=accepted                       kryptondb=accepted                      
-  $facet                     mongod=accepted                       kryptondb=accepted                      
-  $bucket                    mongod=accepted                       kryptondb=accepted                      
-  $bucketAuto                mongod=accepted                       kryptondb=accepted                      
-  $sample                    mongod=accepted                       kryptondb=accepted                      
-  $sortByCount               mongod=accepted                       kryptondb=accepted                      
-  $replaceRoot               mongod=accepted                       kryptondb=accepted                      
-  $replaceWith               mongod=accepted                       kryptondb=accepted                      
-  $redact                    mongod=other-error                    kryptondb=other-error                   
-  $densify                   mongod=accepted                       kryptondb=accepted                      
-  $fill                      mongod=refused                        kryptondb=refused                       
-  $documents                 mongod=refused                        kryptondb=refused                       
-  $unionWith                 mongod=accepted                       kryptondb=accepted                      
-  $lookup                    mongod=accepted                       kryptondb=accepted                      
-  $graphLookup               mongod=accepted                       kryptondb=accepted                      
-  $geoNear                   mongod=accepted                       kryptondb=accepted                      
-  $out                       mongod=accepted                       kryptondb=accepted                      
-  $merge                     mongod=accepted                       kryptondb=accepted                      
-  $setWindowFields           mongod=accepted                       kryptondb=accepted                      
-  $currentOp                 mongod=refused                        kryptondb=refused                       
-  $indexStats                mongod=accepted                       kryptondb=accepted                      
-  $collStats                 mongod=accepted                       kryptondb=accepted                      
-  $planCacheStats            mongod=accepted                       kryptondb=accepted                      
-  $queryStats                mongod=refused                        kryptondb=refused                       
-  $listSampledQueries        mongod=refused                        kryptondb=refused                       
-  $listSessions              mongod=refused                        kryptondb=refused                       
-  $listLocalSessions         mongod=refused                        kryptondb=refused                       
-  $rankFusion                mongod=refused                        kryptondb=refused                       
-  $scoreFusion               mongod=refused                        kryptondb=refused                       
-  $changeStream              mongod=refused                        kryptondb=accepted                         <-- DIFFERS
+  $match                     mongod=accepted       kryptondb=accepted      
+  $project                   mongod=accepted       kryptondb=accepted      
+  $group                     mongod=accepted       kryptondb=accepted      
+  $sort                      mongod=accepted       kryptondb=accepted      
+  $limit                     mongod=accepted       kryptondb=accepted      
+  $skip                      mongod=accepted       kryptondb=accepted      
+  $count                     mongod=accepted       kryptondb=accepted      
+  $unwind                    mongod=accepted       kryptondb=accepted      
+  $addFields                 mongod=accepted       kryptondb=accepted      
+  $set                       mongod=accepted       kryptondb=accepted      
+  $unset                     mongod=accepted       kryptondb=accepted      
+  $facet                     mongod=accepted       kryptondb=accepted      
+  $bucket                    mongod=accepted       kryptondb=accepted      
+  $bucketAuto                mongod=accepted       kryptondb=accepted      
+  $sample                    mongod=accepted       kryptondb=accepted      
+  $sortByCount               mongod=accepted       kryptondb=accepted      
+  $replaceRoot               mongod=accepted       kryptondb=accepted      
+  $replaceWith               mongod=accepted       kryptondb=accepted      
+  $redact                    mongod=error          kryptondb=error            <-- DIFFERS
+      mongod:    Executor error during aggregate command on namespace: compat.c :: caused by :: $redact's expression should not return an
+      kryptondb: '$redact' expression must return $$KEEP, $$PRUNE or $$DESCEND
+  $densify                   mongod=accepted       kryptondb=accepted      
+  $fill                      mongod=accepted       kryptondb=accepted      
+  $documents                 mongod=refused        kryptondb=refused       
+      both:      '$documents' can only be run with database or cluster-level aggregation {aggregate: 1}
+  $unionWith                 mongod=accepted       kryptondb=accepted      
+  $lookup                    mongod=accepted       kryptondb=accepted      
+  $graphLookup               mongod=accepted       kryptondb=accepted      
+  $geoNear                   mongod=accepted       kryptondb=accepted      
+  $out                       mongod=accepted       kryptondb=accepted      
+  $merge                     mongod=accepted       kryptondb=accepted      
+  $setWindowFields           mongod=accepted       kryptondb=accepted      
+  $currentOp                 mongod=refused        kryptondb=refused       
+      both:      $currentOp must be run against the 'admin' database with {aggregate: 1}
+  $indexStats                mongod=accepted       kryptondb=accepted      
+  $collStats                 mongod=accepted       kryptondb=accepted      
+  $planCacheStats            mongod=accepted       kryptondb=accepted      
+  $queryStats                mongod=refused        kryptondb=refused       
+      both:      $queryStats must be run against the 'admin' database with {aggregate: 1}
+  $listSampledQueries        mongod=refused        kryptondb=refused       
+      both:      $listSampledQueries is not supported on a standalone mongod
+  $listSessions              mongod=refused        kryptondb=refused       
+      both:      $listSessions may only be run against config.system.sessions
+  $listLocalSessions         mongod=refused        kryptondb=refused       
+      both:      $listLocalSessions must be run against the database with {aggregate: 1}, not a collection
+  $rankFusion                mongod=refused        kryptondb=refused          <-- DIFFERS
+      mongod:    BSON field '$rankFusion.input.a' is an unknown field.
+      kryptondb: BSON field '$rankFusion.score' is an unknown field.
+  $scoreFusion               mongod=refused        kryptondb=refused          <-- DIFFERS
+      mongod:    BSON field '$scoreFusion.input.a' is an unknown field.
+      kryptondb: All subpipelines to the $scoreFusion stage must begin with one of $search, $vectorSearch, or have a custom $score in the
+  $changeStream              mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    The $changeStream stage is only supported on replica sets or mongos
 === OPERATORS
-  $eq                        mongod=accepted                       kryptondb=accepted                      
-  $ne                        mongod=accepted                       kryptondb=accepted                      
-  $lt                        mongod=accepted                       kryptondb=accepted                      
-  $lte                       mongod=accepted                       kryptondb=accepted                      
-  $gt                        mongod=accepted                       kryptondb=accepted                      
-  $gte                       mongod=accepted                       kryptondb=accepted                      
-  $in                        mongod=accepted                       kryptondb=accepted                      
-  $nin                       mongod=accepted                       kryptondb=accepted                      
-  $all                       mongod=accepted                       kryptondb=accepted                      
-  $exists                    mongod=accepted                       kryptondb=accepted                      
-  $type                      mongod=accepted                       kryptondb=accepted                      
-  $regex                     mongod=accepted                       kryptondb=accepted                      
-  $mod                       mongod=accepted                       kryptondb=accepted                      
-  $not                       mongod=accepted                       kryptondb=accepted                      
-  $and                       mongod=accepted                       kryptondb=accepted                      
-  $nor                       mongod=accepted                       kryptondb=accepted                      
-  $or                        mongod=accepted                       kryptondb=accepted                      
-  $size                      mongod=accepted                       kryptondb=accepted                      
-  $elemMatch                 mongod=accepted                       kryptondb=accepted                      
-  $bitsAllSet                mongod=accepted                       kryptondb=accepted                      
-  $bitsAnySet                mongod=accepted                       kryptondb=accepted                      
-  $bitsAllClear              mongod=accepted                       kryptondb=accepted                      
-  $expr                      mongod=accepted                       kryptondb=accepted                      
-  $comment                   mongod=refused                        kryptondb=refused                       
-  $text                      mongod=other-error                    kryptondb=other-error                   
-  $jsonSchema                mongod=accepted                       kryptondb=accepted                      
-  $where                     mongod=accepted                       kryptondb=accepted                      
-  $sampleRate                mongod=refused                        kryptondb=refused                       
-  $sharded                   mongod=refused                        kryptondb=refused                       
-  $near                      mongod=other-error                    kryptondb=other-error                   
-  $nearSphere                mongod=accepted                       kryptondb=other-error                      <-- DIFFERS
-  $geoWithin                 mongod=accepted                       kryptondb=accepted                      
-  $geoIntersects             mongod=accepted                       kryptondb=accepted                      
-  $minDistance               mongod=refused                        kryptondb=accepted                         <-- DIFFERS
-  $maxDistance               mongod=refused                        kryptondb=accepted                         <-- DIFFERS
-  $collation                 mongod=refused                        kryptondb=refused                       
+  $eq                        mongod=accepted       kryptondb=accepted      
+  $ne                        mongod=accepted       kryptondb=accepted      
+  $lt                        mongod=accepted       kryptondb=accepted      
+  $lte                       mongod=accepted       kryptondb=accepted      
+  $gt                        mongod=accepted       kryptondb=accepted      
+  $gte                       mongod=accepted       kryptondb=accepted      
+  $in                        mongod=accepted       kryptondb=accepted      
+  $nin                       mongod=accepted       kryptondb=accepted      
+  $all                       mongod=accepted       kryptondb=accepted      
+  $exists                    mongod=accepted       kryptondb=accepted      
+  $type                      mongod=accepted       kryptondb=accepted      
+  $regex                     mongod=accepted       kryptondb=accepted      
+  $mod                       mongod=accepted       kryptondb=accepted      
+  $not                       mongod=accepted       kryptondb=accepted      
+  $and                       mongod=accepted       kryptondb=accepted      
+  $nor                       mongod=accepted       kryptondb=accepted      
+  $or                        mongod=accepted       kryptondb=accepted      
+  $size                      mongod=accepted       kryptondb=accepted      
+  $elemMatch                 mongod=accepted       kryptondb=accepted      
+  $bitsAllSet                mongod=accepted       kryptondb=accepted      
+  $bitsAnySet                mongod=accepted       kryptondb=accepted      
+  $bitsAllClear              mongod=accepted       kryptondb=accepted      
+  $expr                      mongod=accepted       kryptondb=accepted      
+  $comment                   mongod=refused        kryptondb=refused       
+      both:      unknown operator: $comment
+  $text                      mongod=error          kryptondb=error         
+      both:      text index required for $text query
+  $jsonSchema                mongod=accepted       kryptondb=accepted      
+  $where                     mongod=accepted       kryptondb=accepted      
+  $sampleRate                mongod=refused        kryptondb=refused       
+      both:      unknown operator: $sampleRate
+  $sharded                   mongod=refused        kryptondb=refused       
+      both:      unknown operator: $sharded
+  $near                      mongod=error          kryptondb=error         
+      both:      unable to find index for $geoNear query
+  $nearSphere                mongod=accepted       kryptondb=error            <-- DIFFERS
+      kryptondb: unable to find index for $geoNear query
+  $geoWithin                 mongod=accepted       kryptondb=accepted      
+  $geoIntersects             mongod=accepted       kryptondb=accepted      
+  $minDistance               mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    unknown operator: $minDistance
+  $maxDistance               mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    unknown operator: $maxDistance
+  $collation                 mongod=refused        kryptondb=refused       
+      both:      unknown top level operator: $collation. If you have a field name that starts with a '$' symbol, consider using $getField
 === INDEX OPTIONS
-  plain                      mongod=accepted                       kryptondb=accepted                      
-  unique                     mongod=accepted                       kryptondb=accepted                      
-  sparse                     mongod=accepted                       kryptondb=accepted                      
-  partialFilterExpression    mongod=accepted                       kryptondb=accepted                      
-  expireAfterSeconds         mongod=accepted                       kryptondb=accepted                      
-  collation                  mongod=accepted                       kryptondb=accepted                      
-  hashed                     mongod=accepted                       kryptondb=accepted                      
-  text                       mongod=accepted                       kryptondb=accepted                      
-  2d                         mongod=accepted                       kryptondb=accepted                      
-  2dsphere                   mongod=accepted                       kryptondb=accepted                      
-  wildcard                   mongod=accepted                       kryptondb=accepted                      
-  hidden                     mongod=accepted                       kryptondb=accepted                      
-  storageEngine              mongod=refused                        kryptondb=accepted                         <-- DIFFERS
-  background                 mongod=accepted                       kryptondb=accepted                      
-  bucketSize                 mongod=accepted                       kryptondb=refused                          <-- DIFFERS
-  min/max                    mongod=accepted                       kryptondb=accepted                      
-  bits                       mongod=accepted                       kryptondb=accepted                      
-  default_language           mongod=accepted                       kryptondb=accepted                      
-  weights                    mongod=accepted                       kryptondb=refused                          <-- DIFFERS
+  plain                      mongod=accepted       kryptondb=accepted      
+  unique                     mongod=accepted       kryptondb=accepted      
+  sparse                     mongod=accepted       kryptondb=accepted      
+  partialFilterExpression    mongod=accepted       kryptondb=accepted      
+  expireAfterSeconds         mongod=accepted       kryptondb=accepted      
+  collation                  mongod=accepted       kryptondb=accepted      
+  hashed                     mongod=accepted       kryptondb=accepted      
+  text                       mongod=accepted       kryptondb=accepted      
+  2d                         mongod=accepted       kryptondb=accepted      
+  2dsphere                   mongod=accepted       kryptondb=accepted      
+  wildcard                   mongod=accepted       kryptondb=accepted      
+  hidden                     mongod=accepted       kryptondb=accepted      
+  storageEngine              mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    Error in specification { storageEngine: { wiredTiger: { configString: "x=1" } }, name: "a_1", key: { a: 1 }, v: 2 } :: c
+  background                 mongod=accepted       kryptondb=accepted      
+  bucketSize                 mongod=accepted       kryptondb=refused          <-- DIFFERS
+      kryptondb: Error in specification { bucketSize: 100, name: "a_1", key: { a: 1 } } :: caused by :: The field 'bucketSize' is not val
+  min/max                    mongod=accepted       kryptondb=accepted      
+  bits                       mongod=accepted       kryptondb=accepted      
+  default_language           mongod=accepted       kryptondb=accepted      
+  weights                    mongod=accepted       kryptondb=refused          <-- DIFFERS
+      kryptondb: weights must be numbers
 === BSON TYPES
-  int32                      mongod=round-trip                     kryptondb=round-trip                    
-  int64                      mongod=round-trip                     kryptondb=round-trip                    
-  double                     mongod=round-trip                     kryptondb=round-trip                    
-  decimal128                 mongod=round-trip                     kryptondb=round-trip                    
-  string                     mongod=round-trip                     kryptondb=round-trip                    
-  bool                       mongod=round-trip                     kryptondb=round-trip                    
-  null                       mongod=round-trip                     kryptondb=round-trip                    
-  date                       mongod=round-trip                     kryptondb=round-trip                    
-  timestamp                  mongod=round-trip                     kryptondb=round-trip                    
-  oid                        mongod=round-trip                     kryptondb=round-trip                    
-  regex                      mongod=round-trip                     kryptondb=round-trip                    
-  code                       mongod=round-trip                     kryptondb=round-trip                    
-  binary                     mongod=changed                        kryptondb=changed                       
-  minKey                     mongod=round-trip                     kryptondb=round-trip                    
-  maxKey                     mongod=round-trip                     kryptondb=round-trip                    
-  dbref                      mongod=round-trip                     kryptondb=round-trip                    
-  array                      mongod=round-trip                     kryptondb=round-trip                    
-  document                   mongod=round-trip                     kryptondb=round-trip                    
+  int32                      mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  int64                      mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  double                     mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  decimal128                 mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  string                     mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  bool                       mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  null                       mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  date                       mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  timestamp                  mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  oid                        mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  regex                      mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  code                       mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  binary                     mongod=accepted       kryptondb=accepted      
+      both:      changed
+  minKey                     mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  maxKey                     mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  dbref                      mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  array                      mongod=accepted       kryptondb=accepted      
+      both:      round-trip
+  document                   mongod=accepted       kryptondb=accepted      
+      both:      round-trip
 === READ OPTIONS
-  readConcern local          mongod=accepted                       kryptondb=accepted                      
-  readConcern majority       mongod=accepted                       kryptondb=accepted                      
-  readConcern snapshot       mongod=other-error                    kryptondb=accepted                         <-- DIFFERS
-  readPreference primary     mongod=refused                        kryptondb=accepted                         <-- DIFFERS
-  readPreference secondary   mongod=refused                        kryptondb=accepted                         <-- DIFFERS
-  maxTimeMS                  mongod=accepted                       kryptondb=accepted                      
-  allowDiskUse               mongod=accepted                       kryptondb=accepted                      
-  hint (bad)                 mongod=other-error                    kryptondb=other-error                   
-  hint (good)                mongod=accepted                       kryptondb=accepted                      
-  comment                    mongod=accepted                       kryptondb=accepted                      
-  batchSize                  mongod=accepted                       kryptondb=accepted                      
+  readConcern local          mongod=accepted       kryptondb=accepted      
+  readConcern majority       mongod=accepted       kryptondb=accepted      
+  readConcern snapshot       mongod=error          kryptondb=accepted         <-- DIFFERS
+      mongod:    node needs to be a replica set member to use readConcern: snapshot
+  readPreference primary     mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    BSON field 'FindCommandRequest.readPreference' is an unknown field.
+  readPreference secondary   mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    BSON field 'FindCommandRequest.readPreference' is an unknown field.
+  maxTimeMS                  mongod=accepted       kryptondb=accepted      
+  allowDiskUse               mongod=accepted       kryptondb=accepted      
+  hint (bad)                 mongod=error          kryptondb=error         
+      both:      hint provided does not correspond to an existing index
+  hint (good)                mongod=accepted       kryptondb=accepted      
+  comment                    mongod=accepted       kryptondb=accepted      
+  batchSize                  mongod=accepted       kryptondb=accepted      
 === WRITE OPTIONS
-  writeConcern w=1           mongod=accepted                       kryptondb=accepted                      
-  writeConcern w=majority    mongod=accepted                       kryptondb=accepted                      
-  writeConcern w=0           mongod=accepted                       kryptondb=accepted                      
-  writeConcern j=true        mongod=accepted                       kryptondb=accepted                      
-  writeConcern wtimeout      mongod=accepted                       kryptondb=accepted                      
-  bypassDocumentValidation   mongod=accepted                       kryptondb=accepted                      
-=== GEO SEMANTICS
-  $geoWithin polygon         mongod=rows=near,origin,south,west    kryptondb=rows=near,origin,south,west   
-  $geoIntersects polygon     mongod=rows=near,origin,south,west    kryptondb=rows=near,origin,south,west   
-  $nearSphere + $maxDistance mongod=rows=near,origin,south,west    kryptondb=rows=near,origin,south,west   
-  $near + $maxDistance       mongod=other-error: unable to find index for $geoNear query kryptondb=other-error: unable to find index for $geoNear query
-  $geoWithin + $maxDistance  mongod=other-error: can't parse extra field: $maxDistance: 200000 kryptondb=rows=near,origin,south,west      <-- DIFFERS
-  $geoWithin + $minDistance  mongod=other-error: can't parse extra field: $minDistance: 200000 kryptondb=rows=near,origin,south,west      <-- DIFFERS
-  $nearSphere + maxDistance (no $) mongod=refused: invalid argument in geo near query: maxDistance kryptondb=rows=far,near,origin,south,west   <-- DIFFERS
+  writeConcern w=1           mongod=accepted       kryptondb=accepted      
+  writeConcern w=majority    mongod=accepted       kryptondb=accepted      
+  writeConcern w=0           mongod=accepted       kryptondb=accepted      
+  writeConcern j=true        mongod=accepted       kryptondb=accepted      
+  writeConcern wtimeout      mongod=accepted       kryptondb=accepted      
+  bypassDocumentValidation   mongod=accepted       kryptondb=accepted      
+=== GEO QUERIES
+  $geoWithin polygon         mongod=accepted       kryptondb=accepted      
+      both:      rows=near,origin,south,west
+  $geoIntersects polygon     mongod=accepted       kryptondb=accepted      
+      both:      rows=near,origin,south,west
+  $nearSphere + $maxDistance mongod=accepted       kryptondb=accepted      
+      both:      rows=near,origin,south,west
+  $near + $maxDistance       mongod=error          kryptondb=error         
+      both:      unable to find index for $geoNear query
+  $geoWithin + $maxDistance  mongod=error          kryptondb=accepted         <-- DIFFERS
+      mongod:    can't parse extra field: $maxDistance: 200000
+      kryptondb: rows=near,origin,south,west
+  $geoWithin + $minDistance  mongod=error          kryptondb=accepted         <-- DIFFERS
+      mongod:    can't parse extra field: $minDistance: 200000
+      kryptondb: rows=near,origin,south,west
+  $nearSphere + maxDistance (no $) mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    invalid argument in geo near query: maxDistance
+      kryptondb: rows=far,near,origin,south,west
+=== GEO FORMS
+  2dsphere $nearSphere legacy array mongod=accepted       kryptondb=error            <-- DIFFERS
+      mongod:    rows=far,near,origin,south,west
+      kryptondb: unable to find index for $geoNear query
+  2dsphere $nearSphere $geometry mongod=accepted       kryptondb=accepted      
+      both:      rows=far,near,origin,south,west
+  2dsphere $near legacy array mongod=error          kryptondb=error         
+      both:      unable to find index for $geoNear query
+  2d $near                   mongod=accepted       kryptondb=accepted      
+      both:      rows=0,1,2,3,4
+  2d $nearSphere             mongod=accepted       kryptondb=accepted      
+      both:      rows=0,1,2,3,4
+=== GEO NEAR ORDER
+  $geoNear order             mongod=accepted       kryptondb=accepted         <-- DIFFERS
+      mongod:    origin,west,south,near,far
+      kryptondb: origin,south,west,near,far
 === FEATURES
-  multi-doc transaction      mongod=refused: Transaction numbers are only allowed on a replica set member or mongos kryptondb=works                                      <-- DIFFERS
-  change stream              mongod=refused: The $changeStream stage is only supported on replica sets or mongos kryptondb=works: insert                              <-- DIFFERS
-  time-series collection     mongod=works                                    kryptondb=works                                   
-  view                       mongod=works                                    kryptondb=works                                   
-  capped collection          mongod=works                                    kryptondb=works                                   
-  collection validator       mongod=works (bad document refused)             kryptondb=works (bad document refused)            
-  collMod validator          mongod=works                                    kryptondb=works                                   
-  collMod on a missing ns    mongod=refused: ns does not exist               kryptondb=refused: CollectionNotFound: compat_features.no_such_ns   <-- DIFFERS
-  listCollections            mongod=works: cap,cm,system.buckets.ts,system.views,ts,v kryptondb=works: cap,cm,cs,system.buckets.ts,system.views,t   <-- DIFFERS
+  multi-doc transaction      mongod=error          kryptondb=accepted         <-- DIFFERS
+      mongod:    Transaction numbers are only allowed on a replica set member or mongos
+      kryptondb: works
+  change stream              mongod=refused        kryptondb=accepted         <-- DIFFERS
+      mongod:    The $changeStream stage is only supported on replica sets or mongos
+      kryptondb: works: insert
+  time-series collection     mongod=accepted       kryptondb=accepted      
+      both:      works
+  view                       mongod=accepted       kryptondb=accepted      
+      both:      works
+  capped collection          mongod=accepted       kryptondb=accepted      
+      both:      works
+  collection validator       mongod=accepted       kryptondb=accepted      
+      both:      ACCEPTED a bad document
+  collMod validator          mongod=accepted       kryptondb=accepted      
+      both:      works
+  collMod on a missing ns    mongod=refused        kryptondb=error            <-- DIFFERS
+      mongod:    ns does not exist
+      kryptondb: CollectionNotFound: compat_features.no_such_ns
