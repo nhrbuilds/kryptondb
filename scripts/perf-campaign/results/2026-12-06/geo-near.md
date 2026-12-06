@@ -108,11 +108,11 @@ named, and these are measured but not implemented yet:
   extra field"*), and a **misspelled** option inside the operand is refused
   (*"invalid argument in geo near query: maxDistance"*) -- that one used to be
   a silent wrong answer, the bound being ignored.
-* Still open: an **unknown sibling** beside the operand: mongod refuses it
-  with code 34413 (*"invalid argument in geo near query: zzUnknown"*); KryptonDB
-  answers the query. The
-  [open-items record](geo-near-open.md) measures it in every path, with
-  mongod's codeName.
+* **Closed**: an **unknown sibling** beside the operand: mongod refuses it
+  with code 34413 (*"invalid argument in geo near query: zzUnknown"*), and
+  KryptonDB refuses it the same way now, in every path that reads the filter.
+  The [open-items record](geo-near-open.md) measures it with mongod's
+  codeName.
 * **Closed**: `$near`/`$nearSphere` inside an **aggregation** `$match`:
   mongod refuses the query with code **5626500** (*"$geoNear, $near, and
   $nearSphere are not allowed in this context, as these operators require

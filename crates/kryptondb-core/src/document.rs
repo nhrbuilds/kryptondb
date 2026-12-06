@@ -3150,6 +3150,13 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
                     render_json_value(arg)
                 ));
             }
+            // A `$near`/`$nearSphere` clause is closed too: an unknown key
+            // beside it is mongod's "invalid argument in geo near query"
+            // (code 34413, Location34413), not the generic
+            // unknown-operator refusal (probed 8.3.9).
+            if spec.contains_key("$near") || spec.contains_key("$nearSphere") {
+                return Err(format!("invalid argument in geo near query: {op}"));
+            }
             return Err(format!("unknown operator: {op}"));
         }
         // The distance bounds are ARGUMENTS of `$near`/`$nearSphere`, not

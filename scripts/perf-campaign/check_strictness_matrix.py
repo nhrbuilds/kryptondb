@@ -126,12 +126,12 @@ def main() -> int:
 
     # -- every number the record quotes must appear in it --
     for number in ("1,243", "1,056", "187", "1,017", "106", "729",
-                   "1,382", "2,482", "5,347", "364", "365", "404"):
+                   "1,382", "2,482", "5,341", "364", "365", "404"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- the raw file must be the one the record describes --
     c.check("raw file line count",
-            len(open(raw_path).read().splitlines()), 5343)
+            len(open(raw_path).read().splitlines()), 5341)
 
     # -- the query-settings family must be in the table, with its own
     #    refusal shape, and the record must quote the measured codes -----

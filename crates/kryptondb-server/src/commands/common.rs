@@ -131,6 +131,13 @@ pub fn compose_cursor_batch(
 pub(crate) fn filter_error_reply(errmsg: String) -> Document {
     // mongod asserts a failed query regex with 51091 and a bad option flag
     // with 51108, both Location* code names, not BadValue (probed 8.3.9).
+    // The near family's unknown sibling is mongod's own location error
+    // (probed 8.3.9: code 34413, Location34413), not a BadValue.
+    let geo_code = if errmsg.starts_with("invalid argument in geo near query: ") {
+        Some((34413_i32, "Location34413"))
+    } else {
+        None
+    };
     let regex_code = if errmsg.starts_with("Regular expression is invalid") {
         Some((51091_i32, "Location51091"))
     } else if errmsg.starts_with(" invalid flag in regex options") {
@@ -141,6 +148,7 @@ pub(crate) fn filter_error_reply(errmsg: String) -> Document {
     if let Some((code, code_name)) = kryptondb_core::json_schema::schema_error_code(&errmsg)
         .or(kryptondb_core::document::type_error_code(&errmsg))
         .or(regex_code)
+        .or(geo_code)
     {
         doc! { "ok": 0.0, "errmsg": errmsg, "code": code, "codeName": code_name }
     } else {

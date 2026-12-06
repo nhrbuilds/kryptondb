@@ -19,9 +19,9 @@ import sys
 
 # The numbers the record quotes, re-derived from the raw output below.
 CASES = 48
-AGREE = 38
+AGREE = 44
 ONE_REFUSES = 4
-REFUSES_DIFFER = 6
+REFUSES_DIFFER = 0
 
 # The outcomes the record quotes, case by case: the mongod answer and the
 # KryptonDB answer.
@@ -103,25 +103,25 @@ EXPECTED = {
          "ok [1, 2]"),
     "near_unknown_sibling_find":
         ("err 34413 Location34413 invalid argument in geo near query: zzUnknown",
-         "err 2 BadValue unknown operator: zzUnknown"),
+         "err 34413 Location34413 invalid argument in geo near query: zzUnknown"),
     "near_unknown_sibling_count":
         ("err 34413 Location34413 invalid argument in geo near query: zzUnknown",
-         "err 2 BadValue unknown operator: zzUnknown"),
+         "err 34413 Location34413 invalid argument in geo near query: zzUnknown"),
     "near_unknown_sibling_distinct":
         ("err 34413 Location34413 invalid argument in geo near query: zzUnknown",
-         "err 2 BadValue unknown operator: zzUnknown"),
+         "err 34413 Location34413 invalid argument in geo near query: zzUnknown"),
     "near_unknown_sibling_aggregate":
         ("err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.",
          "err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details."),
     "near_unknown_sibling_elem_match":
         ("err 34413 Location34413 invalid argument in geo near query: zzUnknown",
-         "err 2 BadValue unknown operator: zzUnknown"),
+         "err 34413 Location34413 invalid argument in geo near query: zzUnknown"),
     "near_unknown_sibling_and":
         ("err 34413 Location34413 invalid argument in geo near query: zzUnknown",
-         "err 2 BadValue unknown operator: zzUnknown"),
+         "err 34413 Location34413 invalid argument in geo near query: zzUnknown"),
     "near_sphere_unknown_sibling_find":
         ("err 34413 Location34413 invalid argument in geo near query: zzUnknown",
-         "err 2 BadValue unknown operator: zzUnknown"),
+         "err 34413 Location34413 invalid argument in geo near query: zzUnknown"),
     "natural_sort_with_near":
         ("err 2 BadValue geoNear expression not allowed with $natural sort order",
          "ok [1, 2]"),

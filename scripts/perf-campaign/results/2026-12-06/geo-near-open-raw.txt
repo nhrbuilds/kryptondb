@@ -1,9 +1,8 @@
 # reference: mongod 8.3.9, featureCompatibilityVersion 8.3
 # kryptondb: port 27199
 # cases: 48
-# agree: 38
+# agree: 44
 # one-refuses: 4
-# refuses-differ: 6
 === CASE operand_a_number
     verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$near': 5}}}
@@ -155,22 +154,22 @@
     kdb    : ok [1, 2]
 
 === CASE near_unknown_sibling_find
-    verdict: refuses-differ
+    verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}
     mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
-    kdb    : err 2 BadValue unknown operator: zzUnknown
+    kdb    : err 34413 Location34413 invalid argument in geo near query: zzUnknown
 
 === CASE near_unknown_sibling_count
-    verdict: refuses-differ
+    verdict: agree
     command: {'count': 't2d', 'query': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}
     mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
-    kdb    : err 2 BadValue unknown operator: zzUnknown
+    kdb    : err 34413 Location34413 invalid argument in geo near query: zzUnknown
 
 === CASE near_unknown_sibling_distinct
-    verdict: refuses-differ
+    verdict: agree
     command: {'distinct': 't2d', 'key': 'loc', 'query': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}
     mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
-    kdb    : err 2 BadValue unknown operator: zzUnknown
+    kdb    : err 34413 Location34413 invalid argument in geo near query: zzUnknown
 
 === CASE near_unknown_sibling_aggregate
     verdict: agree
@@ -179,22 +178,22 @@
     kdb    : err 5626500 Location5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
 
 === CASE near_unknown_sibling_elem_match
-    verdict: refuses-differ
+    verdict: agree
     command: {'find': 't2d', 'filter': {'arr': {'$elemMatch': {'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}}}}
     mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
-    kdb    : err 2 BadValue unknown operator: zzUnknown
+    kdb    : err 34413 Location34413 invalid argument in geo near query: zzUnknown
 
 === CASE near_unknown_sibling_and
-    verdict: refuses-differ
+    verdict: agree
     command: {'find': 't2d', 'filter': {'$and': [{'loc': {'$near': [0.0, 0.0], 'zzUnknown': 1}}]}}
     mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
-    kdb    : err 2 BadValue unknown operator: zzUnknown
+    kdb    : err 34413 Location34413 invalid argument in geo near query: zzUnknown
 
 === CASE near_sphere_unknown_sibling_find
-    verdict: refuses-differ
+    verdict: agree
     command: {'find': 't2d', 'filter': {'loc': {'$nearSphere': [0.0, 0.0], 'zzUnknown': 1}}}
     mongo  : err 34413 Location34413 invalid argument in geo near query: zzUnknown
-    kdb    : err 2 BadValue unknown operator: zzUnknown
+    kdb    : err 34413 Location34413 invalid argument in geo near query: zzUnknown
 
 === CASE natural_sort_with_near
     verdict: one-refuses

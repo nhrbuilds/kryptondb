@@ -14,8 +14,8 @@ answer like mongod, without mongod's codeName. This record re-measures them in f
 and widens them: the operand's own shape, the unknown sibling beside `$near`, the
 `$natural` sort order, and the near family inside an aggregation.
 
-**The headline:** 38 of the 48 cases agree exactly; 4 are answered by mongod and
-refused by KryptonDB; 6 are refused by both, for different reasons.
+**The headline:** 44 of the 48 cases agree exactly; the 4 that differ are answered by
+mongod and refused by KryptonDB (the `$natural` sort order, section 4).
 
 ## 1. The operand's own shape -- implemented
 
@@ -90,19 +90,24 @@ near query, like mongod.
 This is also why the aggregation path does not order its results by distance: mongod
 never answers that query, so there is no order to reproduce.
 
-## 3. The unknown sibling beside `$near` -- open
+## 3. The unknown sibling beside `$near` -- implemented
 
 mongod's code here is **34413** (`Location34413`), not the `2` of an unknown
 operator:
 
 | the path | mongod 8.3.9 | KryptonDB 1.1.0 |
 |---|---|---|
-| `find` | `code 34413`, *"invalid argument in geo near query: zzUnknown"* | `code 2`, *"unknown operator: zzUnknown"* |
-| `count` / `distinct` / `$elemMatch` / `$and` | the same | the same difference |
-| `$nearSphere` | the same | the same difference |
+| `find` | `code 34413`, *"invalid argument in geo near query: zzUnknown"* | the same |
+| `count` / `distinct` / `$elemMatch` / `$and` | the same | the same |
+| `$nearSphere` | the same | the same |
 
 In an aggregation `$match` the **context** refusal of the section above comes first:
-mongod answers `5626500` there, not `34413`.
+mongod answers `5626500` there, not `34413`, and KryptonDB does the same.
+
+The refusal is the near clause's own, not the generic unknown-operator one: a query
+with an unknown **operator** (`$zzUnknown`) and no near clause keeps the generic
+refusal, code 2 *"unknown operator: $zzUnknown"*. A plain field name beside the near
+clause (`zzUnknown`) is not an operator at all -- it is the sibling mongod refuses.
 
 ## 4. `$natural` with the near family -- open
 
