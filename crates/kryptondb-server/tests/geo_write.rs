@@ -322,3 +322,143 @@ fn a_two_dsphere_index_refuses_a_legacy_pair_outside_the_flat_range() {
     let err = write_error(&reply).expect("the document must be refused");
     assert_eq!(code_of(&err), 510);
 }
+
+/// A time-series collection: a `2dsphere` index on a measurement field is
+/// the `data` path, and mongod refuses a measurement it cannot key with
+/// code 511.
+#[test]
+fn a_time_series_index_refuses_a_measurement_it_cannot_key() {
+    let router = router();
+    router.handle(op(doc! { "create": "ts",
+    "timeseries": { "timeField": "t", "metaField": "m" }, "$db": "t" }));
+    router.handle(op(doc! { "createIndexes": "ts",
+    "indexes": [ { "key": { "loc": "2dsphere" }, "name": "g" } ], "$db": "t" }));
+
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836800000)), "m": 1,
+      "loc": { "type": "Point", "coordinates": ["a", "b"] } } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the measurement must be refused");
+    assert_eq!(code_of(&err), 511);
+    let message = message_of(&err);
+    assert!(
+        message.starts_with(
+            "Could not extract geo keys at path 'data.loc' for document with _id ObjectId('"
+        ),
+        "the message names the data path: {}",
+        message
+    );
+    assert!(
+        message.ends_with(": Point must only contain numeric elements, instead got type string")
+    );
+    let info = err
+        .get_document("errInfo")
+        .expect("the writeError carries an errInfo");
+    assert_eq!(info.get_str("failingPath").unwrap(), "data.loc");
+    assert_eq!(info.get_i32("underlyingCode").unwrap(), 2);
+    assert_eq!(
+        info.get_document("failingElement").unwrap(),
+        &doc! { "type": "Point", "coordinates": ["a", "b"] }
+    );
+}
+
+/// A time-series collection's `2dsphere` index stores points only.
+#[test]
+fn a_time_series_index_takes_points_only() {
+    let router = router();
+    router.handle(op(doc! { "create": "ts",
+    "timeseries": { "timeField": "t", "metaField": "m" }, "$db": "t" }));
+    router.handle(op(doc! { "createIndexes": "ts",
+    "indexes": [ { "key": { "loc": "2dsphere" }, "name": "g" } ], "$db": "t" }));
+
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+        { "t": Bson::DateTime(bson::DateTime::from_millis(1577836800000)), "m": 1,
+          "loc": { "type": "Polygon", "coordinates": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]] } } ],
+        "$db": "t" }));
+    let err = write_error(&reply.body).expect("the measurement must be refused");
+    assert_eq!(code_of(&err), 511);
+    assert!(message_of(&err)
+        .ends_with(": Time-series collections '2dsphere' indexes only support point data"));
+
+    // A legacy coordinate pair and a measurement without the field are
+    // accepted.
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836800000)), "m": 1, "loc": [1.0, 2.0] },
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836801000)), "m": 1 } ], "$db": "t" }));
+    assert!(write_error(&reply.body).is_none());
+    assert_eq!(reply.body.get_i32("n").unwrap(), 2);
+}
+
+/// A geospatial index on the META field is the `meta` path, and mongod
+/// reports it with code 510.
+#[test]
+fn a_time_series_meta_field_index_reports_the_meta_path() {
+    let router = router();
+    router.handle(op(doc! { "create": "ts",
+    "timeseries": { "timeField": "t", "metaField": "m" }, "$db": "t" }));
+    router.handle(op(doc! { "createIndexes": "ts",
+    "indexes": [ { "key": { "m.loc": "2dsphere" }, "name": "g" } ], "$db": "t" }));
+
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836800000)),
+      "m": { "loc": { "type": "Point", "coordinates": ["a", "b"] } } } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the measurement must be refused");
+    assert_eq!(code_of(&err), 510);
+    assert!(message_of(&err).starts_with(
+        "Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('"
+    ));
+}
+
+/// A time-series collection that already holds a bucket answers the
+/// unresolvable GeoJSON type with the plan executor's name in front --
+/// the write went through the update path (probed 9.0.8). Every other
+/// refusal of that path is bare.
+#[test]
+fn a_time_series_update_path_names_the_plan_executor() {
+    let router = router();
+    router.handle(op(doc! { "create": "ts",
+    "timeseries": { "timeField": "t", "metaField": "m" }, "$db": "t" }));
+    router.handle(op(doc! { "createIndexes": "ts",
+    "indexes": [ { "key": { "loc": "2dsphere" }, "name": "g" } ], "$db": "t" }));
+    // A good measurement: the collection now holds a bucket.
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836800000)), "m": 1,
+      "loc": { "type": "Point", "coordinates": [1.0, 2.0] } } ], "$db": "t" }));
+    assert!(write_error(&reply.body).is_none());
+
+    // A document that names no GeoJSON type: the index layer refuses it,
+    // on the update path.
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836801000)), "m": 1,
+      "loc": { "foo": 1 } } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the measurement must be refused");
+    assert_eq!(code_of(&err), 511);
+    assert!(message_of(&err).starts_with(
+        "Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc'"
+    ));
+
+    // A point with bad coordinates is refused by the time-series layer,
+    // and that refusal is bare.
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836802000)), "m": 1,
+      "loc": { "type": "Point", "coordinates": ["a", "b"] } } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the measurement must be refused");
+    assert!(message_of(&err).starts_with("Could not extract geo keys at path 'data.loc'"));
+}
+
+/// The time-series path reports a legacy pair outside the bounds with its
+/// own code (167551) and the WGS84 message, not the flat projection's.
+#[test]
+fn a_time_series_legacy_pair_outside_the_bounds_has_its_own_code() {
+    let router = router();
+    router.handle(op(doc! { "create": "ts",
+    "timeseries": { "timeField": "t", "metaField": "m" }, "$db": "t" }));
+    router.handle(op(doc! { "createIndexes": "ts",
+    "indexes": [ { "key": { "loc": "2dsphere" }, "name": "g" } ], "$db": "t" }));
+
+    let reply = router.handle(op(doc! { "insert": "ts", "documents": [
+    { "t": Bson::DateTime(bson::DateTime::from_millis(1577836800000)), "m": 1,
+      "loc": [200.0, 0.0] } ], "$db": "t" }));
+    let err = write_error(&reply.body).expect("the measurement must be refused");
+    assert_eq!(code_of(&err), 167551);
+    assert!(message_of(&err).ends_with(": Longitude/latitude is out of bounds, lng: 200 lat: 0"));
+}

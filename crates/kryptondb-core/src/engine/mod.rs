@@ -1,7 +1,7 @@
 //! Global multi-database manager with O(1) fork and per-DB sharded locks.
 
 mod catalog;
-mod geowrite;
+pub(crate) mod geowrite;
 mod inserts;
 mod lifecycle;
 mod persistence;

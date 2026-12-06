@@ -584,8 +584,37 @@ impl Engine {
         // The buckets collection's size before the batch, so the memory check
         // can charge an exact delta rather than an estimate.
         let before = buckets.estimated_bytes();
+        // The geospatial indexes of the time-series collection: a
+        // measurement the index cannot key is refused, PER DOCUMENT, the
+        // way mongod refuses it (mongod 9.0: code 511 on the data path,
+        // 510 on the meta path).
+        let geo_specs: Vec<crate::engine::geowrite::GeoSpec> = db
+            .get_collection(coll_name)
+            .map(|c| {
+                Engine::geo_specs_timeseries(&c, spec.meta_field.as_deref().unwrap_or_default())
+            })
+            .unwrap_or_default();
         let mut outcome = InsertOutcome::default();
         for (index, doc) in docs.into_iter().enumerate() {
+            if !geo_specs.is_empty() {
+                // The measurement's own id, mongod's generated one when the
+                // client sends none.
+                let id = doc
+                    .get("_id")
+                    .cloned()
+                    .unwrap_or_else(|| Bson::ObjectId(crate::document::fast_object_id()));
+                // The time-series write goes through the update path once the
+                // collection holds a bucket, and mongod names the plan
+                // executor then (probed 9.0.8).
+                let bucket_exists = !buckets.documents.is_empty();
+                if let Err(e) = Engine::check_geo_write(&geo_specs, &doc, &id, bucket_exists) {
+                    outcome.errors.push((index, e));
+                    if ordered {
+                        break;
+                    }
+                    continue;
+                }
+            }
             match append_measurement(&mut buckets, spec, &doc) {
                 Ok(()) => outcome.inserted += 1,
                 Err(e) => {

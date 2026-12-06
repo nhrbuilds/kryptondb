@@ -18,6 +18,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime
+import re
 import sys
 
 from pymongo import MongoClient
@@ -42,6 +44,7 @@ VALUES = [
     ("document with one element", {"x": 1.0}, True),
     ("document with a non numeric second element", {"x": 1.0, "y": "a"}, True),
     ("document with three elements", {"x": 1.0, "y": 2.0, "z": 3.0}, True),
+    ("document with a non string type and a numeric pair", {"type": 5, "y": 2.0}, True),
     ("legacy pair", [1.0, 2.0], True),
     ("legacy pair of three", [1.0, 2.0, 3.0], True),
     ("legacy array of one", [1.0], True),
@@ -61,13 +64,18 @@ VALUES = [
 
 
 def outcome(fn):
-    """The outcome of one write: accepted, or the code and message."""
+    """The outcome of one write: accepted, or the code and message.
+
+    A generated ObjectId is normalized: it differs between two runs, and the
+    measurement is about the shape, not the id.
+    """
     try:
         fn()
         return "ok"
     except OperationFailure as exc:
         details = exc.details if isinstance(exc.details, dict) else {}
         message = str(details.get("errmsg", ""))
+        message = re.sub(r"ObjectId\('[0-9a-f]+'\)", "ObjectId('*')", message)
         return "err %s %s" % (exc.code, message)
 
 
@@ -184,6 +192,60 @@ def measure_two_indexes(db):
     ]
 
 
+def measure_timeseries(db):
+    """The time-series collection's own paths: the data path and the meta path."""
+    name = "ts_data"
+    try:
+        db.drop_collection(name)
+    except Exception:
+        pass
+    db.command({"create": name, "timeseries": {"timeField": "t", "metaField": "m"}})
+    db.command(
+        {
+            "createIndexes": name,
+            "indexes": [{"key": {"loc": "2dsphere"}, "name": "g"}],
+        }
+    )
+    out = []
+    for label, value, present in VALUES:
+        doc = {"t": datetime.datetime(2020, 1, 1), "m": 1}
+        if present:
+            doc["loc"] = value
+        out.append(
+            (
+                "timeseries 2dsphere: %s" % label,
+                outcome(lambda doc=doc: db[name].insert_one(doc)),
+            )
+        )
+    # A geospatial index on the meta field is the meta path.
+    meta = "ts_meta"
+    try:
+        db.drop_collection(meta)
+    except Exception:
+        pass
+    db.command({"create": meta, "timeseries": {"timeField": "t", "metaField": "m"}})
+    db.command(
+        {
+            "createIndexes": meta,
+            "indexes": [{"key": {"m.loc": "2dsphere"}, "name": "g"}],
+        }
+    )
+    out.append(
+        (
+            "timeseries meta 2dsphere: geojson point with string coordinates",
+            outcome(
+                lambda: db[meta].insert_one(
+                    {
+                        "t": datetime.datetime(2020, 1, 1),
+                        "m": {"loc": {"type": "Point", "coordinates": ["a", "b"]}},
+                    }
+                )
+            ),
+        )
+    )
+    return out
+
+
 def run(client, dbname):
     db = client[dbname]
     out = []
@@ -192,6 +254,7 @@ def run(client, dbname):
     out.append(measure_batch(db, "2dsphere"))
     out.extend(measure_dotted(db))
     out.extend(measure_two_indexes(db))
+    out.extend(measure_timeseries(db))
     return out
 
 

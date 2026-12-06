@@ -21,18 +21,18 @@ import os
 import sys
 
 # The numbers the record quotes.
-CASES = 65
-AGREE_9 = 65
+CASES = 100
+AGREE_9 = 100
 AGREE_8 = 0
 DIFFER = 0
 
 # The codes the record quotes: the 2dsphere code, the time-series one (the
 # time-series path is measured separately), and the 2d index's own codes.
-CODES = [510, 13026, 13027, 13068, 16804]
+CODES = [510, 511, 13026, 13027, 13068, 167551, 16804]
 
 # The 2d index's codes are the same on both servers (probed): the 8.3.9
 # and the 9.0 answers of every 2d case are identical.
-TWO_D_CASES = 31
+TWO_D_CASES = 32
 
 # The expected answers: the mongod 9.0.8 answer, case by case.
 # KryptonDB answers the same (it implements the 9.0 shape).
@@ -85,6 +85,9 @@ EXPECTED = {
     "2dsphere document with three elements": (
         "ok",
         "ok"),
+    "2dsphere document with a non string type and a numeric pair": (
+        "ok",
+        "ok"),
     "2dsphere legacy pair": (
         "ok",
         "ok"),
@@ -92,23 +95,23 @@ EXPECTED = {
         "ok",
         "ok"),
     "2dsphere legacy array of one": (
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing",
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 19: Point must only contain numeric elements, instead got type missing"),
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type missing",
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type missing"),
     "2dsphere legacy array of strings": (
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string",
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 20: Point must only contain numeric elements, instead got type string"),
-    "2dsphere legacy array with a non numeric second": (
         "err 510 Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string",
         "err 510 Could not extract geo keys at path 'loc' for document with _id 21: Point must only contain numeric elements, instead got type string"),
+    "2dsphere legacy array with a non numeric second": (
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 22: Point must only contain numeric elements, instead got type string",
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 22: Point must only contain numeric elements, instead got type string"),
     "2dsphere legacy array out of range": (
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS",
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 22: can't project geometry from FLAT CRS into spherical CRS"),
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 23: can't project geometry from FLAT CRS into spherical CRS",
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 23: can't project geometry from FLAT CRS into spherical CRS"),
     "2dsphere legacy object": (
         "ok",
         "ok"),
     "2dsphere legacy object out of range": (
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS",
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 24: can't project geometry from FLAT CRS into spherical CRS"),
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 25: can't project geometry from FLAT CRS into spherical CRS",
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 25: can't project geometry from FLAT CRS into spherical CRS"),
     "2dsphere empty array": (
         "ok",
         "ok"),
@@ -119,14 +122,14 @@ EXPECTED = {
         "ok",
         "ok"),
     "2dsphere scalar int": (
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int",
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 28: geo element must be an array or object, got int"),
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got int",
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got int"),
     "2dsphere scalar string": (
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string",
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 29: geo element must be an array or object, got string"),
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got string",
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got string"),
     "2dsphere scalar bool": (
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool",
-        "err 510 Could not extract geo keys at path 'loc' for document with _id 30: geo element must be an array or object, got bool"),
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 31: geo element must be an array or object, got bool",
+        "err 510 Could not extract geo keys at path 'loc' for document with _id 31: geo element must be an array or object, got bool"),
     "2dsphere missing field": (
         "ok",
         "ok"),
@@ -178,6 +181,9 @@ EXPECTED = {
     "2d document with three elements": (
         "ok",
         "ok"),
+    "2d document with a non string type and a numeric pair": (
+        "ok",
+        "ok"),
     "2d legacy pair": (
         "ok",
         "ok"),
@@ -185,23 +191,23 @@ EXPECTED = {
         "ok",
         "ok"),
     "2d legacy array of one": (
-        "err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }",
-        "err 13068 geo field only has 1 element :: caused by :: { _id: 19, loc: [ 1.0 ] }"),
+        "err 13068 geo field only has 1 element :: caused by :: { _id: 20, loc: [ 1.0 ] }",
+        "err 13068 geo field only has 1 element :: caused by :: { _id: 20, loc: [ 1.0 ] }"),
     "2d legacy array of strings": (
         "err 16804 location object expected, location array not in correct format",
         "err 16804 location object expected, location array not in correct format"),
     "2d legacy array with a non numeric second": (
-        "err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, \"b\" ] }",
-        "err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 21, loc: [ 1.0, \"b\" ] }"),
+        "err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 22, loc: [ 1.0, \"b\" ] }",
+        "err 13026 geo values must be 'legacy coordinate pairs' for 2d indexes :: caused by :: { _id: 22, loc: [ 1.0, \"b\" ] }"),
     "2d legacy array out of range": (
-        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }",
-        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 22, loc: [ 200.0, 0.0 ] }"),
+        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 23, loc: [ 200.0, 0.0 ] }",
+        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 23, loc: [ 200.0, 0.0 ] }"),
     "2d legacy object": (
         "ok",
         "ok"),
     "2d legacy object out of range": (
-        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }",
-        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 24, loc: { x: 200.0, y: 0.0 } }"),
+        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 25, loc: { x: 200.0, y: 0.0 } }",
+        "err 13027 point not in interval of [ -180, 180 ] :: caused by :: { _id: 25, loc: { x: 200.0, y: 0.0 } }"),
     "2d empty array": (
         "ok",
         "ok"),
@@ -232,6 +238,105 @@ EXPECTED = {
     "two geo indexes both bad": (
         "err 510 Could not extract geo keys at path 'a' for document with _id 1: Point must only contain numeric elements, instead got type string",
         "err 510 Could not extract geo keys at path 'a' for document with _id 1: Point must only contain numeric elements, instead got type string"),
+    "timeseries 2dsphere: geojson point with string coordinates": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string"),
+    "timeseries 2dsphere: geojson point without coordinates": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must be an array or object, instead got type missing",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must be an array or object, instead got type missing"),
+    "timeseries 2dsphere: geojson point with one coordinate": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type missing",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type missing"),
+    "timeseries 2dsphere: geojson point with empty coordinates": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type missing",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type missing"),
+    "timeseries 2dsphere: geojson point out of range": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Longitude/latitude is out of bounds, lng: 200 lat: 0",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Longitude/latitude is out of bounds, lng: 200 lat: 0"),
+    "timeseries 2dsphere: geojson point lat out of range": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Longitude/latitude is out of bounds, lng: 0 lat: 91",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Longitude/latitude is out of bounds, lng: 0 lat: 91"),
+    "timeseries 2dsphere: geojson point with altitude": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: geojson polygon": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Time-series collections '2dsphere' indexes only support point data",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Time-series collections '2dsphere' indexes only support point data"),
+    "timeseries 2dsphere: geojson linestring": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Time-series collections '2dsphere' indexes only support point data",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Time-series collections '2dsphere' indexes only support point data"),
+    "timeseries 2dsphere: geojson multipoint": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Time-series collections '2dsphere' indexes only support point data",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Time-series collections '2dsphere' indexes only support point data"),
+    "timeseries 2dsphere: geojson unknown type": (
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type 'Circle'",
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type 'Circle'"),
+    "timeseries 2dsphere: geojson type not a string": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)"),
+    "timeseries 2dsphere: document without a type": (
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)",
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)"),
+    "timeseries 2dsphere: document with one element": (
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)",
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)"),
+    "timeseries 2dsphere: document with a non numeric second element": (
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)",
+        "err 511 Plan executor error during update :: caused by :: Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): unknown GeoJSON type (type field missing or not a string)"),
+    "timeseries 2dsphere: document with three elements": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: document with a non string type and a numeric pair": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: legacy pair": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: legacy pair of three": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: legacy array of one": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type missing",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type missing"),
+    "timeseries 2dsphere: legacy array of strings": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string"),
+    "timeseries 2dsphere: legacy array with a non numeric second": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string"),
+    "timeseries 2dsphere: legacy array out of range": (
+        "err 167551 Can't extract geo keys: Longitude/latitude is out of bounds, lng: 200 lat: 0",
+        "err 167551 Can't extract geo keys: Longitude/latitude is out of bounds, lng: 200 lat: 0"),
+    "timeseries 2dsphere: legacy object": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: legacy object out of range": (
+        "err 167551 Plan executor error during update :: caused by :: Can't extract geo keys: Longitude/latitude is out of bounds, lng: 200 lat: 0",
+        "err 167551 Plan executor error during update :: caused by :: Can't extract geo keys: Longitude/latitude is out of bounds, lng: 200 lat: 0"),
+    "timeseries 2dsphere: empty array": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: empty document": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: null": (
+        "ok",
+        "ok"),
+    "timeseries 2dsphere: scalar int": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got int",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got int"),
+    "timeseries 2dsphere: scalar string": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got string",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got string"),
+    "timeseries 2dsphere: scalar bool": (
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool",
+        "err 511 Could not extract geo keys at path 'data.loc' for document with _id ObjectId('*'): geo element must be an array or object, got bool"),
+    "timeseries 2dsphere: missing field": (
+        "ok",
+        "ok"),
+    "timeseries meta 2dsphere: geojson point with string coordinates": (
+        "err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string",
+        "err 510 Could not extract geo keys at path 'meta.loc' for document with _id ObjectId('*'): Point must only contain numeric elements, instead got type string"),
 }
 
 

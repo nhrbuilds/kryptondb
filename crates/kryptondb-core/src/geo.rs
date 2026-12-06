@@ -2197,7 +2197,22 @@ fn render(arr: &[Bson]) -> String {
 pub enum GeoWriteFailure {
     /// A `2dsphere` index could not extract the geometry keys: `reason` is
     /// the text mongod names after the colon.
-    Sphere { reason: String },
+    ///
+    /// `code` is mongod's own code when it is not the caller's (the
+    /// time-series path reports a coordinate outside the bounds with its
+    /// own `167551`), and `index_layer` marks the refusals the INDEX layer
+    /// raises: the time-series path names the plan executor for those, and
+    /// only for those (probed 9.0.8).
+    Sphere {
+        reason: String,
+        code: Option<u32>,
+        index_layer: bool,
+        /// The message is mongod's older form -- *"Can't extract geo keys:
+        /// <reason>"*, without the path and the document -- and carries no
+        /// `errInfo`. The time-series path's own bounds refusal uses it
+        /// (probed 9.0.8).
+        legacy_message: bool,
+    },
     /// A `2d` index refused the location value. `code` is mongod's own
     /// code and `with_document` marks the codes whose message carries the
     /// offending document.
@@ -2207,6 +2222,10 @@ pub enum GeoWriteFailure {
         with_document: bool,
     },
 }
+
+/// The code mongod reports for a coordinate outside the bounds on the
+/// time-series path (probed 9.0.8).
+const TS_BOUNDS_CODE: u32 = 167551;
 
 /// Check a document's value for a geospatial index, mongod's rules.
 ///
@@ -2230,24 +2249,46 @@ fn check_sphere_write(value: &Bson, timeseries: bool) -> Result<(), GeoWriteFail
         // document.
         Bson::Null => Ok(()),
         Bson::Array(arr) => {
-            // A legacy coordinate array: the flat point parser's rules, then
-            // the flat projection's range.
+            // A legacy coordinate array: the flat point parser's rules,
+            // then the range.
             if arr.is_empty() {
                 return Ok(());
             }
             let point = parse_flat_point(value, true).map_err(sphere_failure)?;
-            check_flat_range(point).map_err(sphere_failure)
+            if timeseries {
+                // The time-series path checks the pair against the WGS84
+                // bounds and reports its own code; a normal collection
+                // projects the flat pair into the spherical CRS (probed
+                // 9.0.8).
+                check_geojson_bounds(point).map_err(|reason| GeoWriteFailure::Sphere {
+                    reason,
+                    code: Some(TS_BOUNDS_CODE),
+                    index_layer: false,
+                    legacy_message: true,
+                })
+            } else {
+                check_flat_range(point).map_err(sphere_failure)
+            }
         }
         Bson::Document(doc) => match doc.get("type") {
             Some(Bson::String(ty)) => check_geojson_write(doc, ty, timeseries),
-            // A document without a type is a legacy coordinate object.
-            _ => check_legacy_object_write(doc),
+            // A `type` that is not a string is not a GeoJSON type: the
+            // value is read as a legacy coordinate pair by the time-series
+            // layer, and that refusal is bare (probed 9.0.8).
+            Some(_) => check_legacy_object_write(doc, timeseries, false),
+            // A document without a type is a legacy coordinate object, and
+            // the index layer owns it: that refusal names the plan
+            // executor on the time-series path (probed 9.0.8).
+            None => check_legacy_object_write(doc, timeseries, true),
         },
         other => Err(GeoWriteFailure::Sphere {
             reason: format!(
                 "geo element must be an array or object, got {}",
                 bson_type_name(other)
             ),
+            code: None,
+            index_layer: false,
+            legacy_message: false,
         }),
     }
 }
@@ -2262,6 +2303,9 @@ fn check_geojson_write(doc: &Document, ty: &str, timeseries: bool) -> Result<(),
                 .ok_or_else(|| GeoWriteFailure::Sphere {
                     reason: "Point must be an array or object, instead got type missing"
                         .to_string(),
+                    code: None,
+                    index_layer: false,
+                    legacy_message: false,
                 })?;
             let point = parse_flat_point(coords, true).map_err(sphere_failure)?;
             check_geojson_bounds(point).map_err(sphere_failure)
@@ -2274,6 +2318,9 @@ fn check_geojson_write(doc: &Document, ty: &str, timeseries: bool) -> Result<(),
                 return Err(GeoWriteFailure::Sphere {
                     reason: "Time-series collections '2dsphere' indexes only support point data"
                         .to_string(),
+                    code: None,
+                    index_layer: false,
+                    legacy_message: false,
                 });
             }
             parse_geometry(&Bson::Document(doc.clone()))
@@ -2282,25 +2329,48 @@ fn check_geojson_write(doc: &Document, ty: &str, timeseries: bool) -> Result<(),
         }
         other => Err(GeoWriteFailure::Sphere {
             reason: format!("unknown GeoJSON type '{other}'"),
+            code: None,
+            // The index layer cannot resolve the type: the time-series
+            // path names the plan executor for it (probed 9.0.8).
+            index_layer: true,
+            legacy_message: false,
         }),
     }
 }
 
 /// A legacy coordinate object (`{x: 1, y: 2}`): the first two elements are
 /// the pair, and a document that is not one is not a geometry at all.
-fn check_legacy_object_write(doc: &Document) -> Result<(), GeoWriteFailure> {
+///
+/// `index_layer` marks the documents the INDEX layer owns: a document that
+/// names no GeoJSON type at all. The time-series path names the plan
+/// executor for those refusals (probed 9.0.8).
+fn check_legacy_object_write(
+    doc: &Document,
+    timeseries: bool,
+    index_layer: bool,
+) -> Result<(), GeoWriteFailure> {
     let mut it = doc.iter();
     let Some((_, x)) = it.next() else {
         // An empty document is not indexed, and mongod accepts it.
         return Ok(());
     };
     let Some((_, y)) = it.next() else {
-        return Err(unknown_geojson_type());
+        return Err(unknown_geojson_type(index_layer));
     };
     let (Some(x), Some(y)) = (number(x), number(y)) else {
-        return Err(unknown_geojson_type());
+        return Err(unknown_geojson_type(index_layer));
     };
-    check_flat_range(Point::new(x, y)).map_err(sphere_failure)
+    let point = Point::new(x, y);
+    if timeseries {
+        check_geojson_bounds(point).map_err(|reason| GeoWriteFailure::Sphere {
+            reason,
+            code: Some(TS_BOUNDS_CODE),
+            index_layer,
+            legacy_message: true,
+        })
+    } else {
+        check_flat_range(point).map_err(sphere_failure)
+    }
 }
 
 /// The `2d` write rules: only a legacy coordinate pair is indexed.
@@ -2391,15 +2461,23 @@ fn check_geojson_bounds(point: Point) -> Result<(), String> {
 }
 
 /// The refusal a document that names no GeoJSON type earns.
-fn unknown_geojson_type() -> GeoWriteFailure {
+fn unknown_geojson_type(index_layer: bool) -> GeoWriteFailure {
     GeoWriteFailure::Sphere {
         reason: "unknown GeoJSON type (type field missing or not a string)".to_string(),
+        code: None,
+        index_layer,
+        legacy_message: false,
     }
 }
 
 /// Wrap a reason as the `2dsphere` failure.
 fn sphere_failure(reason: String) -> GeoWriteFailure {
-    GeoWriteFailure::Sphere { reason }
+    GeoWriteFailure::Sphere {
+        reason,
+        code: None,
+        index_layer: false,
+        legacy_message: false,
+    }
 }
 
 /// Wrap a reason as the `2d` failure. Every `2d` code but 16804 names the
