@@ -43,12 +43,12 @@ command name in the diff is sent to both servers so that "advertised" and
 | commands (`listCommands`) | 291 vs 97 | — | 203 missing | 196 out of purpose, **7 in scope** |
 | missing commands, bucketed | 203 | — | — | disjoint buckets, sum checked by the probe |
 | aggregation stages | 40 | 36 | 4 | 1 real (KryptonDB is the superset), 3 message-only |
-| query operators | 36 | 34 | 2 | 2 permissive |
+| query operators | 36 | 36 | 0 | — |
 | index options | 19 | 18 | 1 | 1 permissive |
 | BSON types | 18 | 18 | 0 | — |
 | read options | 11 | 8 | 3 | 3 permissive |
 | write options | 6 | 6 | 0 | — |
-| geo queries, forms and order | 13 | 9 | 4 | 1 tie-break, 3 permissive |
+| geo queries, forms and order | 13 | 12 | 1 | 1 tie-break |
 | features | 8 | 5 | 3 | 2 supersets, 1 message-only |
 
 **Within its purpose, KryptonDB's data plane is at parity with mongod
@@ -182,7 +182,7 @@ the same message:
 
 ## 4. THE QUERY OPERATOR SURFACE: 36 operators
 
-**33 of 36 are identical.** Both accept (26): `$eq`, `$ne`, `$lt`,
+**All 36 are identical.** Both accept (26): `$eq`, `$ne`, `$lt`,
 `$lte`, `$gt`, `$gte`, `$in`, `$nin`, `$all`, `$exists`, `$type`,
 `$regex`, `$mod`, `$not`, `$and`, `$nor`, `$or`, `$size`,
 `$elemMatch`, `$bitsAllSet`, `$bitsAnySet`, `$bitsAllClear`, `$expr`,
@@ -196,14 +196,12 @@ Both error identically (2): `$text` (*"text index required for $text
 query"* — the probe's collection has no text index) and `$near` (*"unable to
 find index for $geoNear query"* — `$near` needs a 2d index, not 2dsphere).
 
-**The two that differ:**
+**None differ.** The two permissive rows are closed: a standalone
+`$minDistance`/`$maxDistance` is refused now, like mongod's *"unknown
+operator"* — the distance bounds are arguments of `$near`/`$nearSphere`, not
+operators of their own.
 
-| operator | mongod 8.3.9 | KryptonDB 1.1.0 | kind of difference |
-|---|---|---|---|
-| `$minDistance` **standalone** | refused: *"unknown operator: $minDistance"* | **accepted** | permissive — KryptonDB takes a spelling mongod rejects |
-| `$maxDistance` **standalone** | refused: *"unknown operator: $maxDistance"* | **accepted** | permissive |
-
-(`$nearSphere` with the **legacy array form** used to be a gap here; it is
+(`$nearSphere` with the **legacy array form** used to be a gap here too; it is
 served now — see §8 and the [$near record](../geo-near.md).)
 
 ## 5. THE INDEX OPTION SURFACE: 19 options
@@ -288,9 +286,9 @@ so it cannot route a read to a secondary. A client that sends
 | `$geoIntersects` polygon | near, origin, south, west | near, origin, south, west | **yes** |
 | `$nearSphere` + `$maxDistance` | near, origin, south, west | near, origin, south, west | **yes** |
 | `$near` + `$maxDistance` | error, same message | error, same message | **yes** |
-| `$geoWithin` + `$maxDistance` | error: *"can't parse extra field: $maxDistance"* | **accepted**, 4 rows | **no** — permissive |
-| `$geoWithin` + `$minDistance` | error: *"can't parse extra field: $minDistance"* | **accepted**, 4 rows | **no** — permissive |
-| `$nearSphere` + a misspelled option (`maxDistance`, no `$`) | refused: *"invalid argument in geo near query: maxDistance"* | **accepted, and the option is IGNORED** — all 5 rows | **no** — a **silent wrong answer**, not mere permissiveness: no distance bound is applied, so the answer is a different set of documents, not an extra tolerance |
+| `$geoWithin` + `$maxDistance` | error: *"can't parse extra field: $maxDistance"* | error, same message | **yes** |
+| `$geoWithin` + `$minDistance` | error: *"can't parse extra field: $minDistance"* | error, same message | **yes** |
+| `$nearSphere` + a misspelled option (`maxDistance`, no `$`) | refused: *"invalid argument in geo near query: maxDistance"* | refused, same message | **yes** — the silent wrong answer is closed: the bound used to be **ignored**, so the answer was a different set of documents |
 
 **The forms, on both index types:**
 

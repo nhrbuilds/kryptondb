@@ -96,26 +96,31 @@ without an S2 cell index.
   geo near query: { type: "Polygon", coordinates: [ [ [ -1, -1 ], ... ] ] }"* --
   a bare GeoJSON polygon is refused, and the operand is rendered the JSON way.
 
-### What is still open (the next phase, 4b)
+### What is still open
 
-These are measured but not implemented yet; they belong to the geo
-operator-document strictness:
+The **operator-document strictness** is closed for the three shapes the plan
+named, and these are measured but not implemented yet:
 
-* `$near`/`$nearSphere` inside an **aggregation** `$match`: mongod refuses
-  the query with code **5626500** (*"$geoNear, $near, and $nearSphere are not
-  allowed in this context, as these operators require sorting geospatial
-  data..."*). KryptonDB answers the query instead, with the documents in
-  insertion order.
-* `$natural` with `$near`: mongod refuses it with code 2 (*"geoNear
-  expression not allowed with $natural sort order"*).
-* A **misspelled** option inside the operand (`maxDistance`, no `$`): mongod
-  refuses it with code 2 (*"invalid argument in geo near query: maxDistance"*) --
-  and the bound is then **not applied**, so KryptonDB's answer is a different
-  set of documents.
-* An **unknown sibling** beside the operand: mongod refuses it with code 34413
-  (*"invalid argument in geo near query: zzUnknown"*).
-* A **standalone** `$minDistance`/`$maxDistance`: mongod refuses it as an
-  unknown operator.
+* Closed: a **standalone** `$minDistance`/`$maxDistance` is refused (the
+  bounds are arguments of `$near`/`$nearSphere`, not operators), a
+  `$geoWithin`/`$geoIntersects` shape takes **no sibling** (*"can't parse
+  extra field"*), and a **misspelled** option inside the operand is refused
+  (*"invalid argument in geo near query: maxDistance"*) -- that one used to be
+  a silent wrong answer, the bound being ignored.
+* Still open: an **unknown sibling** beside the operand: mongod refuses it
+  with code 34413 (*"invalid argument in geo near query: zzUnknown"*); KryptonDB
+  answers the query.
+* Still open: `$near`/`$nearSphere` inside an **aggregation** `$match`:
+  mongod refuses the query with code **5626500** (*"$geoNear, $near, and
+  $nearSphere are not allowed in this context, as these operators require
+  sorting geospatial data..."*). KryptonDB answers the query instead, with the
+  documents in insertion order.
+* Still open: `$natural` with `$near`: mongod refuses it with code 2
+  (*"geoNear expression not allowed with $natural sort order"*).
+* Still open: the operand's own shape -- a non-document operand (*"near must
+  be first in: { $near: 5 }"*), an array with fewer than two numbers (*"invalid
+  point provided to geo near query: { 0: 1.0 }"*), and an array with MORE than
+  two numbers, which mongod accepts (it reads the first two).
 
 ## The units, measured
 

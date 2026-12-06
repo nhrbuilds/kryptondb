@@ -3270,6 +3270,25 @@ struct NearOperand {
     max_distance: Option<f64>,
 }
 
+/// A sibling beside a `$geoWithin`/`$geoIntersects` shape: mongod's
+/// "can't parse extra field", with the field's name and its value.
+fn refuse_extra_geo_field(ops: &Document, operator: &str) -> Result<(), PlanError> {
+    for (name, value) in ops {
+        if name == operator {
+            continue;
+        }
+        return Err(PlanError::new(
+            2,
+            format!(
+                "can't parse extra field: {}: {}",
+                name,
+                render_json_value(value)
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// A distance bound BESIDE the `$near` operand: mongod's own codes, the
 /// number one and the non-negative one (`$maxDistance` 16895/16896,
 /// `$minDistance` 16893/16894).
@@ -3683,10 +3702,14 @@ impl CollectionState {
                     });
                 }
                 "$geoWithin" => {
+                    // The shape is the ONLY argument: a sibling is mongod's
+                    // "can't parse extra field".
+                    refuse_extra_geo_field(ops, name)?;
                     let shape = self.plan_shape(field, value)?;
                     op = Some(GeoOp::Within(shape));
                 }
                 "$geoIntersects" => {
+                    refuse_extra_geo_field(ops, name)?;
                     let shape = self.plan_shape(field, value)?;
                     op = Some(GeoOp::Intersects(shape));
                 }
@@ -3785,6 +3808,18 @@ impl CollectionState {
                         ),
                     ));
                 };
+                // The operand document's own keys are closed: a misspelled
+                // option is mongod's "invalid argument in geo near query".
+                // Without it the bound would be IGNORED and the answer would
+                // be a different set of documents.
+                for key in d.keys() {
+                    if !matches!(key.as_str(), "$geometry" | "$minDistance" | "$maxDistance") {
+                        return Err(PlanError::new(
+                            2,
+                            format!("invalid argument in geo near query: {key}"),
+                        ));
+                    }
+                }
                 let shape = crate::geo::parse_shape(
                     &Bson::Document(geom.clone()),
                     GeoIndexType::TwoDSphere,

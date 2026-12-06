@@ -106,10 +106,10 @@
   $nearSphere                mongod=accepted       kryptondb=accepted      
   $geoWithin                 mongod=accepted       kryptondb=accepted      
   $geoIntersects             mongod=accepted       kryptondb=accepted      
-  $minDistance               mongod=refused        kryptondb=accepted         <-- DIFFERS
-      mongod:    unknown operator: $minDistance
-  $maxDistance               mongod=refused        kryptondb=accepted         <-- DIFFERS
-      mongod:    unknown operator: $maxDistance
+  $minDistance               mongod=refused        kryptondb=refused       
+      both:      unknown operator: $minDistance
+  $maxDistance               mongod=refused        kryptondb=refused       
+      both:      unknown operator: $maxDistance
   $collation                 mongod=refused        kryptondb=refused       
       both:      unknown top level operator: $collation. If you have a field name that starts with a '$' symbol, consider using $getField
 === INDEX OPTIONS
@@ -202,15 +202,12 @@
       both:      rows=near,origin,south,west
   $near + $maxDistance       mongod=error          kryptondb=error         
       both:      unable to find index for $geoNear query
-  $geoWithin + $maxDistance  mongod=error          kryptondb=accepted         <-- DIFFERS
-      mongod:    can't parse extra field: $maxDistance: 200000
-      kryptondb: rows=near,origin,south,west
-  $geoWithin + $minDistance  mongod=error          kryptondb=accepted         <-- DIFFERS
-      mongod:    can't parse extra field: $minDistance: 200000
-      kryptondb: rows=near,origin,south,west
-  $nearSphere + maxDistance (no $) mongod=refused        kryptondb=accepted         <-- DIFFERS
-      mongod:    invalid argument in geo near query: maxDistance
-      kryptondb: rows=far,near,origin,south,west
+  $geoWithin + $maxDistance  mongod=error          kryptondb=error         
+      both:      can't parse extra field: $maxDistance: 200000
+  $geoWithin + $minDistance  mongod=error          kryptondb=error         
+      both:      can't parse extra field: $minDistance: 200000
+  $nearSphere + maxDistance (no $) mongod=refused        kryptondb=refused       
+      both:      invalid argument in geo near query: maxDistance
 === GEO FORMS
   2dsphere $nearSphere legacy array mongod=accepted       kryptondb=accepted      
       both:      rows=far,near,origin,south,west

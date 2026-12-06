@@ -3138,7 +3138,27 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
             // mongod: `$where` is top-level only, bound to the whole document.
             return Err("$where cannot be applied to a field".to_string());
         }
-        if !QUERY_OPERATORS.contains(&op.as_str()) {
+        // A geo SHAPE's document is closed by the geo planner, which
+        // reports mongod's "can't parse extra field" for any sibling --
+        // before the unknown-operator refusal (probed 8.3.9: a
+        // $geoWithin with a $bogus sibling answers "can't parse extra
+        // field: $bogus: 1", not "unknown operator: $bogus").
+        let geo_shape = spec.contains_key("$geoWithin") || spec.contains_key("$geoIntersects");
+        if !QUERY_OPERATORS.contains(&op.as_str()) && !geo_shape {
+            return Err(format!("unknown operator: {op}"));
+        }
+        // The distance bounds are ARGUMENTS of `$near`/`$nearSphere`, not
+        // operators of their own: mongod refuses a standalone one with
+        // "unknown operator: $minDistance" (probed 8.3.9). A document that
+        // also holds `$geoWithin`/`$geoIntersects` is not judged here:
+        // mongod's own refusal for that shape is the "can't parse extra
+        // field" of the geo planner, and it comes first.
+        if matches!(op.as_str(), "$minDistance" | "$maxDistance")
+            && !spec.contains_key("$near")
+            && !spec.contains_key("$nearSphere")
+            && !spec.contains_key("$geoWithin")
+            && !spec.contains_key("$geoIntersects")
+        {
             return Err(format!("unknown operator: {op}"));
         }
         // A BSON `undefined` OPERAND is refused by mongod before it compares

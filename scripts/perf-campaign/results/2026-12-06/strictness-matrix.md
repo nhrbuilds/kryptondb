@@ -118,14 +118,14 @@ Six of twelve stages accept an unknown key that mongod refuses. The three `40415
 | `$near` unknown key | refused `code 34413`, `invalid argument in geo near query: zzUnknown` | refused `code 2`, `unknown operator: zzUnknown` (a different reason) |
 | `$near` with sibling `$maxDistance` | refused | refused (same) |
 | `$nearSphere` with sibling `$maxDistance` | accepted | accepted |
-| `$nearSphere` with **misspelled** `maxDistance` | **refused** — `code 2`, `invalid argument in geo near query: maxDistance` | **accepted** |
-| `$geoWithin` with sibling `$maxDistance` | **refused** — `code 2`, `can't parse extra field: $maxDistance: 1` | **accepted** |
-| `$geoWithin` unknown key | refused | refused (same) |
+| `$nearSphere` with **misspelled** `maxDistance` | **refused** — `code 2`, `invalid argument in geo near query: maxDistance` | **refused (same)** |
+| `$geoWithin` with sibling `$maxDistance` | **refused** — `code 2`, `can't parse extra field: $maxDistance: 1` | **refused (same)** |
+| `$geoWithin` unknown key | **refused** — `code 2`, `can't parse extra field: zzUnknown: 1` | **refused (same)** |
 | `$geoWithin` `$geometry` unknown key | accepted | accepted |
-| standalone `$minDistance` | **refused** — `code 2`, `unknown operator: $minDistance` | **accepted** |
-| standalone `$maxDistance` | **refused** — `code 2`, `unknown operator: $maxDistance` | **accepted** |
+| standalone `$minDistance` | **refused** — `code 2`, `unknown operator: $minDistance` | **refused (same)** |
+| standalone `$maxDistance` | **refused** — `code 2`, `unknown operator: $maxDistance` | **refused (same)** |
 
-Four operator rows diverge. The three geo ones are the known plan gaps 4 and 5 — including the **silent wrong answer**: a misspelled `maxDistance` inside `$nearSphere` is accepted by KryptonDB and the distance bound is simply **not applied**, so KryptonDB returns all matching rows where mongod refuses the query. The `$text`/`$near` rows differ only in *which* refusal comes first; both refuse, which is acceptable, but the codes differ.
+Two operator rows diverge. The `$text` one is the text-index refusal: both refuse, but for different reasons. The `$near` one is the **sibling** of an unknown key beside `$near` (mongod's code 34413, *"invalid argument in geo near query: zzUnknown"*; KryptonDB's unknown-operator refusal, code 2) — the next phase's item. The three geo rows that used to diverge are closed: a misspelled `maxDistance` inside `$nearSphere` is now refused (it used to be **accepted**, and the bound was silently **not applied**, so KryptonDB returned all matching rows where mongod refuses the query), a `$geoWithin` takes no sibling, and a standalone `$minDistance`/`$maxDistance` is refused.
 
 ### Index specifications
 

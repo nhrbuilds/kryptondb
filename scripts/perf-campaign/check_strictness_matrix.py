@@ -131,7 +131,7 @@ def main() -> int:
 
     # -- the raw file must be the one the record describes --
     c.check("raw file line count",
-            len(open(raw_path).read().splitlines()), 5347)
+            len(open(raw_path).read().splitlines()), 5343)
 
     # -- the query-settings family must be in the table, with its own
     #    refusal shape, and the record must quote the measured codes -----
