@@ -1583,9 +1583,9 @@
   },
   {
    "case": "set_into_a_scalar",
-   "code": null,
-   "errmsg": null,
-   "kind": "ok",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
    "server": "kryptondb"
   },
   {
@@ -1604,9 +1604,9 @@
   },
   {
    "case": "inc_into_a_scalar",
-   "code": null,
-   "errmsg": null,
-   "kind": "ok",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
    "server": "kryptondb"
   },
   {

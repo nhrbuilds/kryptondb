@@ -243,7 +243,7 @@ fn probe_apply(doc: &Document, op: &str, path: &str, arg: &Bson) -> Option<Docum
     mini.insert(op.to_string(), spec);
     let matched: HashMap<String, usize> = HashMap::new();
     let filters = Document::new();
-    match super::apply_update_doc(&mut probe, &mini, &matched, &filters) {
+    match super::apply_update_doc(&mut probe, None, &mini, &matched, &filters) {
         Ok(()) => Some(probe),
         // The write itself is refused (a type error); that refusal is
         // the one mongod reports.

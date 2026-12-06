@@ -94,7 +94,7 @@ fn random_update(rng: &mut Lcg, doc: &Document) -> Document {
     // The parsed answer is computed for the same document, so the update
     // has to be one the parsed path accepts.
     let mut probe = doc.clone();
-    if apply_update_doc(&mut probe, &update, &HashMap::new(), &Document::new()).is_err() {
+    if apply_update_doc(&mut probe, None, &update, &HashMap::new(), &Document::new()).is_err() {
         return doc! { "$set": { "a": 1_i32 } };
     }
     update
@@ -117,8 +117,14 @@ fn the_patched_record_is_the_parsed_record() {
         let update = random_update(&mut rng, &doc);
         // What the parsed path builds.
         let mut expected = doc.clone();
-        apply_update_doc(&mut expected, &update, &HashMap::new(), &Document::new())
-            .expect("the update is one the parsed path accepts");
+        apply_update_doc(
+            &mut expected,
+            None,
+            &update,
+            &HashMap::new(),
+            &Document::new(),
+        )
+        .expect("the update is one the parsed path accepts");
         // What the engine stored.
         let (matched, modified) = engine
             .update_documents("t", "c", &doc! { "_id": 1_i32 }, &update, false, false)

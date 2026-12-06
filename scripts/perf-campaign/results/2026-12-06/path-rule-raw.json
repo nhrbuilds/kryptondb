@@ -1,0 +1,578 @@
+{
+ "cases": [
+  "path_set_into_a_scalar",
+  "path_inc_into_a_scalar",
+  "path_mul_into_a_scalar",
+  "path_min_into_a_scalar",
+  "path_max_into_a_scalar",
+  "path_push_into_a_scalar",
+  "path_addtoset_into_a_scalar",
+  "path_bit_into_a_scalar",
+  "path_currentdate_into_a_scalar",
+  "path_pull_into_a_scalar",
+  "path_pullall_into_a_scalar",
+  "path_pop_into_a_scalar",
+  "path_unset_into_a_scalar",
+  "path_setoninsert_into_a_scalar",
+  "path_rename_source_into_a_scalar",
+  "path_rename_target_into_a_scalar",
+  "path_fam_set_into_a_scalar",
+  "path_bulkwrite_set_into_a_scalar",
+  "path_set_nested_scalar",
+  "path_set_deep_over_a_scalar",
+  "path_set_array_with_a_named_part",
+  "path_set_array_with_a_numeric_part",
+  "path_set_array_of_documents",
+  "path_set_a_numeric_part_of_a_scalar",
+  "path_set_an_array_index",
+  "path_set_a_missing_deep_path"
+ ],
+ "rows": [
+  {
+   "case": "path_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_inc_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_inc_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_inc_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_mul_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_mul_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_mul_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_min_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_min_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_min_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_max_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_max_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_max_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_push_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_push_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_push_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_addtoset_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_addtoset_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_addtoset_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_bit_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_bit_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_bit_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_currentdate_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_currentdate_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_currentdate_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_pull_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_pull_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_pull_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_pullall_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_pullall_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_pullall_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_pop_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_pop_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_pop_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot use the part (b) of (a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_unset_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_unset_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_unset_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_setoninsert_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_setoninsert_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_setoninsert_into_a_scalar",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_rename_source_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: cannot use the part (a of a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_rename_source_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: cannot use the part (a of a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_rename_source_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: cannot use the part (a of a.b) to traverse the element ({a: 5})",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_rename_target_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'c' in element {b: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_rename_target_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'c' in element {b: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_rename_target_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'c' in element {b: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_fam_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during findAndModify :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "cmderr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_fam_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during findAndModify :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "cmderr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_fam_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during findAndModify :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "cmderr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_bulkwrite_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "bulkwrite",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_bulkwrite_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "bulkwrite",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_bulkwrite_set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "bulkwrite",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_nested_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'c' in element {b: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_nested_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'c' in element {b: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_nested_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'c' in element {b: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_deep_over_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_deep_over_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_deep_over_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_array_with_a_named_part",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: [ { b: 1 } ]}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_array_with_a_named_part",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: [ { b: 1 } ]}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_array_with_a_named_part",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: [ { b: 1 } ]}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_array_with_a_numeric_part",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {0: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_array_with_a_numeric_part",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {0: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_array_with_a_numeric_part",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {0: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_array_of_documents",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_array_of_documents",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_array_of_documents",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_a_numeric_part_of_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field '0' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_a_numeric_part_of_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field '0' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_a_numeric_part_of_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field '0' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_an_array_index",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_an_array_index",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_an_array_index",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "path_set_a_missing_deep_path",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "path_set_a_missing_deep_path",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "path_set_a_missing_deep_path",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  }
+ ]
+}

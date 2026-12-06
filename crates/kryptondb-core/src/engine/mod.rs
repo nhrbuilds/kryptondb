@@ -2606,8 +2606,94 @@ fn patch_record(bytes: &[u8], update: &Document) -> Option<Vec<u8>> {
 /// Apply an update document to a document, mongod's update operators, on
 /// a parsed document. This is the parsed twin of the byte patch: the two
 /// must agree, value for value and field for field.
+/// The shape of mongod's refusal of a path that cannot be used.
+#[derive(Clone, Copy)]
+enum PathShape {
+    /// A write that CREATES a field: "Cannot create field 'b' in
+    /// element {a: 5}".
+    Create,
+    /// A write that READS a path: "cannot use the part (b) of (a.b) to
+    /// traverse the element ({a: 5})".
+    Traverse,
+    /// A `$rename`'s source: "cannot use the part (a of a.b) to traverse
+    /// the element ({a: 5})".
+    Rename,
+}
+
+/// The element a path cannot traverse, and the leaf that could not be
+/// created: the deepest element of the path that is not a document,
+/// with the field it carries (probed on 8.3.9 and 9.0.8).
+fn path_blocker(doc: &Document, path: &str) -> Option<(String, Bson, String)> {
+    let parts: Vec<&str> = path.split('.').collect();
+    let mut cur: &Document = doc;
+    let mut i = 0usize;
+    while i + 1 < parts.len() {
+        let seg = parts[i];
+        let next = parts[i + 1];
+        match cur.get(seg) {
+            None => return None,
+            Some(Bson::Document(d)) => {
+                cur = d;
+                i += 1;
+            }
+            Some(Bson::Array(items)) => {
+                let Ok(idx) = next.parse::<usize>() else {
+                    // a NAMED part cannot index an array.
+                    return Some((
+                        seg.to_string(),
+                        Bson::Array(items.clone()),
+                        next.to_string(),
+                    ));
+                };
+                match items.get(idx) {
+                    None => return None,
+                    Some(Bson::Document(d)) => {
+                        cur = d;
+                        i += 2;
+                    }
+                    Some(other) => {
+                        // the element of an array is named by its index.
+                        let leaf = parts.get(i + 2).map(|s| s.to_string());
+                        return leaf.map(|leaf| (idx.to_string(), other.clone(), leaf));
+                    }
+                }
+            }
+            Some(other) => {
+                return Some((seg.to_string(), other.clone(), next.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// mongod refuses a write whose path cannot be used, with code 28
+/// (`PathNotViable`). The stored document decides: a path that runs into
+/// a value that is not a document cannot be created (probed on 8.3.9 and
+/// 9.0.8).
+fn path_refusal(
+    stored: Option<&Document>,
+    current: &Document,
+    path: &str,
+    shape: PathShape,
+) -> Option<UpdateRefusal> {
+    let (field, value, leaf) = path_blocker(stored.unwrap_or(current), path)?;
+    let mut element = Document::new();
+    element.insert(field.clone(), value);
+    let element = shell_bson(&Bson::Document(element));
+    let message = match shape {
+        PathShape::Create => format!("Cannot create field '{leaf}' in element {element}"),
+        PathShape::Traverse => {
+            format!("Cannot use the part ({leaf}) of ({path}) to traverse the element ({element})")
+        }
+        PathShape::Rename => {
+            format!("cannot use the part ({field} of {path}) to traverse the element ({element})")
+        }
+    };
+    Some(UpdateRefusal { code: 28, message })
+}
 pub fn apply_update_doc(
     doc: &mut Document,
+    original: Option<&Document>,
     update: &Document,
     matched: &std::collections::HashMap<String, usize>,
     array_filters: &Document,
@@ -2618,6 +2704,11 @@ pub fn apply_update_doc(
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
                         for target in expand_update_path(doc, path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &target, PathShape::Create)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             set_nested(doc, &target, val.clone());
                         }
                     }
@@ -2636,6 +2727,11 @@ pub fn apply_update_doc(
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
                         for target in expand_update_path(doc, path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &target, PathShape::Create)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             if target.split('.').count() > 32 {
                                 continue;
                             }
@@ -2678,6 +2774,11 @@ pub fn apply_update_doc(
                             }
                         };
                         for target in expand_update_path(doc, path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &target, PathShape::Create)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             if target.split('.').count() > 32 {
                                 continue;
                             }
@@ -2774,6 +2875,11 @@ pub fn apply_update_doc(
                             }
                         }
                         for target in expand_update_path(doc, path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &target, PathShape::Traverse)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             match get_update_path(doc, &target).cloned() {
                                 Some(Bson::Array(a)) => {
                                     let kept: Vec<Bson> =
@@ -2808,6 +2914,11 @@ pub fn apply_update_doc(
                             ));
                         };
                         for target in expand_update_path(doc, path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &target, PathShape::Traverse)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             match get_update_path(doc, &target).cloned() {
                                 Some(Bson::Array(a)) => {
                                     let kept: Vec<Bson> = a
@@ -2838,6 +2949,11 @@ pub fn apply_update_doc(
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
                         for target in expand_update_path(doc, path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &target, PathShape::Create)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             match get_update_path(doc, &target).cloned() {
                                 Some(cur) => {
                                     let cmp = crate::document::cmp_values(&cur, val);
@@ -2866,6 +2982,11 @@ pub fn apply_update_doc(
                 if let Bson::Document(inner) = value {
                     for (path, val) in inner {
                         for target in expand_update_path(doc, path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &target, PathShape::Create)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             let path = &target;
                             let cur = get_update_path(doc, path).cloned();
                             let out = mul_value(cur.as_ref(), val, path, inner, doc)?;
@@ -2877,12 +2998,19 @@ pub fn apply_update_doc(
             "$rename" => {
                 if let Bson::Document(inner) = value {
                     for (from, to) in inner {
+                        if let Some(refusal) = path_refusal(original, doc, &from, PathShape::Rename)
+                        {
+                            return Err(UpdateError::Refused(refusal));
+                        }
                         let Bson::String(to) = to else {
                             // The refusal of a $rename whose target is
                             // not a string is raised by the update's
                             // PARSER (see document::validate_update).
                             continue;
                         };
+                        if let Some(refusal) = path_refusal(original, doc, to, PathShape::Create) {
+                            return Err(UpdateError::Refused(refusal));
+                        }
                         if let Some(v) = take_nested(doc, from) {
                             set_nested(doc, to, v);
                         }
@@ -2914,6 +3042,11 @@ pub fn apply_update_doc(
                             }));
                         }
                         for path in expand_update_path(doc, orig_path, matched, array_filters)? {
+                            if let Some(refusal) =
+                                path_refusal(original, doc, &path, PathShape::Create)
+                            {
+                                return Err(UpdateError::Refused(refusal));
+                            }
                             let timestamp = matches!(
                                 spec,
                                 Bson::Document(d)
@@ -2941,6 +3074,11 @@ pub fn apply_update_doc(
             "$pop" => {
                 if let Bson::Document(inner) = value {
                     for (path, dir) in inner {
+                        if let Some(refusal) =
+                            path_refusal(original, doc, &path, PathShape::Traverse)
+                        {
+                            return Err(UpdateError::Refused(refusal));
+                        }
                         // The refusal of a $pop whose direction is not
                         // 1 or -1 is raised by the update's PARSER
                         // (see document::validate_update).
@@ -2976,6 +3114,10 @@ pub fn apply_update_doc(
             "$bit" => {
                 if let Bson::Document(inner) = value {
                     for (path, spec) in inner {
+                        if let Some(refusal) = path_refusal(original, doc, &path, PathShape::Create)
+                        {
+                            return Err(UpdateError::Refused(refusal));
+                        }
                         let cur = get_update_path(doc, path).cloned();
                         let Bson::Document(spec) = spec else {
                             // mongod refuses a $bit whose value is not
@@ -3291,7 +3433,7 @@ fn upsert_document(filter: &Document, update: &Document) -> Result<Document, Eng
         let on_insert = update.get("$setOnInsert").cloned();
         let empty_matched = std::collections::HashMap::new();
         let empty_filters = Document::new();
-        apply_update_doc(&mut b, update, &empty_matched, &empty_filters)
+        apply_update_doc(&mut b, None, update, &empty_matched, &empty_filters)
             .map_err(EngineError::from)?;
         if let Some(Bson::Document(d)) = on_insert {
             for (path, val) in &d {
@@ -3651,6 +3793,7 @@ mod tests {
             let mut parsed = doc.clone();
             apply_update_doc(
                 &mut parsed,
+                None,
                 &update,
                 &std::collections::HashMap::new(),
                 &Document::new(),

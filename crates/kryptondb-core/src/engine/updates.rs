@@ -341,8 +341,14 @@ impl Engine {
                         } else {
                             std::collections::HashMap::new()
                         };
-                        apply_update_doc(&mut updated, update, &matched_idx, array_filters)
-                            .map_err(EngineError::from)?;
+                        apply_update_doc(
+                            &mut updated,
+                            Some(original_doc),
+                            update,
+                            &matched_idx,
+                            array_filters,
+                        )
+                        .map_err(EngineError::from)?;
                         // A write that changed the `_id` is refused
                         // (mongod, code 66).
                         idguard::check_id_unchanged(&original_doc, &updated, &id_writes)?;
@@ -901,8 +907,14 @@ impl Engine {
                             } else {
                                 std::collections::HashMap::new()
                             };
-                            apply_update_doc(&mut updated, update, &matched_idx, array_filters)
-                                .map_err(EngineError::from)?;
+                            apply_update_doc(
+                                &mut updated,
+                                Some(&old),
+                                update,
+                                &matched_idx,
+                                array_filters,
+                            )
+                            .map_err(EngineError::from)?;
                             idguard::check_id_unchanged(&old, &updated, &id_writes)?;
                         }
                         !crate::document::documents_equal_ordered(&old, &updated)

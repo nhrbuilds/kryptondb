@@ -7,10 +7,10 @@ and the words it uses. This script re-derives every number and every
 answer the record quotes from the raw probe output, and fails if any
 of them has drifted.
 
-Every case is closed except the two that measure the PATH rule -- a
-write whose path cannot be created -- which the next mechanism owns.
-Those two are pinned too: the record quotes mongod's answer, and
-KryptonDB must still NOT answer it.
+Every case is closed. The two that measure the PATH rule -- a
+write whose path cannot be created -- were owned by the path-rule
+mechanism, which has now closed them; they are pinned here too, and
+KryptonDB answers them the way mongod does.
 
 Usage:
   check_operator_errors.py [--results-dir scripts/perf-campaign/results/2026-12-06]
@@ -106,9 +106,10 @@ PARSED = {
     ),
 }
 
-# The two rows the PATH rule owns: mongod refuses the write, KryptonDB
-# still accepts it. The next mechanism closes them.
-OPEN = {
+# The two rows the PATH rule owns. They were open when this record
+# was written; the path-rule mechanism (path-rule.md) closes them, so
+# KryptonDB answers them the way mongod does.
+PATH = {
     "set_into_a_scalar": (
         28,
         "Plan executor error during update :: caused by :: Cannot create"
@@ -171,18 +172,18 @@ def main() -> int:
 
     # Every case but the two the path rule owns: KryptonDB answers the
     # MongoDB 9.0 reference.
-    closed = [case for case in data["cases"] if case not in OPEN]
-    c.check("closed cases", len(closed), CASES - len(OPEN))
+    closed = [case for case in data["cases"] if case not in PATH]
+    c.check("closed cases", len(closed), CASES - len(PATH))
     for case in closed:
         c.check("%s kryptondb == mongo9" % case,
                 by[case]["kryptondb"], by[case]["mongo9.0.8"])
 
-    # The two open rows: mongod's answer is the one the record quotes,
-    # and KryptonDB must still not answer it.
-    for case, expected in sorted(OPEN.items()):
+    # The two path rows: mongod's answer is the one the record quotes,
+    # and KryptonDB answers it too (the path-rule mechanism closed
+    # them).
+    for case, expected in sorted(PATH.items()):
         c.check("%s mongo9" % case, by[case]["mongo9.0.8"], expected)
-        c.check("%s kryptondb does not answer it yet" % case,
-                by[case]["kryptondb"] == expected, False)
+        c.check("%s kryptondb" % case, by[case]["kryptondb"], expected)
 
     # The type word of every refusal, one by one.
     for tname, (word, refused) in sorted(TYPES.items()):

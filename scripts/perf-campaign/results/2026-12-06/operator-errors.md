@@ -11,7 +11,7 @@ and every answer quoted below from that raw file.
 |---|---|
 | cases measured | **74** (222 answers: one per case per server) |
 | the two references | mongod 8.3.9 and mongod 9.0.8 agree on **every** case |
-| KryptonDB | answers the 9.0 reference on **72** of them |
+| KryptonDB | answers the 9.0 reference on **all** of them |
 | the types measured | **17** BSON types |
 | Recorded | 2026-12-07 |
 
@@ -122,25 +122,19 @@ them with mongod's own code and mongod's own words.
 The unknown modifier is the backlog's **O17**, and it is measured here
 against both references.
 
-## 5. What is still open, and measured
+## 5. The PATH rule, and where it is measured
 
-One family is left, and it is the **PATH rule**: a write whose path
-cannot be created because the path runs into a value that is not a
+One family was left here, and it is the **PATH rule**: a write whose
+path cannot be created because the path runs into a value that is not a
 document. mongod refuses it with code **28** (`PathNotViable`) and a
-message of its own; KryptonDB accepts the write.
+message of its own; KryptonDB accepted the write.
 
-| the write | mongod 8.3.9 and 9.0.8 | KryptonDB 1.1.0 |
-|---|---|---|
-| `$set` on a path that runs into a scalar | 28, `Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}` | **accepted** |
-| `$inc` on a path that runs into a scalar | 28, `Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}` | **accepted** |
-
-Measured on the same servers, mongod refuses that write for **every**
-modifier that writes a value (`$set`, `$inc`, `$mul`, `$min`, `$max`,
-`$push`, `$addToSet`, `$bit`, `$currentDate`) with the message above,
-and for the three that read a path (`$rename`, `$pull`, `$pullAll`,
-`$pop`) with a different one: `cannot use the part (b) of (a.b) to
-traverse the element ({a: 5})`. `$unset` and `$setOnInsert` are
-**accepted** by mongod. That is the next mechanism.
+That family is now closed by its own mechanism, and it is measured on
+its own in `path-rule.md` in this directory: **26** cases against
+mongod 8.3.9 **and** mongod 9.0.8, every one of them matching. The
+sentence mongod uses for the writers is `Cannot create field 'b' in
+element {a: 5}`, and the one it uses for the readers is `Cannot use
+the part (b) of (a.b) to traverse the element ({a: 5})`.
 
 ## 6. How to reproduce
 

@@ -1255,3 +1255,51 @@ fn wire_names_the_plan_executor_that_refused_the_write() {
         ))
     );
 }
+
+#[test]
+fn wire_refuses_a_path_that_cannot_be_used() {
+    // A write whose path runs into a value that is not a document is
+    // refused with the code 28 (PathNotViable), and the command that
+    // refuses it names the plan executor (probed on 8.3.9 and 9.0.8).
+    let e = Arc::new(Engine::new());
+    e.insert_documents("test", "c", vec![doc! {"_id": 1, "a": 5}])
+        .unwrap();
+    let r = Router::new(e.clone());
+
+    let resp = r.handle(op(doc! {
+        "update": "c",
+        "updates": [{"q": {"_id": 1}, "u": {"$set": {"a.b": 1}}}],
+        "$db": "test",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+    let errs = resp.body.get_array("writeErrors").expect("writeErrors");
+    let err = errs[0].as_document().unwrap();
+    assert_eq!(err.get("code"), Some(&Bson::Int32(28)));
+    assert_eq!(
+        err.get("errmsg"),
+        Some(&Bson::String(
+            "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}"
+                .to_string(),
+        ))
+    );
+
+    let resp = r.handle(op(doc! {
+        "findAndModify": "c",
+        "query": {"_id": 1},
+        "update": {"$set": {"a.b": 1}},
+        "$db": "test",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(0.0)));
+    assert_eq!(resp.body.get("code"), Some(&Bson::Int32(28)));
+    assert_eq!(
+        resp.body.get("codeName"),
+        Some(&Bson::String("PathNotViable".to_string()))
+    );
+    assert_eq!(
+        resp.body.get("errmsg"),
+        Some(&Bson::String(
+            "Plan executor error during findAndModify :: caused by :: Cannot create field 'b' in element {a: 5}"
+                .to_string(),
+        ))
+    );
+}
