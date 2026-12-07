@@ -1016,7 +1016,8 @@ impl Engine {
             if let Some(validator) = &coll.options.validator {
                 if !crate::document::matches(doc, validator) {
                     match coll.options.validation_action {
-                        crate::collection::ValidationAction::Error => {
+                        crate::collection::ValidationAction::Error
+                        | crate::collection::ValidationAction::ErrorAndLog => {
                             n_invalid += 1;
                             errors.push(Bson::String(format!(
                                 "document at _id={:?} failed validation",

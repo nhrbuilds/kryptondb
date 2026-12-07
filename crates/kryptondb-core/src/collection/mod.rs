@@ -124,6 +124,10 @@ pub enum ValidationAction {
     /// Reject invalid documents (mongod default).
     #[default]
     Error,
+    /// Reject invalid documents AND record the failure (mongod 8.1+,
+    /// probed on 8.3.9 and 9.0.8). The wire behaviour is the same as
+    /// `Error`: the write is refused with 121.
+    ErrorAndLog,
 }
 
 /// Time-series collection options as mongod stores them on the collection.

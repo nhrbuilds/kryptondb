@@ -559,6 +559,9 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
     let validation_action = match body.get_str("validationAction") {
         Ok("error") => Some(kryptondb_core::collection::ValidationAction::Error),
         Ok("warn") => Some(kryptondb_core::collection::ValidationAction::Warn),
+        // mongod 8.1+ accepts it; the wire behaviour is the same as "error"
+        // (the write is refused with 121) -- probed on 8.3.9 and 9.0.8.
+        Ok("errorAndLog") => Some(kryptondb_core::collection::ValidationAction::ErrorAndLog),
         Ok(other) => {
             return doc! { "ok": 0.0,
             "errmsg": format!("Enumeration value '{other}' for field 'create.validationAction' is not a valid value."),
@@ -1558,6 +1561,7 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
     let validation_action = match body.get_str("validationAction") {
         Ok("error") => Some(kryptondb_core::collection::ValidationAction::Error),
         Ok("warn") => Some(kryptondb_core::collection::ValidationAction::Warn),
+        Ok("errorAndLog") => Some(kryptondb_core::collection::ValidationAction::ErrorAndLog),
         Ok(other) => {
             return doc! {
                 "ok": 0.0,

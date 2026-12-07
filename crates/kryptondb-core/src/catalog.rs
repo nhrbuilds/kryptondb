@@ -109,6 +109,7 @@ pub fn options_to_doc(options: &CollectionOptions) -> Document {
         match options.validation_action {
             ValidationAction::Warn => "warn",
             ValidationAction::Error => "error",
+            ValidationAction::ErrorAndLog => "errorAndLog",
         },
     );
     if let Some(ts) = &options.timeseries {
@@ -162,6 +163,7 @@ pub fn options_from_doc(doc: &Document) -> CollectionOptions {
         .unwrap_or(false);
     options.validation_action = match doc.get_str("validationAction").unwrap_or("error") {
         "warn" => ValidationAction::Warn,
+        "errorAndLog" => ValidationAction::ErrorAndLog,
         _ => ValidationAction::Error,
     };
     if let Ok(ts) = doc.get_document("timeseries") {
