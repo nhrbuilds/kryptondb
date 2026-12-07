@@ -1,0 +1,57 @@
+##### mongo8
+  asin               -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $asin, value must be in [-1, 1]
+  acos               -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $acos, value must be in [-1, 1]
+  atanh              -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $atanh, value must be in [-1, 1]
+  divide by zero     -> 4848401 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: can't $divide by zero
+  add a string       -> 7157723 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: only numbers and dates are allowed in an $add expression
+  multiply a string  -> 7157721 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: only numbers are allowed in an $multiply expression
+  mod a string       -> 7157718 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: $mod only supports numeric types
+  subtract a string  -> 7157720 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Only numbers and dates are allowed in an $subtract expression. To subtract a number from a date, the date must be the first argument.
+  exp a string       -> OK
+  sqrt a string      -> OK
+  ln a string        -> OK
+  concat a number    -> 7158201 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: $concat supports only strings
+  size a string      -> 17124 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: The argument to $size must be an array, but was of type: int
+  toDecimal a string -> OK
+  toInt a string     -> OK
+  pow a string base  -> OK
+  atan2 a string     -> OK
+  bitAnd a string    -> OK
+##### mongo9
+  asin               -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $asin, value must be in [-1, 1]
+  acos               -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $acos, value must be in [-1, 1]
+  atanh              -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $atanh, value must be in [-1, 1]
+  divide by zero     -> 4848401 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: can't $divide by zero
+  add a string       -> 7157723 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: only numbers and dates are allowed in an $add expression
+  multiply a string  -> 7157721 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: only numbers are allowed in an $multiply expression
+  mod a string       -> 7157718 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: $mod only supports numeric types
+  subtract a string  -> 7157720 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Only numbers and dates are allowed in an $subtract expression. To subtract a number from a date, the date must be the first argument.
+  exp a string       -> OK
+  sqrt a string      -> OK
+  ln a string        -> OK
+  concat a number    -> 7158201 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: $concat supports only strings
+  size a string      -> 17124 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: The argument to $size must be an array, but was of type: int
+  toDecimal a string -> OK
+  toInt a string     -> OK
+  pow a string base  -> OK
+  atan2 a string     -> OK
+  bitAnd a string    -> OK
+##### kdb
+  asin               -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $asin, value must be in [-1, 1]
+  acos               -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $acos, value must be in [-1, 1]
+  atanh              -> 7157803 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Cannot apply $atanh, value must be in [-1, 1]
+  divide by zero     -> 4848401 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: can't $divide by zero
+  add a string       -> 7157723 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: only numbers and dates are allowed in an $add expression
+  multiply a string  -> 7157721 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: only numbers are allowed in an $multiply expression
+  mod a string       -> 7157718 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: $mod only supports numeric types
+  subtract a string  -> 7157720 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: Only numbers and dates are allowed in an $subtract expression. To subtract a number from a date, the date must be the first argument.
+  exp a string       -> OK
+  sqrt a string      -> OK
+  ln a string        -> OK
+  concat a number    -> 7158201 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: $concat supports only strings
+  size a string      -> 17124 Executor error during aggregate command on namespace: probegroupwords.c :: caused by :: The argument to $size must be an array, but was of type: int
+  toDecimal a string -> OK
+  toInt a string     -> OK
+  pow a string base  -> OK
+  atan2 a string     -> OK
+  bitAnd a string    -> OK

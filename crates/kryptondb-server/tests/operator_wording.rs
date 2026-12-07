@@ -101,6 +101,45 @@ fn the_string_and_array_families_use_mongod_words() {
 }
 
 #[test]
+fn the_group_path_uses_mongod_s_own_wording_and_codes() {
+    let r = router();
+    // mongod's $group path: "Cannot apply $asin, value must be in [-1, 1]"
+    // with the code 7157803 (probed 8.3.9 and 9.0.8, 2026-12-08).
+    let resp = r.handle(op(doc! {
+        "aggregate": "c",
+        "pipeline": [{ "$group": { "_id": null, "a": { "$sum": { "$asin": "$x" } } } }],
+        "$db": "t",
+    }));
+    let body = resp.body;
+    assert_eq!(body.get("code"), Some(&Bson::Int32(7157803)), "{body:?}");
+    assert_eq!(
+        body.get_str("errmsg"),
+        Ok("Executor error during aggregate command on namespace: t.c :: caused by :: Cannot apply $asin, value must be in [-1, 1]"),
+        "{body:?}"
+    );
+    // A division by zero inside a group is the code 4848401.
+    let resp = r.handle(op(doc! {
+        "aggregate": "c",
+        "pipeline": [{ "$group": { "_id": null, "a": { "$sum": { "$divide": ["$x", 0] } } } }],
+        "$db": "t",
+    }));
+    let body = resp.body;
+    assert_eq!(body.get("code"), Some(&Bson::Int32(4848401)), "{body:?}");
+    // An $add with a string is the code 7157723.
+    let resp = r.handle(op(doc! {
+        "aggregate": "c",
+        "pipeline": [{ "$group": { "_id": null, "a": { "$sum": { "$add": ["$x", "y"] } } } }],
+        "$db": "t",
+    }));
+    let body = resp.body;
+    assert_eq!(body.get("code"), Some(&Bson::Int32(7157723)), "{body:?}");
+    assert_eq!(
+        body.get_str("errmsg"),
+        Ok("Executor error during aggregate command on namespace: t.c :: caused by :: only numbers and dates are allowed in an $add expression"),
+        "{body:?}"
+    );
+}
+#[test]
 fn the_set_family_uses_mongod_words() {
     let r = router();
     // "All operands of $setUnion must be arrays. One argument is of type:

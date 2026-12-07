@@ -3497,7 +3497,68 @@ fn expression_group_error(e: String) -> GroupError {
 /// mongod words an unknown accumulator its own way -- "unknown group
 /// operator '$X'", the code 15952, bare -- while an expression failure
 /// inside a group is the executor's (probed 8.3.9 and 9.0.8).
+/// mongod's `$group` path words an expression failure its OWN way, with
+/// its own codes (probed on mongod 8.3.9 and mongod 9.0.8, 2026-12-08):
+/// the code 7157803 for a domain error, the code 4848401 for a division by
+/// zero, the code 7157723 for an `$add` with a string, and so on.
+fn group_wording(message: &str) -> Option<(i32, String)> {
+    // The domain error: "cannot apply $asin to 2, value must be in [-1,1]"
+    // becomes "Cannot apply $asin, value must be in [-1, 1]".
+    if let Some(rest) = message.strip_prefix("cannot apply ") {
+        if let Some((op, tail)) = rest.split_once(" to ") {
+            if tail.ends_with(", value must be in [-1,1]") {
+                return Some((
+                    7157803,
+                    format!("Cannot apply {op}, value must be in [-1, 1]"),
+                ));
+            }
+        }
+    }
+    let table: &[(&str, i32, &str)] = &[
+        (
+            "can't $divide by zero",
+            4848401,
+            "can't $divide by zero",
+        ),
+        (
+            "$add only supports numeric or date types, not ",
+            7157723,
+            "only numbers and dates are allowed in an $add expression",
+        ),
+        (
+            "$multiply only supports numeric types, not ",
+            7157721,
+            "only numbers are allowed in an $multiply expression",
+        ),
+        (
+            "$mod only supports numeric types, not ",
+            7157718,
+            "$mod only supports numeric types",
+        ),
+        ("can't $subtract ", 7157720, "Only numbers and dates are allowed in an $subtract expression. To subtract a number from a date, the date must be the first argument."),
+        (
+            "$concat only supports strings, not ",
+            7158201,
+            "$concat supports only strings",
+        ),
+    ];
+    for (prefix, code, wording) in table {
+        if message.starts_with(prefix) {
+            return Some((*code, (*wording).to_string()));
+        }
+    }
+    None
+}
+
 fn group_stage_error(code: i32, e: String, ns: &str) -> Document {
+    // mongod's $group path words an expression failure its own way, and
+    // carries its own code with it.
+    if let Some((group_code, wording)) = group_wording(&e) {
+        let when = crate::commands::expr_errors::classify(&wording);
+        let mut reply = crate::commands::expr_errors::failure(when, "$group", ns, &wording);
+        reply.insert("code", Bson::Int32(group_code));
+        return reply;
+    }
     // The group's OWN failures -- an unknown accumulator, a malformed
     // accumulator, a percentile's specification, the memory limits -- are
     // bare and carry their own code (probed 8.3.9 and 9.0.8). Only an

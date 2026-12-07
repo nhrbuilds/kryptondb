@@ -53,6 +53,12 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **mongod's `$group` path words an expression failure its own way, and
+  KryptonDB did not.** The group evaluates the accumulator's argument itself,
+  so its failures carry the group's own codes: a domain error is the code
+  7157803 (*"Cannot apply $asin, value must be in [-1, 1]"*), a division by
+  zero the code 4848401, an `$add` with a string the code 7157723 (*"only
+  numbers and dates are allowed in an $add expression"*), and so on.
 - **62 of the 94 expression operators worded their own failure differently than
   mongod.** 92 of them now say exactly what mongod says, with mongod's own
   code (`$exp` says *"only supports numeric types, not string"*, the code
