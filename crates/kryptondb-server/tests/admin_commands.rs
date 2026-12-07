@@ -205,6 +205,73 @@ fn rename_collection_moves_documents() {
     assert_eq!(docs, 0, "the source no longer has documents: {reply:?}");
 }
 
+/// mongod runs the rename against the ADMIN database only, and its refusal
+/// comes first (probed on mongod 8.3.9 and mongod 9.0.8, 2026-12-08): the
+/// code 13, Unauthorized, "renameCollection may only be run against the
+/// admin database.".
+#[test]
+fn rename_collection_may_only_run_against_admin() {
+    let router = seed();
+    let reply = router
+        .handle(op(doc! {
+            "renameCollection": "t.c", "to": "t.d", "$db": "t",
+        }))
+        .body;
+    assert_eq!(reply.get("ok"), Some(&Bson::Double(0.0)), "{reply:?}");
+    assert_eq!(
+        reply.get("code").and_then(|v| v.as_i32()),
+        Some(13),
+        "{reply:?}"
+    );
+    assert_eq!(reply.get_str("codeName"), Ok("Unauthorized"), "{reply:?}");
+    assert_eq!(
+        reply.get_str("errmsg"),
+        Ok("renameCollection may only be run against the admin database."),
+        "{reply:?}"
+    );
+    // The source is untouched: the refusal comes before the rename.
+    let found = router
+        .handle(op(doc! { "find": "c", "filter": {}, "$db": "t" }))
+        .body;
+    let docs = found
+        .get_document("cursor")
+        .unwrap()
+        .get_array("firstBatch")
+        .unwrap()
+        .len();
+    assert_eq!(docs, 2, "the source keeps its documents");
+}
+
+/// mongod's target-exists message names no namespace (probed 9.0.8:
+/// "target namespace exists").
+#[test]
+fn rename_collection_target_exists_message_names_no_namespace() {
+    let router = seed();
+    router.handle(op(doc! {
+        "insert": "z", "documents": [{ "_id": 9 }], "$db": "t",
+    }));
+    let reply = router
+        .handle(op(doc! {
+            "renameCollection": "t.c", "to": "t.z", "$db": "admin",
+        }))
+        .body;
+    assert_eq!(
+        reply.get("code").and_then(|v| v.as_i32()),
+        Some(48),
+        "{reply:?}"
+    );
+    assert_eq!(
+        reply.get_str("codeName"),
+        Ok("NamespaceExists"),
+        "{reply:?}"
+    );
+    assert_eq!(
+        reply.get_str("errmsg"),
+        Ok("target namespace exists"),
+        "{reply:?}"
+    );
+}
+
 /// A missing source is mongod's `Source collection <ns> does not exist`
 /// (code 26); an existing target without dropTarget is code 48.
 #[test]

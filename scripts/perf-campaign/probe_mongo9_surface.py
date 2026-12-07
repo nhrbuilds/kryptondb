@@ -216,6 +216,8 @@ def build_cases():
          {"renameCollection": DB + ".plain", "to": DB + ".ts_target"}, True),
         ("rename a collection that does not exist",
          {"renameCollection": DB + ".nope", "to": DB + ".nope2"}, True),
+        ("rename a collection against a non-admin database",
+         {"renameCollection": DB + ".plain", "to": DB + ".plain_renamed"}, False),
         # -- 7. the BSON validation --
         ("getParameter net.wireObjectCheck",
          {"getParameter": 1, "net.wireObjectCheck": 1}, True),

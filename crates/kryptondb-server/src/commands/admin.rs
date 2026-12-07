@@ -1685,6 +1685,18 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
 /// `renameCollection`: within a database or across databases, with an
 /// optional `dropTarget`. The reply is a bare `{ok: 1}`, like mongod's.
 pub fn handle_rename_collection(engine: &Engine, body: &Document) -> Document {
+    // mongod runs the rename against the ADMIN database only (probed 8.3.9
+    // and 9.0.8: the code 13, Unauthorized, "renameCollection may only be
+    // run against the admin database."), and the check comes FIRST.
+    let db = get_db_name(body);
+    if db != "admin" {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": "renameCollection may only be run against the admin database.",
+            "code": 13_i32,
+            "codeName": "Unauthorized",
+        };
+    }
     let Some(Bson::String(from)) = body.get("renameCollection") else {
         return doc! { "ok": 0.0, "errmsg": "renameCollection requires a source namespace", "code": 2_i32, "codeName": "BadValue" };
     };
@@ -1708,12 +1720,11 @@ pub fn handle_rename_collection(engine: &Engine, body: &Document) -> Document {
             "code": 26_i32,
             "codeName": "NamespaceNotFound",
         },
-        // A rename onto an existing namespace: mongod's own words (the
-        // namespace is appended by KryptonDB -- the open row the 9.0
-        // surface record names).
-        Err(kryptondb_core::EngineError::NamespaceExists(ns)) => doc! {
+        // A rename onto an existing namespace: mongod's own words (probed
+        // 9.0.8: the message names no namespace).
+        Err(kryptondb_core::EngineError::NamespaceExists(_)) => doc! {
             "ok": 0.0,
-            "errmsg": format!("target namespace exists: {ns}"),
+            "errmsg": "target namespace exists",
             "code": 48_i32,
             "codeName": "NamespaceExists",
         },

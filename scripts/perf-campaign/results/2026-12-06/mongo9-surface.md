@@ -105,6 +105,7 @@ it is measured in the geo write record (`results/2026-12-06/geo-write.md`).
 | `renameCollection` on a time-series collection, with `dropTarget` | refused the same way | **accepted** |
 | `renameCollection` onto a time-series collection | `code 48`, *"a view already exists with that name: <ns>"* | `code 48`, *"target namespace exists"* |
 | `renameCollection` of a collection that does not exist | `code 26`, *"Source collection <ns> does not exist"* | the same |
+| `renameCollection` against a database that is not `admin` | `code 13`, *"renameCollection may only be run against the admin database."* | the same |
 
 The `cursor.ns` item therefore measures as **already identical** on both servers --
 there is nothing to change -- while the rename is a real 9.0-only behaviour.
@@ -127,7 +128,7 @@ the owner's decision it stays an 8.3.9-parity row -- recorded here, not implemen
 
 ## 8. Where KryptonDB stands against the 9.0 reference
 
-The probe measures a third column: **KryptonDB 1.1.0** answers the same 26 cases.
+The probe measures a third column: **KryptonDB 1.1.0** answers the same 27 cases.
 Of the 26, **23 match the 9.0 reference exactly**, 1 matches the 8.3.9 one, 1 is
 refused differently and 1 differs outright -- the `$queryStats` answer, whose counters
 are live on both servers and therefore never equal.
@@ -147,7 +148,8 @@ field and honours it exactly as far as mongod honours it.
 
 | the surface | KryptonDB 1.1.0 | what is needed |
 |---|---|---|
-| `renameCollection`'s target-exists message | *"target namespace exists: <ns>"* | mongod says *"target namespace exists"* |
+| `renameCollection`'s target-exists message | **closed** -- *"target namespace exists"* | closed 2026-12-08 |
+| `renameCollection` against a database that is not `admin` | **closed** -- refused with the code 13 | closed 2026-12-08 |
 | the `$queryStats` output | **the analyzer documents** (the counters are live) | closed -- measured in the [query-stats record](query-stats.md) |
 | `$queryStats` with an unknown field | **refused** with the code 40415 | closed |
 

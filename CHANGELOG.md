@@ -53,6 +53,12 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **A `renameCollection` did not refuse what mongod refuses.** The
+  target-exists message named the namespace (*"target namespace exists: <ns>"*)
+  where mongod says *"target namespace exists"*, and a rename against a
+  database that is not `admin` was accepted at all -- mongod refuses it with
+  the code 13 (*Unauthorized*, *"renameCollection may only be run against the
+  admin database."*) before it looks at the source.
 - **A command did not refuse the fields mongod refuses.** mongod closes the
   field set of most commands: a field its IDL request type does not know is
   refused with code `40415` (`IDLUnknownField`) and the message `BSON field

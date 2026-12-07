@@ -20,13 +20,13 @@ import os
 import sys
 
 # The numbers the record quotes.
-CASES = 26
-SAME = 13
+CASES = 27
+SAME = 14
 DIFFERS = 8
 REFUSES_DIFFER = 5
-KDB_MATCHES_9 = 23
+KDB_MATCHES_9 = 25
 KDB_MATCHES_8 = 1
-KDB_REFUSES_DIFFER = 1
+KDB_REFUSES_DIFFER = 0
 KDB_DIFFERS = 1
 
 # The outcomes the record quotes, case by case: the 8.3.9 answer, the
@@ -115,7 +115,11 @@ EXPECTED = {
     "rename a regular collection onto a time-series collection": (
         "err 48 NamespaceExists a view already exists with that name: mongo9_surface_probe.ts_target",
         "err 48 NamespaceExists target namespace exists",
-        "err 48 NamespaceExists target namespace exists: mongo9_surface_probe.ts_target"),
+        "err 48 NamespaceExists target namespace exists"),
+    "rename a collection against a non-admin database": (
+        "err 13 Unauthorized renameCollection may only be run against the admin database.",
+        "err 13 Unauthorized renameCollection may only be run against the admin database.",
+        "err 13 Unauthorized renameCollection may only be run against the admin database."),
     "rename a collection that does not exist": (
         "err 26 NamespaceNotFound Source collection mongo9_surface_probe.nope does not exist",
         "err 26 NamespaceNotFound Source collection mongo9_surface_probe.nope does not exist",
