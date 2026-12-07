@@ -22,17 +22,18 @@ command name in the diff is sent to both servers so that "advertised" and
 - reference server: mongod **8.3.9**, FCV **8.3** — the server's own
   `buildInfo.version` and `getParameter: featureCompatibilityVersion`,
   never the binary on disk.
-- the reference process: pid **3166725**,
+- the reference process: pid **3733082**,
   `mongod --dbpath /home/nhrdev/mongodata-27099/db --port 27099 --bind_ip 127.0.0.1 --noauth --quiet`.
 - the server under test: the release binary on **27199**, md5
-  `a47eda5ada5978645f6513e0712c12b9`.
+  `b7cc98a58decce087c1ce89f59ad652e`.
 - **27017 is NOT a reference.** `mongodb.service` runs a second mongod there
   (8.3.9, FCV **8.2**, `/var/lib/mongodb`, root-owned): the wrong FCV, and it
   occupies the default port. It is off-limits, and it is never measured against.
 - the binary: `/usr/bin/mongod` reports `db version v8.3.9`
-  (`mongodb-bin 8.3.9-1`). A copy of the running build was recovered to
-  `/home/nhrdev/bench-tmp/mongod-8.3.9` (scratch, not committed) so the
-  reference stays restartable.
+  (`mongodb-bin 8.3.9-1`). The package must not be upgraded while this work
+  runs: a 9.x package would replace `/usr/bin/mongod`, and the next restart
+  of 27099 would come up as 9.x and silently change the reference under
+  every number below.
 - **Do not upgrade `mongodb-bin` while this work runs.** A 9.x package would
   replace `/usr/bin/mongod`, and the next restart of 27099 would come up as
   9.x and silently change the reference under every number below.
@@ -41,8 +42,8 @@ command name in the diff is sent to both servers so that "advertised" and
 
 | surface | rows probed | identical | differ | what the differences are |
 |---|---|---|---|---|
-| commands (`listCommands`) | 291 vs 101 | — | 199 missing | 195 out of purpose, **4 in scope** |
-| missing commands, bucketed | 199 | — | — | disjoint buckets, sum checked by the probe |
+| commands (`listCommands`) | 291 vs 105 | — | 195 missing | 192 out of purpose, **3 in scope** |
+| missing commands, bucketed | 195 | — | — | disjoint buckets, sum checked by the probe |
 | aggregation stages | 40 | 36 | 4 | 1 real (KryptonDB is the superset), 3 message-only |
 | query operators | 36 | 36 | 0 | — |
 | index options | 19 | 18 | 1 | 1 permissive |
@@ -59,23 +60,23 @@ sets, sharded clusters, authentication, Atlas Search, queryable encryption
 and cluster-level aggregation, none of which are in KryptonDB's purpose at
 all.
 
-## 1. THE COMMAND SURFACE: 291 against 101
+## 1. THE COMMAND SURFACE: 291 against 105
 
-**199 commands are missing**, in DISJOINT buckets (the probe prints a
+**195 commands are missing**, in DISJOINT buckets (the probe prints a
 `SUM_CHECK`, so the buckets provably add up to the number missing):
 
 | count | category | in KryptonDB's purpose? |
 |---|---|---|
-| 137 | sharded-cluster internals (`_shardsvr*`, `_configsvr*`, `splitChunk`, `analyzeShardKey`, `autoSplitVector`, `splitVector`, `cleanupOrphaned`, `checkShardingIndex`, `_flush*`, `_recvChunk*`, …) | **no** — KryptonDB is a single-node server |
+| 136 | sharded-cluster internals (`_shardsvr*`, `_configsvr*`, `splitChunk`, `analyzeShardKey`, `autoSplitVector`, `splitVector`, `cleanupOrphaned`, `checkShardingIndex`, `_flush*`, `_recvChunk*`, …) | **no** — KryptonDB is a single-node server |
 | 17 | replica set and elections (`replSet*`, `vote*`) | **no** |
-| 21 | authentication and RBAC (`authenticate`, `sasl*`, `createUser`, `updateUser`, `usersInfo`, `createRole`, `grant*`, `revoke*`, `logout`, `invalidateUserCache`) | **no** — KryptonDB has no auth and binds loopback |
+| 19 | authentication and RBAC (`authenticate`, `sasl*`, `createUser`, `updateUser`, `usersInfo`, `createRole`, `grant*`, `revoke*`, `logout`, `invalidateUserCache`) | **no** — KryptonDB has no auth and binds loopback |
 | 5 | Atlas Search (`*SearchIndexes`) | **no** |
 | 3 | queryable encryption (`*StructuredEncryption*`, `getQueryableEncryptionCountInfo`) | **no** |
 | 12 | cluster-level aggregation and transactions (`cluster*`, `prepareTransaction`, `coordinateCommitTransaction`) | **no** |
-| **195 out of purpose** | | |
-| **4 in scope** | | **yes** |
+| **192 out of purpose** | | |
+| **3 in scope** | | **yes** |
 
-**The 4 in-scope commands** — the table lists exactly the names the probe puts
+**The 3 in-scope commands** — the table lists exactly the names the probe puts
 in the in-scope bucket, and the checker compares them with the raw file:
 
 | command | what it is | why it is missing | does it block an app? |
@@ -83,10 +84,9 @@ in the in-scope bucket, and the checker compares them with the raw file:
 | `applyOps` | apply oplog entries (the restore path `mongorestore` uses) | KryptonDB has no oplog | only for oplog restore |
 | `appendOplogNote` | write a note into the oplog | no oplog | no |
 | `internalRenameIfOptionsAndIndexesMatch` | the fast path `renameCollection` uses | not implemented | no — the rename itself works |
-| `connPoolSync` | the SDAM connection-pool topology sync | **not missing at all — it is dispatched** (§2) | no |
 
 **`checkShardingIndex` is NOT in scope.** The first version of this record
-listed it in *both* buckets; it belongs to the sharded-cluster bucket (137),
+listed it in *both* buckets; it belongs to the sharded-cluster bucket (136),
 because it validates an index against a shard key and KryptonDB has no shard
 key. mongod does answer the name (code 73, *"Collection name has invalid type
 int"*), so it is implemented there — but it is a sharding command, not a
@@ -96,8 +96,14 @@ standalone one, and it is not a gap.
 `dbCheck`, `getDatabaseVersion` and `configureQueryAnalyzer` were implemented
 and dispatched but were **not** in `listCommands`, so a client that discovers
 its commands from the server's own advertisement could not find them. They are
-advertised now (2026-12-07), which is why the in-scope missing count is 4
+advertised now (2026-12-07), which is why the in-scope missing count is 3
 rather than 7 and the Atlas Search bucket is 5 rather than 6.
+
+**The four commands the advertisement was hiding in the other direction.**
+`connPoolSync`, `flushRouterConfig`, `saslContinue` and `saslStart` were
+dispatched but **not** advertised, and `pingDatabase` was advertised but
+**not** dispatched. Both are closed (2026-12-07): the advertisement and the
+dispatch surface now agree in both directions.
 
 **KryptonDB answers 9 commands mongod does not have:**
 
@@ -124,25 +130,33 @@ both servers**, so a name that comes back with 59 is not dispatched, and any
 other answer — including a real error about a missing argument — means the
 router knows the name.
 
-**Dispatched but not advertised (4):** `connPoolSync`, `flushRouterConfig`, `saslContinue`, `saslStart`.
+**Dispatched but not advertised (0):** none.
 
-**Advertised but not dispatched (1):** `pingDatabase`.
+**Advertised but not dispatched (0):** none.
+
+The first version of this record reported four commands dispatched but not
+advertised (`connPoolSync`, `flushRouterConfig`, `saslContinue`, `saslStart`)
+and one advertised but not dispatched (`pingDatabase`). Both are closed: the
+four are advertised now, and `pingDatabase` is dispatched.
 
 - `connPoolSync` answers `{ok: 1.0}` on both servers. The first version of
-  this record reported it as *missing*; **it is dispatched**, and is simply
-  not advertised.
+  this record reported it as *missing*; **it is dispatched**, and it is
+  advertised now.
 - `flushRouterConfig` answers code 203 (*"Sharding is not enabled"*) —
-  dispatched, not advertised.
+  dispatched, and advertised now.
 - `saslStart` and `saslContinue` answer `{ok: 1.0}` — **KryptonDB
   accepts an authentication handshake it cannot perform**. mongod refuses both
   (code 40414, *"BSON field 'saslStart.mechanism' is missing but a required
   field"*). They are authentication commands, so they are out of KryptonDB's
   purpose; but they are *accepted*, and accepted-and-ignored is the one kind
   of difference this release treats as a bug, because it is a **silent wrong
-  answer**: the client is told a handshake started when it did not.
-- `pingDatabase` is advertised and **answers code 59**. Either it is
-  dispatched or it comes out of the table — but today the table promises a
-  command the server does not have.
+  answer**: the client is told a handshake started when it did not. They are
+  advertised now, because they are dispatched; the wrong answer itself is a
+  separate backlog row.
+- `pingDatabase` is advertised and is now **dispatched**: it answers
+  `{ok: 1.0}`, like `ping`. It is a KryptonDB extension (mongod does not have
+  the command), and the advertisement no longer promises something the server
+  does not have.
 - `runtimeStatus` was reported as dispatched-but-not-advertised in the first
   version of this record. **That is wrong.** mongod advertises
   `runtimeStatus` and answers code 59 for it; KryptonDB advertises it and
@@ -150,10 +164,10 @@ router knows the name.
   `runtimeBytes`, `sealedDatabases`, `pinnedDatabases`, `watch`). It is
   in neither list because it is not in the diff.
 
-The other 198 names in the diff are **neither advertised nor dispatched** on
+The other 194 names in the diff are **neither advertised nor dispatched** on
 KryptonDB, and every one of them is in the out-of-purpose buckets above.
 
-**The probe skipped 4 of the 212 names in the diff**, because sending them
+**The probe skipped 4 of the 204 names in the diff**, because sending them
 would change the server's state: `forkDatabase` (would create a branch),
 `_killOperations` (would kill running operations), `pinDatabase` (would
 pin the database), `sealDatabase` (would seal the database). The raw output
@@ -334,15 +348,14 @@ development database) — 6 items:**
    measures it).
 
 **Plus the advertisement defects of §2:** four names dispatched but not
-advertised (`connPoolSync`, `flushRouterConfig`, `saslContinue`,
-`saslStart`), one name advertised but not dispatched (`pingDatabase`), and
-two authentication commands that are **accepted and ignored** when they should
-be refused.
+advertised but not dispatched (`pingDatabase`) -- both are closed now --
+and two authentication commands that are **accepted and ignored** when they
+should be refused.
 
-**Outside KryptonDB's purpose — 196 commands and the whole durability
+**Outside KryptonDB's purpose — 192 commands and the whole durability
 story:**
 
-- **No authentication, no TLS, no RBAC** — 21 commands, and the server binds
+- **No authentication, no TLS, no RBAC** — 19 commands, and the server binds
   loopback by default.
 - **No replica set** — no replication, no failover, no elections, no
   read-preference routing, no `rs.status`, no oplog, no PITR.
@@ -376,7 +389,7 @@ each one is a blind spot, not a pass:
   checks the behaviour behind them;
 - **the dispatch probe covers the diff only** — a name both servers advertise
   is not dispatch-probed, which is why `runtimeStatus` is outside it;
-- **the probe's own skips** — 4 of the 212 names in the diff were not sent,
+- **the probe's own skips** — 4 of the 204 names in the diff were not sent,
   because sending them would change the server's state.
 
 The repository's own written backlog is dominated by the first four of these.

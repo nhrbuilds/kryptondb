@@ -437,6 +437,10 @@ impl Router {
             }
             "buildInfo" | "buildinfo" => return Ok(handshake::buildinfo_response()),
             "ping" => return Ok(handshake::ping_response()),
+            // `pingDatabase` is mongod's `ping` scoped to one database. It is
+            // a KryptonDB extension (mongod does not have the command), but it
+            // is advertised, so it must be dispatched.
+            "pingDatabase" => return Ok(handshake::ping_response()),
             "saslStart" | "saslContinue" | "configureLogging" | "clientMetadata" | "whatsmyuri"
             | "driver" => {
                 return Ok(handshake::generic_ok());
