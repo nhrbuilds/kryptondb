@@ -61,6 +61,7 @@ BASE = {
     "getDatabaseVersion": {"getDatabaseVersion": "c"},
     "getMore": {"getMore": Int64(0), "collection": "c"},
     "insert": {"insert": "c", "documents": [{"a": 1}]},
+    "killCursors": {"killCursors": "c", "cursors": [Int64(1)]},
     "listCollections": {"listCollections": 1},
     "listDatabases": {"listDatabases": 1},
     "listIndexes": {"listIndexes": "c"},

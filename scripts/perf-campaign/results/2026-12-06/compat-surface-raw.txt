@@ -175,10 +175,12 @@
   readConcern majority       mongod=accepted       kryptondb=accepted      
   readConcern snapshot       mongod=error          kryptondb=accepted         <-- DIFFERS
       mongod:    node needs to be a replica set member to use readConcern: snapshot
-  readPreference primary     mongod=refused        kryptondb=accepted         <-- DIFFERS
+  readPreference primary     mongod=refused        kryptondb=refused          <-- DIFFERS
       mongod:    BSON field 'FindCommandRequest.readPreference' is an unknown field.
-  readPreference secondary   mongod=refused        kryptondb=accepted         <-- DIFFERS
+      kryptondb: BSON field 'find.readPreference' is an unknown field.
+  readPreference secondary   mongod=refused        kryptondb=refused          <-- DIFFERS
       mongod:    BSON field 'FindCommandRequest.readPreference' is an unknown field.
+      kryptondb: BSON field 'find.readPreference' is an unknown field.
   maxTimeMS                  mongod=accepted       kryptondb=accepted      
   allowDiskUse               mongod=accepted       kryptondb=accepted      
   hint (bad)                 mongod=error          kryptondb=error         

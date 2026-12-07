@@ -26,19 +26,19 @@ three servers accept, to all three servers.
 
 | | |
 |---|---|
-| commands | 23 |
-| fields | 1307 |
+| commands | 24 |
+| fields | 1367 |
 
 ## The result
 
 | server | refused | accepted | other |
 |---|---|---|---|
-| mongod 8.3.9 | 1307 | 0 | 0 |
-| mongod 9.0.8 | 1307 | 0 | 0 |
-| kryptondb | 1307 | 0 | 0 |
+| mongod 8.3.9 | 1367 | 0 | 0 |
+| mongod 9.0.8 | 1367 | 0 | 0 |
+| kryptondb | 1367 | 0 | 0 |
 
 Every field mongod refuses is refused by KryptonDB too, with the same code.
-Before the gate, KryptonDB accepted all 1,307 of them.
+Before the gate, KryptonDB accepted all 1,367 of them.
 
 | command | mongod 8.3.9 | mongod 9.0.8 | kryptondb |
 |---|---|---|---|
@@ -60,6 +60,7 @@ Before the gate, KryptonDB accepted all 1,307 of them.
 | getDatabaseVersion | 61 | 61 | 61 |
 | getMore | 59 | 59 | 59 |
 | insert | 59 | 59 | 59 |
+| killCursors | 60 | 60 | 60 |
 | listCollections | 58 | 58 | 58 |
 | listDatabases | 59 | 59 | 59 |
 | listIndexes | 60 | 60 | 60 |
@@ -110,11 +111,11 @@ Two things are deliberately NOT refused, and both are named here:
 
 ## What is still open
 
-* `killCursors` is not in the table: the strictness matrix sent the cursor
-  ids as ints, so mongod refused every field of that command for the wrong
-  reason and the field set was never exercised. The probe is fixed (cursor
-  ids are longs now) and the matrix is re-measured in the next commit, which
-  adds `killCursors` to the table.
+* The `killCursors` field set was measured with the cursor ids as LONGS.
+  The first version of the matrix sent them as ints, so mongod refused every
+  field of that command for the wrong reason (code 14) and the field set was
+  never exercised; the probe is fixed and `killCursors` is now in the table,
+  with 60 fields.
 * A field mongod refuses that was never a candidate in the matrix is not
   refused by KryptonDB. The measurement does not cover it, so it is not
   claimed to.

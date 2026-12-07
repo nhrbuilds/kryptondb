@@ -7,9 +7,9 @@
 | Reference (mongod) | `db version v8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27099 |
 | Reference (KryptonDB) | release binary, `buildInfo.version 8.3.9`, featureCompatibilityVersion `8.3`, 127.0.0.1:27199 |
 | Probe | `scripts/perf-campaign/probe_strictness_matrix.py` |
-| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (5,340 lines) |
+| Raw output | `scripts/perf-campaign/results/2026-12-06/strictness-matrix-raw.txt` (3,650 lines) |
 | Machine-readable table | `scripts/perf-campaign/results/2026-12-06/strictness-matrix.json` |
-| Recorded | 2026-12-06 |
+| Recorded | 2026-12-06, re-measured 2026-12-07 |
 
 ## What was measured
 
@@ -27,65 +27,76 @@ The IDL type name is read out of mongod's own refusal message — KryptonDB has 
 
 | | count |
 |---|---|
-| (command, field) pairs where mongod refuses and KryptonDB accepts | **1,243** |
-| … of which the refusal is genuinely about **that field** | **1,056** |
-| … of which the refusal is about the **base body** (an artifact of how the probe was built, not a strictness difference) | **187** |
-| pairs where mongod refuses as an unknown field and KryptonDB accepts | **1,017** |
-| pairs where mongod accepts and KryptonDB refuses | 106 |
-| pairs where both refuse, but for different reasons | 729 (364 same-reason + 365 where mongod says *unknown field* and KryptonDB refuses for another reason) |
-| pairs where both accept | 404 |
+| (command, field) pairs where mongod refuses and KryptonDB accepts | **165** |
+| … of which the refusal is an **unknown field** (the IDL form) | **2** |
+| … of which the refusal is about something **else** | **163** (158 are artifacts of the base body, 5 are real) |
+| pairs where mongod refuses as an unknown field and KryptonDB accepts | **2** |
+| pairs where mongod accepts and KryptonDB refuses | 90 |
+| pairs where **both refuse with the IDL form** (the closed set) | **1,367** |
+| pairs where both refuse, but for different reasons | 431 (358 same-reason + 73 where mongod says *unknown field* and KryptonDB refuses for another reason) |
+| pairs where both accept | 429 |
+| **total pairs** | **2,482** |
 
-The 187 artifact rows are not noise to be ignored — they are measured and classified, because a reader of the raw file must be able to tell them apart. They fall into four groups:
+The looser pairs are not noise to be ignored — they are measured and classified, because a reader of the raw file must be able to tell them apart. **158 of the 165 are artifacts of the base body**, not strictness differences; the other **7** are real, and they are listed below.
 
-1. **`runtimeStatus` is not a mongod command** — `code 59`, `such command: 'runtimeStatus'` (70 rows). mongod answers every field of it with `59`, so the field set was never exercised;
-2. **`killCursors` / `getMore` need a long, not an int** — `cursors`/`getMore` sent as int32, mongod wants int64 (`code 14`). 79 rows;
-3. **`listDatabases` is admin-only** — `code 13`, `may only be run against the admin database` (11 rows);
-4. **`shardVersion` needs a populated document** — `code 40414`, `field 'ShardVersion.e' is missing`, one row per command (21 rows), plus two one-off value refusals (`expireAfterSeconds` on a non-clustered collection, an unused `arrayFilters`);
-5. **`querySettings` is refused per command, not by the IDL** — `code 7923000` on `find` and `distinct`, `code 7708001` on `aggregate`, with the bare name `querySettings` and **no IDL type name**. This is a different refusal shape from the `40415` rows, and Phase 6 must reproduce it as such. `queryKnobs` *is* refused in the `40415` IDL form (`FindCommandRequest.queryKnobs` on `find`, `distinctCommandRequest.queryKnobs` on `distinct`).
+1. **`runtimeStatus` is not a mongod command** — `code 59`, `such command: 'runtimeStatus'` (72 rows). mongod answers every field of it with `59`, so the field set was never exercised;
+2. **`txnNumber` must be a long** — `code 14`, the wrong type, one row per command (25 rows);
+3. **`shardVersion` needs a populated document** — `code 40414`, `field 'ShardVersion.e' is missing`, one row per command (24 rows);
+4. **`writeConcern` is not supported by these commands** — `code 72`, `Command does not support writeConcern` (16 rows);
+5. **`listDatabases` is admin-only** — `code 13`, `may only be run against the admin database` (11 rows);
+6. **`getMore` refuses anything but a cursor id** — `code 43`, `InvalidCursorOptions` (10 rows).
 
-Those rows are **not** strictness differences and Phase 6 must not act on them. The `querySettings` rows were a different matter — mongod 8.3.9 refuses the field and **KryptonDB accepted it** — and they are now **closed against the 9.0 reference**, where the field is a real feature: KryptonDB accepts the document, refuses a `maxTimeMS` of the wrong type with code 14 and a knob that may not be set with code 12194501, exactly as mongod 9.0.8 does (measured in the [9.0 surface record](mongo9-surface.md)). The rows above therefore differ from **8.3.9** on purpose: this surface is matched to **9.0**, and the other rows keep their 8.3.9 measurement.
+The **seven real ones** are:
+
+* `querySettings` on `find` and `distinct` (`code 7923000`) and on `aggregate` (`code 7708001`): mongod 8.3.9 refuses the field with a per-command code and the bare name, **no IDL type name**. This is a different refusal shape from the `40415` rows. The field is a real MongoDB 9.0 feature, and KryptonDB implements it against 9.0 (measured in the [9.0 surface record](mongo9-surface.md)), so these three rows differ from **8.3.9** on purpose;
+* `commitQuorum` on `createIndexes` (`code 2`): mongod refuses the value `majority` on a standalone; KryptonDB accepts it;
+* `arrayFilters` on `findAndModify` (`code 9`): mongod refuses an array filter that the update does not use; KryptonDB accepts it;
+* `aggregate.allowPartialResults`: mongod **8.3.9** refuses it as an unknown field, mongod **9.0.8** accepts it. The table follows 9.0, so KryptonDB accepts it;
+* `collMod.timeseries`: mongod refuses the NESTED `timeseries.timeField`, not the `timeseries` field itself, so the field is not closed.
+
+The artifact rows are **not** strictness differences, and nothing acts on them. The `querySettings` rows were a different matter — mongod 8.3.9 refuses the field and **KryptonDB accepted it** — and they are now **closed against the 9.0 reference**, where the field is a real feature: KryptonDB accepts the document, refuses a `maxTimeMS` of the wrong type with code 14 and a knob that may not be set with code 12194501, exactly as mongod 9.0.8 does (measured in the [9.0 surface record](mongo9-surface.md)). Those rows therefore differ from **8.3.9** on purpose: this surface is matched to **9.0**, and the other rows keep their 8.3.9 measurement.
 
 ## Where KryptonDB is looser than mongod, per command
 
-`mongod refuses the field` counts the candidates mongod refuses **as unknown**. `mongod does not refuse` counts the candidates mongod does not refuse as unknown — these are the fields the command's IDL accepts. `KryptonDB looser` splits the 1,203 into the field-level part and the base-body artifacts.
+`mongod refuses the field` counts the candidates mongod refuses **as unknown**. `mongod does not refuse` counts the candidates mongod does not refuse as unknown — these are the fields the command's IDL accepts. `KryptonDB looser` splits the rows mongod refuses and KryptonDB accepts into the IDL form (the unknown field) and the other reasons. The last column is the base-body artifact count: the rows where mongod refused the command for a reason that has nothing to do with the field under test.
 
-| command | IDL type name | mongod refuses the field | mongod does not refuse | KryptonDB looser (field-level) | KryptonDB looser (base-body artifact) |
+| command | IDL type name | mongod refuses the field | mongod does not refuse | KryptonDB looser (IDL form) | KryptonDB looser (another reason) |
 |---|---|---|---|---|---|
-| `aggregate` | `aggregate` | 52 | 21 | 54 | 1 |
+| `aggregate` | `aggregate` | 52 | 21 | 1 | 3 |
 | `appendOplogNote` | not measured | 0 | 73 | 0 | 0 |
 | `applyOps` | not measured | 0 | 73 | 0 | 0 |
-| `buildInfo` | `buildInfo` | 61 | 12 | 63 | 1 |
+| `buildInfo` | `buildInfo` | 61 | 12 | 0 | 3 |
 | `checkShardingIndex` | not measured | 0 | 73 | 0 | 0 |
-| `collMod` | `collMod` | 54 | 19 | 56 | 2 |
-| `connPoolSync` | not measured | 0 | 73 | 2 | 1 |
-| `connectionStatus` | `connectionStatus` | 61 | 12 | 63 | 1 |
-| `count` | `count` | 55 | 18 | 57 | 1 |
+| `collMod` | `collMod` | 54 | 19 | 1 | 4 |
+| `connPoolSync` | not measured | 0 | 73 | 0 | 3 |
+| `connectionStatus` | `connectionStatus` | 61 | 12 | 0 | 3 |
+| `count` | `count` | 55 | 18 | 0 | 3 |
 | `create` | `create` | 49 | 24 | 0 | 0 |
-| `createIndexes` | `createIndexes` | 59 | 14 | 61 | 1 |
-| `dbCheck` | _(empty)_ | 61 | 12 | 0 | 0 |
-| `delete` | `delete` | 58 | 15 | 59 | 1 |
-| `distinct` | `distinctCommandRequest` | 56 | 17 | 59 | 1 |
-| `drop` | `drop` | 61 | 12 | 62 | 1 |
+| `createIndexes` | `createIndexes` | 59 | 14 | 0 | 3 |
+| `dbCheck` | _(empty)_ | 61 | 12 | 0 | 3 |
+| `delete` | `delete` | 58 | 15 | 0 | 2 |
+| `distinct` | `distinctCommandRequest` | 56 | 17 | 0 | 4 |
+| `drop` | `drop` | 61 | 12 | 0 | 2 |
 | `dropIndexes` | `dropIndexes` | 60 | 13 | 0 | 0 |
-| `features` | `features` | 61 | 12 | 0 | 0 |
-| `find` | `FindCommandRequest` | 40 | 33 | 43 | 1 |
-| `findAndModify` | `findAndModify` | 47 | 26 | 48 | 2 |
+| `features` | `features` | 61 | 12 | 0 | 3 |
+| `find` | `FindCommandRequest` | 40 | 33 | 0 | 4 |
+| `findAndModify` | `findAndModify` | 47 | 26 | 0 | 3 |
 | `flushRouterConfig` | not measured | 0 | 73 | 0 | 0 |
 | `getDatabaseVersion` | `getDatabaseVersion` | 61 | 12 | 0 | 0 |
-| `getMore` | `getMore` | 59 | 14 | 60 | 12 |
+| `getMore` | `getMore` | 59 | 14 | 0 | 13 |
 | `getParameter` | not measured | 0 | 73 | 0 | 0 |
-| `hello` | not measured | 0 | 73 | 2 | 1 |
-| `insert` | `insert` | 59 | 14 | 60 | 1 |
+| `hello` | not measured | 0 | 73 | 0 | 3 |
+| `insert` | `insert` | 59 | 14 | 0 | 2 |
 | `internalRenameIfOptionsAndIndexesMatch` | `internalRenameIfOptionsAndIndexesMatch` | 73 | 0 | 0 | 0 |
-| `killCursors` | not measured | 0 | 73 | 2 | 70 |
-| `listCollections` | `listCollections` | 58 | 15 | 60 | 1 |
-| `listDatabases` | `listDatabases` | 59 | 14 | 60 | 12 |
-| `listIndexes` | `listIndexes` | 60 | 13 | 62 | 1 |
-| `ping` | `ping` | 61 | 12 | 63 | 1 |
+| `killCursors` | `killCursors` | 60 | 13 | 0 | 3 |
+| `listCollections` | `listCollections` | 58 | 15 | 0 | 3 |
+| `listDatabases` | `listDatabases` | 59 | 14 | 0 | 13 |
+| `listIndexes` | `listIndexes` | 60 | 13 | 0 | 3 |
+| `ping` | `ping` | 61 | 12 | 0 | 3 |
 | `runtimeStatus` | not measured | 0 | 73 | 0 | 72 |
-| `serverStatus` | not measured | 0 | 73 | 2 | 1 |
-| `update` | `update` | 57 | 16 | 58 | 1 |
-| **total** | | **1382** | **1100** | **1056** | **187** |
+| `serverStatus` | not measured | 0 | 73 | 0 | 3 |
+| `update` | `update` | 57 | 16 | 0 | 2 |
+| **total** | | **1442** | **1040** | **2** | **163** |
 
 ## Stage documents, operator documents, index specifications, concerns
 
@@ -177,26 +188,26 @@ Two rows initially looked like driver breaks — `dropIndexes` with `writeConcer
 | `querySettings` on `find` | `code 7923000`, `BSON field 'querySettings' is an unknown field` | **accepted** |
 | `querySettings` on `distinct` | `code 7923000`, same message | **accepted** |
 | `querySettings` on `aggregate` | `code 7708001`, same message | **accepted** |
-| `queryKnobs` on `find` | `code 40415`, `BSON field 'FindCommandRequest.queryKnobs' is an unknown field.` | **accepted** |
-| `queryKnobs` on `distinct` | `code 40415`, `BSON field 'distinctCommandRequest.queryKnobs' is an unknown field.` | **accepted** |
-| `queryKnobs` on `aggregate` | `code 40415`, `BSON field 'aggregate.queryKnobs' is an unknown field.` | **accepted** |
+| `queryKnobs` on `find` | `code 40415`, `BSON field 'FindCommandRequest.queryKnobs' is an unknown field.` | **refused** `code 40415`, `BSON field 'find.queryKnobs' is an unknown field.` |
+| `queryKnobs` on `distinct` | `code 40415`, `BSON field 'distinctCommandRequest.queryKnobs' is an unknown field.` | **refused** `code 40415`, `BSON field 'distinct.queryKnobs' is an unknown field.` |
+| `queryKnobs` on `aggregate` | `code 40415`, `BSON field 'aggregate.queryKnobs' is an unknown field.` | **refused** `code 40415`, `BSON field 'aggregate.queryKnobs' is an unknown field.` |
 
 Two consequences for Phase 6:
 
 1. **`querySettings` is refused without an IDL type name**, with a per-command code and the bare field name. It is the only refusal in this table that is not the `40415` IDL form, so the validator needs a second message shape for it;
-2. **KryptonDB accepts and ignores both**, which is a silent wrong answer rather than a refusal. The plan's rule is that a field KryptonDB cannot honour must not be accepted, so the family stays refused until it can be implemented. The 9.0 behaviour is Phase 1c and needs the owner's MongoDB 9.0.x.
+2. **`querySettings` is still accepted and ignored** by KryptonDB, which is a silent wrong answer rather than a refusal -- but the field is a real MongoDB 9.0 feature and KryptonDB implements it against 9.0 (see the [9.0 surface record](mongo9-surface.md)), so this row differs from **8.3.9** on purpose. `queryKnobs` is now refused with the IDL form, the same way mongod refuses it.
 ## What Phase 6 enforces, from this table
 
-1. **A per-command closed field set, per reference version.** For each command, the fields mongod does **not** refuse as unknown are the ones the command accepts; everything mongod refuses as unknown (1,382 measured pairs) must be refused by KryptonDB too. The set is per command — `readPreference` is unknown on `aggregate` but known on `find` — so a single shared allowlist is wrong.
-2. **The message must carry mongod's IDL type name** (`FindCommandRequest` for `find`, `distinctCommandRequest` for `distinct`, `WriteConcernOptions` for `writeConcern`). 23 of the 34 commands have a measured IDL type name; `dbCheck` has an **empty** one (mongod writes `BSON field '.afterClusterTime' is an unknown field.`); the other 10 are listed as *not measured* rather than guessed (see the appendix). `querySettings` is the one refusal mongod makes **without** an IDL type name, with a per-command code instead.
+1. **A per-command closed field set, per reference version.** For each command, the fields mongod does **not** refuse as unknown are the ones the command accepts; everything mongod refuses as unknown (1,442 measured pairs) must be refused by KryptonDB too. The set is per command — `readPreference` is unknown on `aggregate` but known on `find` — so a single shared allowlist is wrong.
+2. **The message must carry mongod's IDL type name** (`FindCommandRequest` for `find`, `distinctCommandRequest` for `distinct`, `WriteConcernOptions` for `writeConcern`). 24 of the 34 commands have a measured IDL type name; `dbCheck` has an **empty** one (mongod writes `BSON field '.afterClusterTime' is an unknown field.`); the other 9 are listed as *not measured* rather than guessed (see the appendix). `querySettings` is the one refusal mongod makes **without** an IDL type name, with a per-command code instead.
 3. **Driver-sent fields stay accepted** — the `$readPreference` / `lsid` / `$db` / `$clusterTime` / `comment` / `readConcern` / `writeConcern` / `maxTimeMS` / `apiVersion` set, plus `allowDiskUse` and `allowPartialResults` on `find`, plus the handshake fields `backpressure`, `loadBalanced`, `compression`, `client`, `speculativeAuthenticate`, `saslSupportedMechs`.
 4. **The per-reference rule.** This table is measured against 8.3.9. Where the owner moved a surface to MongoDB 9.0 (the eleven 9.0-only items), Phase 6 uses the 9.0 set instead. A 9.0 measurement that contradicts a row closed here is a stop-and-ask, not a silent re-target.
 
 ## What this record does not say
 
 - It says nothing about **result values** — only about acceptance, refusal, code, codeName and errmsg. The value- and BSON-type-level divergences live in the Phase 1b backlog re-measurement.
-- It says nothing about the **out-of-purpose** 196 commands; the 35 probed here are the commands KryptonDB dispatches or is expected to dispatch.
-- It does not measure **9.0**; that is Phase 1c and needs the owner's MongoDB 9.0.x.
+- It says nothing about the **out-of-purpose** 195 commands; the 35 probed here are the commands KryptonDB dispatches or is expected to dispatch.
+- It does not measure **9.0**; the 9.0-only surfaces are measured in the [9.0 surface record](mongo9-surface.md), against mongod 9.0.8 in the Docker container.
 - The 73 candidate fields are a **candidate set**, not the whole IDL. A field outside it is untested by this probe; `zzUnknownField` is in the set and mongod refuses it everywhere it has an IDL, which is the control that proves the probe works. `querySettings` and `queryKnobs` are in the set because both are 9.0-only features that mongod 8.3.9 must refuse.
 
 ## Appendix — the measured per-command field sets

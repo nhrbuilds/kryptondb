@@ -87,21 +87,26 @@ def main() -> int:
     looser = sum(v for k, v in categories.items()
                  if k[0] in ("unknown-field", "known-refused") and k[1] == "accepted")
     unknown_accepted = categories.get(("unknown-field", "accepted"), 0)
-    accepted_refused = categories.get(("accepted", "known-refused"), 0)
+    accepted_refused = sum(v for k, v in categories.items()
+                           if k[0] == "accepted" and k[1] != "accepted")
     both_refused = categories.get(("known-refused", "known-refused"), 0)
     both_accepted = categories.get(("accepted", "accepted"), 0)
-
-    c.check("looser pairs (mongod refuses, kdb accepts)", looser, 1243)
-    c.check("unknown-field refusals accepted by kdb", unknown_accepted, 1017)
-    c.check("mongod accepts, kdb refuses", accepted_refused, 106)
-    c.check("both refuse", both_refused, 364)
-    c.check("both accept", both_accepted, 404)
     unknown_refused = categories.get(("unknown-field", "known-refused"), 0)
-    c.check("mongod unknown-field, kdb refuses for another reason", unknown_refused, 365)
+    # Both refuse with the IDL form: the closed set.
+    idl_closed = categories.get(("unknown-field", "unknown-field"), 0)
+
+    c.check("looser pairs (mongod refuses, kdb accepts)", looser, 165)
+    c.check("unknown-field refusals accepted by kdb", unknown_accepted, 2)
+    c.check("mongod accepts, kdb refuses", accepted_refused, 90)
+    c.check("both refuse the same way", both_refused, 358)
+    c.check("both accept", both_accepted, 429)
+    c.check("both refuse with the IDL form (the closed set)", idl_closed, 1367)
+    c.check("mongod unknown-field, kdb refuses for another reason", unknown_refused, 73)
     c.check("every pair is in exactly one category",
             sum(categories.values()), sum(len(r) for r in cmd_rows.values()))
     c.check("looser + not-looser == total pairs",
-            looser + accepted_refused + both_refused + both_accepted + unknown_refused,
+            looser + accepted_refused + both_refused + both_accepted + unknown_refused
+            + idl_closed,
             sum(len(r) for r in cmd_rows.values()))
 
     # -- the per-command table in the record --
@@ -112,26 +117,26 @@ def main() -> int:
 
     # -- the IDL type names the record lists --
     measured = sorted(c for c, v in table.items() if v["idl_type"])
-    c.check("IDL type names measured", len(measured), 23)
+    c.check("IDL type names measured", len(measured), 24)
     c.check("find IDL type name", table["find"]["idl_type"], "FindCommandRequest")
     c.check("distinct IDL type name", table["distinct"]["idl_type"], "distinctCommandRequest")
     c.check("dbCheck IDL type name is empty", table["dbCheck"]["idl_type"], "")
-    c.check("not measured", len([c for c, v in table.items() if v["idl_type"] is None]), 10)
+    c.check("not measured", len([c for c, v in table.items() if v["idl_type"] is None]), 9)
 
     # -- the number the record's own table sums to --
     total_unknown = sum(1 for rows in cmd_rows.values()
                          for mongod, _kdb in rows.values() if mongod == "unknown-field")
-    c.check("total unknown-field refusals", total_unknown, 1382)
+    c.check("total unknown-field refusals", total_unknown, 1442)
     c.check("total pairs", sum(len(r) for r in cmd_rows.values()), 2482)
 
     # -- every number the record quotes must appear in it --
-    for number in ("1,243", "1,056", "187", "1,017", "106", "729",
-                   "1,382", "2,482", "5,340", "364", "365", "404"):
+    for number in ("165", "163", "158", "1,367", "2", "90", "431",
+                   "1,442", "2,482", "3,650", "358", "73", "429"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- the raw file must be the one the record describes --
     c.check("raw file line count",
-            len(open(raw_path).read().splitlines()), 5340)
+            len(open(raw_path).read().splitlines()), 3650)
 
     # -- the query-settings family must be in the table, with its own
     #    refusal shape, and the record must quote the measured codes -----

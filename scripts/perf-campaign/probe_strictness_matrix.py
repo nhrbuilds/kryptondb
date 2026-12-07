@@ -30,7 +30,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from bson import Binary, Timestamp
+from bson import Binary, Int64, Timestamp
 from pymongo import MongoClient
 
 # The values used for a candidate field. A field is only ever sent with a
@@ -81,7 +81,9 @@ V = {
     "nameOnly": False,
     "name": "sm",
     "collection": "sm",
-    "cursors": [1],
+    # mongod wants a cursor id as a long, not an int (probed 8.3.9): an
+    # int makes it refuse every field of the command for the wrong reason.
+    "cursors": [Int64(1)],
     "index": "a_1",
     "new": True,
     "remove": False,
@@ -131,8 +133,8 @@ COMMANDS = [
     ("insert", {"insert": "sm", "documents": [{"a": 1}]}, False),
     ("update", {"update": "sm", "updates": [{"q": {}, "u": {"$set": {"a": 1}}}]}, False),
     ("delete", {"delete": "sm", "deletes": [{"q": {}, "limit": 1}]}, False),
-    ("getMore", {"getMore": 0, "collection": "sm"}, False),
-    ("killCursors", {"killCursors": "sm", "cursors": [1]}, False),
+    ("getMore", {"getMore": Int64(0), "collection": "sm"}, False),
+    ("killCursors", {"killCursors": "sm", "cursors": [Int64(1)]}, False),
     ("listCollections", {"listCollections": 1}, False),
     ("listIndexes", {"listIndexes": "sm"}, False),
     ("create", {"create": "sm"}, True),
