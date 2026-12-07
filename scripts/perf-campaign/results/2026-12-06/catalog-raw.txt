@@ -1,0 +1,19 @@
+=== CASE $listCatalog at a database scope
+    mongo8 : error 73 Collectionless $listCatalog must be run against the 'admin' database with {aggregate: 1}
+    mongo9 : error 73 Collectionless $listCatalog must be run against the 'admin' database with {aggregate: 1}
+    kdb    : error 73 Collectionless $listCatalog must be run against the 'admin' database with {aggregate: 1}
+    verdict: agree
+=== CASE $listCatalog of one collection
+    mongo8 : documents=1 fields=db,ident,idxIdent,md,name,ns,type idxIdent=1
+    mongo9 : documents=1 fields=db,ident,idxIdent,md,name,ns,type idxIdent=1
+    kdb    : documents=1 fields=db,ident,idxIdent,md,name,ns,type idxIdent=1
+    verdict: agree
+=== CASE $listClusterCatalog at admin
+    mongo8 : documents=101 fields=db,idIndex,info,ns,options,sharded,type
+    mongo9 : documents=101 fields=db,idIndex,info,ns,options,sharded,type
+    kdb    : documents=1 fields=db,idIndex,info,ns,options,sharded,type
+    verdict: differs
+=== SUMMARY
+    cases: 3
+    agree: 2
+    differ: 1

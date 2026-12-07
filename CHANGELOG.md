@@ -53,6 +53,11 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **The catalog stages did not answer with mongod's shape.** A `$listCatalog`
+  document now names every index with an ident of its own (`idxIdent`), and a
+  `$listClusterCatalog` lists every collection of the server — the way
+  mongod lists the cluster's on a standalone — with the collection's own
+  options in the document.
 - **mongod's `$group` path words an expression failure its own way, and
   KryptonDB did not.** The group evaluates the accumulator's argument itself,
   so its failures carry the group's own codes: a domain error is the code

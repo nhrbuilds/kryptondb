@@ -327,6 +327,43 @@ fn percentile_code_name(code: i32) -> String {
     }
 }
 
+/// The ident mongod gives an index: "index-<uuid>".
+///
+/// mongod keeps a UUID per index; kryptondb derives one from the
+/// collection's UUID and the index's name, so it is stable for the life of
+/// the index and unique inside the collection.
+fn index_ident(collection_uuid: &str, index_name: &str) -> String {
+    // FNV-1a over the two strings, mixed into 16 bytes.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in collection_uuid
+        .bytes()
+        .chain(std::iter::once(b'/'))
+        .chain(index_name.bytes())
+    {
+        h ^= u64::from(byte);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let mut b = [0u8; 16];
+    let mut x = h | 1;
+    for byte in b.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *byte = x as u8;
+    }
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: Vec<String> = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!(
+        "index-{}-{}-{}-{}-{}",
+        hex[0..4].join(""),
+        hex[4..6].join(""),
+        hex[6..8].join(""),
+        hex[8..10].join(""),
+        hex[10..16].join("")
+    )
+}
+
 /// The window operators mongod knows (probed on mongod 8.3.9 and mongod 9.0.8,
 /// 2026-12-08): every one of them is accepted in a `$setWindowFields`
 /// output, and anything else is refused with the code 9 ("Unrecognized
@@ -1134,17 +1171,23 @@ fn introspection_stage(
             if !coll.is_empty() {
                 let uuid_str = engine.collection_uuid(db, coll).unwrap_or_default();
                 let uuid = uuid_to_bson(&uuid_str).unwrap_or(Bson::String(uuid_str.clone()));
-                let indexes: Vec<Bson> = engine
-                    .list_indexes(db, coll)
-                    .into_iter()
+                let index_list = engine.list_indexes(db, coll);
+                let indexes: Vec<Bson> = index_list
+                    .iter()
                     .map(|i| {
                         Bson::Document(doc! {
-                            "spec": { "v": 2_i32, "key": i.key, "name": i.name },
+                            "spec": { "v": 2_i32, "key": i.key.clone(), "name": i.name.clone() },
                             "ready": true,
                             "multikey": false,
                         })
                     })
                     .collect();
+                // mongod names every index with an ident of its own and
+                // lists them in "idxIdent" (probed 8.3.9 and 9.0.8).
+                let mut idx_ident = Document::new();
+                for i in &index_list {
+                    idx_ident.insert(i.name.clone(), index_ident(&uuid_str, &i.name));
+                }
                 let doc = doc! {
                     "db": db,
                     "name": coll,
@@ -1155,6 +1198,7 @@ fn introspection_stage(
                         "indexes": Bson::Array(indexes),
                     },
                     "ident": uuid_str,
+                    "idxIdent": Bson::Document(idx_ident),
                     "ns": ns,
                 };
                 return Some(stage_reply(ns, vec![doc]));
@@ -1203,21 +1247,29 @@ fn introspection_stage(
                         .into(),
                 ));
             }
+            // mongod's $listClusterCatalog lists every collection of the
+            // CLUSTER -- on a standalone, of the server (probed 8.3.9 and
+            // 9.0.8: one document per collection of every database).
             let mut docs = Vec::new();
-            for c in engine.list_collections(db).unwrap_or_default() {
-                let uuid = engine
-                    .collection_uuid(db, &c)
-                    .and_then(|u| uuid_to_bson(&u))
-                    .unwrap_or(Bson::Null);
-                docs.push(doc! {
-                    "ns": format!("{db}.{c}"),
-                    "db": db,
-                    "type": "collection",
-                    "options": {},
-                    "info": { "readOnly": false, "uuid": uuid },
-                    "idIndex": { "v": 2_i32, "key": { "_id": 1_i32 }, "name": "_id_" },
-                    "sharded": false,
-                });
+            for d in engine.list_databases() {
+                for c in engine.list_collections(&d).unwrap_or_default() {
+                    let uuid = engine
+                        .collection_uuid(&d, &c)
+                        .and_then(|u| uuid_to_bson(&u))
+                        .unwrap_or(Bson::Null);
+                    // The collection's own options, the way mongod echoes
+                    // them.
+                    let options = engine.collection_options_echo(&d, &c).unwrap_or_default();
+                    docs.push(doc! {
+                        "ns": format!("{d}.{c}"),
+                        "db": d.clone(),
+                        "type": "collection",
+                        "options": options,
+                        "info": { "readOnly": false, "uuid": uuid },
+                        "idIndex": { "v": 2_i32, "key": { "_id": 1_i32 }, "name": "_id_" },
+                        "sharded": false,
+                    });
+                }
             }
             stage_reply(ns, docs)
         }

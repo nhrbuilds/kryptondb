@@ -214,6 +214,87 @@ fn session_and_op_stages_enforce_their_namespaces() {
 
 /// The introspection stages' refusals, in mongod's own words (probed on
 /// mongod 8.3.9 and mongod 9.0.8, 2026-12-08).
+/// The catalog stages answer with mongod's shape (probed 8.3.9 and 9.0.8,
+/// 2026-12-08): a `$listCatalog` document names every index with an ident
+/// of its own, and a `$listClusterCatalog` lists every collection of the
+/// server.
+#[test]
+fn the_catalog_stages_answer_with_mongod_s_shape() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e.clone());
+    router.handle(op(doc! {
+        "insert": "c",
+        "documents": [{ "_id": 1, "v": 2 }],
+        "$db": "cat1",
+    }));
+    router.handle(op(doc! {
+        "insert": "c",
+        "documents": [{ "_id": 1 }],
+        "$db": "cat2",
+    }));
+
+    // The collection's catalog entry.
+    let resp = router.handle(op(doc! {
+        "aggregate": "c",
+        "pipeline": [{ "$listCatalog": {} }],
+        "$db": "cat1",
+    }));
+    let row = match resp.body.get("cursor") {
+        Some(Bson::Document(c)) => match c.get("firstBatch") {
+            Some(Bson::Array(a)) => a
+                .first()
+                .and_then(|v| v.as_document())
+                .cloned()
+                .expect("the catalog entry"),
+            _ => panic!("no catalog entry: {:?}", resp.body),
+        },
+        _ => panic!("no cursor: {:?}", resp.body),
+    };
+    for field in ["db", "ident", "idxIdent", "md", "name", "ns", "type"] {
+        assert!(
+            row.contains_key(field),
+            "the field {field} is missing: {row:?}"
+        );
+    }
+    // Every index is named with an ident of its own.
+    let idx_ident = row.get_document("idxIdent").expect("idxIdent");
+    assert!(
+        idx_ident.get_str("_id_").is_ok(),
+        "the _id_ index has no ident: {idx_ident:?}"
+    );
+
+    // The cluster catalog lists EVERY collection of the server.
+    let resp = router.handle(op(doc! {
+        "aggregate": 1,
+        "pipeline": [{ "$listClusterCatalog": {} }],
+        "$db": "admin",
+    }));
+    let rows: Vec<Document> = match resp.body.get("cursor") {
+        Some(Bson::Document(c)) => match c.get("firstBatch") {
+            Some(Bson::Array(a)) => a.iter().filter_map(|v| v.as_document().cloned()).collect(),
+            _ => vec![],
+        },
+        _ => vec![],
+    };
+    let mut dbs: Vec<String> = rows
+        .iter()
+        .filter_map(|d| d.get_str("db").ok().map(|s| s.to_string()))
+        .collect();
+    dbs.sort();
+    dbs.dedup();
+    assert!(
+        dbs.contains(&"cat1".to_string()) && dbs.contains(&"cat2".to_string()),
+        "the cluster catalog lists every database's collections: {dbs:?}"
+    );
+    for row in &rows {
+        for field in ["db", "idIndex", "info", "ns", "options", "sharded", "type"] {
+            assert!(
+                row.contains_key(field),
+                "the field {field} is missing: {row:?}"
+            );
+        }
+    }
+}
 #[test]
 fn the_introspection_stages_refuse_what_mongod_refuses() {
     let r = router();
