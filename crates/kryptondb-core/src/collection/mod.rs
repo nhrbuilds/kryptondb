@@ -56,7 +56,14 @@ pub struct CollectionOptions {
     /// `warn` is observably identical to accepting, the documents mongod
     /// would flag are exactly the ones that fail the validator, which the
     /// `validate` command reports).
-    pub validation_action: ValidationAction,
+    ///
+    /// `None` is mongod's UNSET action: the collection carries no
+    /// validationAction option at all, which mongod's own catalog records
+    /// by the ABSENCE of the field. The behaviour is mongod's default
+    /// (`error`), but the stored option is not `error`, and the options
+    /// echo tells the two apart. See
+    /// [`CollectionOptions::effective_validation_action`].
+    pub validation_action: Option<ValidationAction>,
     /// Time-series collection options (`create {timeseries: {...}}`).
     pub timeseries: Option<TimeSeriesSpec>,
 }
@@ -69,6 +76,11 @@ impl CollectionOptions {
     /// two apart, so both are kept.
     pub fn effective_validation_level(&self) -> ValidationLevel {
         self.validation_level.unwrap_or(ValidationLevel::Strict)
+    }
+
+    /// The action the WRITE path obeys: mongod's UNSET action is `error`.
+    pub fn effective_validation_action(&self) -> ValidationAction {
+        self.validation_action.unwrap_or(ValidationAction::Error)
     }
 }
 
@@ -128,6 +140,18 @@ pub enum ValidationAction {
     /// probed on 8.3.9 and 9.0.8). The wire behaviour is the same as
     /// `Error`: the write is refused with 121.
     ErrorAndLog,
+}
+
+impl ValidationAction {
+    /// mongod's spelling of the action, the way the options echo carries
+    /// it.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ValidationAction::Warn => "warn",
+            ValidationAction::Error => "error",
+            ValidationAction::ErrorAndLog => "errorAndLog",
+        }
+    }
 }
 
 /// Time-series collection options as mongod stores them on the collection.

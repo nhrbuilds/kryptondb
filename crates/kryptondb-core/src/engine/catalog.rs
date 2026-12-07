@@ -573,9 +573,7 @@ impl Engine {
         if let Some(l) = validation_level {
             new_state.options.validation_level = Some(l);
         }
-        if let Some(a) = validation_action {
-            new_state.options.validation_action = a;
-        }
+        new_state.options.validation_action = validation_action;
         let ts_spec = timeseries.clone();
         if let Some(ts) = timeseries {
             new_state.options.timeseries = Some(ts);
@@ -673,7 +671,9 @@ impl Engine {
         // (probed 9.0.8), so the check keys off the STORED flag.
         let stored_prepare = old_arc.options.prepare_constraint_validation_level;
         let resulting_level = new_level.unwrap_or(old_arc.options.effective_validation_level());
-        let resulting_action = new_action.unwrap_or(old_arc.options.validation_action);
+        let resulting_action = new_action
+            .or(old_arc.options.validation_action)
+            .unwrap_or(crate::collection::ValidationAction::Error);
         // An UPGRADE is a collMod that asks for `constraint` while the
         // collection is not at `constraint` yet.
         let upgrading = new_level == Some(crate::collection::ValidationLevel::Constraint)
@@ -762,7 +762,7 @@ impl Engine {
             new_state.options.validation_level = Some(l);
         }
         if let Some(a) = new_action {
-            new_state.options.validation_action = a;
+            new_state.options.validation_action = Some(a);
         }
         // The prepare flag lives in the collection's options until the
         // upgrade completes.
@@ -779,6 +779,15 @@ impl Engine {
             && new_state.options.validation_level.is_none()
         {
             new_state.options.validation_level = Some(crate::collection::ValidationLevel::Strict);
+        }
+        // The prepare step materialises the ACTION as well (probed 9.0.8: the
+        // options echo of a prepared collection carries validationLevel
+        // "strict" AND validationAction "error", even when neither was given
+        // at create).
+        if new_state.options.prepare_constraint_validation_level
+            && new_state.options.validation_action.is_none()
+        {
+            new_state.options.validation_action = Some(crate::collection::ValidationAction::Error);
         }
         if let Some(enabled) = images {
             new_state.options.change_stream_pre_and_post_images = enabled;
@@ -1015,7 +1024,7 @@ impl Engine {
             }
             if let Some(validator) = &coll.options.validator {
                 if !crate::document::matches(doc, validator) {
-                    match coll.options.validation_action {
+                    match coll.options.effective_validation_action() {
                         crate::collection::ValidationAction::Error
                         | crate::collection::ValidationAction::ErrorAndLog => {
                             n_invalid += 1;
@@ -1125,6 +1134,15 @@ impl Engine {
     }
 
     /// The time-series options of a collection, for `listCollections`.
+    /// The options a collection echo carries, in mongod shape (the validator,
+    /// the validation options it was given, the capped shape).
+    pub fn collection_options_echo(&self, db_name: &str, coll_name: &str) -> Option<Document> {
+        let handle = self.get_handle(db_name)?;
+        let guard = handle.read();
+        let collection = guard.get_collection(coll_name)?;
+        Some(crate::catalog::options_echo(&collection.options))
+    }
+
     pub fn timeseries_options(
         &self,
         db_name: &str,

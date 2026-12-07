@@ -597,7 +597,7 @@ impl Engine {
         if crate::document::matches_raw(bytes, v) {
             return Ok(());
         }
-        if opts.validation_action == crate::collection::ValidationAction::Warn {
+        if opts.effective_validation_action() == crate::collection::ValidationAction::Warn {
             return Ok(());
         }
         Err(Self::document_validation_error(
@@ -736,7 +736,7 @@ impl Engine {
         if crate::document::matches(updated, v) {
             return Ok(());
         }
-        if opts.validation_action == crate::collection::ValidationAction::Warn {
+        if opts.effective_validation_action() == crate::collection::ValidationAction::Warn {
             return Ok(());
         }
         // validationLevel moderate exempts ONLY updates of documents that
@@ -859,7 +859,7 @@ impl Engine {
         if crate::document::matches_raw(updated, v) {
             return Ok(());
         }
-        if opts.validation_action == crate::collection::ValidationAction::Warn {
+        if opts.effective_validation_action() == crate::collection::ValidationAction::Warn {
             return Ok(());
         }
         // validationLevel moderate exempts ONLY updates of documents that

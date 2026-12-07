@@ -77,6 +77,37 @@ pub fn apply_collection_meta(
 }
 
 /// The collection options, as a document.
+/// The options a collection's echo carries, in mongod's shape.
+///
+/// mongod echoes the options it was GIVEN: a collection created with a
+/// validator and no validationLevel carries no validationLevel option, and
+/// one created with no validator at all carries none of them. A capped
+/// collection is echoed as `capped: true` with its size and max beside it,
+/// not as a nested document (probed 8.3.9 and 9.0.8, 2026-12-07).
+pub fn options_echo(options: &CollectionOptions) -> Document {
+    let mut out = Document::new();
+    if let Some(capped) = &options.capped {
+        out.insert("capped", true);
+        out.insert("size", capped.max_bytes as i64);
+        if let Some(max) = capped.max_docs {
+            out.insert("max", max as i64);
+        }
+    }
+    if let Some(validator) = &options.validator {
+        out.insert("validator", validator.clone());
+    }
+    if let Some(level) = options.validation_level {
+        out.insert("validationLevel", level.as_str());
+    }
+    if let Some(action) = options.validation_action {
+        out.insert("validationAction", action.as_str());
+    }
+    if options.prepare_constraint_validation_level {
+        out.insert("prepareConstraintValidationLevel", true);
+    }
+    out
+}
+
 pub fn options_to_doc(options: &CollectionOptions) -> Document {
     let mut out = Document::new();
     if let Some(capped) = &options.capped {
@@ -104,14 +135,9 @@ pub fn options_to_doc(options: &CollectionOptions) -> Document {
     if options.prepare_constraint_validation_level {
         out.insert("prepareConstraintValidationLevel", true);
     }
-    out.insert(
-        "validationAction",
-        match options.validation_action {
-            ValidationAction::Warn => "warn",
-            ValidationAction::Error => "error",
-            ValidationAction::ErrorAndLog => "errorAndLog",
-        },
-    );
+    if let Some(action) = options.validation_action {
+        out.insert("validationAction", action.as_str());
+    }
     if let Some(ts) = &options.timeseries {
         let mut ts_doc = doc! {
             "timeField": ts.time_field.clone(),
@@ -161,11 +187,14 @@ pub fn options_from_doc(doc: &Document) -> CollectionOptions {
     options.prepare_constraint_validation_level = doc
         .get_bool("prepareConstraintValidationLevel")
         .unwrap_or(false);
-    options.validation_action = match doc.get_str("validationAction").unwrap_or("error") {
-        "warn" => ValidationAction::Warn,
-        "errorAndLog" => ValidationAction::ErrorAndLog,
-        _ => ValidationAction::Error,
-    };
+    options.validation_action = doc
+        .get_str("validationAction")
+        .ok()
+        .map(|action| match action {
+            "warn" => ValidationAction::Warn,
+            "errorAndLog" => ValidationAction::ErrorAndLog,
+            _ => ValidationAction::Error,
+        });
     if let Ok(ts) = doc.get_document("timeseries") {
         options.timeseries = Some(TimeSeriesSpec {
             time_field: ts.get_str("timeField").unwrap_or("").to_string(),
@@ -487,7 +516,7 @@ mod tests {
         options.change_stream_pre_and_post_images = true;
         options.validator = Some(doc! { "a": { "$type": "string" } });
         options.validation_level = Some(ValidationLevel::Moderate);
-        options.validation_action = ValidationAction::Warn;
+        options.validation_action = Some(ValidationAction::Warn);
         options.timeseries = Some(TimeSeriesSpec {
             time_field: "t".into(),
             meta_field: Some("m".into()),

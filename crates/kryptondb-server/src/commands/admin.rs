@@ -386,6 +386,14 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
             if engine.pre_and_post_images_enabled(&db, &name) {
                 options.insert("changeStreamPreAndPostImages", doc! { "enabled": true });
             }
+            // mongod echoes the options the collection was GIVEN: the
+            // validator, the validation options, the capped shape (probed
+            // 8.3.9 and 9.0.8).
+            if let Some(echo) = engine.collection_options_echo(&db, &name) {
+                for (key, value) in echo {
+                    options.insert(key, value);
+                }
+            }
             match engine.timeseries_options(&db, &name) {
                 Some(ts) => {
                     let mut opts = Document::new();
@@ -420,6 +428,10 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
                         "type": "collection",
                         "options": Bson::Document(options),
                         "info": { "readOnly": false, "uuid": uuid },
+                        // mongod names the _id index in the entry (probed
+                        // 8.3.9 and 9.0.8). A time-series collection has no
+                        // _id index and carries no idIndex.
+                        "idIndex": { "v": 2, "key": { "_id": 1 }, "name": "_id_" },
                     })
                 }
             }
@@ -428,7 +440,10 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
     if let Some(e) = filter_err {
         return doc! { "ok": 0.0, "errmsg": e, "code": 51091_i32, "codeName": "Location51091" };
     }
-    doc! { "cursor": { "id": 0_i64, "ns": ns, "firstBatch": Bson::Array(batch) }, "ok": 1.0 }
+    // mongod names the command's namespace in the cursor (probed 8.3.9 and
+    // 9.0.8: "<db>.$cmd.listCollections").
+    let cursor_ns = format!("{db}.$cmd.listCollections");
+    doc! { "cursor": { "id": 0_i64, "ns": cursor_ns, "firstBatch": Bson::Array(batch) }, "ok": 1.0 }
 }
 
 pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
