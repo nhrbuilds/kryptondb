@@ -740,8 +740,10 @@ fn validate_unwind_spec(spec: &Bson) -> Result<(), Document> {
     Ok(())
 }
 
+/// The counters mongod reports are plain numbers (probed 8.3.9 and
+/// 9.0.8: an Int64), not the three-field document of an unsigned counter.
 fn counter_zero() -> Bson {
-    Bson::Document(doc! { "high": 0_i64, "low": 0_i64, "unsigned": false })
+    Bson::Int64(0)
 }
 
 fn latency_block() -> Bson {
@@ -4633,6 +4635,15 @@ fn bucket_auto_stage(
         rows.push((Some(lo), None, bucket));
     }
 
+    // mongod's LAST bucket's "_id.max" is the largest key, not null (probed
+    // 8.3.9 and 9.0.8: the buckets are [min, max) and the last one is
+    // closed, so its max is the largest key).
+    if let Some(last) = rows.last_mut() {
+        if last.1.is_none() {
+            last.1 = Some(keyed[total - 1].0.clone());
+        }
+    }
+
     // Granularity: round every boundary into the series; a boundary may
     // round up past the bucket's max, in which case mongod merges the
     // bucket into its neighbor (documents move down, approximate).
@@ -4651,7 +4662,8 @@ fn bucket_auto_stage(
         let id = Bson::Document(bounds);
         let mut row = Document::new();
         row.insert("_id", id.clone());
-        row.insert("count", Bson::Int64(bucket.len() as i64));
+        // mongod's bucket count is an Int32 (probed 8.3.9 and 9.0.8).
+        row.insert("count", Bson::Int32(bucket.len() as i32));
         if let Some(output) = output {
             for (k, acc) in output {
                 if let Bson::Document(acc_doc) = acc {

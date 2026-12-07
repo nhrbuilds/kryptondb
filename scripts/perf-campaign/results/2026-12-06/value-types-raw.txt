@@ -1,0 +1,54 @@
+=== CASE $percentile of an integer
+    mongo8 : array:[double:7.0]
+    mongo9 : array:[double:7.0]
+    kdb    : array:[double:7.0]
+    verdict: agree
+=== CASE $percentile of a double
+    mongo8 : array:[double:3.5]
+    mongo9 : array:[double:3.5]
+    kdb    : array:[double:3.5]
+    verdict: agree
+=== CASE $percentile of a decimal
+    mongo8 : array:[double:3.5]
+    mongo9 : array:[double:3.5]
+    kdb    : array:[double:3.5]
+    verdict: agree
+=== CASE $median of an integer
+    mongo8 : double:7.0
+    mongo9 : double:7.0
+    kdb    : double:7.0
+    verdict: agree
+=== CASE $median of a double
+    mongo8 : double:3.5
+    mongo9 : double:3.5
+    kdb    : double:3.5
+    verdict: agree
+=== CASE $median of a decimal
+    mongo8 : double:3.5
+    mongo9 : double:3.5
+    kdb    : double:3.5
+    verdict: agree
+=== CASE $bucketAuto with two buckets
+    mongo8 : array:[document:{min=int32:5,max=int32:9,count=int32:2},document:{min=int32:9,max=int32:9,count=int32:1}]
+    mongo9 : array:[document:{min=int32:5,max=int32:9,count=int32:2},document:{min=int32:9,max=int32:9,count=int32:1}]
+    kdb    : array:[document:{min=int32:5,max=int32:9,count=int32:2},document:{min=int32:9,max=int32:9,count=int32:1}]
+    verdict: agree
+=== CASE $bucketAuto with three buckets
+    mongo8 : array:[document:{min=int32:5,max=int32:7,count=int32:1},document:{min=int32:7,max=int32:9,count=int32:1},document:{min=int32:9,max=int32:9,count=int32:1}]
+    mongo9 : array:[document:{min=int32:5,max=int32:7,count=int32:1},document:{min=int32:7,max=int32:9,count=int32:1},document:{min=int32:9,max=int32:9,count=int32:1}]
+    kdb    : array:[document:{min=int32:5,max=int32:7,count=int32:1},document:{min=int32:7,max=int32:9,count=int32:1},document:{min=int32:9,max=int32:9,count=int32:1}]
+    verdict: agree
+=== CASE $collStats' latencyStats counters
+    mongo8 : document:{commands=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},reads=document:{latency=int64:398,ops=int64:9,queryableEncryptionLatencyMicros=int64:0},transactions=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},writes=document:{latency=int64:18405,ops=int64:1,queryableEncryptionLatencyMicros=int64:0}}
+    mongo9 : document:{commands=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},reads=document:{latency=int64:276,ops=int64:9,queryableEncryptionLatencyMicros=int64:0},transactions=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},writes=document:{latency=int64:16985,ops=int64:1,queryableEncryptionLatencyMicros=int64:0}}
+    kdb    : document:{commands=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},reads=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},transactions=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},writes=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0}}
+    verdict: agree
+=== CASE $indexStats' accesses.ops
+    mongo8 : document:{_id_=document:{ops=int64:0}}
+    mongo9 : document:{_id_=document:{ops=int64:0}}
+    kdb    : document:{_id_=document:{ops=int64:0}}
+    verdict: agree
+=== SUMMARY
+    cases: 10
+    agree: 10
+    differ: 0

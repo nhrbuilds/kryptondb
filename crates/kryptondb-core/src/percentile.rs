@@ -176,7 +176,10 @@ pub fn true_rank(n: usize, p: f64) -> usize {
 }
 
 /// The percentile values of a set: one sampled value per requested
-/// percentile, keeping the input's BSON type. An empty set answers null.
+/// percentile. The value is always a DOUBLE, whatever the input's type is
+/// (probed on mongod 8.3.9 and mongod 9.0.8: an integer input answers
+/// 7.0, a decimal input answers 3.5 -- both doubles). An empty set
+/// answers null.
 pub fn compute(values: &[Bson], ps: &[f64]) -> Vec<Bson> {
     if values.is_empty() {
         return ps.iter().map(|_| Bson::Null).collect();
@@ -184,11 +187,11 @@ pub fn compute(values: &[Bson], ps: &[f64]) -> Vec<Bson> {
     let mut sorted: Vec<&Bson> = values.iter().collect();
     sorted.sort_by(|a, b| numeric_order(a, b));
     ps.iter()
-        .map(|p| sorted[true_rank(sorted.len(), *p)].clone())
+        .map(|p| Bson::Double(as_f64(sorted[true_rank(sorted.len(), *p)])))
         .collect()
 }
 
-/// The median of a set (the 0.5 percentile), keeping the input's type.
+/// The median of a set (the 0.5 percentile), as a double (mongod's rule).
 pub fn median(values: &[Bson]) -> Bson {
     compute(values, &[0.5])
         .into_iter()

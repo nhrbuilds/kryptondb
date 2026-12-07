@@ -856,7 +856,8 @@ fn bucket_auto_even_split() {
     let batch = first_batch(&resp.body);
     assert_eq!(batch.len(), 5, "five buckets of twenty docs");
     for row in &batch {
-        assert_eq!(row.get_i64("count").ok(), Some(20), "even split: {:?}", row);
+        // mongod's bucket count is an Int32 (probed 8.3.9 and 9.0.8).
+        assert_eq!(row.get_i32("count").ok(), Some(20), "even split: {:?}", row);
     }
     // Boundaries respect ties: no bucket's max crosses into the next min value.
     for w in batch.windows(2) {

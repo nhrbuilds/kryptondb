@@ -53,6 +53,12 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **Some values carried another BSON type than mongod's.** A `$percentile` or
+  a `$median` is always a double on mongod, whatever the input's type is;
+  a `$bucketAuto` bucket's `_id.max` is the largest key (the last bucket's
+  was null) and its `count` is an `int32`; and the counters of
+  `$collStats`'s `latencyStats` and of `$indexStats`'s `accesses.ops`
+  are plain numbers, not a three-field document.
 - **The introspection stages answered every argument with an empty list.**
   `$currentOp`, `$planCacheStats`, `$listCatalog` and `$listClusterCatalog`
   now refuse what mongod refuses, in mongod's words and in mongod's order: an
