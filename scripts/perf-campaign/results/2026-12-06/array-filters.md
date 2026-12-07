@@ -29,7 +29,7 @@ command's IDL: mongod refuses it with code 40415 (`IDLUnknownField`),
 | case | mongod 8.3.9 | mongod 9.0.8 | kryptondb |
 |---|---|---|---|
 | statement | updated | updated | updated |
-| command | code=40415 | code=40415 | not-updated |
+| command | code=40415 | code=40415 | code=40415 |
 | none | updated | updated | updated |
 | findAndModify | updated | updated | updated |
 
@@ -50,9 +50,9 @@ The array filters are read from each update statement, the way mongod reads
 them. `findAndModify`, which updates a single document, keeps the command
 form — that one is mongod's shape and was already right.
 
-## The one divergence left, and where it is closed
+## The divergence that was left, and where it was closed
 
 The `command` case: mongod refuses a top-level `arrayFilters` on `update`
-with 40415, KryptonDB still ignores it. That is the IDL field gate, which
-lands in its own commit right after this one; the table above is the
-measurement BEFORE that gate and is re-measured when it lands.
+with 40415. KryptonDB ignored it at first; the IDL field gate -- the refusal
+of every field mongod refuses, per command -- closes it, and the table above
+is re-measured with the gate in place.

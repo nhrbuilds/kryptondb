@@ -41,6 +41,8 @@
 pub mod branch_caps;
 pub mod commands;
 pub mod connection;
+pub mod idl;
+pub mod idl_fields;
 pub mod router;
 pub mod server_info;
 pub mod stage_memory;

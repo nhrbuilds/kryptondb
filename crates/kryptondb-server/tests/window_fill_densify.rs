@@ -22,9 +22,15 @@ fn first_batch(resp: &Document) -> Vec<Document> {
     }
 }
 
+/// Run an aggregation and drain its cursor.
+///
+/// mongod's aggregate command has no `batchSize` field (it is not in
+/// the command's IDL, and mongod refuses it with 40415), so the batch size
+/// belongs to the `cursor` option. The cursor is drained here, the
+/// way a client does it.
 fn agg(router: &Router, pipeline: Vec<Document>) -> Vec<Document> {
     let resp = router.handle(op(doc! {
-        "aggregate": "c", "pipeline": pipeline, "batchSize": 10_000, "$db": "t",
+        "aggregate": "c", "pipeline": pipeline, "$db": "t",
     }));
     assert_eq!(
         resp.body.get("ok"),
@@ -32,7 +38,39 @@ fn agg(router: &Router, pipeline: Vec<Document>) -> Vec<Document> {
         "aggregate must succeed: {:?}",
         resp.body
     );
-    first_batch(&resp.body)
+    let mut out = first_batch(&resp.body);
+    let mut resp = resp.body;
+    loop {
+        let cursor = match resp.get("cursor").and_then(|v| v.as_document()).cloned() {
+            Some(c) => c,
+            None => break,
+        };
+        let id = match cursor.get("id") {
+            Some(Bson::Int64(0)) | None => break,
+            Some(Bson::Int64(i)) => *i,
+            Some(Bson::Int32(i)) => *i as i64,
+            _ => break,
+        };
+        let ns = cursor.get_str("ns").unwrap_or_default().to_string();
+        let (db, coll) = ns.split_once('.').unwrap_or(("t", "c"));
+        resp = router
+            .handle(op(
+                doc! { "getMore": Bson::Int64(id), "collection": coll, "$db": db },
+            ))
+            .body;
+        let got: Vec<Document> = resp
+            .get("cursor")
+            .and_then(|v| v.as_document())
+            .and_then(|c| c.get("nextBatch"))
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_document().cloned()).collect())
+            .unwrap_or_default();
+        if got.is_empty() {
+            break;
+        }
+        out.extend(got);
+    }
+    out
 }
 
 fn i_of(d: &Document, k: &str) -> i64 {

@@ -12,6 +12,6 @@
     findAndModify    verdict=updated
 === SERVER kryptondb
     statement        verdict=updated
-    command          verdict=not-updated
+    command          verdict=code=40415
     none             verdict=updated
     findAndModify    verdict=updated

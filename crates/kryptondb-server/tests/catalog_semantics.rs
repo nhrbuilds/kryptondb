@@ -252,7 +252,6 @@ fn natural_sort_is_insertion_order() {
     let resp = router.handle(op(doc! {
         "aggregate": "c",
         "pipeline": [{ "$sort": { "$natural": -1_i32 } }, { "$limit": 3_i32 }],
-        "batchSize": 100_i32,
         "$db": "t",
     }));
     assert_eq!(
@@ -373,14 +372,22 @@ fn hint_validation() {
         Some(&Bson::Int32(2))
     );
 
+    // The hint of an `update` or a `delete` belongs to the STATEMENT,
+    // not to the command: a command-level hint is a field the command's IDL
+    // does not know, and mongod refuses it with 40415 (probed 8.3.9 and
+    // 9.0.8).
     let mut update = mk(
         "update",
         doc! { "updates": [{ "q": { "a": 3_i32 }, "u": { "$set": { "x": 1_i32 } } }] },
     );
     update.insert("hint", Bson::String("nope".into()));
+    let resp = router.handle(op(update)).body;
+    assert_eq!(resp.get("code"), Some(&Bson::Int32(40415)), "{:?}", resp);
     assert_eq!(
-        router.handle(op(update)).body.get("code"),
-        Some(&Bson::Int32(2))
+        resp.get_str("errmsg"),
+        Ok("BSON field 'update.hint' is an unknown field."),
+        "{:?}",
+        resp
     );
 
     let mut delete = mk(
@@ -388,9 +395,13 @@ fn hint_validation() {
         doc! { "deletes": [{ "q": { "a": 3_i32 }, "limit": 1_i32 }] },
     );
     delete.insert("hint", Bson::String("nope".into()));
+    let resp = router.handle(op(delete)).body;
+    assert_eq!(resp.get("code"), Some(&Bson::Int32(40415)), "{:?}", resp);
     assert_eq!(
-        router.handle(op(delete)).body.get("code"),
-        Some(&Bson::Int32(2))
+        resp.get_str("errmsg"),
+        Ok("BSON field 'delete.hint' is an unknown field."),
+        "{:?}",
+        resp
     );
 
     let mut fam = mk(
@@ -416,7 +427,6 @@ fn hint_validation() {
     let agg = doc! {
         "aggregate": "c",
         "pipeline": [{ "$hint": "nope" }, { "$match": { "a": 3_i32 } }],
-        "batchSize": 100_i32,
         "$db": "t",
     };
     assert_eq!(
@@ -428,7 +438,6 @@ fn hint_validation() {
     let agg = doc! {
         "aggregate": "c",
         "pipeline": [{ "$hint": "a_1" }, { "$match": { "a": 3_i32 } }],
-        "batchSize": 100_i32,
         "$db": "t",
     };
     let resp = router.handle(op(agg));

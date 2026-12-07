@@ -346,6 +346,13 @@ impl Router {
         }
         let first_key = extract_command_key(&body);
 
+        // mongod closes the field set of this command: a field its IDL
+        // request type does not know is refused with 40415 before anything
+        // else the command could complain about (probed on 8.3.9 and 9.0.8).
+        if let Some(refusal) = crate::idl::refused_field(&first_key, &body) {
+            return Ok(refusal);
+        }
+
         // Every command carrying an lsid refreshes its session's reaping
         // clock (the janitor reaps sessions idle past SESSION_TIMEOUT).
         if let Some(sid) = session_id(&body) {

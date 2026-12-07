@@ -226,7 +226,6 @@ fn crud_and_aggregation() {
             { "$group": { "_id": "$sensor", "n": { "$sum": 1_i32 } } },
             { "$sort": { "_id": 1_i32 } },
         ],
-        "batchSize": 100_i32,
         "$db": "t",
     }));
     assert_eq!(
