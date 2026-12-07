@@ -12,7 +12,57 @@ same host. Nothing was removed to get there: the
 reference evaluator and the parsed matcher stay the fallback, and the
 comparison rules are the reference's own helpers.
 
-### Performance
+### Fixed
+- **The array filters of an `update` were read from the wrong place.** mongod
+  reads `arrayFilters` from each update STATEMENT (`updates[].arrayFilters`),
+  because the command may carry many statements and each has its own;
+  KryptonDB read them from the COMMAND. The form KryptonDB understood was the
+  form no driver sends, and the form drivers do send was **silently ignored**:
+  the update matched nothing and the server answered `ok` with `n: 0`. A
+  silent wrong answer is worse than an error.
+- **A field path that reached an array did not traverse it.** `"$items.price"`
+  over `[{price: 10}, {price: 20}, {qty: 3}]` is `[10, 20]` on mongod and was a
+  MISSING field here — the repository's highest-severity open divergence. The
+  resolver now applies the rest of the path to every element of an array, and
+  a path that reaches an array and resolves nothing is an EMPTY ARRAY, not a
+  missing field.
+- **The `$trim` family accepted a `chars` set over 4096 bytes.** mongod
+  refuses it with code `12066800`; KryptonDB trimmed anyway, which answered
+  with a wrong value. The limit is on bytes, not characters.
+- **A `$lookup` `let` expression that ERRORS was swallowed** and bound as
+  `null`, so the join answered with results built from a value that never
+  existed. mongod fails the command with the executor's message and the
+  error's own code (an `$add` with a string is `14`, TypeMismatch).
+- **`validationAction: "errorAndLog"` (MongoDB 8.1+) was refused**, so a
+  collection could not be created at all. It is accepted now, at create and
+  at collMod; on the wire it behaves exactly like `"error"`.
+- **The time-series name rules mongod enforces were not enforced.** A
+  `timeField` or `metaField` that starts with a dollar sign, and an index
+  named `_id_`, are refused with code 2.
+- **A command did not refuse the fields mongod refuses.** mongod closes the
+  field set of most commands: a field its IDL request type does not know is
+  refused with code `40415` (`IDLUnknownField`) and the message `BSON field
+  '<IDLTypeName>.<field>' is an unknown field.` — and the refusal comes
+  FIRST, before the namespace is resolved and before `maxTimeMS`,
+  `apiStrict` and the read concern are validated. The table is generated from
+  the measured strictness matrix, so the code and the measurement cannot drift
+  apart.
+- **`listCommands` did not tell the truth.** Four commands the router
+  dispatched (`features`, `dbCheck`, `getDatabaseVersion`,
+  `configureQueryAnalyzer`) were not advertised, four that it dispatched
+  (`connPoolSync`, `flushRouterConfig`, `saslContinue`, `saslStart`) were
+  not advertised either, and `pingDatabase` was advertised but not dispatched.
+  The advertisement and the dispatch surface now agree in both directions.
+- **A `createIndexes` reply did not say whether the command created the
+  collection** (`createdCollectionAutomatically`).
+
+### Changed
+- The measured command surface grew from 97 advertised commands to 105, with
+  **3** commands still missing that are in scope for a standalone server
+  (was 7), and the command-field strictness from 1,243 looser pairs to 165 —
+  of which 158 are artifacts of the base body and 7 are real.
+
+## Performance
 - **The numeric comparison happens on the record's bytes.** The byte
   matcher and the compiled expression evaluator read the number out of the
   record's own bytes and compare it there, instead of building a `Bson` and
