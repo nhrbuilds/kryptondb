@@ -3549,6 +3549,11 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
     if m.starts_with("The field '") && m.ends_with("' must be an object") {
         return Some((9, "FailedToParse"));
     }
+    // The "$dateFromString" argument (probed 8.3.9 and 9.0.8: the code
+    // 40540).
+    if m.starts_with("$dateFromString only supports an object as an argument") {
+        return Some((40540, "Location40540"));
+    }
     if m == "invalid parameter: expected an object ($currentDate)" {
         return Some((10065, "Location10065"));
     }

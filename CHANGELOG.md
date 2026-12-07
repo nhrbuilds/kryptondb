@@ -69,6 +69,10 @@ comparison rules are the reference's own helpers.
   7157803 (*"Cannot apply $asin, value must be in [-1, 1]"*), a division by
   zero the code 4848401, an `$add` with a string the code 7157723 (*"only
   numbers and dates are allowed in an $add expression"*), and so on.
+- **`$dateFromString` accepted an argument mongod refuses.** mongod's
+  expression form takes an object (`{dateString: ...}`); a plain string is
+  refused with the code 40540 (*"$dateFromString only supports an object as
+  an argument, found: string"*).
 - **62 of the 94 expression operators worded their own failure differently than
   mongod.** 92 of them now say exactly what mongod says, with mongod's own
   code (`$exp` says *"only supports numeric types, not string"*, the code

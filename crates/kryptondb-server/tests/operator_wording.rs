@@ -101,6 +101,23 @@ fn the_string_and_array_families_use_mongod_words() {
 }
 
 #[test]
+fn date_from_string_refuses_an_argument_mongod_refuses() {
+    let r = router();
+    // mongod's code 40540 (probed 8.3.9 and 9.0.8, 2026-12-08).
+    let resp = r.handle(op(doc! {
+        "aggregate": "c",
+        "pipeline": [{ "$project": { "x": { "$dateFromString": "abc" } } }],
+        "$db": "t",
+    }));
+    let body = resp.body;
+    assert_eq!(body.get("code"), Some(&Bson::Int32(40540)), "{body:?}");
+    assert_eq!(
+        body.get_str("errmsg"),
+        Ok("Invalid $project :: caused by :: $dateFromString only supports an object as an argument, found: string"),
+        "{body:?}"
+    );
+}
+#[test]
 fn the_group_path_uses_mongod_s_own_wording_and_codes() {
     let r = router();
     // mongod's $group path: "Cannot apply $asin, value must be in [-1, 1]"

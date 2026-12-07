@@ -4068,7 +4068,12 @@ fn eval_date_to_string(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String
 /// mongod; offset-less strings are interpreted in the timezone (default UTC).
 fn eval_date_from_string(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let Bson::Document(spec) = arg else {
-        return Err("$dateFromString requires a document argument".into());
+        // mongod's own words (probed 8.3.9 and 9.0.8): the code 40540,
+        // "only supports an object as an argument, found: <type>".
+        return Err(format!(
+            "$dateFromString only supports an object as an argument, found: {}",
+            type_name(arg)
+        ));
     };
     let tz = optional_timezone(ctx, spec, "$dateFromString")?;
     let Some(s_expr) = spec.get("dateString") else {

@@ -75,6 +75,7 @@ const SPEC_MESSAGES: &[&str] = &[
     "Currently the only supported language specifier is 'js'.",
     "$function requires an object as an argument, found: ",
     "$sigmoid only supports numeric types, not ",
+    "$dateFromString only supports an object as an argument",
     "invalid parameter: expected an object ($currentDate)",
     "$currentDate does not currently accept arguments",
     "$replaceOne requires an object as an argument, found: ",
