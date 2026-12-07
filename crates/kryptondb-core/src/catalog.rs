@@ -152,9 +152,13 @@ pub fn options_to_doc(options: &CollectionOptions) -> Document {
         if let Some(rounding) = ts.bucket_rounding_seconds {
             ts_doc.insert("bucketRoundingSeconds", rounding);
         }
-        if let Some(span) = ts.bucket_max_span_seconds {
-            ts_doc.insert("bucketMaxSpanSeconds", span);
-        }
+        // mongod always echoes the EFFECTIVE bucket span, even when the
+        // create did not name one (probed 8.3.9 and 9.0.8: the
+        // "hours" granularity answers 2592000).
+        let span = ts
+            .bucket_max_span_seconds
+            .unwrap_or_else(|| crate::timeseries::granularity_seconds(&ts.granularity).1);
+        ts_doc.insert("bucketMaxSpanSeconds", span);
         out.insert("timeseries", ts_doc);
     }
     out

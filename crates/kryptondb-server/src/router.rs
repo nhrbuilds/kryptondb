@@ -1228,6 +1228,7 @@ fn code_name(code: i32) -> &'static str {
         73 => "InvalidNamespace",
         165 => "ViewDepthLimitExceeded",
         166 => "CommandNotSupportedOnView",
+        491 => "CommandNotSupportedOnLegacyTimeseriesBucketsNamespace",
         12370902 => "Location12370902",
         167 => "OptionNotSupportedOnView",
         _ => "LocationError",

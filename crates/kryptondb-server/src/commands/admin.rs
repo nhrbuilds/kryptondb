@@ -397,9 +397,13 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
             match engine.timeseries_options(&db, &name) {
                 Some(ts) => {
                     let mut opts = Document::new();
-                    if let Some(secs) = ts.bucket_max_span_seconds {
-                        opts.insert("bucketMaxSpanSeconds", Bson::Int64(secs));
-                    }
+                    // mongod echoes the EFFECTIVE bucket span, even when the
+                    // create did not name one (probed 8.3.9 and 9.0.8: the
+                    // "hours" granularity answers 2592000).
+                    let span = ts.bucket_max_span_seconds.unwrap_or_else(|| {
+                        kryptondb_core::timeseries::granularity_seconds(&ts.granularity).1
+                    });
+                    opts.insert("bucketMaxSpanSeconds", Bson::Int64(span));
                     if let Some(secs) = ts.bucket_rounding_seconds {
                         opts.insert("bucketRoundingSeconds", Bson::Int64(secs));
                     }

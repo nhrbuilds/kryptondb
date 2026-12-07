@@ -53,6 +53,12 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **The time-series rules mongod enforces were not enforced.** A time-series
+  collection may not carry a validator (mongod's code 72), the options echo
+  now carries the EFFECTIVE bucket span (the `hours` granularity answers
+  2592000) even when the create did not name one, and a
+  `system.buckets.<coll>` namespace may not be created directly (mongod
+  9.0.8's code 491).
 - **Two expression operators were missing.** `$currentDate` as an expression
   answers the current date (mongod's expression form takes an empty object; a
   non-object is refused with the code 10065 and a non-empty object with the

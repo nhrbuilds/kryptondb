@@ -1,0 +1,24 @@
+=== CASE a time-series collection with a validator
+    mongo8 : error 72 probets.ts1: 'timeseries' is not allowed with 'validator'
+    mongo9 : error 72 probets.ts1: 'timeseries' is not allowed with 'validator'
+    kdb    : error 72 probets.ts1: 'timeseries' is not allowed with 'validator'
+    verdict: agree
+=== CASE the options echo of a time-series collection
+    mongo8 : timeField=t metaField=m granularity=hours bucketMaxSpanSeconds=2592000
+    mongo9 : timeField=t metaField=m granularity=hours bucketMaxSpanSeconds=2592000
+    kdb    : timeField=t metaField=m granularity=hours bucketMaxSpanSeconds=2592000
+    verdict: agree
+=== CASE a time-series bucket namespace
+    mongo8 : ok
+    mongo9 : error 491 Command create on namespace probets.system.buckets.manual is not supported. Direct access to timeseries buckets namespaces is not allowed anymore. Please target the main timeseries namespace instead. Use the rawData API to directly read timeseries buckets data in raw format.
+    kdb    : error 491 Command create on namespace probets.system.buckets.manual is not supported. Direct access to timeseries buckets namespaces is not allowed anymore. Please target the main timeseries namespace instead. Use the rawData API to directly read timeseries buckets data in raw format.
+    verdict: differs
+=== CASE a plain collection in the bucket namespace
+    mongo8 : error 20 Creation of a timeseries bucket collection without timeseries options is not allowed
+    mongo9 : error 491 Command create on namespace probets.system.buckets.plain is not supported. Direct access to timeseries buckets namespaces is not allowed anymore. Please target the main timeseries namespace instead. Use the rawData API to directly read timeseries buckets data in raw format.
+    kdb    : error 491 Command create on namespace probets.system.buckets.plain is not supported. Direct access to timeseries buckets namespaces is not allowed anymore. Please target the main timeseries namespace instead. Use the rawData API to directly read timeseries buckets data in raw format.
+    verdict: differs
+=== SUMMARY
+    cases: 4
+    agree: 2
+    differ: 2

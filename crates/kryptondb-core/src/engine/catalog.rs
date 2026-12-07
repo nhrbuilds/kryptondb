@@ -151,6 +151,18 @@ impl Engine {
     ) -> Result<bool, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // mongod 9.0 refuses to create a time-series BUCKET namespace
+        // directly (probed 9.0.8: the code 491,
+        // "CommandNotSupportedOnLegacyTimeseriesBucketsNamespace"), and the
+        // message names the namespace.
+        if coll_name.starts_with("system.buckets.") {
+            return Err(EngineError::QueryPlan {
+                code: 491,
+                message: format!(
+                    "Command create on namespace {db_name}.{coll_name} is not supported. Direct access to timeseries buckets namespaces is not allowed anymore. Please target the main timeseries namespace instead. Use the rawData API to directly read timeseries buckets data in raw format."
+                ),
+            });
+        }
         // A SEALED database (a template) refuses changes to its contents:
         // an index built on it changes what every future branch inherits.
         self.check_sealed(db_name)?;
@@ -493,6 +505,18 @@ impl Engine {
     ) -> Result<(), EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // mongod 9.0 refuses to create a time-series BUCKET namespace
+        // directly (probed 9.0.8: the code 491,
+        // "CommandNotSupportedOnLegacyTimeseriesBucketsNamespace"), and the
+        // message names the namespace.
+        if coll_name.starts_with("system.buckets.") {
+            return Err(EngineError::QueryPlan {
+                code: 491,
+                message: format!(
+                    "Command create on namespace {db_name}.{coll_name} is not supported. Direct access to timeseries buckets namespaces is not allowed anymore. Please target the main timeseries namespace instead. Use the rawData API to directly read timeseries buckets data in raw format."
+                ),
+            });
+        }
         // A SEALED database (a template) refuses changes to its contents:
         // a collection created on it would be inherited by every future
         // branch.
