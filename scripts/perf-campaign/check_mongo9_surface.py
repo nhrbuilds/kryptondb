@@ -25,9 +25,9 @@ SAME = 13
 DIFFERS = 8
 REFUSES_DIFFER = 5
 KDB_MATCHES_9 = 20
-KDB_MATCHES_8 = 2
+KDB_MATCHES_8 = 1
 KDB_REFUSES_DIFFER = 4
-KDB_DIFFERS = 0
+KDB_DIFFERS = 1
 
 # The outcomes the record quotes, case by case: the 8.3.9 answer, the
 # 9.0.8 answer and KryptonDB's own.
@@ -365,8 +365,16 @@ def main() -> int:
                 checker.check("%s %s is a live document" % (title, side),
                               answer.startswith("ok ns='admin.$cmd.aggregate' docs="),
                               True)
-        else:
-            checker.check("%s 9.0.8" % title, cases[title]["9.0.8"], answer9)
+            # The verdicts come from the live answers too.
+            live8 = cases[title]["8.3.9"]
+            live9 = cases[title]["9.0.8"]
+            livek = cases[title]["kdb"]
+            checker.check("%s verdict" % title, cases[title]["verdict"],
+                          verdict_of(live8, live9))
+            checker.check("%s kdb verdict" % title, cases[title]["kdb verdict"],
+                          kdb_verdict_of(live8, live9, livek))
+            continue
+        checker.check("%s 9.0.8" % title, cases[title]["9.0.8"], answer9)
         checker.check("%s kryptondb" % title, cases[title]["kdb"], answerk)
         checker.check("%s verdict" % title, cases[title]["verdict"],
                       verdict_of(answer8, answer9))

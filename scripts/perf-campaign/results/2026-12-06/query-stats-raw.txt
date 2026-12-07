@@ -3,7 +3,7 @@
 # queries issued per server: 1000
 === SERVER 9.0.8
 === CASE the stage with no options
-    answer : ok docs=12 keys=['asOf', 'key', 'keyHash', 'metrics', 'queryShapeHash']
+    answer : ok docs=17 keys=['asOf', 'key', 'keyHash', 'metrics', 'queryShapeHash']
 
 === CASE the stage with an unknown field
     answer : err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.
@@ -18,11 +18,11 @@
     answer : err 73 InvalidNamespace $queryStats must be run against the 'admin' database with {aggregate: 1}
 
 === CASE the metrics and the query shape
-    answer : ok docs=12 names=[bytesRead, clusterPeakTrackedMemBytes, costBasedRanker, cpuNanos:, cursor:, delinquentAcquisitions, docsExamined, docsReturned, execCount:, firstResponseExecMicros, firstSeenTimestamp:, fromMultiPlanner, fromPlanCache, hasSortStage, keysDeleted, keysExamined, keysInserted, lastExecutionMicros:, latestSeenTimestamp:, max, maxAcquisitionDelinquencyMillis, min, nDeleteOps, nDeleted, nInserted, nMatched, nModified, nUpdateOps, nUpserted, numInterruptChecksPerSec, overdueInterruptApproxMaxMillis, peakTrackedMemBytes, planShapeCounters, planningTimeMicros, queryExec:, queryPlanner:, readTimeMicros, sum, sumOfSquares, totalAcquisitionDelinquencyMillis, totalAdmissions, totalExecMicros:, totalTimeQueuedMicros, usedDisk, wasDeprioritized, wasLoadShed, wasMarkedNonDeprioritizable, workingTimeMillis:, writes:] shape={cmdNs: {db: str('query_stats_probe'), coll: str('c')}, command: str('find'), filter: {$and: [{a: {$lt: str('?number')}}, {s: {$eq: str('?string')}}, {d: {$gt: str('?date')}}]}}
+    answer : ok docs=17 names=[bytesRead, clusterPeakTrackedMemBytes, costBasedRanker, cpuNanos:, cursor:, delinquentAcquisitions, docsExamined, docsReturned, execCount:, firstResponseExecMicros, firstSeenTimestamp:, fromMultiPlanner, fromPlanCache, hasSortStage, keysDeleted, keysExamined, keysInserted, lastExecutionMicros:, latestSeenTimestamp:, max, maxAcquisitionDelinquencyMillis, min, nDeleteOps, nDeleted, nInserted, nMatched, nModified, nUpdateOps, nUpserted, numInterruptChecksPerSec, overdueInterruptApproxMaxMillis, peakTrackedMemBytes, planShapeCounters, planningTimeMicros, queryExec:, queryPlanner:, readTimeMicros, sum, sumOfSquares, totalAcquisitionDelinquencyMillis, totalAdmissions, totalExecMicros:, totalTimeQueuedMicros, usedDisk, wasDeprioritized, wasLoadShed, wasMarkedNonDeprioritizable, workingTimeMillis:, writes:] shape={cmdNs: {db: str('query_stats_probe'), coll: str('c')}, command: str('find'), filter: {$and: [{a: {$lt: str('?number')}}, {s: {$eq: str('?string')}}, {d: {$gt: str('?date')}}]}}
 
 === SERVER kdb
 === CASE the stage with no options
-    answer : ok docs=0 keys=[]
+    answer : ok docs=2 keys=['asOf', 'key', 'keyHash', 'metrics', 'queryShapeHash']
 
 === CASE the stage with an unknown field
     answer : err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.
@@ -37,5 +37,5 @@
     answer : err 73 InvalidNamespace $queryStats must be run against the 'admin' database with {aggregate: 1}
 
 === CASE the metrics and the query shape
-    answer : ok docs=0 names=[] shape=NoneType(None)
+    answer : ok docs=2 names=[bytesRead, clusterPeakTrackedMemBytes, costBasedRanker, cpuNanos:, cursor:, delinquentAcquisitions, docsExamined, docsReturned, execCount:, firstResponseExecMicros, firstSeenTimestamp:, fromMultiPlanner, fromPlanCache, hasSortStage, keysDeleted, keysExamined, keysInserted, lastExecutionMicros:, latestSeenTimestamp:, max, maxAcquisitionDelinquencyMillis, min, nDeleteOps, nDeleted, nInserted, nMatched, nModified, nUpdateOps, nUpserted, numInterruptChecksPerSec, overdueInterruptApproxMaxMillis, peakTrackedMemBytes, planningTimeMicros, queryExec:, queryPlanner:, readTimeMicros, sum, sumOfSquares, totalAcquisitionDelinquencyMillis, totalAdmissions, totalExecMicros:, totalTimeQueuedMicros, usedDisk, wasDeprioritized, wasLoadShed, wasMarkedNonDeprioritizable, workingTimeMillis:, writes:] shape={cmdNs: {db: str('query_stats_probe'), coll: str('c')}, command: str('find'), filter: {$and: [{a: {$lt: str('?number')}}, {s: {$eq: str('?string')}}, {d: {$gt: str('?date')}}]}}
 

@@ -25,7 +25,7 @@ CASES = 6
 EXPECTED = {
     "the stage with no options": (
         "ok docs=",
-        "ok docs=0 keys=[]"),
+        "ok docs="),
     "the stage with an unknown field": (
         "err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.",
         "err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field."),
@@ -139,6 +139,14 @@ def main() -> int:
         checker.check("the metrics carry the %s group" % group, group in live, True)
     for metric in METRICS:
         checker.check("the metrics carry %s" % metric, metric in live, True)
+
+    # -- the analyzer answers the same metric names --
+    kdb_live = servers["kdb"]["the metrics and the query shape"]
+    checker.check("kryptondb answers documents", kdb_live.startswith("ok docs="), True)
+    for group in GROUPS:
+        checker.check("kryptondb carries the %s group" % group, group in kdb_live, True)
+    for metric in METRICS:
+        checker.check("kryptondb carries %s" % metric, metric in kdb_live, True)
 
     # -- the query shape mongod builds --
     shape = live.split(" shape=", 1)[1] if " shape=" in live else ""

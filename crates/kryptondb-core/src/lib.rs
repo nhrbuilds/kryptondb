@@ -64,6 +64,7 @@ pub mod js;
 pub mod json_schema;
 pub mod mongo_sum;
 pub mod percentile;
+pub mod query_stats;
 pub mod raw;
 pub mod raw_num;
 mod session;

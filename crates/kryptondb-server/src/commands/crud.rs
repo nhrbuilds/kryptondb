@@ -285,6 +285,19 @@ pub fn handle_insert(
                 reply.insert("writeErrors", Bson::Array(errs));
             }
             reply.insert("ok", Bson::Double(1.0));
+            // The query analyzer: an insert's shape names the documents it
+            // carried (probed 9.0.8) and the counters the write produced.
+            if engine.query_stats_sampled() {
+                let mut parts = Document::new();
+                parts.insert("documents", Bson::String("?array<?object>".into()));
+                let sample = kryptondb_core::query_stats::Sample {
+                    n_inserted: outcome.inserted as u64,
+                    keys_inserted: outcome.inserted as u64,
+                    ..Default::default()
+                };
+                let shape = kryptondb_core::query_stats::shape(&db, &coll, "insert", parts);
+                engine.record_query_stats(shape, sample);
+            }
             reply
         }
         Err(e) => map_engine_error(e),
@@ -304,6 +317,53 @@ pub(crate) enum RawFind {
 /// `handle_find`, and any query the byte views cannot serve byte-for-byte
 /// answers `None` so the parsed pipeline runs: the safe failure direction,
 /// a missed eligibility check costs a fast path, never a wrong answer.
+/// The query analyzer: record one execution of a find shape. The
+/// analyzer SAMPLES (one query in a hundred, the mongod 9.0 default),
+/// so the shape is built only for the queries it keeps.
+#[allow(clippy::too_many_arguments)]
+fn record_find_shape(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    filter: Option<&Document>,
+    projection: Option<&Document>,
+    sort: Option<&Document>,
+    docs_returned: usize,
+    started: std::time::Instant,
+) {
+    if !engine.query_stats_sampled() {
+        return;
+    }
+    let mut parts = Document::new();
+    if let Some(f) = filter {
+        parts.insert("filter", kryptondb_core::query_stats::shape_filter(f));
+    }
+    if let Some(p) = projection {
+        parts.insert(
+            "projection",
+            kryptondb_core::query_stats::shape_projection(p),
+        );
+    }
+    if let Some(s) = sort {
+        parts.insert("sort", s.clone());
+    }
+    // The plan is asked for the counters mongod reports: the index
+    // entries it read and the documents it fetched. Only the sampled
+    // queries pay for it.
+    let plan = engine.explain_find_in(db, coll, filter, None).ok();
+    let sample = kryptondb_core::query_stats::Sample {
+        exec_micros: started.elapsed().as_micros() as u64,
+        working_millis: started.elapsed().as_millis() as u64,
+        docs_returned: docs_returned as u64,
+        keys_examined: plan.as_ref().map(|p| p.keys_examined as u64).unwrap_or(0),
+        docs_examined: plan.as_ref().map(|p| p.docs_examined as u64).unwrap_or(0),
+        has_sort_stage: sort.is_some(),
+        ..Default::default()
+    };
+    let shape = kryptondb_core::query_stats::shape(db, coll, "find", parts);
+    engine.record_query_stats(shape, sample);
+}
+
 pub(crate) fn find_batch(
     engine: &Engine,
     body: &Document,
@@ -385,6 +445,8 @@ pub(crate) fn find_batch(
     {
         return None;
     }
+    // The query analyzer times the query it records.
+    let lane_started = std::time::Instant::now();
     let raw_limit = body.get("limit").and_then(as_i64);
     let single_batch = raw_limit.is_some_and(|v| v < 0)
         || matches!(body.get("singleBatch"), Some(Bson::Boolean(true)));
@@ -419,6 +481,18 @@ pub(crate) fn find_batch(
         }
     }
     let ns = format!("{db}.{coll}");
+    // The query analyzer: the byte lane is the common find, so the
+    // analyzer sees it here too.
+    record_find_shape(
+        engine,
+        &db,
+        &coll,
+        filter.as_ref(),
+        body.get_document("projection").ok(),
+        sort.as_ref(),
+        arcs.len(),
+        lane_started,
+    );
     if !single_batch && arcs.len() > get_batch_size(body) {
         let batch_size = get_batch_size(body);
         let no_cursor_timeout = matches!(body.get("noCursorTimeout"), Some(Bson::Boolean(true)));
@@ -503,6 +577,8 @@ fn sort_is_natural(sort: &Document) -> bool {
 }
 
 pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Document {
+    // The query analyzer times the query it records.
+    let started = std::time::Instant::now();
     let coll = match body.get("find") {
         Some(Bson::String(s)) => s.clone(),
         _ => return doc! { "ok": 0.0, "errmsg": "missing collection", "code": 2_i32 },
@@ -968,6 +1044,18 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
             }
         }
     }
+    // The query analyzer (MongoDB 9.0's queryStats stage): the analyzer
+    // samples, so the shape is built only for the queries it keeps.
+    record_find_shape(
+        engine,
+        &db,
+        &coll,
+        filter.as_ref(),
+        projection.as_ref(),
+        sort.as_ref(),
+        docs.len(),
+        started,
+    );
     build_find_reply(
         docs,
         single_batch,
@@ -1524,6 +1612,7 @@ pub fn handle_update(
                 "codeName": "FailedToParse",
             };
         }
+        let mut stmt = kryptondb_core::query_stats::Sample::default();
         match engine.update_documents_with_pipeline_sorted(
             &db,
             &coll,
@@ -1540,6 +1629,9 @@ pub fn handle_update(
                 // MongoDB counts an inserted upsert in `n`, not `nModified`,
                 // and reports the new id separately.
                 n_matched += 1;
+                stmt.n_matched = 1;
+                stmt.n_upserted = 1;
+                stmt.keys_inserted = 1;
                 upserted.push(Bson::Document(doc! {
                     "index": index as i32,
                     "_id": id,
@@ -1548,6 +1640,8 @@ pub fn handle_update(
             Ok((m, md, None)) => {
                 n_matched += m;
                 n_modified += md;
+                stmt.n_matched = m as u64;
+                stmt.n_modified = md as u64;
             }
             Err(e) => {
                 // The update path runs through mongod's update executor,
@@ -1561,6 +1655,20 @@ pub fn handle_update(
                     break;
                 }
             }
+        }
+        // The query analyzer: an update's shape names the filter and
+        // the update it applied (probed 9.0.8).
+        if engine.query_stats_sampled() {
+            let mut parts = Document::new();
+            parts.insert("q", kryptondb_core::query_stats::shape_filter(&filter));
+            parts.insert(
+                "u",
+                kryptondb_core::query_stats::placeholder_document(&update_doc),
+            );
+            parts.insert("multi", Bson::Boolean(multi));
+            parts.insert("upsert", Bson::Boolean(upsert));
+            let shape = kryptondb_core::query_stats::shape(&db, &coll, "update", parts);
+            engine.record_query_stats(shape, stmt);
         }
     }
     // mongod's update reply order (probed 8.3.9): n, [upserted],
@@ -1659,8 +1767,12 @@ pub fn handle_delete(
             }
         };
         let limit = d.get("limit").and_then(as_i64);
+        let mut stmt = kryptondb_core::query_stats::Sample::default();
         match engine.delete_documents_collated(&db, &coll, &filter, limit, collation.as_ref()) {
-            Ok(deleted) => n += deleted,
+            Ok(deleted) => {
+                n += deleted;
+                stmt.n_deleted = deleted as u64;
+            }
             Err(e) => {
                 write_errors.push(Bson::Document(write_error_entry(
                     index as i32,
@@ -1670,6 +1782,15 @@ pub fn handle_delete(
                     break;
                 }
             }
+        }
+        // The query analyzer: a delete's shape names the filter and the
+        // limit it ran with (probed 9.0.8).
+        if engine.query_stats_sampled() {
+            let mut parts = Document::new();
+            parts.insert("q", kryptondb_core::query_stats::shape_filter(&filter));
+            parts.insert("limit", Bson::Int64(limit.unwrap_or(0) as i64));
+            let shape = kryptondb_core::query_stats::shape(&db, &coll, "delete", parts);
+            engine.record_query_stats(shape, stmt);
         }
     }
     let mut reply = doc! { "n": n as i32, "ok": 1.0 };

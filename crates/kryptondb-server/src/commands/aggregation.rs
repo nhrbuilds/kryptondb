@@ -1113,7 +1113,8 @@ fn introspection_stage(
                         .into(),
                 ));
             }
-            stage_reply(ns, vec![])
+            // The analyzer's documents: one per query shape it kept.
+            stage_reply(ns, engine.query_stats_documents())
         }
         "$currentOp" => {
             if db != "admin" || !coll.is_empty() {

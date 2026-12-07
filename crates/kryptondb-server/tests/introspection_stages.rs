@@ -641,6 +641,81 @@ fn documents_not_first_on_a_collection_is_refused() {
     assert_eq!(batch(&resp).len(), 1);
 }
 
+/// The analyzer behind the stage: KryptonDB keeps the query shapes it
+/// served and the counters it computed for them, and the stage answers
+/// them the way mongod 9.0 does.
+#[test]
+fn query_stats_answers_the_analyzer_shapes() {
+    let r = router();
+    let resp = r.handle(op(doc! {
+        "insert": "c", "documents": [{ "a": 1, "s": "x" }], "$db": "t",
+    }));
+    assert_eq!(
+        resp.body.get("ok"),
+        Some(&Bson::Double(1.0)),
+        "{:?}",
+        resp.body
+    );
+    // A find: the analyzer keeps the shape, with the filter values
+    // replaced by their type placeholders (probed 9.0.8). The analyzer
+    // SAMPLES (one query in a hundred, the mongod default), so the finds
+    // run until one of them is kept.
+    for _ in 0..100 {
+        let resp = r.handle(op(doc! {
+            "find": "c", "filter": { "a": { "$lt": 3 } }, "$db": "t",
+        }));
+        assert_eq!(
+            resp.body.get("ok"),
+            Some(&Bson::Double(1.0)),
+            "{:?}",
+            resp.body
+        );
+    }
+    let resp = agg(&r, "admin", None, doc! { "$queryStats": {} });
+    assert_eq!(resp.get("ok"), Some(&Bson::Double(1.0)), "{resp:?}");
+    let docs = batch(&resp);
+    assert!(!docs.is_empty(), "the analyzer answered no shape: {resp:?}");
+    let shape_of = |command: &str| {
+        docs.iter()
+            .filter_map(|d| d.get_document("key").ok())
+            .filter_map(|k| k.get_document("queryShape").ok())
+            .find(|s| s.get_str("command").ok() == Some(command))
+            .cloned()
+    };
+    // The insert shape names the documents it carried.
+    let insert = shape_of("insert");
+    assert!(insert.is_some(), "no insert shape: {resp:?}");
+    assert_eq!(insert.unwrap().get_str("documents"), Ok("?array<?object>"));
+    // The find shape names the filter, with the placeholders.
+    let shape = shape_of("find");
+    assert!(shape.is_some(), "no find shape: {resp:?}");
+    let shape = shape.unwrap();
+    assert_eq!(
+        shape.get_document("cmdNs").unwrap().get_str("db"),
+        Ok("t"),
+        "{shape:?}"
+    );
+    assert_eq!(
+        shape
+            .get_document("filter")
+            .unwrap()
+            .get_document("a")
+            .unwrap()
+            .get_str("$lt"),
+        Ok("?number"),
+        "{shape:?}"
+    );
+    // The metrics carry mongod's groups and counters.
+    let metrics = docs[0].get_document("metrics").unwrap();
+    for group in ["cursor", "queryExec", "queryPlanner", "writes"] {
+        assert!(
+            metrics.get_document(group).is_ok(),
+            "no {group} group: {metrics:?}"
+        );
+    }
+    assert!(metrics.get("execCount").is_some(), "{metrics:?}");
+}
+
 /// mongod 9.0's `$queryStats` takes NO options: an unknown field is
 /// refused with the code 40415 and the field's own path, and the field
 /// is checked BEFORE the namespace (probed 9.0.8).

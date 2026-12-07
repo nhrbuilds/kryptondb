@@ -473,6 +473,9 @@ pub struct Engine {
     // (disabled) so non-Linux builds are a no-op rather than a wrong guard.
     rss_limit: usize,
     pub(crate) watch: Arc<crate::watch::WatchRegistry>,
+    /// The query analyzer behind MongoDB 9.0's $queryStats: the query
+    /// shapes this engine served and the counters it kept for them.
+    pub(crate) query_stats: Arc<std::sync::Mutex<crate::query_stats::QueryStats>>,
     /// The process-wide `fsync` write lock, shared by every engine handle.
     pub(crate) fsync: Arc<FsyncState>,
     // Snapshot sessions: session_id -> pinned {db: DatabaseState} snapshot.
@@ -507,6 +510,32 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Whether the query analyzer keeps this execution. The analyzer
+    /// SAMPLES: one query in a hundred (mongod 9.0's default), so a
+    /// caller that is not sampled pays nothing but the test.
+    pub fn query_stats_sampled(&self) -> bool {
+        self.query_stats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .should_sample()
+    }
+
+    /// Record one execution of a query shape in the analyzer.
+    pub fn record_query_stats(&self, shape: bson::Document, sample: crate::query_stats::Sample) {
+        self.query_stats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record(shape, sample);
+    }
+
+    /// The analyzer's documents: the answer the queryStats stage gives.
+    pub fn query_stats_documents(&self) -> Vec<bson::Document> {
+        self.query_stats
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .documents()
+    }
+
     pub fn new() -> Self {
         Self::with_limits(0, 0)
     }
@@ -537,6 +566,9 @@ impl Engine {
             mem_limit_runtime,
             rss_limit,
             watch: Arc::new(crate::watch::WatchRegistry::default()),
+            query_stats: Arc::new(std::sync::Mutex::new(
+                crate::query_stats::QueryStats::default(),
+            )),
             retire: Arc::new(crate::database::RetireQueue::new()),
             db_retire: Arc::new(crate::database::RetireQueue::new()),
             fsync: Arc::new(FsyncState::new()),
@@ -748,6 +780,9 @@ impl Engine {
             mem_limit_runtime: self.mem_limit_runtime,
             rss_limit: self.rss_limit,
             watch: Arc::new(crate::watch::WatchRegistry::default()),
+            query_stats: Arc::new(std::sync::Mutex::new(
+                crate::query_stats::QueryStats::default(),
+            )),
             retire: self.retire.clone(),
             db_retire: self.db_retire.clone(),
             fsync: self.fsync.clone(),
