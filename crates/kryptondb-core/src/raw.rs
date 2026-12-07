@@ -154,6 +154,26 @@ impl StoredDoc {
             .unwrap_or(0)
     }
 
+    /// The record with its `_id` FIRST, the layout mongod stores a
+    /// record in (probed 8.3.9 and 9.0.8).
+    ///
+    /// The BYTES are moved element-wise (nothing is decoded and nothing is
+    /// re-encoded) and the cached parse is moved with them, so the two
+    /// views of the record always agree: `parse()` and `as_bytes()` are
+    /// the same record, in the same order.
+    pub fn id_first(&mut self) {
+        let Some(bytes) = hoist_id_first(self.as_bytes()) else {
+            return;
+        };
+        self.bytes = bytes;
+        // The cached parse follows the bytes: it is the same document with
+        // its `_id` moved to the front, so `parse()` and `as_bytes()` are
+        // the same record in the same order.
+        if let Some(doc) = self.parsed.take() {
+            let _ = self.parsed.set(Box::new(crate::document::id_first(*doc)));
+        }
+    }
+
     /// Look a top-level field up. Like `Document::get` (which an insert's
     /// duplicate field collapses in place), this returns the last match for
     /// a name; like `BSONObj::getField` it never allocates.
@@ -1076,6 +1096,63 @@ pub fn prepend_id(bytes: &[u8], id: &Bson) -> Option<Vec<u8>> {
     out.extend_from_slice(b"_id\0");
     out.extend_from_slice(payload);
     out.extend_from_slice(&bytes[4..]);
+    Some(out)
+}
+
+/// The record's bytes with the `_id` element FIRST, mongod's stored
+/// layout (probed 8.3.9 and 9.0.8: a record written as `{z, _id, a}` is
+/// stored as `{_id, z, a}`, and one written as `{z, a, _id}` is stored as
+/// `{_id, z, a}`). The other elements keep their own order.
+///
+/// The element is moved byte-wise, so the record's own encoding survives:
+/// nothing is decoded and nothing is re-encoded. `None` when there is
+/// nothing to do (the `_id` is already first) and when the record cannot
+/// be moved (no `_id` at all, or the field more than once, where there is
+/// no single element to move).
+pub fn hoist_id_first(doc: &[u8]) -> Option<Vec<u8>> {
+    let total = i32::from_le_bytes(*doc.first_chunk::<4>()?) as usize;
+    if total != doc.len() {
+        return None;
+    }
+    let mut iter = RawIter::new(doc);
+    // The FIRST element decides the common case: a record whose `_id` is
+    // already first is left alone, and the walk stops there.
+    let first = iter.next()?;
+    if first.name.as_bytes() == b"_id" {
+        return None;
+    }
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut id_at: Option<usize> = None;
+    let mut duplicate = false;
+    for (i, el) in std::iter::once(first).chain(iter).enumerate() {
+        let span = element_span(el);
+        if el.name.as_bytes() == b"_id" {
+            if id_at.is_some() {
+                duplicate = true;
+            } else {
+                id_at = Some(i);
+            }
+        }
+        spans.push(span);
+    }
+    // A record with the field twice has no single element to move.
+    if duplicate {
+        return None;
+    }
+    let id_at = id_at?;
+    let mut out = Vec::with_capacity(doc.len());
+    out.extend_from_slice(&doc[..4]);
+    let (offset, len) = spans[id_at];
+    out.extend_from_slice(&doc[offset..offset + len]);
+    for (i, (offset, len)) in spans.iter().enumerate() {
+        if i == id_at {
+            continue;
+        }
+        out.extend_from_slice(&doc[*offset..*offset + *len]);
+    }
+    out.push(0);
+    let new_total = out.len() as i32;
+    out[..4].copy_from_slice(&new_total.to_le_bytes());
     Some(out)
 }
 

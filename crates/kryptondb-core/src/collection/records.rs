@@ -315,7 +315,11 @@ impl CollectionState {
         let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
         let mut out = Vec::with_capacity(docs.len());
         let mut conflicts: Vec<(usize, BatchConflict)> = Vec::new();
-        for (batch_index, dk, id, stored, bytes) in docs {
+        for (batch_index, dk, id, mut stored, bytes) in docs {
+            // The stored record carries its `_id` FIRST, mongod's record
+            // layout (probed 8.3.9 and 9.0.8): a record written as
+            // `{z, _id, a}` is stored as `{_id, z, a}`.
+            stored.id_first();
             self.next_rid += 1;
             let rid = self.next_rid;
             // The unique index insert is the duplicate check (mongod). It
@@ -419,10 +423,16 @@ impl CollectionState {
         &mut self,
         rid: u64,
         dk: &[u8],
-        stored: crate::raw::StoredDoc,
+        mut stored: crate::raw::StoredDoc,
         bytes: u64,
         specs: &[IndexSpec],
     ) {
+        // The stored record carries its `_id` FIRST, mongod's record
+        // layout (probed 8.3.9 and 9.0.8): a record written as
+        // `{z, _id, a}` is stored as `{_id, z, a}`. The move is
+        // byte-wise, so the record's own encoding survives, and the cached
+        // parse moves with it.
+        stored.id_first();
         // Whether the record is new decides the log's shape: a new record is
         // an INSERT (it needs its `_id` key), a replaced one is a REPLACE
         // (the `_id` is immutable, so the key does not change).

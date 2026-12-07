@@ -1303,3 +1303,54 @@ fn wire_refuses_a_path_that_cannot_be_used() {
         ))
     );
 }
+
+/// The BSON bytes of {z: 1, _id: 5, a: 2}: the _id in the MIDDLE, which a
+/// driver never sends (a driver hoists it before it encodes). Hand-built, so
+/// the wire carries the document exactly as it is written.
+fn a_document_with_its_id_in_the_middle() -> Vec<u8> {
+    fn element(name: &str, value: i32) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.push(0x10); // int32
+        out.extend_from_slice(name.as_bytes());
+        out.push(0);
+        out.extend_from_slice(&value.to_le_bytes());
+        out
+    }
+    let mut body = Vec::new();
+    body.extend_from_slice(&element("z", 1));
+    body.extend_from_slice(&element("_id", 5));
+    body.extend_from_slice(&element("a", 2));
+    let mut out = Vec::new();
+    out.extend_from_slice(&((body.len() as i32) + 5).to_le_bytes());
+    out.extend_from_slice(&body);
+    out.push(0);
+    out
+}
+
+#[test]
+fn wire_stores_the_id_first() {
+    // The RECORD LAYOUT: a stored record carries its _id FIRST, whatever
+    // order the write carried the fields in (probed on 8.3.9 and 9.0.8).
+    let e = Arc::new(Engine::new());
+    let r = Router::new(e.clone());
+
+    let bytes = a_document_with_its_id_in_the_middle();
+    let stored =
+        kryptondb_core::raw::StoredDoc::from_raw_bytes(bytes).expect("the document is valid BSON");
+    let mut msg = op(doc! {"insert": "c", "$db": "test"});
+    msg.sequences = vec![("documents".to_string(), vec![stored])];
+
+    let resp = r.handle(msg);
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+    assert_eq!(resp.body.get("n"), Some(&Bson::Int32(1)));
+
+    let found = e
+        .find_documents("test", "c", None, None, None)
+        .expect("the collection reads");
+    let record = found.first().expect("the stored record");
+    assert_eq!(
+        record.keys().cloned().collect::<Vec<_>>(),
+        vec!["_id", "z", "a"],
+        "the stored record carries its _id first"
+    );
+}

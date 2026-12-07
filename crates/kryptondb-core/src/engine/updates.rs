@@ -363,6 +363,13 @@ impl Engine {
                 return Err(EngineError::DocTooLargeUpdate);
             }
             growth += size as i64 - existing.wire_len() as i64;
+            // The stored record carries its `_id` FIRST, mongod's record
+            // layout (probed 8.3.9 and 9.0.8: a record written as
+            // `{z, _id, a}` is stored as `{_id, z, a}`). The COMPARISON
+            // above used the record as it was written (mongod compares the
+            // replacement as submitted against the stored record), so the
+            // canonical form is applied here, after the comparison.
+            let updated = crate::document::id_first(updated);
             planned.push((
                 rid,
                 std::sync::Arc::clone(existing),
@@ -920,6 +927,13 @@ impl Engine {
                         !crate::document::documents_equal_ordered(&old, &updated)
                     }
                 };
+                // The stored record carries its `_id` FIRST, mongod's record
+                // layout (probed 8.3.9 and 9.0.8), and the reply carries
+                // the record as it is stored. The COMPARISON above used the
+                // record as it was written (mongod compares the replacement
+                // as submitted against the stored record), so the canonical
+                // form is applied here, after the comparison.
+                let updated = crate::document::id_first(updated);
                 ensure_doc_size_as(&updated, |_| EngineError::DocTooLargeUpdate)?;
                 // The statement is atomic: check the quota growth before the
                 // mutation lands (mongod frees nothing on the write path).

@@ -2245,6 +2245,40 @@ pub fn get_update_path<'a>(doc: &'a Document, path: &str) -> Option<&'a Bson> {
     Some(cur)
 }
 
+/// The document with its `_id` FIRST, the layout mongod stores a
+/// record in (probed 8.3.9 and 9.0.8: a record written as `{z, _id, a}`
+/// is stored as `{_id, z, a}`, and one written as `{z, a, _id}` is stored
+/// as `{_id, z, a}`). The other fields keep their own order.
+///
+/// A document whose `_id` is already first is returned as it is: the
+/// common case (mongod's own clients write the `_id` first) costs nothing.
+pub fn id_first(doc: Document) -> Document {
+    if !doc.contains_key("_id") {
+        return doc;
+    }
+    let mut keys = doc.keys();
+    if keys.next().map(String::as_str) == Some("_id") {
+        return doc;
+    }
+    let mut id = None;
+    let mut rest = Vec::new();
+    for (k, v) in doc {
+        if k == "_id" {
+            id = Some(v);
+        } else {
+            rest.push((k, v));
+        }
+    }
+    let mut out = Document::new();
+    if let Some(v) = id {
+        out.insert("_id", v);
+    }
+    for (k, v) in rest {
+        out.insert(k, v);
+    }
+    out
+}
+
 /// Ensure document has an `_id`, generating ObjectId if absent. Returns id.
 pub fn ensure_id(doc: &mut Document) -> Bson {
     if let Some(id) = doc.get("_id") {

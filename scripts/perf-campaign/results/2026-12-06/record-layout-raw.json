@@ -1,0 +1,792 @@
+{
+ "cases": [
+  "insert_id_first",
+  "insert_id_middle",
+  "insert_id_last",
+  "insert_no_id",
+  "replace_id_first",
+  "replace_reorder",
+  "replace_id_middle",
+  "replace_id_last",
+  "replace_no_id",
+  "replace_empty",
+  "replace_one_field_no_id",
+  "replace_two_field_no_id",
+  "upsert_replacement",
+  "upsert_replacement_with_id",
+  "upsert_operator",
+  "upsert_operator_two_fields",
+  "set_appends",
+  "unset_removes",
+  "rename_keeps_the_position",
+  "pipeline_appends",
+  "find_and_modify_replacement"
+ ],
+ "rows": [
+  {
+   "case": "insert_id_first",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "insert_id_first",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "insert_id_first",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "insert_id_middle",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "insert_id_middle",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "insert_id_middle",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "insert_id_last",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "insert_id_last",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "insert_id_last",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "insert_no_id",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "insert_no_id",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "insert_no_id",
+   "n": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "z",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_id_first",
+   "n": 1,
+   "nmod": 0,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_id_first",
+   "n": 1,
+   "nmod": 0,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_id_first",
+   "n": 1,
+   "nmod": 0,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_reorder",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_reorder",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_reorder",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_id_middle",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_id_middle",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_id_middle",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_id_last",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_id_last",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_id_last",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_empty",
+   "n": 1,
+   "nmod": 0,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_empty",
+   "n": 1,
+   "nmod": 0,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_empty",
+   "n": 0,
+   "nmod": 0,
+   "nmod2": 0,
+   "ok": 1.0,
+   "order": [
+    "_id"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_one_field_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_one_field_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_one_field_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "replace_two_field_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "replace_two_field_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "replace_two_field_no_id",
+   "n": 1,
+   "nmod": 1,
+   "nmod2": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "upsert_replacement",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "upsert_replacement",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "upsert_replacement",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "upsert_replacement_with_id",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "upsert_replacement_with_id",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "upsert_replacement_with_id",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "upsert_operator",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "k",
+    "q"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "upsert_operator",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "k",
+    "q"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "upsert_operator",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "k",
+    "q"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "upsert_operator_two_fields",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "b",
+    "q"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "upsert_operator_two_fields",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a",
+    "q"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "upsert_operator_two_fields",
+   "n": 1,
+   "nmod": 0,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a",
+    "q"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "set_appends",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "n"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "set_appends",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "n"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "set_appends",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "n"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "unset_removes",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "x"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "unset_removes",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "x"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "unset_removes",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "x"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "rename_keeps_the_position",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "y",
+    "w"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "rename_keeps_the_position",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "y",
+    "w"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "rename_keeps_the_position",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "y",
+    "w"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "pipeline_appends",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "z"
+   ],
+   "server": "mongo8.3.9"
+  },
+  {
+   "case": "pipeline_appends",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "z"
+   ],
+   "server": "mongo9.0.8"
+  },
+  {
+   "case": "pipeline_appends",
+   "n": 1,
+   "nmod": 1,
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "a",
+    "z"
+   ],
+   "server": "kryptondb"
+  },
+  {
+   "case": "find_and_modify_replacement",
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo8.3.9",
+   "value_order": [
+    "_id",
+    "b",
+    "a"
+   ]
+  },
+  {
+   "case": "find_and_modify_replacement",
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "mongo9.0.8",
+   "value_order": [
+    "_id",
+    "b",
+    "a"
+   ]
+  },
+  {
+   "case": "find_and_modify_replacement",
+   "ok": 1.0,
+   "order": [
+    "_id",
+    "b",
+    "a"
+   ],
+   "server": "kryptondb",
+   "value_order": [
+    "_id",
+    "b",
+    "a"
+   ]
+  }
+ ]
+}
