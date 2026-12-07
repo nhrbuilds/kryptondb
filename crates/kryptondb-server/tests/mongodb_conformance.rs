@@ -350,8 +350,9 @@ fn application_workload_end_to_end() {
             "q": { "status": "shipped", "items.sku": "SKU-0" },
             "u": { "$set": { "items.$[line].audited": true } },
             "multi": true,
+            // mongod reads the array filters from the update STATEMENT.
+            "arrayFilters": [{ "line.sku": { "$eq": "SKU-0" } }],
         }],
-        "arrayFilters": [{ "line.sku": { "$eq": "SKU-0" } }],
         "$db": "shop",
     }));
     assert_eq!(

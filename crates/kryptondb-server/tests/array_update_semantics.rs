@@ -96,7 +96,6 @@ fn all_elements_and_array_filters() {
     let resp = router.handle(op(doc! {
         "update": "inventory",
         "updates": [{ "q": { "_id": 1 }, "u": { "$mul": { "instock.$[].qty": 100 } } }],
-        "arrayFilters": [],
         "$db": "t",
     }));
     assert_eq!(
@@ -118,8 +117,8 @@ fn all_elements_and_array_filters() {
     // arrayFilters: only warehouse-A elements get flagged.
     let resp = router.handle(op(doc! {
         "update": "inventory",
-        "updates": [{ "q": { "_id": 1 }, "u": { "$set": { "instock.$[e].reorder": true } } }],
-        "arrayFilters": [{ "e.warehouse": { "$eq": "A" } }],
+        "updates": [{ "q": { "_id": 1 }, "u": { "$set": { "instock.$[e].reorder": true } },
+                     "arrayFilters": [{ "e.warehouse": { "$eq": "A" } }] }],
         "$db": "t",
     }));
     assert_eq!(
@@ -144,8 +143,8 @@ fn all_elements_and_array_filters() {
     let router = Router::new(e2);
     let resp = router.handle(op(doc! {
         "update": "c",
-        "updates": [{ "q": { "_id": 1 }, "u": { "$set": { "xs.$[n]": 0 } } }],
-        "arrayFilters": [{ "n": { "$gte": 3 } }],
+        "updates": [{ "q": { "_id": 1 }, "u": { "$set": { "xs.$[n]": 0 } },
+                     "arrayFilters": [{ "n": { "$gte": 3 } }] }],
         "$db": "t",
     }));
     assert_eq!(

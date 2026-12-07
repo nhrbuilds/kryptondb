@@ -1459,8 +1459,12 @@ pub fn handle_kill_cursors(store: &CursorStore, body: &Document) -> Document {
     }
 }
 
-/// Parse the command's `arrayFilters` into identifier → filter-entry pairs.
+/// Parse an `arrayFilters` array into identifier → filter-entry pairs.
 /// Each entry is `{identifier: cond}` or `{identifier.path: cond}`.
+///
+/// The `update` command carries the array filters in each update STATEMENT;
+/// `findAndModify`, which updates a single document, carries them in the
+/// command itself (probed on mongod 8.3.9 and 9.0.8).
 pub(crate) fn parse_array_filters(body: &Document) -> Document {
     let mut out = Document::new();
     let Some(Bson::Array(arr)) = body.get("arrayFilters") else {
@@ -1588,6 +1592,7 @@ pub fn handle_update(
         };
         let multi = matches!(u.get("multi"), Some(Bson::Boolean(true)));
         let upsert = matches!(u.get("upsert"), Some(Bson::Boolean(true)));
+        let array_filters = parse_array_filters(&u);
         // 8.0's update `sort`: only a single-document update may sort.
         let sort = match u.get("sort") {
             None => None,
@@ -1621,7 +1626,10 @@ pub fn handle_update(
             pipeline.as_deref(),
             multi,
             upsert,
-            &parse_array_filters(body),
+            // mongod reads `arrayFilters` from the update STATEMENT, not
+            // from the command: a top-level `arrayFilters` is not a field of
+            // the update command's IDL (probed 8.3.9 and 9.0.8).
+            &array_filters,
             collation.as_ref(),
             sort.as_ref(),
         ) {

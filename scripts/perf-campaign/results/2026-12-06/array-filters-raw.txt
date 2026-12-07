@@ -1,0 +1,17 @@
+# where arrayFilters lives, measured on the live servers
+# cases: statement, command, none, findAndModify
+=== SERVER mongod 8.3.9
+    statement        verdict=updated
+    command          verdict=code=40415
+    none             verdict=updated
+    findAndModify    verdict=updated
+=== SERVER mongod 9.0.8
+    statement        verdict=updated
+    command          verdict=code=40415
+    none             verdict=updated
+    findAndModify    verdict=updated
+=== SERVER kryptondb
+    statement        verdict=updated
+    command          verdict=not-updated
+    none             verdict=updated
+    findAndModify    verdict=updated
