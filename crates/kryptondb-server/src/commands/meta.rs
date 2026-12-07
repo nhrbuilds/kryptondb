@@ -1056,7 +1056,7 @@ fn hex(bytes: &[u8]) -> String {
     s
 }
 
-fn hostname() -> String {
+pub(crate) fn hostname() -> String {
     std::env::var("HOSTNAME")
         .or_else(|_| std::env::var("COMPUTERNAME"))
         .unwrap_or_else(|_| "localhost".into())

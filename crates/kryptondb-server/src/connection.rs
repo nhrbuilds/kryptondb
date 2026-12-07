@@ -63,7 +63,7 @@ pub async fn serve_tcp(
             _ = shutdown.changed() => break,
             result = listener.accept() => {
                 match result {
-                    Ok((stream, _)) => {
+                    Ok((stream, peer)) => {
                         // mongod sets TCP_NODELAY on every accepted socket: the wire
                         // protocol is request→response, and Nagle's delay (plus the
                         // peer's delayed ACK) adds ~0.6 ms to every small command
@@ -86,6 +86,7 @@ pub async fn serve_tcp(
                                 connection_wait,
                                 waiting,
                                 queue_limit,
+                                Some(peer),
                             )
                             .await;
                         });
@@ -272,6 +273,7 @@ pub async fn serve_uds(
                                         connection_wait,
                                         waiting.clone(),
                                         queue_limit,
+                                        None,
                                     )
                                     .await;
                                 });
@@ -472,6 +474,7 @@ async fn serve_connection<S>(
     wait: Duration,
     waiting: Arc<std::sync::atomic::AtomicUsize>,
     queue_limit: usize,
+    peer: Option<std::net::SocketAddr>,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -503,6 +506,7 @@ async fn serve_connection<S>(
         io_timeout,
         idle_timeout,
         shutdown,
+        peer,
     )
     .await;
 }
@@ -619,6 +623,41 @@ impl Drop for BranchSlot {
     }
 }
 
+/// The counter that names every connection (mongod's $currentOp
+/// `connectionId`).
+static NEXT_CONNECTION_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The counter that names every operation (mongod's $currentOp `opid`).
+static NEXT_OP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Note the command that is about to run, so `$currentOp` can answer with
+/// it.
+fn register_op(router: &Router, msg: &kryptondb_protocol::OpMsg, connection_id: u64) {
+    let command = msg.body.keys().next().cloned().unwrap_or_default();
+    let db = msg.body.get_str("$db").unwrap_or("admin").to_string();
+    let coll = msg
+        .body
+        .get_str(&command)
+        .map(|c| c.to_string())
+        .unwrap_or_default();
+    // mongod's namespace: the collection a CRUD command runs against, and
+    // the command namespace for the rest.
+    let ns = if coll.is_empty() {
+        format!("{db}.$cmd")
+    } else {
+        format!("{db}.{coll}")
+    };
+    let op = kryptondb_core::active_ops::RunningOp {
+        command,
+        ns,
+        body: msg.body.clone(),
+        started: std::time::Instant::now(),
+        started_at: std::time::SystemTime::now(),
+        opid: NEXT_OP_ID.fetch_add(1, Ordering::Relaxed) + 1,
+    };
+    router.engine().note_op(connection_id, op);
+}
+
 async fn handle_conn<S>(
     stream: S,
     branch_caps: Arc<crate::branch_caps::BranchCaps>,
@@ -626,6 +665,7 @@ async fn handle_conn<S>(
     io_timeout: Duration,
     idle_timeout: Duration,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
+    peer: Option<std::net::SocketAddr>,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -649,6 +689,15 @@ async fn handle_conn<S>(
     // leaves through several `break`s, and a leaked slot would refuse
     // every later connection to that branch.
     let mut held = BranchSlot::new(branch_caps.clone());
+    // mongod names every connection with an id ($currentOp's
+    // `connectionId` and `desc`); kryptondb counts them the same way.
+    let connection_id = NEXT_CONNECTION_ID.fetch_add(1, Ordering::Relaxed) + 1;
+    // The connection is registered for as long as it lives, so `$currentOp`
+    // can answer with the connections that are idle too.
+    let _conn = router.connect(
+        connection_id,
+        peer.map(|p| p.to_string()).unwrap_or_default(),
+    );
     'connection: loop {
         let mut header = [0u8; 16];
         // Header read: idle timeout governs waiting for the *next* request.
@@ -751,6 +800,10 @@ async fn handle_conn<S>(
                             held.db = Some(db.to_string());
                         }
                     }
+                    // The command is registered while it runs, so $currentOp
+                    // answers with the operations that are in flight (the
+                    // way mongod does).
+                    register_op(&router, &msg, connection_id);
                     // The router's reply is kept whole: a byte-composed reply
                     // carries its batch in `raw_body` and nothing in `body`.
                     let reply = router.handle_async(msg).await;

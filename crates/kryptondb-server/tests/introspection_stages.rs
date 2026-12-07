@@ -218,6 +218,104 @@ fn session_and_op_stages_enforce_their_namespaces() {
 /// 2026-12-08): a `$listCatalog` document names every index with an ident
 /// of its own, and a `$listClusterCatalog` lists every collection of the
 /// server.
+/// `$currentOp` answers with the connections the server has and the
+/// commands they run (probed on mongod 8.3.9 and mongod 9.0.8, 2026-12-08).
+#[test]
+fn current_op_answers_with_the_running_commands() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e.clone());
+    // A connection that runs a command.
+    let _conn = router.connect(42, "127.0.0.1:1234".to_string());
+    e.note_op(
+        42,
+        kryptondb_core::active_ops::RunningOp {
+            command: "find".to_string(),
+            ns: "t.c".to_string(),
+            body: doc! { "find": "c" },
+            started: std::time::Instant::now(),
+            started_at: std::time::SystemTime::now(),
+            opid: 7,
+        },
+    );
+    let resp = router.handle(op(doc! {
+        "aggregate": 1,
+        "pipeline": [{ "$currentOp": {} }],
+        "$db": "admin",
+    }));
+    let row = match resp.body.get("cursor") {
+        Some(Bson::Document(c)) => match c.get("firstBatch") {
+            Some(Bson::Array(a)) => a
+                .first()
+                .and_then(|v| v.as_document())
+                .cloned()
+                .expect("the operation"),
+            _ => panic!("no operation: {:?}", resp.body),
+        },
+        _ => panic!("no cursor: {:?}", resp.body),
+    };
+    for field in [
+        "active",
+        "client",
+        "clientMetadata",
+        "command",
+        "connectionId",
+        "currentOpTime",
+        "currentQueue",
+        "desc",
+        "flowControlStats",
+        "host",
+        "isFromPriorityPortConnection",
+        "isFromUserConnection",
+        "lockStats",
+        "locks",
+        "microsecs_running",
+        "ns",
+        "numInterruptChecks",
+        "numYields",
+        "op",
+        "opid",
+        "priorityLowered",
+        "queues",
+        "redacted",
+        "secs_running",
+        "threaded",
+        "type",
+        "waitingForFlowControl",
+        "waitingForLock",
+        "wasMarkedNonDeprioritizable",
+    ] {
+        assert!(
+            row.contains_key(field),
+            "the field {field} is missing: {row:?}"
+        );
+    }
+    assert_eq!(row.get_str("desc"), Ok("conn42"), "{row:?}");
+    assert_eq!(row.get_i64("connectionId"), Ok(42), "{row:?}");
+    assert_eq!(row.get_str("op"), Ok("command"), "{row:?}");
+    assert_eq!(row.get_str("ns"), Ok("t.c"), "{row:?}");
+
+    // An idle connection answers mongod's idle shape.
+    e.note_idle(42);
+    let resp = router.handle(op(doc! {
+        "aggregate": 1,
+        "pipeline": [{ "$currentOp": {} }],
+        "$db": "admin",
+    }));
+    let row = match resp.body.get("cursor") {
+        Some(Bson::Document(c)) => match c.get("firstBatch") {
+            Some(Bson::Array(a)) => a
+                .first()
+                .and_then(|v| v.as_document())
+                .cloned()
+                .expect("the connection"),
+            _ => panic!("no operation: {:?}", resp.body),
+        },
+        _ => panic!("no cursor: {:?}", resp.body),
+    };
+    assert_eq!(row.get_str("op"), Ok("none"), "{row:?}");
+    assert_eq!(row.get_str("ns"), Ok(""), "{row:?}");
+    assert!(row.get_document("command").is_ok(), "{row:?}");
+}
 #[test]
 fn the_catalog_stages_answer_with_mongod_s_shape() {
     let e = Arc::new(Engine::new());

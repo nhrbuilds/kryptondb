@@ -53,6 +53,11 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **`$currentOp` answered an empty list.** The server now registers every
+  connection and the command it runs, and `$currentOp` answers with both in
+  mongod's own shape — the running command with its document, the time it
+  started and how long it has been run, and the idle connections with
+  mongod's idle shape.
 - **The catalog stages did not answer with mongod's shape.** A `$listCatalog`
   document now names every index with an ident of its own (`idxIdent`), and a
   `$listClusterCatalog` lists every collection of the server — the way

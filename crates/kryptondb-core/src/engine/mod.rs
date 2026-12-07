@@ -476,6 +476,8 @@ pub struct Engine {
     /// The query analyzer behind MongoDB 9.0's $queryStats: the query
     /// shapes this engine served and the counters it kept for them.
     pub(crate) query_stats: Arc<std::sync::Mutex<crate::query_stats::QueryStats>>,
+    /// The commands that are running right now, for `$currentOp`.
+    pub(crate) active_ops: Arc<crate::active_ops::OpRegistry>,
     /// The process-wide `fsync` write lock, shared by every engine handle.
     pub(crate) fsync: Arc<FsyncState>,
     // Snapshot sessions: session_id -> pinned {db: DatabaseState} snapshot.
@@ -507,6 +509,28 @@ pub struct Engine {
     pub(crate) log: Option<Arc<dyn crate::journal::Log>>,
     /// Where a database's checkpoint is written, when the engine has one.
     pub(crate) storage: Option<Arc<dyn Storage>>,
+}
+
+impl Engine {
+    /// Register a connection; the guard takes it out again when it drops.
+    pub fn connect(&self, connection_id: u64, client: String) -> crate::active_ops::ConnGuard {
+        self.active_ops.connect(connection_id, client)
+    }
+
+    /// The connections the server has right now.
+    pub fn connections(&self) -> Vec<crate::active_ops::Connection> {
+        self.active_ops.current()
+    }
+
+    /// Note the command a connection is running.
+    pub fn note_op(&self, connection_id: u64, op: crate::active_ops::RunningOp) {
+        self.active_ops.begin_op(connection_id, op);
+    }
+
+    /// Note that a connection is idle again.
+    pub fn note_idle(&self, connection_id: u64) {
+        self.active_ops.end_op(connection_id);
+    }
 }
 
 impl Engine {
@@ -569,6 +593,7 @@ impl Engine {
             query_stats: Arc::new(std::sync::Mutex::new(
                 crate::query_stats::QueryStats::default(),
             )),
+            active_ops: Arc::new(crate::active_ops::OpRegistry::default()),
             retire: Arc::new(crate::database::RetireQueue::new()),
             db_retire: Arc::new(crate::database::RetireQueue::new()),
             fsync: Arc::new(FsyncState::new()),
@@ -783,6 +808,7 @@ impl Engine {
             query_stats: Arc::new(std::sync::Mutex::new(
                 crate::query_stats::QueryStats::default(),
             )),
+            active_ops: Arc::new(crate::active_ops::OpRegistry::default()),
             retire: self.retire.clone(),
             db_retire: self.db_retire.clone(),
             fsync: self.fsync.clone(),

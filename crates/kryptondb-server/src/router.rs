@@ -69,6 +69,15 @@ impl Router {
         }
     }
 
+    /// Register a connection; the guard takes it out again when it drops.
+    pub fn connect(
+        &self,
+        connection_id: u64,
+        client: String,
+    ) -> kryptondb_core::active_ops::ConnGuard {
+        self.engine.connect(connection_id, client)
+    }
+
     pub fn engine(&self) -> &Arc<Engine> {
         &self.engine
     }

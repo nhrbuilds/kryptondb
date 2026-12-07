@@ -39,6 +39,7 @@
 //! provide snapshot isolation with write-conflict detection (not serializable)
 //! and live entirely in memory like every other write.
 
+pub mod active_ops;
 pub mod always_false;
 pub mod catalog;
 pub mod collation;

@@ -1341,9 +1341,73 @@ fn introspection_stage(
                     }
                 }
             }
-            // kryptondb tracks no long-running operations; an empty list is the
-            // honest answer rather than a fabricated operation.
-            stage_reply(ns, vec![])
+            // The connections the server has and the commands they run,
+            // in mongod's shape (probed on mongod 8.3.9 and mongod 9.0.8,
+            // 2026-12-08): one document per connection.
+            let host = crate::commands::meta::hostname();
+            let mut docs = Vec::new();
+            for conn in engine.connections() {
+                let mut entry = doc! {
+                    "type": "op",
+                    "host": host.clone(),
+                    "desc": format!("conn{}", conn.connection_id),
+                    "currentQueue": Bson::Null,
+                    "flowControlStats": {},
+                    "isFromPriorityPortConnection": false,
+                    "isFromUserConnection": true,
+                    "lockStats": {},
+                    "locks": {},
+                    "ns": "",
+                    "numYields": 0_i32,
+                    "op": "none",
+                    "opid": conn.connection_id as i64,
+                    "queues": { "ingress": { "admissions": 0, "totalTimeQueuedMicros": 0_i64 } },
+                    "redacted": false,
+                    "type": "op",
+                    "waitingForFlowControl": false,
+                    "waitingForLock": false,
+                };
+                match &conn.running {
+                    Some(op) => {
+                        let running = op.started.elapsed();
+                        entry.insert("active", true);
+                        entry.insert("client", conn.client.clone());
+                        entry.insert("clientMetadata", Bson::Document(Document::new()));
+                        entry.insert("connectionId", conn.connection_id as i64);
+                        entry.insert(
+                            "currentOpTime",
+                            bson::DateTime::from_system_time(op.started_at).to_string(),
+                        );
+                        entry.insert("op", "command");
+                        entry.insert("ns", op.ns.clone());
+                        entry.insert("command", op.body.clone());
+                        entry.insert("microsecs_running", running.as_micros() as i64);
+                        entry.insert("secs_running", running.as_secs() as i64);
+                        entry.insert("opid", op.opid as i64);
+                        entry.insert("numInterruptChecks", 0_i64);
+                        entry.insert("priorityLowered", false);
+                        entry.insert("threaded", true);
+                        entry.insert("wasMarkedNonDeprioritizable", false);
+                        // The session the command runs in, the way mongod
+                        // reports it, and the query engine it used.
+                        if let Some(lsid) = op.body.get("lsid") {
+                            entry.insert("lsid", lsid.clone());
+                        }
+                        entry.insert("queryFramework", "classic");
+                        entry.insert("effectiveUsers", Bson::Array(Vec::new()));
+                    }
+                    None => {
+                        // An idle connection: mongod's own shape (probed
+                        // 8.3.9 and 9.0.8): op "none", an empty namespace
+                        // and an empty command.
+                        entry.insert("active", true);
+                        entry.insert("command", Bson::Document(Document::new()));
+                        entry.insert("currentOpTime", bson::DateTime::now().to_string());
+                    }
+                }
+                docs.push(entry);
+            }
+            stage_reply(ns, docs)
         }
         _ => return None,
     };
