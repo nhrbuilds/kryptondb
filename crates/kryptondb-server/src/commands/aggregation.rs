@@ -3134,11 +3134,17 @@ fn project_expression(docs: Vec<Document>, p: &Document) -> Result<Vec<Document>
             if k == "_id" || matches!(expr, Bson::Int32(1) | Bson::Int64(1) | Bson::Boolean(true)) {
                 continue;
             }
-            // A bare field path resolving to nothing omits the field.
+            // A bare field path resolving to nothing omits the field. A path
+            // that reaches an ARRAY and resolves nothing is an EMPTY ARRAY,
+            // not a missing field (probed 8.3.9 and 9.0.8), so the question
+            // is asked with the resolver the expression evaluator uses.
             if let Bson::String(s) = expr {
                 if s.starts_with('$') && !s.starts_with("$$") {
-                    if kryptondb_core::document::get_path_values(d, s.trim_start_matches('$'))
-                        .is_empty()
+                    if kryptondb_core::expression::resolve_doc_path_value(
+                        d,
+                        s.trim_start_matches('$'),
+                    )
+                    .is_none()
                     {
                         continue;
                     }

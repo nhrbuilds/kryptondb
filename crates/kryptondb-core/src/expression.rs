@@ -147,7 +147,7 @@ pub fn eval_let_binding(doc: &Document, expr: &Bson) -> Result<Option<Bson>, Str
         },
         None => path,
     };
-    Ok(resolve_doc_path(doc, path).cloned())
+    Ok(resolve_doc_path_value(doc, path))
 }
 
 /// Evaluate an expression with a full context (`$$ROOT`, `let` vars, `$$NOW`).
@@ -161,9 +161,7 @@ pub fn eval_expression_ctx(ctx: &EvalContext<'_>, expr: &Bson) -> Result<Bson, S
                 if let Some(var) = path.strip_prefix('$') {
                     return resolve_variable(ctx, var);
                 }
-                Ok(resolve_doc_path(ctx.current, path)
-                    .cloned()
-                    .unwrap_or(Bson::Null))
+                Ok(resolve_doc_path_value(ctx.current, path).unwrap_or(Bson::Null))
             } else {
                 Ok(expr.clone())
             }
@@ -259,21 +257,56 @@ fn resolve_variable_opt(ctx: &EvalContext<'_>, var: &str) -> Result<Option<Bson>
     }
 }
 
-/// Resolve a dotted path against a document (the `"$a.b"` form).
-fn resolve_doc_path<'a>(doc: &'a Document, path: &str) -> Option<&'a Bson> {
+/// Resolve a dotted path against a document (the `"$a.b"` form), with
+/// mongod's ARRAY TRAVERSAL.
+///
+/// Public because the aggregation stages need the same answer the expression
+/// evaluator gives: a path that reaches an array and resolves nothing is an
+/// empty array, not a missing field.
+///
+/// When the path reaches an ARRAY, the rest of the path is applied to every
+/// element of that array, and the values that resolve are collected into an
+/// array. An element that does not resolve contributes nothing. A path that
+/// reaches an array and resolves nothing yields an EMPTY ARRAY, not a
+/// missing field -- and a path segment never indexes into an array the way
+/// a JavaScript property would.
+///
+/// Probed on mongod 8.3.9 and 9.0.8 (2026-12-07):
+/// `"$items.price"` over `[{price: 10}, {price: 20}, {qty: 3}]` is
+/// `[10, 20]`; `"$items.missing"` is `[]`; `"$nums.0"` over
+/// `[1, 2, 3]` is `[]`.
+pub fn resolve_doc_path_value(doc: &Document, path: &str) -> Option<Bson> {
     if path.is_empty() {
         return None;
     }
-    let mut cur: Option<&'a Bson> = None;
-    for part in path.split('.') {
-        cur = Some(match cur {
-            None => doc.get(part),
-            Some(Bson::Document(inner)) => inner.get(part),
-            Some(Bson::Array(items)) => part.parse::<usize>().ok().and_then(|idx| items.get(idx)),
-            Some(_) => None,
-        }?);
+    let parts: Vec<&str> = path.split('.').collect();
+    resolve_parts(doc, &parts)
+}
+
+/// The walk itself: the first part against the document, the rest against
+/// whatever the walk reached.
+fn resolve_parts(doc: &Document, parts: &[&str]) -> Option<Bson> {
+    let (first, rest) = parts.split_first()?;
+    let value = doc.get(*first)?.clone();
+    if rest.is_empty() {
+        return Some(value);
     }
-    cur
+    match value {
+        Bson::Document(inner) => resolve_parts(&inner, rest),
+        Bson::Array(items) => {
+            let mut out = Vec::new();
+            for item in items {
+                let Bson::Document(element) = item else {
+                    continue;
+                };
+                if let Some(value) = resolve_parts(&element, rest) {
+                    out.push(value);
+                }
+            }
+            Some(Bson::Array(out))
+        }
+        _ => None,
+    }
 }
 
 /// Resolve a dotted path against any value, traversing documents and numeric
@@ -648,8 +681,8 @@ fn eval_cmp_operand(ctx: &EvalContext<'_>, expr: &Bson) -> Result<CmpOperand, St
             None => CmpOperand::Missing,
         });
     }
-    Ok(match resolve_doc_path(ctx.current, path) {
-        Some(v) => CmpOperand::Value(v.clone()),
+    Ok(match resolve_doc_path_value(ctx.current, path) {
+        Some(v) => CmpOperand::Value(v),
         None => CmpOperand::Missing,
     })
 }

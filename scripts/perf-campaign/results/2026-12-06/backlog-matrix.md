@@ -38,7 +38,7 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
 - **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **27** rows.
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **26** rows.
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -48,7 +48,6 @@ The order is by severity first — **silent wrong answers** before refusals — 
 
 | # | item | mongod | KryptonDB | anchor |
 |---|---|---|---|---|
-| O1 | **The expression path resolver's array descent** (`$project:{x:"$items.price"}`) | `[{_id:1, x:[10,20,30]}, {_id:2, x:[]}]` | `[{_id:1, x:null}, {_id:2}]` — the field is **missing**, not null | `crates/kryptondb-core/src/expression.rs:281-296` (`resolve_path_on` indexes an array numerically) |
 
 | O3 | **`$lookup` pipeline form, `let` binding an erroring expression** | refuses `14` (TypeMismatch) | answers, binding the error as `null` | `crates/kryptondb-server/src/commands/aggregation.rs:3229-3232` (the source comment names this divergence itself) |
 | O4 | **`$trim` / `$ltrim` / `$rtrim` with `chars` over 4096 bytes** | refuses `12066800` | accepts and trims — the value is **wrong** (`'x'` instead of `'x  '`) | `crates/kryptondb-core/src/expression.rs` |
@@ -134,7 +133,7 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 
 | # | item | verdict | evidence |
 |---|---|---|---|
-| B1 | The expression path resolver's array descent | **OPEN** | O1 — mongod returns the mapped array, KryptonDB drops the field |
+| B1 | The expression path resolver's array descent | **CLOSED** | O1 — closed 2026-12-07: the path traverses the array, the way mongod does |
 | B2 | `$lookup` `let` with an erroring expression binds `null` | **OPEN** | O3 — mongod refuses `14`, KryptonDB answers |
 | B3 | `$bucket`/`$bucketAuto` count emits `Int64` | **CLOSED (as written) / OPEN (a different one)** | the `count` field is `int32` on both now; what differs is `$bucketAuto`'s last `_id.max`, which is `null` in KryptonDB (O6) |
 | B4 | `$collStats` `storageStats` size/count/avgObjSize/storageSize/totalIndexSize emit `Int64` | **CLOSED** | the types agree; only the engine's own `storageSize` number differs, deliberately |
@@ -182,19 +181,19 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 
 The ordered list the plan's acceptance asks for, derived from the measurement above and nothing else:
 
-1. **O1** — the expression path resolver's array descent. A silent wrong answer on a common projection shape, and the repository calls it the highest-severity open divergence.
-2. **O2** — `$geoNear` with a legacy array on a 2d index. An empty result set where mongod returns documents.
-3. **O4 / O10** — the `$trim` family and its 4096-byte limit. One rule, three operators, and the current behaviour returns a wrong value.
-4. **O3** — `$lookup` `let` with an erroring expression. An error that is silently swallowed.
-5. **O13–O16** — the error-code family (`$hash`, `$hexHash`, `$meta`, `$sampleRate`). Codes and messages, each pinned by the measurement above. The unknown update modifier (the old **O17**) is closed.
-6. **O5, O6, O7** — the type-level divergences (`$median`/`$percentile`, `$bucketAuto`, the two counter helpers).
-7. **O11, O12** — `$currentDate` as an expression and `$mergeObjects` in `$setWindowFields`.
-8. **O22–O26** — the introspection stages at admin scope, including the `40415` refusal for an unknown `$currentOp` option.
-9. **O18–O20, O32** — the time-series name rules, the `validationAction` enum, and the time-series collection's own refusal of a `validationLevel`.
+1. **O2** — `$geoNear` with a legacy array on a 2d index. An empty result set where mongod returns documents.
+2. **O4 / O10** — the `$trim` family and its 4096-byte limit. One rule, three operators, and the current behaviour returns a wrong value.
+3. **O3** — `$lookup` `let` with an erroring expression. An error that is silently swallowed.
+4. **O13–O16** — the error-code family (`$hash`, `$hexHash`, `$meta`, `$sampleRate`). Codes and messages, each pinned by the measurement above. The unknown update modifier (the old **O17**) is closed.
+5. **O5, O6, O7** — the type-level divergences (`$median`/`$percentile`, `$bucketAuto`, the two counter helpers).
+6. **O11, O12** — `$currentDate` as an expression and `$mergeObjects` in `$setWindowFields`.
+7. **O22–O26** — the introspection stages at admin scope, including the `40415` refusal for an unknown `$currentOp` option.
+8. **O18–O20, O32** — the time-series name rules, the `validationAction` enum, and the time-series collection's own refusal of a `validationLevel`.
+9. **O8** — the legacy-path `$geoNear` distance unit.
+10. **O34, O35** — the time-series options echo (`bucketMaxSpanSeconds` is missing) and the reserved `system.buckets.<coll>` namespace, which both mongods refuse to create.
+11. **O33** — the rename's target-exists message: mongod says *"target namespace exists"*, KryptonDB appends the namespace.
 
-11. **O8** — the legacy-path `$geoNear` distance unit.
-14. **O34, O35** — the time-series options echo (`bucketMaxSpanSeconds` is missing) and the reserved `system.buckets.<coll>` namespace, which both mongods refuse to create.
-13. **O33** — the rename's target-exists message: mongod says *"target namespace exists"*, KryptonDB appends the namespace.
+**O1 is closed** (2026-12-07): the expression path resolver's array descent was the highest-severity open divergence — a silent wrong answer on a common projection shape. The resolver now traverses an array the way mongod does, and a path that reaches an array and resolves nothing is an EMPTY ARRAY, not a missing field.
 
 | # | item | case | verdict | detail |
 |---|---|---|---|---|

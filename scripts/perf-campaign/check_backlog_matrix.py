@@ -71,9 +71,9 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 86)
-    c.check("agree", verdicts.get("agree"), 51)
+    c.check("agree", verdicts.get("agree"), 53)
     c.check("one-refuses", verdicts.get("one-refuses"), 19)
-    c.check("values-differ", verdicts.get("values-differ"), 9)
+    c.check("values-differ", verdicts.get("values-differ"), 7)
     c.check("types-differ", verdicts.get("types-differ"), 6)
     c.check("random-value", verdicts.get("random-value"), 1)
     c.check("no case is left as order-differs",
@@ -89,9 +89,9 @@ def main() -> int:
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 27)
+    c.check("open items listed", len(open_ids), 26)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 35)
+    c.check("non-agree cases", len(non_agree), 33)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 
@@ -152,7 +152,7 @@ def main() -> int:
 
     # -- the items the record calls open must not agree --
     open_titles = [
-        "$project through an array of documents",
+
         "$lookup pipeline form with a let binding an erroring expression",
         "$trim with 4097 chars",
         "$median with method approximate",
