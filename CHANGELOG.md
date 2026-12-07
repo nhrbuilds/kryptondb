@@ -53,6 +53,14 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **The introspection stages answered every argument with an empty list.**
+  `$currentOp`, `$planCacheStats`, `$listCatalog` and `$listClusterCatalog`
+  now refuse what mongod refuses, in mongod's words and in mongod's order: an
+  unknown `$currentOp` option is the code 40415, `$planCacheStats` refuses an
+  unknown field with the code 9 and `allHosts` with the code 4503200, and
+  `$listCatalog`/`$listClusterCatalog` refuse a specification they do not
+  take. The stages' **answers** -- the live `$currentOp` entries and the
+  cluster catalogs -- are still open and are named as such.
 - **A `renameCollection` did not refuse what mongod refuses.** The
   target-exists message named the namespace (*"target namespace exists: <ns>"*)
   where mongod says *"target namespace exists"*, and a rename against a

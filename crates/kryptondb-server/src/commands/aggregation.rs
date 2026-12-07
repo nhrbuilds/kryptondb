@@ -989,7 +989,53 @@ fn introspection_stage(
                 .collect();
             stage_reply(ns, docs)
         }
-        "$planCacheStats" => stage_reply(ns, vec![]),
+        "$planCacheStats" => {
+            // mongod's own refusals, in its own order (probed 8.3.9 and
+            // 9.0.8): the stage's FIELDS are checked first -- only
+            // 'allHosts' is a field it knows, and that one needs a sharded
+            // cluster -- and the NAMESPACE after them.
+            if let Some(Bson::Document(opts)) = stage.get("$planCacheStats") {
+                for field in opts.keys() {
+                    if field != "allHosts" {
+                        return Some(stage_error(
+                            9,
+                            "FailedToParse",
+                            format!(
+                                "$planCacheStats parameters object may contain only 'allHosts' field. Found: {field}"
+                            ),
+                        ));
+                    }
+                }
+                if opts.contains_key("allHosts") {
+                    return Some(stage_error(
+                        4503200,
+                        "Location4503200",
+                        "$planCacheStats stage supports allHosts parameter only for sharded clusters"
+                            .into(),
+                    ));
+                }
+            }
+            if coll.is_empty() {
+                return Some(stage_error(
+                    73,
+                    "InvalidNamespace",
+                    "{aggregate: 1} is not valid for '$planCacheStats'; a collection is required."
+                        .into(),
+                ));
+            }
+            // The stage reads the collection's plan cache, so the
+            // collection must exist (mongod's own failure).
+            if engine.count_documents(db, coll).is_none() {
+                return Some(stage_error(
+                    50933,
+                    "Location50933",
+                    format!(
+                        "Executor error during aggregate command on namespace: {ns} :: caused by :: collection '{ns}' does not exist"
+                    ),
+                ));
+            }
+            stage_reply(ns, vec![])
+        }
         "$listSessions" => {
             if db != "config" || coll != "system.sessions" {
                 return Some(stage_error(
@@ -1011,6 +1057,17 @@ fn introspection_stage(
             stage_reply(ns, session_docs(engine))
         }
         "$listCatalog" => {
+            // mongod's spec must be an empty object (probed 8.3.9 and
+            // 9.0.8), and the refusal comes before the namespace.
+            if let Some(Bson::Document(opts)) = stage.get("$listCatalog") {
+                if !opts.is_empty() {
+                    return Some(stage_error(
+                        6200600,
+                        "Location6200600",
+                        "The $listCatalog stage specification must be an empty object".into(),
+                    ));
+                }
+            }
             if !coll.is_empty() {
                 let uuid_str = engine.collection_uuid(db, coll).unwrap_or_default();
                 let uuid = uuid_to_bson(&uuid_str).unwrap_or(Bson::String(uuid_str.clone()));
@@ -1064,6 +1121,17 @@ fn introspection_stage(
             stage_reply(ns, docs)
         }
         "$listClusterCatalog" => {
+            // The stage takes no field at all (probed 8.3.9 and 9.0.8), and
+            // the refusal comes before the namespace.
+            if let Some(Bson::Document(opts)) = stage.get("$listClusterCatalog") {
+                if let Some(field) = opts.keys().next() {
+                    return Some(stage_error(
+                        40415,
+                        "IDLUnknownField",
+                        format!("BSON field '$listClusterCatalog.{field}' is an unknown field."),
+                    ));
+                }
+            }
             if !coll.is_empty() {
                 return Some(stage_error(
                     9621301,
@@ -1132,6 +1200,8 @@ fn introspection_stage(
             stage_reply(ns, engine.query_stats_documents())
         }
         "$currentOp" => {
+            // mongod checks the NAMESPACE first here, and the stage's
+            // fields after it (probed 8.3.9 and 9.0.8).
             if db != "admin" || !coll.is_empty() {
                 return Some(stage_error(
                     73,
@@ -1139,6 +1209,22 @@ fn introspection_stage(
                     "$currentOp must be run against the 'admin' database with {aggregate: 1}"
                         .into(),
                 ));
+            }
+            // The fields mongod knows (probed 8.3.9 and 9.0.8): allUsers,
+            // idleSessions, idleConnections and localOps.
+            if let Some(Bson::Document(opts)) = stage.get("$currentOp") {
+                for field in opts.keys() {
+                    if !matches!(
+                        field.as_str(),
+                        "allUsers" | "idleSessions" | "idleConnections" | "localOps"
+                    ) {
+                        return Some(stage_error(
+                            40415,
+                            "IDLUnknownField",
+                            format!("BSON field '$currentOp.{field}' is an unknown field."),
+                        ));
+                    }
+                }
             }
             // kryptondb tracks no long-running operations; an empty list is the
             // honest answer rather than a fabricated operation.

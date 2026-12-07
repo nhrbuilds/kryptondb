@@ -1,0 +1,69 @@
+=== CASE $currentOp with an unknown option
+    mongo8 : code=40415 codeName=IDLUnknownField errmsg=BSON field '$currentOp.bogusOption' is an unknown field.
+    mongo9 : code=40415 codeName=IDLUnknownField errmsg=BSON field '$currentOp.bogusOption' is an unknown field.
+    kdb    : code=40415 codeName=IDLUnknownField errmsg=BSON field '$currentOp.bogusOption' is an unknown field.
+    verdict: agree
+=== CASE $currentOp with the fields mongod knows
+    mongo8 : code=0 codeName= errmsg=ok docs=4
+    mongo9 : code=0 codeName= errmsg=ok docs=6
+    kdb    : code=0 codeName= errmsg=ok docs=0
+    verdict: differs
+=== CASE $currentOp on a collection
+    mongo8 : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    mongo9 : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    kdb    : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    verdict: agree
+=== CASE $currentOp outside the admin database
+    mongo8 : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    mongo9 : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    kdb    : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    verdict: agree
+=== CASE $planCacheStats at admin scope
+    mongo8 : code=73 codeName=InvalidNamespace errmsg={aggregate: 1} is not valid for '$planCacheStats'; a collection is required.
+    mongo9 : code=73 codeName=InvalidNamespace errmsg={aggregate: 1} is not valid for '$planCacheStats'; a collection is required.
+    kdb    : code=73 codeName=InvalidNamespace errmsg={aggregate: 1} is not valid for '$planCacheStats'; a collection is required.
+    verdict: agree
+=== CASE $planCacheStats with an unknown field
+    mongo8 : code=9 codeName=FailedToParse errmsg=$planCacheStats parameters object may contain only 'allHosts' field. Found: bogus
+    mongo9 : code=9 codeName=FailedToParse errmsg=$planCacheStats parameters object may contain only 'allHosts' field. Found: bogus
+    kdb    : code=9 codeName=FailedToParse errmsg=$planCacheStats parameters object may contain only 'allHosts' field. Found: bogus
+    verdict: agree
+=== CASE $planCacheStats with allHosts
+    mongo8 : code=4503200 codeName=Location4503200 errmsg=$planCacheStats stage supports allHosts parameter only for sharded clusters
+    mongo9 : code=4503200 codeName=Location4503200 errmsg=$planCacheStats stage supports allHosts parameter only for sharded clusters
+    kdb    : code=4503200 codeName=Location4503200 errmsg=$planCacheStats stage supports allHosts parameter only for sharded clusters
+    verdict: agree
+=== CASE $planCacheStats on a collection that does not exist
+    mongo8 : code=50933 codeName=Location50933 errmsg=Executor error during aggregate command on namespace: admin.nosuchcoll :: caused by :: collection 'admin.nosuchcoll' does not exist
+    mongo9 : code=50933 codeName=Location50933 errmsg=Executor error during aggregate command on namespace: admin.nosuchcoll :: caused by :: collection 'admin.nosuchcoll' does not exist
+    kdb    : code=50933 codeName=Location50933 errmsg=Executor error during aggregate command on namespace: admin.nosuchcoll :: caused by :: collection 'admin.nosuchcoll' does not exist
+    verdict: agree
+=== CASE $listCatalog with a specification
+    mongo8 : code=6200600 codeName=Location6200600 errmsg=The $listCatalog stage specification must be an empty object
+    mongo9 : code=6200600 codeName=Location6200600 errmsg=The $listCatalog stage specification must be an empty object
+    kdb    : code=6200600 codeName=Location6200600 errmsg=The $listCatalog stage specification must be an empty object
+    verdict: agree
+=== CASE $listCatalog at admin scope
+    mongo8 : code=0 codeName= errmsg=ok docs=101
+    mongo9 : code=0 codeName= errmsg=ok docs=101
+    kdb    : code=0 codeName= errmsg=ok docs=0
+    verdict: differs
+=== CASE $listClusterCatalog with a field
+    mongo8 : code=40415 codeName=IDLUnknownField errmsg=BSON field '$listClusterCatalog.bogus' is an unknown field.
+    mongo9 : code=40415 codeName=IDLUnknownField errmsg=BSON field '$listClusterCatalog.bogus' is an unknown field.
+    kdb    : code=40415 codeName=IDLUnknownField errmsg=BSON field '$listClusterCatalog.bogus' is an unknown field.
+    verdict: agree
+=== CASE $listClusterCatalog on a collection
+    mongo8 : code=9621301 codeName=Location9621301 errmsg=The $listClusterCatalog stage must run on a database, not a collection.
+    mongo9 : code=9621301 codeName=Location9621301 errmsg=The $listClusterCatalog stage must run on a database, not a collection.
+    kdb    : code=9621301 codeName=Location9621301 errmsg=The $listClusterCatalog stage must run on a database, not a collection.
+    verdict: agree
+=== CASE $listClusterCatalog at admin scope
+    mongo8 : code=0 codeName= errmsg=ok docs=101
+    mongo9 : code=0 codeName= errmsg=ok docs=101
+    kdb    : code=0 codeName= errmsg=ok docs=0
+    verdict: differs
+=== SUMMARY
+    cases: 13
+    agree: 10
+    differ: 3

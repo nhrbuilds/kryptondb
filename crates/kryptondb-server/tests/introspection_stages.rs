@@ -212,6 +212,124 @@ fn session_and_op_stages_enforce_their_namespaces() {
     assert_eq!(code(&resp), 20);
 }
 
+/// The introspection stages' refusals, in mongod's own words (probed on
+/// mongod 8.3.9 and mongod 9.0.8, 2026-12-08).
+#[test]
+fn the_introspection_stages_refuse_what_mongod_refuses() {
+    let r = router();
+    // $currentOp with an unknown option: mongod's 40415, and the field's
+    // own path.
+    let resp = agg(
+        &r,
+        "admin",
+        None,
+        doc! { "$currentOp": { "bogusOption": true } },
+    );
+    assert_eq!(code(&resp), 40415, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "BSON field '$currentOp.bogusOption' is an unknown field.",
+        "{resp:?}"
+    );
+    assert_eq!(
+        resp.get_str("codeName").unwrap_or_default(),
+        "IDLUnknownField",
+        "{resp:?}"
+    );
+    // $currentOp's NAMESPACE is checked before its fields (probed 8.3.9):
+    // the same unknown option outside the admin database is the namespace
+    // error.
+    let resp = agg(
+        &r,
+        "t",
+        None,
+        doc! { "$currentOp": { "bogusOption": true } },
+    );
+    assert_eq!(code(&resp), 73, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "$currentOp must be run against the 'admin' database with {aggregate: 1}",
+        "{resp:?}"
+    );
+
+    // $planCacheStats needs a collection.
+    let resp = agg(&r, "admin", None, doc! { "$planCacheStats": {} });
+    assert_eq!(code(&resp), 73, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "{aggregate: 1} is not valid for '$planCacheStats'; a collection is required.",
+        "{resp:?}"
+    );
+    // Its fields are checked first: only 'allHosts' is a field it knows.
+    let resp = agg(
+        &r,
+        "admin",
+        None,
+        doc! { "$planCacheStats": { "bogus": true } },
+    );
+    assert_eq!(code(&resp), 9, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "$planCacheStats parameters object may contain only 'allHosts' field. Found: bogus",
+        "{resp:?}"
+    );
+    // And 'allHosts' needs a sharded cluster.
+    let resp = agg(
+        &r,
+        "admin",
+        None,
+        doc! { "$planCacheStats": { "allHosts": true } },
+    );
+    assert_eq!(code(&resp), 4503200, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "$planCacheStats stage supports allHosts parameter only for sharded clusters",
+        "{resp:?}"
+    );
+    // The stage reads the collection's plan cache, so the collection must
+    // exist.
+    let resp = agg(
+        &r,
+        "admin",
+        Some("nosuchcoll"),
+        doc! { "$planCacheStats": {} },
+    );
+    assert_eq!(code(&resp), 50933, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "Executor error during aggregate command on namespace: admin.nosuchcoll :: caused by :: collection 'admin.nosuchcoll' does not exist",
+        "{resp:?}"
+    );
+
+    // $listCatalog's specification must be an empty object.
+    let resp = agg(
+        &r,
+        "admin",
+        None,
+        doc! { "$listCatalog": { "bogus": true } },
+    );
+    assert_eq!(code(&resp), 6200600, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "The $listCatalog stage specification must be an empty object",
+        "{resp:?}"
+    );
+
+    // $listClusterCatalog takes no field at all.
+    let resp = agg(
+        &r,
+        "admin",
+        None,
+        doc! { "$listClusterCatalog": { "bogus": true } },
+    );
+    assert_eq!(code(&resp), 40415, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "BSON field '$listClusterCatalog.bogus' is an unknown field.",
+        "{resp:?}"
+    );
+}
+
 // ── The rest of the pipeline after an introspection stage ───────────────────
 //
 // mongod applies it (probed 8.3.9). KryptonDB used to hand only
