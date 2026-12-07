@@ -56,6 +56,10 @@ fn list_commands_lists_the_new_surface() {
         "planCacheSetFilter",
         "setQuerySettings",
         "removeQuerySettings",
+        "features",
+        "dbCheck",
+        "getDatabaseVersion",
+        "configureQueryAnalyzer",
     ] {
         assert!(commands.contains_key(name), "missing {name}");
     }

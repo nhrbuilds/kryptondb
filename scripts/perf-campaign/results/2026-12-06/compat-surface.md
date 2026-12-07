@@ -1,6 +1,7 @@
 # The compatibility surface: what KryptonDB implements of mongod 8.3.9
 
-Measured 2026-12-06 on this host against the release binary that ships. Every
+Measured 2026-12-06 on this host against the release binary that ships
+(re-measured 2026-12-07 after the `listCommands` advertisement fix). Every
 number here is a MEASUREMENT of the two live servers, taken by
 `scripts/perf-campaign/probe_compat_surface.py`; nothing is read out of the
 source. The raw output is kept beside this file: `compat-surface-raw.txt`,
@@ -24,7 +25,7 @@ command name in the diff is sent to both servers so that "advertised" and
 - the reference process: pid **3166725**,
   `mongod --dbpath /home/nhrdev/mongodata-27099/db --port 27099 --bind_ip 127.0.0.1 --noauth --quiet`.
 - the server under test: the release binary on **27199**, md5
-  `21b701aa769d89cc4e625b84aa4d73de`.
+  `a47eda5ada5978645f6513e0712c12b9`.
 - **27017 is NOT a reference.** `mongodb.service` runs a second mongod there
   (8.3.9, FCV **8.2**, `/var/lib/mongodb`, root-owned): the wrong FCV, and it
   occupies the default port. It is off-limits, and it is never measured against.
@@ -40,8 +41,8 @@ command name in the diff is sent to both servers so that "advertised" and
 
 | surface | rows probed | identical | differ | what the differences are |
 |---|---|---|---|---|
-| commands (`listCommands`) | 291 vs 97 | — | 203 missing | 196 out of purpose, **7 in scope** |
-| missing commands, bucketed | 203 | — | — | disjoint buckets, sum checked by the probe |
+| commands (`listCommands`) | 291 vs 101 | — | 199 missing | 195 out of purpose, **4 in scope** |
+| missing commands, bucketed | 199 | — | — | disjoint buckets, sum checked by the probe |
 | aggregation stages | 40 | 36 | 4 | 1 real (KryptonDB is the superset), 3 message-only |
 | query operators | 36 | 36 | 0 | — |
 | index options | 19 | 18 | 1 | 1 permissive |
@@ -58,9 +59,9 @@ sets, sharded clusters, authentication, Atlas Search, queryable encryption
 and cluster-level aggregation, none of which are in KryptonDB's purpose at
 all.
 
-## 1. THE COMMAND SURFACE: 291 against 97
+## 1. THE COMMAND SURFACE: 291 against 101
 
-**203 commands are missing**, in DISJOINT buckets (the probe prints a
+**199 commands are missing**, in DISJOINT buckets (the probe prints a
 `SUM_CHECK`, so the buckets provably add up to the number missing):
 
 | count | category | in KryptonDB's purpose? |
@@ -68,13 +69,13 @@ all.
 | 137 | sharded-cluster internals (`_shardsvr*`, `_configsvr*`, `splitChunk`, `analyzeShardKey`, `autoSplitVector`, `splitVector`, `cleanupOrphaned`, `checkShardingIndex`, `_flush*`, `_recvChunk*`, …) | **no** — KryptonDB is a single-node server |
 | 17 | replica set and elections (`replSet*`, `vote*`) | **no** |
 | 21 | authentication and RBAC (`authenticate`, `sasl*`, `createUser`, `updateUser`, `usersInfo`, `createRole`, `grant*`, `revoke*`, `logout`, `invalidateUserCache`) | **no** — KryptonDB has no auth and binds loopback |
-| 6 | Atlas Search (`*SearchIndexes`, `configureQueryAnalyzer`) | **no** |
+| 5 | Atlas Search (`*SearchIndexes`) | **no** |
 | 3 | queryable encryption (`*StructuredEncryption*`, `getQueryableEncryptionCountInfo`) | **no** |
 | 12 | cluster-level aggregation and transactions (`cluster*`, `prepareTransaction`, `coordinateCommitTransaction`) | **no** |
-| **196 out of purpose** | | |
-| **7 in scope** | | **yes** |
+| **195 out of purpose** | | |
+| **4 in scope** | | **yes** |
 
-**The 7 in-scope commands** — the table lists exactly the names the probe puts
+**The 4 in-scope commands** — the table lists exactly the names the probe puts
 in the in-scope bucket, and the checker compares them with the raw file:
 
 | command | what it is | why it is missing | does it block an app? |
@@ -82,9 +83,6 @@ in the in-scope bucket, and the checker compares them with the raw file:
 | `applyOps` | apply oplog entries (the restore path `mongorestore` uses) | KryptonDB has no oplog | only for oplog restore |
 | `appendOplogNote` | write a note into the oplog | no oplog | no |
 | `internalRenameIfOptionsAndIndexesMatch` | the fast path `renameCollection` uses | not implemented | no — the rename itself works |
-| `getDatabaseVersion` | the version stamp `mongodump` reads | not implemented | `mongodump` may refuse to talk to it |
-| `features` | the server's feature advertisement | not implemented | no |
-| `dbCheck` | the collection consistency checker | not implemented | no |
 | `connPoolSync` | the SDAM connection-pool topology sync | **not missing at all — it is dispatched** (§2) | no |
 
 **`checkShardingIndex` is NOT in scope.** The first version of this record
@@ -93,6 +91,13 @@ because it validates an index against a shard key and KryptonDB has no shard
 key. mongod does answer the name (code 73, *"Collection name has invalid type
 int"*), so it is implemented there — but it is a sharding command, not a
 standalone one, and it is not a gap.
+
+**The four commands the advertisement was hiding.** `features`,
+`dbCheck`, `getDatabaseVersion` and `configureQueryAnalyzer` were implemented
+and dispatched but were **not** in `listCommands`, so a client that discovers
+its commands from the server's own advertisement could not find them. They are
+advertised now (2026-12-07), which is why the in-scope missing count is 4
+rather than 7 and the Atlas Search bucket is 5 rather than 6.
 
 **KryptonDB answers 9 commands mongod does not have:**
 
