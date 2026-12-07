@@ -5428,6 +5428,21 @@ fn eval_trim(ctx: &EvalContext<'_>, arg: &Bson, side: TrimSide) -> Result<Bson, 
             _ => return Err("trim chars must be a string".into()),
         },
     };
+    // mongod refuses a `chars` set over 4096 BYTES (probed 8.3.9 and
+    // 9.0.8: 2048 two-byte characters are 4096 bytes and are accepted,
+    // 2049 are 4098 bytes and are refused). Accepting it and trimming
+    // anyway answers with a wrong VALUE, which is worse than a refusal.
+    if chars.len() > 4096 {
+        let name = match side {
+            TrimSide::Left => "$ltrim",
+            TrimSide::Right => "$rtrim",
+            TrimSide::Both => "$trim",
+        };
+        return Err(format!(
+            "{name} requires 'chars' to be not greater than 4096 bytes, got {} bytes instead.",
+            chars.len()
+        ));
+    }
     let set: Vec<char> = if chars.is_empty() {
         " \t\n\r\u{0b}\u{0c}".chars().collect()
     } else {

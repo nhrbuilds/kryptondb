@@ -1429,6 +1429,14 @@ pub fn run_pipeline(
     // through here too: validate every stage's spec before anything runs,
     // exactly like the top-level aggregate command does.
     validate_pipeline_stages(pipeline)?;
+    // The namespace the aggregate runs against, for the executor-shaped error
+    // messages (probed 8.3.9 and 9.0.8: a database-level pipeline reports
+    // "<db>.$cmd.aggregate").
+    let ns = if coll.is_empty() {
+        format!("{db}.$cmd.aggregate")
+    } else {
+        format!("{db}.{coll}")
+    };
     // A pipeline headed by $documents supplies its own input, no collection
     // read (db-level aggregate passes an empty collection name).
     let starts_documents = pipeline
@@ -1583,7 +1591,7 @@ pub fn run_pipeline(
                                         }
                                         match project_record(d.as_bytes(), &plan) {
                                             Ok(p) => projected.push(Src::Owned(p)),
-                                            Err(e) => return Err(expression_stage_error(e)),
+                                            Err(e) => return Err(expression_stage_error(e, &ns)),
                                         }
                                     }
                                     execute_group_stage_from(
@@ -1655,7 +1663,7 @@ pub fn run_pipeline(
                                         out = if is_pure_include_exclude(p) {
                                             super::common::apply_projection(out, Some(p))
                                         } else {
-                                            project_expression(out, p)?
+                                            project_expression(out, p, &ns)?
                                         };
                                     }
                                     skip_head = consumed;
@@ -2202,7 +2210,7 @@ pub fn run_pipeline(
                         }
                         docs = apply_projection(docs, Some(p));
                     } else {
-                        docs = project_expression(docs, p)?;
+                        docs = project_expression(docs, p, &ns)?;
                     }
                 }
             }
@@ -2886,6 +2894,15 @@ fn is_last_stage(stage: &Document, pipeline: &[Document]) -> bool {
 /// messages back to the codes mongod returns. Without it every expression
 /// failure would answer with the generic location code.
 pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)> {
+    // The trim family's 4096-byte limit (probed 8.3.9 and 9.0.8): the
+    // message is the executor's, so the code comes with it.
+    for name in ["$trim", "$ltrim", "$rtrim"] {
+        if message.starts_with(&format!(
+            "{name} requires 'chars' to be not greater than 4096 bytes, got "
+        )) {
+            return Some((12066800, "Location12066800"));
+        }
+    }
     let m = message;
     // `$function`'s spec validation (probed 8.3.9, expression_function.cpp's
     // parse order).
@@ -3070,7 +3087,7 @@ fn expression_group_error(e: String) -> GroupError {
 }
 
 /// The `$project` stage's error shape for an expression that failed.
-fn expression_stage_error(e: String) -> Document {
+fn expression_stage_error(e: String, ns: &str) -> Document {
     let (code, name) = if kryptondb_core::js::is_js_error(&e) {
         (139_i32, "JSInterpreterFailure")
     } else if let Some((c, n)) = expression_error_code(&e) {
@@ -3078,9 +3095,18 @@ fn expression_stage_error(e: String) -> Document {
     } else {
         (168_i32, "Location168")
     };
+    // A RUNTIME failure inside the expression is reported by mongod in the
+    // executor shape, with the namespace in the message (probed 8.3.9 and
+    // 9.0.8): "Executor error during aggregate command on namespace: <ns> ::
+    // caused by :: <the reason>".
+    let errmsg = if code == 12066800 {
+        format!("Executor error during aggregate command on namespace: {ns} :: caused by :: {e}")
+    } else {
+        e
+    };
     doc! {
         "ok": 0.0,
-        "errmsg": e,
+        "errmsg": errmsg,
         "code": code,
         "codeName": name,
     }
@@ -3089,7 +3115,11 @@ fn expression_stage_error(e: String) -> Document {
 /// Computed $project: evaluate every field expression per document. `_id` is
 /// kept unless excluded; `$$REMOVE` and bare field paths resolving to nothing
 /// omit the field.
-fn project_expression(docs: Vec<Document>, p: &Document) -> Result<Vec<Document>, Document> {
+fn project_expression(
+    docs: Vec<Document>,
+    p: &Document,
+    ns: &str,
+) -> Result<Vec<Document>, Document> {
     for (k, v) in p {
         if k != "_id" && matches!(v, Bson::Int32(0) | Bson::Int64(0) | Bson::Boolean(false)) {
             return Err(doc! {
@@ -3156,7 +3186,7 @@ fn project_expression(docs: Vec<Document>, p: &Document) -> Result<Vec<Document>
                     nd.insert(k.clone(), v);
                 }
                 Err(e) => {
-                    return Err(expression_stage_error(e));
+                    return Err(expression_stage_error(e, ns));
                 }
             }
         }

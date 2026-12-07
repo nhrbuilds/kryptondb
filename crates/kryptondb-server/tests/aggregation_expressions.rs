@@ -238,3 +238,85 @@ fn group_by_expression_evaluates() {
         ids
     );
 }
+
+/// The trim family refuses a `chars` set over 4096 BYTES, the way mongod
+/// does (probed 8.3.9 and 9.0.8). Accepting it and trimming anyway answers
+/// with a wrong VALUE, which is worse than a refusal.
+#[test]
+fn trim_refuses_chars_over_4096_bytes() {
+    let router = router_with_docs();
+    for name in ["$trim", "$ltrim", "$rtrim"] {
+        // 4096 bytes is accepted.
+        let resp = router.handle(op(trim_pipeline(name, 4096)));
+        assert_eq!(
+            resp.body.get("ok"),
+            Some(&Bson::Double(1.0)),
+            "4096 bytes must be accepted: {:?}",
+            resp.body
+        );
+
+        // 4097 bytes is refused, with mongod's code and message.
+        let resp = router.handle(op(trim_pipeline(name, 4097)));
+        assert_eq!(
+            resp.body.get("code"),
+            Some(&Bson::Int32(12066800)),
+            "{name}: {:?}",
+            resp.body
+        );
+        assert_eq!(
+            resp.body.get("codeName"),
+            Some(&Bson::String("Location12066800".into())),
+            "{name}: {:?}",
+            resp.body
+        );
+        let expected = format!(
+            "Executor error during aggregate command on namespace: t.c :: caused by :: {name} requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead."
+        );
+        assert_eq!(
+            resp.body.get_str("errmsg"),
+            Ok(expected.as_str()),
+            "{name}: {:?}",
+            resp.body
+        );
+    }
+}
+
+/// The limit is on BYTES, not on characters: 2048 two-byte characters are
+/// 4096 bytes and are accepted.
+#[test]
+fn trim_counts_bytes_not_characters() {
+    let router = router_with_docs();
+    let resp = router.handle(op(trim_pipeline("$trim", 4096)));
+    assert_eq!(
+        resp.body.get("ok"),
+        Some(&Bson::Double(1.0)),
+        "2048 two-byte characters are 4096 bytes: {:?}",
+        resp.body
+    );
+    let resp = router.handle(op(trim_pipeline("$trim", 4098)));
+    assert_eq!(
+        resp.body.get("code"),
+        Some(&Bson::Int32(12066800)),
+        "2049 two-byte characters are 4098 bytes: {:?}",
+        resp.body
+    );
+}
+
+/// An aggregate that trims with a `chars` set of `bytes` bytes.
+fn trim_pipeline(op_name: &str, bytes: usize) -> Document {
+    let mut trim = Document::new();
+    trim.insert("input", "$name");
+    trim.insert("chars", "z".repeat(bytes));
+    let mut expr = Document::new();
+    expr.insert(op_name, trim);
+    let mut project = Document::new();
+    project.insert("_id", 0);
+    project.insert("x", expr);
+    let mut stage = Document::new();
+    stage.insert("$project", project);
+    doc! {
+        "aggregate": "c",
+        "pipeline": [stage],
+        "$db": "t",
+    }
+}
