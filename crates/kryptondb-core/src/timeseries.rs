@@ -126,8 +126,17 @@ fn column_get(col: &Bson, index: &str) -> Option<Bson> {
     }
 }
 
-/// Unpack one v1 (or mixed) bucket into measurements. `_id` is never
-/// surfaced, mongod 8.3 find on a time-series collection omits it.
+/// Unpack one v1 (or mixed) bucket into measurements.
+///
+/// The measurement carries its OWN `_id`: mongod returns it (probed
+/// 8.3.9 and 9.0.8), and it is one of the bucket's columns.
+///
+/// The FIELD ORDER is mongod's: the time field first and the meta field
+/// second (both mongods agree on those two, probed 8.3.9 and 9.0.8),
+/// then the other columns in the bucket's order. That order is mongod's
+/// own hashed column order -- the two mongods disagree about it (the
+/// `_id` lands in a different place on each), so it is not compared.
+///
 /// Measurements come back in TIME order within the bucket (mongod sorts
 /// the columns on unpack; probed: out-of-order inserts read time-sorted).
 pub fn unpack_bucket(bucket: &Document, spec: &TimeSeriesSpec) -> Vec<Document> {
@@ -140,6 +149,14 @@ pub fn unpack_bucket(bucket: &Document, spec: &TimeSeriesSpec) -> Vec<Document> 
     for i in 0..count {
         let key = i.to_string();
         let mut m = Document::new();
+        // The time field first, then the meta field, then the other
+        // columns in the bucket's order (mongod's own order, probed
+        // 8.3.9 and 9.0.8).
+        if let Some(col) = data.get(spec.time_field.as_str()) {
+            if let Some(v) = column_get(col, &key) {
+                m.insert(spec.time_field.clone(), v);
+            }
+        }
         if let Some(field) = &spec.meta_field {
             if let Some(v) = meta_of(bucket) {
                 if !matches!(v, Bson::Null) {
@@ -148,7 +165,7 @@ pub fn unpack_bucket(bucket: &Document, spec: &TimeSeriesSpec) -> Vec<Document> 
             }
         }
         for (field, col) in data {
-            if field == "_id" {
+            if field == spec.time_field.as_str() {
                 continue;
             }
             if let Some(v) = column_get(col, &key) {
@@ -341,9 +358,8 @@ fn write_measurement_into(
         }
     };
     for (field, value) in doc {
-        if field == "_id" {
-            continue;
-        }
+        // The measurement's own `_id` is a column of its own: mongod
+        // returns it with the measurement (probed 8.3.9 and 9.0.8).
         if spec.meta_field.as_deref() == Some(field.as_str()) {
             continue;
         }
@@ -596,6 +612,14 @@ impl Engine {
             .unwrap_or_default();
         let mut outcome = InsertOutcome::default();
         for (index, doc) in docs.into_iter().enumerate() {
+            // mongod gives every measurement an `_id` when the client sends
+            // none, and returns it with the measurement (probed 8.3.9 and
+            // 9.0.8). The generated id goes LAST, so it is the last column
+            // of the bucket.
+            let mut doc = doc;
+            if !doc.contains_key("_id") {
+                doc.insert("_id", Bson::ObjectId(crate::document::fast_object_id()));
+            }
             if !geo_specs.is_empty() {
                 // The measurement's own id, mongod's generated one when the
                 // client sends none.

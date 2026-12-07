@@ -70,8 +70,8 @@ def main() -> int:
     for case in cases:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
-    c.check("cases measured", len(cases), 85)
-    c.check("agree", verdicts.get("agree"), 48)
+    c.check("cases measured", len(cases), 86)
+    c.check("agree", verdicts.get("agree"), 49)
     c.check("one-refuses", verdicts.get("one-refuses"), 22)
     c.check("values-differ", verdicts.get("values-differ"), 8)
     c.check("types-differ", verdicts.get("types-differ"), 6)
@@ -84,12 +84,12 @@ def main() -> int:
             sum(1 for case in cases if case["detail"] is None), 0)
 
     # -- the numbers the record states must be in the record --
-    for number in ("85", "48", "22", "8", "6", "1"):
+    for number in ("86", "49", "22", "8", "6", "1"):
         c.check("record quotes %s" % number, number in doc, True)
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 28)
+    c.check("open items listed", len(open_ids), 30)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
     c.check("non-agree cases", len(non_agree), 37)
     c.check("every open item is a non-agree case or a documented pair",
@@ -198,7 +198,7 @@ def main() -> int:
             "accepted" in ask_section, True)
 
     # -- the raw file must be the one the record describes --
-    c.check("raw file line count", len(open(raw_path).read().splitlines()), 433)
+    c.check("raw file line count", len(open(raw_path).read().splitlines()), 438)
 
     print("checks passed: %d" % c.passed)
     if c.failed:

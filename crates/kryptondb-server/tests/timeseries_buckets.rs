@@ -89,9 +89,25 @@ fn buckets_store_v1_and_find_unpacks() {
 
     let got = find(&router, "weather", doc! {});
     assert_eq!(got.len(), 3);
+    // Every measurement carries an `_id` (mongod generates one when the
+    // client sends none, probed 8.3.9 and 9.0.8), and the time field
+    // comes first (mongod's own order).
     assert!(
-        got.iter().all(|d| d.get("_id").is_none()),
-        "no _id: {got:?}"
+        got.iter().all(|d| d.get("_id").is_some()),
+        "every measurement has an _id: {got:?}"
+    );
+    // The time field comes before the meta field (mongod's own order);
+    // the _id is first because the unpacked measurement is a RECORD here
+    // (mongod's own order of the unpacked measurement is its hashed
+    // column order, and the two mongods disagree about it).
+    assert!(
+        got.iter().all(|d| {
+            let keys: Vec<&str> = d.keys().map(String::as_str).collect();
+            let ti = keys.iter().position(|k| *k == "timestamp");
+            let mi = keys.iter().position(|k| *k == "sensorId");
+            matches!((ti, mi), (Some(t), Some(m)) if t < m)
+        }),
+        "the time field comes before the meta field: {got:?}"
     );
     let a = find(&router, "weather", doc! { "sensorId": "A" });
     assert_eq!(a.len(), 2);
@@ -1027,8 +1043,19 @@ fn lcg_corpus_roundtrips_through_buckets() {
     let strip = |d: &Document| {
         let mut c = d.clone();
         c.remove("_id");
+        // The field ORDER of an unpacked measurement is mongod's (the time
+        // field first, the meta field second, then the bucket's columns),
+        // so the comparison is over the VALUES: the fields are sorted
+        // before they are encoded.
+        let mut keys: Vec<String> = c.keys().cloned().collect();
+        keys.sort();
+        let mut sorted = Document::new();
+        for k in keys {
+            let v = c.get(&k).cloned().unwrap_or(Bson::Null);
+            sorted.insert(k, v);
+        }
         // Exact canonical bytes: Document itself is not Hash.
-        bson::to_vec(&c).expect("doc encodes")
+        bson::to_vec(&sorted).expect("doc encodes")
     };
     let mut got_multiset: std::collections::HashMap<Vec<u8>, usize> =
         std::collections::HashMap::new();

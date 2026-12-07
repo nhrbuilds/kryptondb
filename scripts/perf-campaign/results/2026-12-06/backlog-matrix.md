@@ -15,8 +15,8 @@
 
 | | count |
 |---|---|
-| cases measured | **85** |
-| both servers agree | 48 |
+| cases measured | **86** |
+| both servers agree | 49 |
 | one server refuses, the other answers | 22 |
 | same documents, **different values** | 8 |
 | same documents, **different BSON types** | 6 |
@@ -38,7 +38,7 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
 - **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **28** rows.
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **30** rows.
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -87,6 +87,11 @@ The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measu
 | O32 | **A time-series collection with a `validationLevel`** | code 72, `<ns>: 'timeseries' is not allowed with 'validationLevel'` | **accepted** | `crates/kryptondb-server/src/commands/admin.rs` (the create parse), measured in `constraint-validation.md` |
 
 | O33 | **`renameCollection`'s target-exists message** | `target namespace exists` | `target namespace exists: <ns>` | `crates/kryptondb-server/src/commands/admin.rs` (the rename handler), measured in `mongo9-surface.md` |
+
+The **time-series measurement's `_id`** is closed as measured too: a measurement now carries its own `_id` (and KryptonDB generates one when the client sends none, like mongod), and the measurement reads back with its values. The field ORDER of the unpacked measurement is mongod's own hashed column order -- the two mongods disagree about it (8.3.9 puts the `_id` last, 9.0.8 puts it in the middle), so it is not compared; KryptonDB returns the measurement as a record of its own, with its `_id` first. The buckets written BEFORE that change carry no `_id` column, so a collection that was stored earlier still reads back without one.
+| O34 | **A time-series collection's `options` echo** | the `timeseries` options carry `{timeField, metaField, granularity, bucketMaxSpanSeconds}` (9.0.8 adds `fixedBucketing`) | the echo carries `{granularity, metaField, timeField}` -- `bucketMaxSpanSeconds` is **missing**, and the fields are in another order | `crates/kryptondb-server/src/commands/admin.rs` (the listCollections echo) |
+
+| O35 | **Creating a `system.buckets.<coll>` namespace directly** | refused: the code 491 (`CommandNotSupportedOnLegacyTimeseriesBucketsNamespace`) on 9.0.8, the code 20 (`IllegalOperation`) on 8.3.9 | **accepted** | `crates/kryptondb-server/src/commands/admin.rs` (the create parse) |
 
 O31 is closed as **measured**: the `constraint` upgrade protocol is mongod's two-step `prepareConstraintValidationLevel` protocol, and KryptonDB now speaks it -- the flag is accepted and typed, the validator is frozen while it is set, the level it needs is materialised, the upgrade reaches `constraint` and drops the flag, and a collection that does not satisfy the validator is refused with mongod's own 12370902 and its own `$nor` hint. Measured on its own in `constraint-validation.md` (28 cases against mongod 8.3.9 **and** mongod 9.0.8). The old **O21** -- the level itself -- is closed too, and the difference against mongod 8.3.9 is deliberate: 8.3.9 refuses the level by its own feature-compatibility gate.
 
@@ -189,95 +194,97 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 9. **O18–O20, O32** — the time-series name rules, the `validationAction` enum, and the time-series collection's own refusal of a `validationLevel`.
 10. **O27–O29** — the three missing commands (`features`, `dbCheck`, `getDatabaseVersion`).
 11. **O8** — the legacy-path `$geoNear` distance unit.
+14. **O34, O35** — the time-series options echo (`bucketMaxSpanSeconds` is missing) and the reserved `system.buckets.<coll>` namespace, which both mongods refuse to create.
 13. **O33** — the rename's target-exists message: mongod says *"target namespace exists"*, KryptonDB appends the namespace.
 
 | # | item | case | verdict | detail |
 |---|---|---|---|---|
-| 1 | S1.1 | $group count fast path, _id null | agree | 1 document(s) identical, values and types |
-| 2 | S1.1 | $group count fast path, _id 1 | agree | 1 document(s) identical, values and types |
-| 3 | S1.1 | $group count fast path, _id 'x' | agree | 1 document(s) identical, values and types |
-| 4 | S1.1 | $group with $count accumulator | agree | 1 document(s) identical, values and types |
-| 5 | S1.1 | $group count fast path with a trailing $project | agree | 1 document(s) identical, values and types |
-| 6 | S1.1 | $group with a non-constant _id | agree | 2 document(s) identical, values and types |
-| 7 | S1.2 | $geoNear distance, GeoJSON near, identical point | agree | 3 document(s) identical, values and types |
-| 8 | S1.2 | $geoNear distance, GeoJSON near, one degree apart | agree | 3 document(s) identical, values and types |
-| 9 | S1.2 | $geoNear distance, LEGACY near, identical point | agree | 3 document(s) identical, values and types |
-| 10 | S1.2 | $geoNear distance, LEGACY near, one degree apart | values-differ | $.d: mongod 0.024682056391766433 vs kryptondb 0.024682056391766436 |
-| 11 | S1.2 | $nearSphere maxDistance 0 against a coincident point | agree | 1 document(s) identical, values and types |
-| 12 | S1.2 | $near maxDistance 0 against a coincident point | agree | both refused with code 291 |
-| 13 | S1.3 | $percentile p 0.5 with method approximate | types-differ | $.p[0]: mongod double vs kryptondb int32 (5.0 | 5) |
-| 14 | S1.3 | $percentile p 25 (percent scale) | agree | both refused with code 7750303 |
-| 15 | S1.3 | $percentile without a method | agree | both refused with code 40414 |
-| 16 | S1.3 | $median with method approximate | types-differ | $.p: mongod double vs kryptondb int32 (5.0 | 5) |
-| 17 | S1.3 | $median without a method | agree | both refused with code 40414 |
-| 18 | S2 | expression $similarityCosine | agree | 1 document(s) identical, values and types |
-| 19 | S2 | expression $setIsSubset | agree | 1 document(s) identical, values and types |
-| 20 | S2 | expression $in | agree | 1 document(s) identical, values and types |
-| 21 | S2 | expression $rand | random-value | $.x: mongod 0.24143343604577 vs kryptondb 0.5993223209685931 |
-| 22 | S2 | expression $currentDate | one-refuses | kryptondb refused with code 168 |
-| 23 | S2 | expression $convert to array | agree | 1 document(s) identical, values and types |
-| 24 | S2 | expression $convert to object | agree | 1 document(s) identical, values and types |
-| 25 | S2 | $mergeObjects inside $setWindowFields | one-refuses | kryptondb refused with code 40324 |
-| 26 | S2 | $mergeObjects with object inputs | agree | 2 document(s) identical, values and types |
-| 27 | S3 | the features command | one-refuses | kryptondb refused with code 59 |
-| 28 | S3 | the dbCheck command | one-refuses | kryptondb refused with code 59 |
-| 29 | S3 | the getDatabaseVersion command | one-refuses | both refused, different codes: mongod 14 / kryptondb 59 |
-| 30 | S4 | find with min and max and a key-pattern hint | agree | 2 document(s) identical, values and types |
-| 31 | S4 | find with min and max and a named hint | agree | 2 document(s) identical, values and types |
-| 32 | S4 | find with min and max and no hint | agree | both refused with code 291 |
-| 33 | S4 | find with a non-document max | agree | both refused with code 14 |
-| 34 | S5 | $group $count accumulator type | agree | 1 document(s) identical, values and types |
-| 35 | S5 | $bucket count type | agree | 2 document(s) identical, values and types |
-| 36 | S5 | $bucketAuto count type | types-differ | $._id.max: mongod int32 vs kryptondb null (5 | None) |
-| 37 | S5 | $collStats storageStats types | agree | 1 document(s) identical, values and types |
-| 38 | S5 | $collStats storageSize and totalIndexSize (engine accounting) | values-differ | $.storageStats.storageSize: mongod 4096 vs kryptondb 46 |
-| 39 | S5 | $collStats latencyStats types | types-differ | $.latencyStats.commands.latency: mongod int32 vs kryptondb document |
-| 40 | S5 | $indexStats accesses.ops type | types-differ | $.accesses.ops: mongod int32 vs kryptondb document |
-| 41 | S5 | $collStats count type | agree | 1 document(s) identical, values and types |
-| 42 | S6 | $currentOp on admin | values-differ | document count: mongod 4, kryptondb 0 |
-| 43 | S6 | $currentOp with an unknown option | one-refuses | mongod refused with code 40415 |
-| 44 | S6 | $planCacheStats on admin | one-refuses | mongod refused with code 73 |
-| 45 | S6 | $listClusterCatalog on admin | values-differ | document count: mongod 101, kryptondb 0 |
-| 46 | S6 | $listCatalog on admin | values-differ | document count: mongod 101, kryptondb 16 |
-| 47 | S6 | $indexStats with a trailing $project | agree | 2 document(s) identical, values and types |
-| 48 | S6 | $collStats with a trailing $match | agree | 1 document(s) identical, values and types |
-| 49 | S6 | $collStats with a trailing $project | agree | 1 document(s) identical, values and types |
-| 50 | S6 | $documents at collection scope | agree | both refused with code 73 |
-| 51 | S7 | $lookup pipeline form with a let binding a missing field | agree | 3 document(s) identical, values and types |
-| 52 | S7 | $lookup pipeline form with a let binding an erroring expression | one-refuses | mongod refused with code 14 |
-| 53 | S7 | $trim with 4097 chars | one-refuses | mongod refused with code 12066800 |
-| 54 | S7 | $ltrim with 4097 chars | one-refuses | mongod refused with code 12066800 |
-| 55 | S7 | $rtrim with 4097 chars | one-refuses | mongod refused with code 12066800 |
-| 56 | S7 | $hash with a bad algorithm | one-refuses | both refused, different codes: mongod 10754002 / kryptondb 168 |
-| 57 | S7 | $hexHash with a bad algorithm | one-refuses | both refused, different codes: mongod 10754002 / kryptondb 168 |
-| 58 | S7 | $meta with an unknown field | one-refuses | both refused, different codes: mongod 17308 / kryptondb 168 |
-| 59 | S7 | $meta searchRootDocumentId | one-refuses | both refused, different codes: mongod 40218 / kryptondb 168 |
-| 60 | S7 | $sampleRate as an expression | one-refuses | both refused, different codes: mongod 31325 / kryptondb 168 |
-| 61 | S7 | $sampleRate as a query predicate | agree | both refused with code 2 |
-| 62 | S7 | $covariancePop inside $group | agree | both refused with code 40237 |
-| 63 | S7 | an unknown update modifier | agree | 1 document(s) identical, values and types |
-| 64 | S7 | $group output order on equal keys | agree | 2 document(s) identical, values and types |
-| 65 | S7 | $median approximate output type | types-differ | $.p: mongod double vs kryptondb int32 (5.0 | 5) |
-| 66 | S7 | $geoNear with legacy coordinates | agree | both refused with code 291 |
-| 67 | S7 | $geoNear with a legacy array against a 2d index | agree | 2 document(s) identical, values and types |
-| 68 | S8 | validationAction errorAndLog | one-refuses | kryptondb refused with code 2 |
-| 69 | S8 | validationLevel constraint | one-refuses | mongod refused with code 72; kryptondb accepted the level |
-| 70 | S7 | writeErrors for a document-validation failure | agree | 1 document(s) identical, values and types |
-| 71 | S7 | the validator collection's own definition | values-differ | $.cursor.firstBatch[0].idIndex.key._id: only mongod has it |
-| 72 | S7 | writeErrors for a duplicate key | agree | 1 document(s) identical, values and types |
-| 73 | S7 | an immutable _id update | agree | 1 document(s) identical, values and types |
-| 74 | S7 | a time-series timeField starting with $ | one-refuses | mongod refused with code 2 |
-| 75 | S7 | a time-series metaField starting with $ | one-refuses | mongod refused with code 2 |
-| 76 | S7 | a time-series index named _id_ | one-refuses | mongod refused with code 2 |
-| 77 | S7 | a time-series index named t_1 | one-refuses | kryptondb refused with code 85 |
-| 78 | S10 | the hello reply's wire and message limits | agree | 1 document(s) identical, values and types |
-| 79 | S10 | the hello reply's isWritablePrimary | agree | 1 document(s) identical, values and types |
-| 80 | B1 | $project through an array of documents | values-differ | $.x: only kryptondb has it |
-| 81 | B1 | $project through an array of scalars | agree | 1 document(s) identical, values and types |
-| 82 | B1 | $project one level into an array of documents | values-differ | $.x: only kryptondb has it |
-| 83 | B14 | comparison against a missing field | agree | 1 document(s) identical, values and types |
-| 84 | B14 | comparison against a missing field, $eq | agree | 1 document(s) identical, values and types |
-| 85 | B14 | comparison against a missing field, $gt | agree | 0 document(s) identical, values and types |
+| 1 | research-9.0 1.1 | $group count fast path, _id null | agree | 1 document(s) identical, values and types |
+| 2 | research-9.0 1.1 | $group count fast path, _id 1 | agree | 1 document(s) identical, values and types |
+| 3 | research-9.0 1.1 | $group count fast path, _id 'x' | agree | 1 document(s) identical, values and types |
+| 4 | research-9.0 1.1 | $group with $count accumulator | agree | 1 document(s) identical, values and types |
+| 5 | research-9.0 1.1 | $group count fast path with a trailing $project | agree | 1 document(s) identical, values and types |
+| 6 | research-9.0 1.1 | $group with a non-constant _id | agree | 2 document(s) identical, values and types |
+| 7 | research-9.0 1.2 | $geoNear distance, GeoJSON near, identical point | agree | 3 document(s) identical, values and types |
+| 8 | research-9.0 1.2 | $geoNear distance, GeoJSON near, one degree apart | agree | 3 document(s) identical, values and types |
+| 9 | research-9.0 1.2 | $geoNear distance, LEGACY near, identical point | agree | 3 document(s) identical, values and types |
+| 10 | research-9.0 1.2 | $geoNear distance, LEGACY near, one degree apart | values-differ | $.d: mongod 0.024682056391766433 vs kryptondb 0.024682056391766436 |
+| 11 | research-9.0 1.2 | $nearSphere maxDistance 0 against a coincident point | agree | 1 document(s) identical, values and types |
+| 12 | research-9.0 1.2 | $near maxDistance 0 against a coincident point | agree | both refused with code 291 |
+| 13 | research-9.0 1.3 | $percentile p 0.5 with method approximate | types-differ | $.p[0]: mongod double vs kryptondb int32 (5.0 | 5) |
+| 14 | research-9.0 1.3 | $percentile p 25 (percent scale) | agree | both refused with code 7750303 |
+| 15 | research-9.0 1.3 | $percentile without a method | agree | both refused with code 40414 |
+| 16 | research-9.0 1.3 | $median with method approximate | types-differ | $.p: mongod double vs kryptondb int32 (5.0 | 5) |
+| 17 | research-9.0 1.3 | $median without a method | agree | both refused with code 40414 |
+| 18 | research-9.0 2 | expression $similarityCosine | agree | 1 document(s) identical, values and types |
+| 19 | research-9.0 2 | expression $setIsSubset | agree | 1 document(s) identical, values and types |
+| 20 | research-9.0 2 | expression $in | agree | 1 document(s) identical, values and types |
+| 21 | research-9.0 2 | expression $rand | random-value | $.x: mongod 0.1418708273883025 vs kryptondb 0.4826022872868466 |
+| 22 | research-9.0 2 | expression $currentDate | one-refuses | kryptondb refused with code 168 |
+| 23 | research-9.0 2 | expression $convert to array | agree | 1 document(s) identical, values and types |
+| 24 | research-9.0 2 | expression $convert to object | agree | 1 document(s) identical, values and types |
+| 25 | research-9.0 2 | $mergeObjects inside $setWindowFields | one-refuses | kryptondb refused with code 40324 |
+| 26 | research-9.0 2 | $mergeObjects with object inputs | agree | 2 document(s) identical, values and types |
+| 27 | research-9.0 3 | the features command | one-refuses | kryptondb refused with code 59 |
+| 28 | research-9.0 3 | the dbCheck command | one-refuses | kryptondb refused with code 59 |
+| 29 | research-9.0 3 | the getDatabaseVersion command | one-refuses | both refused, different codes: mongod 14 / kryptondb 59 |
+| 30 | research-9.0 4 | find with min and max and a key-pattern hint | agree | 2 document(s) identical, values and types |
+| 31 | research-9.0 4 | find with min and max and a named hint | agree | 2 document(s) identical, values and types |
+| 32 | research-9.0 4 | find with min and max and no hint | agree | both refused with code 291 |
+| 33 | research-9.0 4 | find with a non-document max | agree | both refused with code 14 |
+| 34 | research-9.0 5 | $group $count accumulator type | agree | 1 document(s) identical, values and types |
+| 35 | research-9.0 5 | $bucket count type | agree | 2 document(s) identical, values and types |
+| 36 | research-9.0 5 | $bucketAuto count type | types-differ | $._id.max: mongod int32 vs kryptondb null (5 | None) |
+| 37 | research-9.0 5 | $collStats storageStats types | agree | 1 document(s) identical, values and types |
+| 38 | research-9.0 5 | $collStats storageSize and totalIndexSize (engine accounting) | values-differ | $.storageStats.storageSize: mongod 4096 vs kryptondb 46 |
+| 39 | research-9.0 5 | $collStats latencyStats types | types-differ | $.latencyStats.commands.latency: mongod int32 vs kryptondb document |
+| 40 | research-9.0 5 | $indexStats accesses.ops type | types-differ | $.accesses.ops: mongod int32 vs kryptondb document |
+| 41 | research-9.0 5 | $collStats count type | agree | 1 document(s) identical, values and types |
+| 42 | research-9.0 6 | $currentOp on admin | values-differ | document count: mongod 4, kryptondb 0 |
+| 43 | research-9.0 6 | $currentOp with an unknown option | one-refuses | mongod refused with code 40415 |
+| 44 | research-9.0 6 | $planCacheStats on admin | one-refuses | mongod refused with code 73 |
+| 45 | research-9.0 6 | $listClusterCatalog on admin | values-differ | document count: mongod 77, kryptondb 0 |
+| 46 | research-9.0 6 | $listCatalog on admin | values-differ | document count: mongod 77, kryptondb 16 |
+| 47 | research-9.0 6 | $indexStats with a trailing $project | agree | 2 document(s) identical, values and types |
+| 48 | research-9.0 6 | $collStats with a trailing $match | agree | 1 document(s) identical, values and types |
+| 49 | research-9.0 6 | $collStats with a trailing $project | agree | 1 document(s) identical, values and types |
+| 50 | research-9.0 6 | $documents at collection scope | agree | both refused with code 73 |
+| 51 | research-9.0 7 | $lookup pipeline form with a let binding a missing field | agree | 3 document(s) identical, values and types |
+| 52 | research-9.0 7 | $lookup pipeline form with a let binding an erroring expression | one-refuses | mongod refused with code 14 |
+| 53 | research-9.0 7 | $trim with 4097 chars | one-refuses | mongod refused with code 12066800 |
+| 54 | research-9.0 7 | $ltrim with 4097 chars | one-refuses | mongod refused with code 12066800 |
+| 55 | research-9.0 7 | $rtrim with 4097 chars | one-refuses | mongod refused with code 12066800 |
+| 56 | research-9.0 7 | $hash with a bad algorithm | one-refuses | both refused, different codes: mongod 10754002 / kryptondb 168 |
+| 57 | research-9.0 7 | $hexHash with a bad algorithm | one-refuses | both refused, different codes: mongod 10754002 / kryptondb 168 |
+| 58 | research-9.0 7 | $meta with an unknown field | one-refuses | both refused, different codes: mongod 17308 / kryptondb 168 |
+| 59 | research-9.0 7 | $meta searchRootDocumentId | one-refuses | both refused, different codes: mongod 40218 / kryptondb 168 |
+| 60 | research-9.0 7 | $sampleRate as an expression | one-refuses | both refused, different codes: mongod 31325 / kryptondb 168 |
+| 61 | research-9.0 7 | $sampleRate as a query predicate | agree | both refused with code 2 |
+| 62 | research-9.0 7 | $covariancePop inside $group | agree | both refused with code 40237 |
+| 63 | research-9.0 7 | an unknown update modifier | agree | 1 document(s) identical, values and types |
+| 64 | research-9.0 7 | $group output order on equal keys | agree | 2 document(s) identical, values and types |
+| 65 | research-9.0 7 | $median approximate output type | types-differ | $.p: mongod double vs kryptondb int32 (5.0 | 5) |
+| 66 | research-9.0 7 | $geoNear with legacy coordinates | agree | both refused with code 291 |
+| 67 | research-9.0 7 | $geoNear with a legacy array against a 2d index | agree | 2 document(s) identical, values and types |
+| 68 | research-9.0 7 | a time-series measurement's shape | agree | 1 document(s) identical, values and types |
+| 69 | research-9.0 8 | validationAction errorAndLog | one-refuses | kryptondb refused with code 2 |
+| 70 | research-9.0 8 | validationLevel constraint | one-refuses | mongod refused with code 72 |
+| 71 | nf-audit 8 | writeErrors for a document-validation failure | agree | 1 document(s) identical, values and types |
+| 72 | nf-audit 8 | the validator collection's own definition | values-differ | $.cursor.firstBatch[0].idIndex.key._id: only mongod has it |
+| 73 | nf-audit 8 | writeErrors for a duplicate key | agree | 1 document(s) identical, values and types |
+| 74 | nf-audit 8 | an immutable _id update | agree | 1 document(s) identical, values and types |
+| 75 | research-9.0 7 | a time-series timeField starting with $ | one-refuses | mongod refused with code 2 |
+| 76 | research-9.0 7 | a time-series metaField starting with $ | one-refuses | mongod refused with code 2 |
+| 77 | research-9.0 7 | a time-series index named _id_ | one-refuses | mongod refused with code 2 |
+| 78 | research-9.0 7 | a time-series index named t_1 | one-refuses | kryptondb refused with code 85 |
+| 79 | research-9.0 4 | the hello reply's wire and message limits | agree | 1 document(s) identical, values and types |
+| 80 | research-9.0 4 | the hello reply's isWritablePrimary | agree | 1 document(s) identical, values and types |
+| 81 | roadmap B1 | $project through an array of documents | values-differ | $.x: only kryptondb has it |
+| 82 | roadmap B1 | $project through an array of scalars | agree | 1 document(s) identical, values and types |
+| 83 | roadmap B1 | $project one level into an array of documents | values-differ | $.x: only kryptondb has it |
+| 84 | post-1.0.0 #1 | comparison against a missing field | agree | 1 document(s) identical, values and types |
+| 85 | post-1.0.0 #1 | comparison against a missing field, $eq | agree | 1 document(s) identical, values and types |
+| 86 | post-1.0.0 #1 | comparison against a missing field, $gt | agree | 0 document(s) identical, values and types |
 
 ## The query-settings ask, prepared
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import bson
+import datetime
 import sys
 
 from bson import Decimal128, Int64, ObjectId, Timestamp
@@ -508,6 +509,8 @@ def cases():
                                     "distanceField": "d"}}]))
 
     # ---- research-9.0 section 8: schema validation --------------------
+    add("S7", "research-9.0 7", "a time-series measurement's shape",
+        {"kind": "cmd", "body": {"find": "ts_ok", "filter": {}}})
     add("S8", "research-9.0 8", "validationAction errorAndLog",
         {"kind": "cmd", "body": {"create": "val_action",
                                  "validator": {"a": {"$type": "int"}},
@@ -584,6 +587,11 @@ def setup_extra(client):
         except Exception:  # noqa: BLE001
             pass
     db.create_collection("ts_ok", timeseries={"timeField": "t"})
+    # A measurement with an EXPLICIT _id: the two servers must return the
+    # same values, and an _id the client chose is the same on both.
+    db["ts_ok"].insert_many([
+        {"_id": 1, "t": datetime.datetime(2024, 1, 1), "v": 7},
+    ])
     db["geo2d"].drop()
     db["geo2d"].insert_many([
         {"_id": 1, "p2": [0.0, 0.0]},
