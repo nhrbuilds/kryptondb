@@ -55,6 +55,12 @@ comparison rules are the reference's own helpers.
   The advertisement and the dispatch surface now agree in both directions.
 - **A `createIndexes` reply did not say whether the command created the
   collection** (`createdCollectionAutomatically`).
+- **`listCollections` did not echo the options a collection was given.** The
+  validator, the validation level and action it was given, the capped shape
+  and the `idIndex` mongod names in every entry are echoed now, and the cursor
+  names the command's namespace. The stored validation action is an `Option`
+  like the stored level, because mongod tells an unset action from an explicit
+  `error`.
 
 ### Changed
 - The measured command surface grew from 97 advertised commands to 105, with
