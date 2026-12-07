@@ -102,6 +102,9 @@ it is measured in the geo write record (`results/2026-12-06/geo-write.md`).
 | `find` on a time-series collection | the cursor's `ns` is the **user-facing** namespace, `<db>.<coll>` | the same |
 | `listIndexes` on a time-series collection | the same | the same |
 | `renameCollection` on a time-series collection | refused -- `code 166` (`CommandNotSupportedOnView`), *"cannot rename view: <db>.<coll>"* | **accepted** |
+| `renameCollection` on a time-series collection, with `dropTarget` | refused the same way | **accepted** |
+| `renameCollection` onto a time-series collection | `code 48`, *"a view already exists with that name: <ns>"* | `code 48`, *"target namespace exists"* |
+| `renameCollection` of a collection that does not exist | `code 26`, *"Source collection <ns> does not exist"* | the same |
 
 The `cursor.ns` item therefore measures as **already identical** on both servers --
 there is nothing to change -- while the rename is a real 9.0-only behaviour.
@@ -124,9 +127,11 @@ the owner's decision it stays an 8.3.9-parity row -- recorded here, not implemen
 
 ## 8. Where KryptonDB stands against the 9.0 reference
 
-The probe measures a third column: **KryptonDB 1.1.0** answers the same 23 cases.
-Of the 23, **15 match the 9.0 reference exactly**, 3 match the 8.3.9 one, 3 are
-refused differently and 2 differ outright.
+The probe measures a third column: **KryptonDB 1.1.0** answers the same 26 cases.
+Of the 26, **19 match the 9.0 reference exactly**, 2 match the 8.3.9 one, 4 are
+refused differently and 1 differs outright.
+
+**The constraint level and the time-series rename are closed.** The `validationLevel: "constraint"` level is accepted, stored and enforced, its upgrade speaks mongod's two-step `prepareConstraintValidationLevel` protocol, and 26 of the 28 cases of the dedicated [constraint record](constraint-validation.md) match mongod 9.0.8 word for word. A time-series collection is renamed like any other, and its MEASUREMENTS follow it (they live in `system.buckets.<coll>`); mongod 8.3.9 refused that rename with the view error, and that difference is the feature's own version gate.
 
 **The query-settings family is closed.** All seven `querySettings` cases match
 9.0.8 exactly: the document is accepted, a `maxTimeMS` of the wrong type is refused
@@ -139,8 +144,7 @@ field and honours it exactly as far as mongod honours it.
 
 | the surface | KryptonDB 1.1.0 | what is needed |
 |---|---|---|
-| `validationLevel: "constraint"` | refuses it | accept it, as 9.0.8 does |
-| `renameCollection` on a time-series collection | refuses it, like 8.3.9 | accept it, as 9.0.8 does |
+| `renameCollection`'s target-exists message | *"target namespace exists: <ns>"* | mongod says *"target namespace exists"* |
 | the `$queryStats` output | no documents, like 8.3.9 | the 9.0 metrics shape |
 | `$queryStats` with an unknown field | accepted | refuse it with code 40415 |
 

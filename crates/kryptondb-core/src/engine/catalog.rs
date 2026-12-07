@@ -852,23 +852,12 @@ impl Engine {
         // a rename moves data out of (or into) it.
         self.check_sealed(from_db)?;
         self.check_sealed(to_db)?;
-        // mongod treats a time-series collection as a view over its buckets:
-        // renaming one fails with the view rename error, and renaming ONTO
-        // one hits the view-catalog NamespaceExists (probed 14/14c on 8.3.9).
+        // mongod 9.0 renames a time-series collection like any other (8.3.9
+        // refused it with the view error, probed 8.3.9 and 9.0.8). The
+        // buckets follow the collection: a time-series collection's
+        // measurements live in `system.buckets.<coll>`.
         let from_is_ts = self.timeseries_options(from_db, from_coll).is_some();
-        if from_is_ts {
-            return Err(EngineError::QueryPlan {
-                code: 166,
-                message: format!("cannot rename view: {}.{}", from_db, from_coll),
-            });
-        }
         let to_is_ts = self.timeseries_options(to_db, to_coll).is_some();
-        if to_is_ts {
-            return Err(EngineError::NamespaceExists(format!(
-                "a view already exists with that name: {}.{}",
-                to_db, to_coll
-            )));
-        }
         // mongod refuses to rename a VIEW (166); renaming ONTO a view name
         // silently replaces the view (probed on 8.3.9).
         if self.is_view(from_db, from_coll) {
@@ -903,12 +892,49 @@ impl Engine {
                 )));
             }
             tdb.remove_collection(to_coll);
+            // A dropped collection's fork base must go with it: a stale
+            // base would net the renamed collection against bytes it
+            // never inherited.
+            self.clear_fork_base_coll(to_db, to_coll);
+            // The target's buckets go with it (a time-series target's
+            // measurements live in `system.buckets.<coll>`).
+            if to_is_ts {
+                let bname = crate::timeseries::buckets_coll_name(to_coll);
+                tdb.remove_collection(&bname);
+                self.clear_fork_base_coll(to_db, &bname);
+            }
         }
         let rename_uuid = source.uuid.clone();
         tdb.set_collection(to_coll, source);
         drop(tdb);
         let h = self.get_or_create_handle(from_db);
         h.write().remove_collection(from_coll);
+        // The buckets move with the collection: the measurements of a
+        // renamed time-series collection live under the new name (probed
+        // 9.0.8: the renamed collection keeps its documents and its
+        // indexes). The two locks never overlap.
+        if from_is_ts {
+            let bfrom = crate::timeseries::buckets_coll_name(from_coll);
+            let bto = crate::timeseries::buckets_coll_name(to_coll);
+            let buckets = {
+                let mut db = h.write();
+                let state = db.get_collection(&bfrom);
+                if state.is_some() {
+                    db.remove_collection(&bfrom);
+                }
+                state
+            };
+            if let Some(state) = buckets {
+                let handle = self.get_or_create_handle(to_db);
+                let mut tdb = handle.write();
+                tdb.set_collection(&bto, state);
+            }
+            // The buckets' fork base moves with them: the base is per
+            // (database, collection), and a bucket collection that never
+            // inherited anything must not be netted against bytes it
+            // did not inherit.
+            self.rename_fork_base(&from_db, &bfrom, &to_db, &bto);
+        }
         // Carry the fork base across the rename: inside one database the bytes
         // keep their owner, so the branch keeps its inherited credit; across
         // databases both entries are dropped and the destination is charged in

@@ -315,13 +315,13 @@ fn top_level_expire_after_seconds() {
     assert_eq!(ts.get_i64("expireAfterSeconds"), Ok(86_400));
 }
 
-// ------------------------------------------------ probed mongod 8.3.9 ----
-// Every assertion below was produced by probes 14/14b/14c against a live
-// mongod 8.3.9 (standalone :27099 and replica set :27098).
-
-// mongod treats a time-series collection as a view over its buckets:
-// renaming one fails with the view-rename error, and renaming ONTO one is
-// the view-catalog NamespaceExists.
+// ------------------------------------------------ probed mongod 9.0.8 ----
+// Renaming a time-series collection is a MongoDB 9.0 feature. mongod
+// 8.3.9 refused it with the view-rename error (the code 166, "cannot
+// rename view: t.w") and refused a rename ONTO one with the
+// view-catalog NamespaceExists; mongod 9.0.8 renames a time-series
+// collection like any other. The owner moved this surface to MongoDB
+// 9.0, so the rules below are the 9.0.8 ones (probed on 127.0.0.1:27100).
 #[test]
 fn rename_rules_match_mongod() {
     let engine = Arc::new(Engine::new());
@@ -331,25 +331,20 @@ fn rename_rules_match_mongod() {
         doc! { "create": "w", "timeseries": { "timeField": "ts" }, "$db": "t" },
     );
     router.handle(op(doc! { "insert": "w", "documents": [{ "ts": bson::DateTime::from_millis(1_700_000_000_000), "v": 1 }], "$db": "t" }));
+    // The rename succeeds.
     let r = router.handle(op(doc! {
         "renameCollection": "t.w", "to": "t.w2", "$db": "admin",
     }));
-    assert_eq!(
-        r.body.get("code").and_then(|v| v.as_i32()),
-        Some(166),
-        "{:?}",
-        r.body
-    );
-    assert_eq!(
-        r.body.get_str("errmsg").ok(),
-        Some("cannot rename view: t.w")
-    );
-    // Renaming ONTO the ts collection: 48, data untouched.
+    assert_eq!(r.body.get("ok"), Some(&Bson::Double(1.0)), "{:?}", r.body);
+    // The MEASUREMENTS follow the collection: they live in
+    // `system.buckets.<coll>`.
+    assert_eq!(find(&router, "w2", doc! {}).len(), 1);
+    // Renaming ONTO an existing namespace is the code 48, data untouched.
     router.handle(op(
         doc! { "insert": "src", "documents": [{ "a": 1 }], "$db": "t" },
     ));
     let r = router.handle(op(doc! {
-        "renameCollection": "t.src", "to": "t.w", "$db": "admin",
+        "renameCollection": "t.src", "to": "t.w2", "$db": "admin",
     }));
     assert_eq!(
         r.body.get("code").and_then(|v| v.as_i32()),
@@ -357,12 +352,8 @@ fn rename_rules_match_mongod() {
         "{:?}",
         r.body
     );
-    assert_eq!(
-        r.body.get_str("errmsg").ok(),
-        Some("a view already exists with that name: t.w")
-    );
-    // The measurements survived both failed renames.
-    assert_eq!(find(&router, "w", doc! {}).len(), 1);
+    // The measurements survived the refused rename.
+    assert_eq!(find(&router, "w2", doc! {}).len(), 1);
 }
 
 // $out onto a time-series target replaces the MEASUREMENTS and keeps the
@@ -1053,4 +1044,111 @@ fn lcg_corpus_roundtrips_through_buckets() {
         got_multiset, docs_multiset,
         "unpack == corpus as a multiset"
     );
+}
+
+/// mongod 9.0 renames a time-series collection; 8.3.9 refused it with
+/// the view error ("cannot rename view"). The MEASUREMENTS follow the
+/// collection: they live in `system.buckets.<coll>`, so the renamed
+/// collection still reads them (probed 9.0.8).
+#[test]
+fn a_time_series_collection_can_be_renamed() {
+    let engine = Arc::new(Engine::new());
+    let router = router_with(engine.clone());
+    create_ok(
+        &router,
+        doc! {
+            "create": "ts",
+            "timeseries": { "timeField": "t", "metaField": "m" },
+            "$db": "t",
+        },
+    );
+    insert_ok(
+        &router,
+        "ts",
+        vec![doc! {
+            "t": bson::DateTime::from_millis(1_700_000_000_000),
+            "m": "a",
+            "v": 1,
+        }],
+    );
+    let resp = router.handle(op(doc! {
+        "renameCollection": "t.ts", "to": "t.ts2", "$db": "admin",
+    }));
+    assert_eq!(
+        resp.body.get("ok"),
+        Some(&Bson::Double(1.0)),
+        "{:?}",
+        resp.body
+    );
+    // The measurements are under the new name.
+    let docs = find(&router, "ts2", doc! {});
+    assert_eq!(docs.len(), 1, "{docs:?}");
+    assert_eq!(docs[0].get("v"), Some(&Bson::Int32(1)));
+    // The old name is gone.
+    let resp = router.handle(op(doc! {
+        "find": "ts", "filter": {}, "$db": "t",
+    }));
+    let docs = resp
+        .body
+        .get_document("cursor")
+        .unwrap()
+        .get_array("firstBatch")
+        .unwrap()
+        .len();
+    assert_eq!(docs, 0, "{:?}", resp.body);
+}
+
+/// Renaming ONTO an existing namespace is refused the way mongod refuses
+/// it (the code 48), and `dropTarget` replaces it.
+#[test]
+fn renaming_a_time_series_collection_onto_an_existing_one() {
+    let engine = Arc::new(Engine::new());
+    let router = router_with(engine.clone());
+    create_ok(
+        &router,
+        doc! {
+            "create": "ts",
+            "timeseries": { "timeField": "t", "metaField": "m" },
+            "$db": "t",
+        },
+    );
+    insert_ok(
+        &router,
+        "ts",
+        vec![doc! {
+            "t": bson::DateTime::from_millis(1_700_000_000_000),
+            "m": "a",
+            "v": 1,
+        }],
+    );
+    create_ok(
+        &router,
+        doc! {
+            "create": "other",
+            "timeseries": { "timeField": "t" },
+            "$db": "t",
+        },
+    );
+    let resp = router.handle(op(doc! {
+        "renameCollection": "t.ts", "to": "t.other", "$db": "admin",
+    }));
+    assert_eq!(
+        resp.body.get("ok"),
+        Some(&Bson::Double(0.0)),
+        "{:?}",
+        resp.body
+    );
+    assert_eq!(resp.body.get("code"), Some(&Bson::Int32(48)));
+    // With dropTarget the target is replaced by the source.
+    let resp = router.handle(op(doc! {
+        "renameCollection": "t.ts", "to": "t.other", "dropTarget": true, "$db": "admin",
+    }));
+    assert_eq!(
+        resp.body.get("ok"),
+        Some(&Bson::Double(1.0)),
+        "{:?}",
+        resp.body
+    );
+    let docs = find(&router, "other", doc! {});
+    assert_eq!(docs.len(), 1, "{docs:?}");
 }

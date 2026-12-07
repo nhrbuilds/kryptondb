@@ -317,7 +317,7 @@ From the 9.0 release notes and the current docs, these post-date the reference m
 - **BSON validation on by default**; `net.wireObjectCheck` / `--objcheck` deprecated (9.0).
 - **Geo error codes 510/511**, `GeoKeyExtractionFailed` / `GeoKeyExtractionFailedTimeseries`; `writeErrors[].errInfo` gains `failingPath`, `underlyingCode`, `underlyingReason`, `failingElement` (9.0).
 - **`cursor.ns`** returns the user-facing namespace for `find`/`aggregate`/`listIndexes` on time-series collections (9.0).
-- **`renameCollection`** now works on time-series collections (9.0).
+- **`renameCollection`** now works on time-series collections (9.0). **Implemented**: a time-series collection is renamed like any other and its MEASUREMENTS follow it (they live in `system.buckets.<coll>`). mongod 8.3.9 refused that rename with the view error, and that difference is the feature's own version gate.
 - **`$currentOp` gains `versionContext`** (8.2), **`$queryStats` gains delinquent-ticket metrics** (8.2), **explain spill metrics** `spills`/`spilledBytes`/`spilledRecords`/`spilledDataStorageSize` (8.2), **`validate` gains `repairMode`** (8.2), KryptonDB already emits `repairMode` ✓.
 - **9.1 (upcoming)**, listed in the docs sidebar but not yet released; nothing actionable.
 

@@ -20,13 +20,13 @@ import os
 import sys
 
 # The numbers the record quotes.
-CASES = 23
-SAME = 12
-DIFFERS = 7
-REFUSES_DIFFER = 4
-KDB_MATCHES_9 = 16
-KDB_MATCHES_8 = 3
-KDB_REFUSES_DIFFER = 3
+CASES = 26
+SAME = 13
+DIFFERS = 8
+REFUSES_DIFFER = 5
+KDB_MATCHES_9 = 19
+KDB_MATCHES_8 = 2
+KDB_REFUSES_DIFFER = 4
 KDB_DIFFERS = 1
 
 # The outcomes the record quotes, case by case: the 8.3.9 answer, the
@@ -80,10 +80,6 @@ EXPECTED = {
         "err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.",
         "err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.",
         "ok ns='admin.$cmd.aggregate' docs=0 first=-"),
-    "$queryStats on the admin database": (
-        "ok ns='admin.$cmd.aggregate' docs=0 first=-",
-        "ok ns='admin.$cmd.aggregate' docs=7 first={key: {queryShape: {cmdNs: {db: str('config'), coll: str('transactions')}, command: str('find'), filter: {lastWriteDate: {$lt: str('?date')}}, projection: {_id: bool(True)}, sort: {_id: int(1)}}, readConcern: {}, collectionType: str('collection')}, keyHash: str('aDYAHcAwx3EbW7Xto6mGAP//dQ8xCfbIrWsqW5i0piI='), queryShapeHash: str('2A74A6762C0685343F57D35C749D2D73F27D30885460E21B7827D0E811290E74'), metrics: {lastExecutionMicros: Int64(457), execCount: Int64(2), totalExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}, cpuNanos: {sum: Int64(784852), max: Int64(577940), min: Int64(206912), sumOfSquares: Decimal128(Decimal128('376827219344'))}, workingTimeMillis: {sum: Int64(1), max: Int64(1), min: Int64(0), sumOfSquares: Decimal128(Decimal128('1'))}, cursor: {firstResponseExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}}, queryExec: {docsReturned: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, docsExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, bytesRead: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, readTimeMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, delinquentAcquisitions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, maxAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalTimeQueuedMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAdmissions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, wasLoadShed: {true: Int64(0), false: Int64(2)}, wasDeprioritized: {true: Int64(0), false: Int64(2)}, wasMarkedNonDeprioritizable: {true: Int64(0), false: Int64(2)}, numInterruptChecksPerSec: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, overdueInterruptApproxMaxMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, peakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, clusterPeakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, queryPlanner: {hasSortStage: {true: Int64(0), false: Int64(2)}, usedDisk: {true: Int64(0), false: Int64(2)}, fromMultiPlanner: {true: Int64(0), false: Int64(2)}, fromPlanCache: {true: Int64(0), false: Int64(2)}, planShapeCounters: {patterns: {ixscanFetchProject: Int64(2)}, nodes: {ixscanNoFilter: Int64(2), fetchWithFilter: Int64(2), projectionSimple: Int64(2)}, accessPaths: {ixscanFetch: Int64(2), btreeIxscan: Int64(2), uniqueIxscan: Int64(2), boundsFullScan: Int64(2)}}, planningTimeMicros: {sum: Int64(1448), max: Int64(1024), min: Int64(424), sumOfSquares: Decimal128(Decimal128('1228352'))}, costBasedRanker: {cardinalityEstimationMethods: {Histogram: Int64(0), Sampling: Int64(0), Heuristics: Int64(0), Mixed: Int64(0), Metadata: Int64(0), Code: Int64(0)}, nDocsSampled: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}}, writes: {nMatched: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nModified: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpdateOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleteOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, firstSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 10, 17, 56, 584000)), latestSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 11, 22, 56, 582000))}, asOf: datetime(datetime.datetime(2026, 12, 6, 12, 46, 7, 63000))}",
-        "ok ns='admin.$cmd.aggregate' docs=0 first=-"),
     "create with validationLevel constraint": (
         "err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV",
         "ok {ok: float(1.0)}",
@@ -111,7 +107,19 @@ EXPECTED = {
     "rename a time-series collection": (
         "err 166 CommandNotSupportedOnView cannot rename view: mongo9_surface_probe.ts",
         "ok {ok: float(1.0)}",
-        "err 166 CommandNotSupportedOnView cannot rename view: mongo9_surface_probe.ts"),
+        "ok {ok: float(1.0)}"),
+    "rename a time-series collection with dropTarget": (
+        "err 166 CommandNotSupportedOnView cannot rename view: mongo9_surface_probe.ts2",
+        "ok {ok: float(1.0)}",
+        "ok {ok: float(1.0)}"),
+    "rename a regular collection onto a time-series collection": (
+        "err 48 NamespaceExists a view already exists with that name: mongo9_surface_probe.ts_target",
+        "err 48 NamespaceExists target namespace exists",
+        "err 48 NamespaceExists target namespace exists: mongo9_surface_probe.ts_target"),
+    "rename a collection that does not exist": (
+        "err 26 NamespaceNotFound Source collection mongo9_surface_probe.nope does not exist",
+        "err 26 NamespaceNotFound Source collection mongo9_surface_probe.nope does not exist",
+        "err 26 NamespaceNotFound Source collection mongo9_surface_probe.nope does not exist"),
     "getParameter net.wireObjectCheck": (
         "err 72 InvalidOptions no option found to get",
         "err 72 InvalidOptions no option found to get",
@@ -124,6 +132,10 @@ EXPECTED = {
         "err 59 CommandNotFound no such command: 'analyze'",
         "err 40415 IDLUnknownField BSON field 'analyze.keyPattern' is an unknown field.",
         "err 59 CommandNotFound no such command: 'analyze'"),
+"$queryStats on the admin database": (
+        "ok ns='admin.$cmd.aggregate' docs=0 first=-",
+        "ok ns='admin.$cmd.aggregate' docs=7 first={key: {queryShape: {cmdNs: {db: str('config'), coll: str('transactions')}, command: str('find'), filter: {lastWriteDate: {$lt: str('?date')}}, projection: {_id: bool(True)}, sort: {_id: int(1)}}, readConcern: {}, collectionType: str('collection')}, keyHash: str('aDYAHcAwx3EbW7Xto6mGAP//dQ8xCfbIrWsqW5i0piI='), queryShapeHash: str('2A74A6762C0685343F57D35C749D2D73F27D30885460E21B7827D0E811290E74'), metrics: {lastExecutionMicros: Int64(457), execCount: Int64(2), totalExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}, cpuNanos: {sum: Int64(784852), max: Int64(577940), min: Int64(206912), sumOfSquares: Decimal128(Decimal128('376827219344'))}, workingTimeMillis: {sum: Int64(1), max: Int64(1), min: Int64(0), sumOfSquares: Decimal128(Decimal128('1'))}, cursor: {firstResponseExecMicros: {sum: Int64(1857), max: Int64(1400), min: Int64(457), sumOfSquares: Decimal128(Decimal128('2168849'))}}, queryExec: {docsReturned: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, docsExamined: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, bytesRead: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, readTimeMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, delinquentAcquisitions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, maxAcquisitionDelinquencyMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalTimeQueuedMicros: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, totalAdmissions: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, wasLoadShed: {true: Int64(0), false: Int64(2)}, wasDeprioritized: {true: Int64(0), false: Int64(2)}, wasMarkedNonDeprioritizable: {true: Int64(0), false: Int64(2)}, numInterruptChecksPerSec: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, overdueInterruptApproxMaxMillis: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, peakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, clusterPeakTrackedMemBytes: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, queryPlanner: {hasSortStage: {true: Int64(0), false: Int64(2)}, usedDisk: {true: Int64(0), false: Int64(2)}, fromMultiPlanner: {true: Int64(0), false: Int64(2)}, fromPlanCache: {true: Int64(0), false: Int64(2)}, planShapeCounters: {patterns: {ixscanFetchProject: Int64(2)}, nodes: {ixscanNoFilter: Int64(2), fetchWithFilter: Int64(2), projectionSimple: Int64(2)}, accessPaths: {ixscanFetch: Int64(2), btreeIxscan: Int64(2), uniqueIxscan: Int64(2), boundsFullScan: Int64(2)}}, planningTimeMicros: {sum: Int64(1448), max: Int64(1024), min: Int64(424), sumOfSquares: Decimal128(Decimal128('1228352'))}, costBasedRanker: {cardinalityEstimationMethods: {Histogram: Int64(0), Sampling: Int64(0), Heuristics: Int64(0), Mixed: Int64(0), Metadata: Int64(0), Code: Int64(0)}, nDocsSampled: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}}, writes: {nMatched: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nModified: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nUpdateOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, nDeleteOps: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysInserted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}, keysDeleted: {sum: Int64(0), max: Int64(0), min: Int64(0), sumOfSquares: Decimal128(Decimal128('0'))}}, firstSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 10, 17, 56, 584000)), latestSeenTimestamp: datetime(datetime.datetime(2026, 12, 6, 11, 22, 56, 582000))}, asOf: datetime(datetime.datetime(2026, 12, 6, 12, 46, 7, 63000))}",
+        "ok ns='admin.$cmd.aggregate' docs=0 first=-"),
 }
 # The claims the record's sections rest on, re-derived from the raw output.
 # Each entry is (case title, the 9.0 answer's substring, the 8.3.9 answer's
@@ -173,6 +185,19 @@ CLAIMS = [
      "ok {ok: float(1.0)}",
      "err 166 CommandNotSupportedOnView cannot rename view: "
      "mongo9_surface_probe.ts"),
+    ("rename a time-series collection with dropTarget",
+     "ok {ok: float(1.0)}",
+     "err 166 CommandNotSupportedOnView cannot rename view: "
+     "mongo9_surface_probe.ts2"),
+    ("rename a regular collection onto a time-series collection",
+     "err 48 NamespaceExists target namespace exists",
+     "err 48 NamespaceExists a view already exists with that name: "
+     "mongo9_surface_probe.ts_target"),
+    ("rename a collection that does not exist",
+     "err 26 NamespaceNotFound Source collection mongo9_surface_probe.nope "
+     "does not exist",
+     "err 26 NamespaceNotFound Source collection mongo9_surface_probe.nope "
+     "does not exist"),
     ("the analyze command",
      "err 40415 IDLUnknownField BSON field 'analyze.keyPattern' is an unknown field.",
      "err 59 CommandNotFound no such command: 'analyze'"),

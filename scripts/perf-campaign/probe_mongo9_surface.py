@@ -123,7 +123,8 @@ def run(client, body, admin=False):
 def setup(client):
     """The collections the cases read."""
     db = client[DB]
-    for name in ("geo", "ts", "ts_renamed", "vals", "c_constraint", "c_strict"):
+    for name in ("geo", "ts", "ts2", "ts_renamed", "ts_target", "plain",
+                 "vals", "c_constraint", "c_strict"):
         try:
             db.drop_collection(name)
         except Exception:
@@ -135,6 +136,11 @@ def setup(client):
     db["vals"].insert_one({"_id": 1, "a": 1})
     db.command({"create": "ts",
                 "timeseries": {"timeField": "t", "metaField": "m"}})
+    db.command({"create": "ts2",
+                "timeseries": {"timeField": "t", "metaField": "m"}})
+    db.command({"create": "ts_target",
+                "timeseries": {"timeField": "t", "metaField": "m"}})
+    db.create_collection("plain")
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +209,13 @@ def build_cases():
          {"listIndexes": "ts"}, False),
         ("rename a time-series collection",
          {"renameCollection": DB + ".ts", "to": DB + ".ts_renamed"}, True),
+        ("rename a time-series collection with dropTarget",
+         {"renameCollection": DB + ".ts2", "to": DB + ".ts_target",
+          "dropTarget": True}, True),
+        ("rename a regular collection onto a time-series collection",
+         {"renameCollection": DB + ".plain", "to": DB + ".ts_target"}, True),
+        ("rename a collection that does not exist",
+         {"renameCollection": DB + ".nope", "to": DB + ".nope2"}, True),
         # -- 7. the BSON validation --
         ("getParameter net.wireObjectCheck",
          {"getParameter": 1, "net.wireObjectCheck": 1}, True),

@@ -1657,19 +1657,9 @@ pub fn handle_rename_collection(engine: &Engine, body: &Document) -> Document {
             "code": 26_i32,
             "codeName": "NamespaceNotFound",
         },
-        // mongod's rename-onto-a-view/ts target carries its own full message
-        // (probed 14c: "a view already exists with that name: <ns>"), no
-        // "target namespace exists:" prefix for it.
-        Err(kryptondb_core::EngineError::NamespaceExists(ns))
-            if ns.starts_with("a view already exists with that name") =>
-        {
-            doc! {
-                "ok": 0.0,
-                "errmsg": ns,
-                "code": 48_i32,
-                "codeName": "NamespaceExists",
-            }
-        }
+        // A rename onto an existing namespace: mongod's own words (the
+        // namespace is appended by KryptonDB -- the open row the 9.0
+        // surface record names).
         Err(kryptondb_core::EngineError::NamespaceExists(ns)) => doc! {
             "ok": 0.0,
             "errmsg": format!("target namespace exists: {ns}"),
