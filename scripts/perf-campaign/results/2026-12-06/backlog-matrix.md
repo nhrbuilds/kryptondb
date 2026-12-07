@@ -16,9 +16,9 @@
 | | count |
 |---|---|
 | cases measured | **86** |
-| both servers agree | 49 |
-| one server refuses, the other answers | 22 |
-| same documents, **different values** | 8 |
+| both servers agree | 67 |
+| one server refuses, the other answers | 5 |
+| same documents, **different values** | 7 |
 | same documents, **different BSON types** | 6 |
 | a random value (comparable by type only) | 1 |
 
@@ -38,7 +38,7 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
 - **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **19** rows.
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **18** rows.
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -67,10 +67,9 @@ The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measu
 |---|---|---|---|---|
 | O11 | **`$currentDate` as an expression** | works (a date) | `168`, unknown operator | `crates/kryptondb-core/src/expression.rs:3409-3594` |
 | O12 | **`$mergeObjects` inside `$setWindowFields`** | works | `40324`, unsupported operator | `crates/kryptondb-server/src/commands/aggregation.rs:5363-5649` |
-| O13 | **`$hash` / `$hexHash` with a bad algorithm** | `10754002` | `168` | `crates/kryptondb-core/src/document.rs:3389` |
-| O14 | **`$meta` with an unknown field** | `17308` | `168` | expression arms |
-| O15 | **`$meta: "searchRootDocumentId"`** | `40218` | `168` | expression arms |
-| O16 | **`$sampleRate` as an expression** | `31325` | `168` | expression arms |
+| O36 | **An operator's own failure wording** | e.g. `$exp only supports numeric types, not string` (the code `28765`) | e.g. `$exp requires a numeric argument` (the code `168`) — **62 of the 94 folded operators differ** | `crates/kryptondb-core/src/expression.rs` (the operator's own message), measured in `expression-errors.md` |
+| O37 | **A `$group` expression failure's own wording** | the code `7157803`, `Cannot apply $asin, value must be in [-1, 1]` | the code `50989`, `cannot apply $asin to 2, value must be in [-1,1]` — the SHAPE agrees (the executor's), the words do not | `crates/kryptondb-server/src/commands/aggregation.rs` (the group's error path), measured in `expression-errors.md` |
+| O38 | **An unknown `$setWindowFields` operator** | the code `9`, `Unrecognized window function, $X` — refused while the pipeline is parsed, so an empty collection is refused too | the code `40324`, `unsupported $setWindowFields operator $X`, refused while the stage runs | `crates/kryptondb-server/src/commands/aggregation.rs` (the `$setWindowFields` stage), measured in `expression-errors.md` |
 | O22 | **`$currentOp` with an unknown option** | `40415`, `BSON field '$currentOp.bogusOption' is an unknown field.` | answers `[]` | `crates/kryptondb-server/src/commands/aggregation.rs:1038-1050` |
 | O23 | **`$planCacheStats` on admin** | `73`, `a collection is required` | answers `[]` | same |
 | O24 | **`$currentOp` on admin** | live entries (the count depends on what is running on the host — 4 rows at the time of measurement) | `[]` | same |
@@ -150,9 +149,9 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | | count |
 |---|---|
 | cases measured | **86** |
-| both servers agree | 49 |
-| one server refuses, the other answers | 22 |
-| same documents, **different values** | 8 |
+| both servers agree | 67 |
+| one server refuses, the other answers | 5 |
+| same documents, **different values** | 7 |
 | same documents, **different BSON types** | 6 |
 | a random value (comparable by type only) | 1 |
 
@@ -201,10 +200,9 @@ The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measu
 |---|---|---|---|---|
 | O11 | **`$currentDate` as an expression** | works (a date) | `168`, unknown operator | `crates/kryptondb-core/src/expression.rs:3409-3594` |
 | O12 | **`$mergeObjects` inside `$setWindowFields`** | works | `40324`, unsupported operator | `crates/kryptondb-server/src/commands/aggregation.rs:5363-5649` |
-| O13 | **`$hash` / `$hexHash` with a bad algorithm** | `10754002` | `168` | `crates/kryptondb-core/src/document.rs:3389` |
-| O14 | **`$meta` with an unknown field** | `17308` | `168` | expression arms |
-| O15 | **`$meta: "searchRootDocumentId"`** | `40218` | `168` | expression arms |
-| O16 | **`$sampleRate` as an expression** | `31325` | `168` | expression arms |
+| O36 | **An operator's own failure wording** | e.g. `$exp only supports numeric types, not string` (the code `28765`) | e.g. `$exp requires a numeric argument` (the code `168`) — **62 of the 94 folded operators differ** | `crates/kryptondb-core/src/expression.rs` (the operator's own message), measured in `expression-errors.md` |
+| O37 | **A `$group` expression failure's own wording** | the code `7157803`, `Cannot apply $asin, value must be in [-1, 1]` | the code `50989`, `cannot apply $asin to 2, value must be in [-1,1]` — the SHAPE agrees (the executor's), the words do not | `crates/kryptondb-server/src/commands/aggregation.rs` (the group's error path), measured in `expression-errors.md` |
+| O38 | **An unknown `$setWindowFields` operator** | the code `9`, `Unrecognized window function, $X` — refused while the pipeline is parsed, so an empty collection is refused too | the code `40324`, `unsupported $setWindowFields operator $X`, refused while the stage runs | `crates/kryptondb-server/src/commands/aggregation.rs` (the `$setWindowFields` stage), measured in `expression-errors.md` |
 | O22 | **`$currentOp` with an unknown option** | `40415`, `BSON field '$currentOp.bogusOption' is an unknown field.` | answers `[]` | `crates/kryptondb-server/src/commands/aggregation.rs:1038-1050` |
 | O23 | **`$planCacheStats` on admin** | `73`, `a collection is required` | answers `[]` | same |
 | O24 | **`$currentOp` on admin** | live entries (the count depends on what is running on the host — 4 rows at the time of measurement) | `[]` | same |
@@ -270,7 +268,7 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | B8 | `validationAction: "errorAndLog"` refused wrongly | **CLOSED** | O20 — closed 2026-12-07: the value is accepted at create and at collMod, and the write is refused like "error" refuses it (code 121) |
 | B9 | Introspection stages at admin scope | **OPEN** | O22–O26 |
 | B10 | Missing expression operators | **PARTLY OPEN** | `$currentDate` and `$mergeObjects` in `$setWindowFields` are open (O11, O12); `$convert` to array/object **agrees** and is closed |
-| B11 | Error-code divergences | **OPEN** | O13–O16 |
+| B11 | Error-code divergences | **CLOSED** | O13–O16 — closed 2026-12-07: the expression errors carry mongod's codes (31325, 17308, 40218, 10754002) and the shape mongod reports them in |
 | B12 | `$median` emits Int where mongod emits Double; `$group` order on equal keys | **PARTLY OPEN** | the type is open (O5); the **order** is not a defect at all — mongod's own order varies between runs on identical data (see `1b`) |
 | B13 | `$geoNear` the STAGE with legacy coordinates returns nothing | **CLOSED** | the stage answers the same on both servers (the old O2) |
 | B14 | Memory accounting on overwrite | **NOT PROBED** (internal property) | see the table above |
@@ -319,6 +317,10 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 
 **O1 is closed** (2026-12-07): the expression path resolver's array descent was the highest-severity open divergence — a silent wrong answer on a common projection shape. The resolver now traverses an array the way mongod does, and a path that reaches an array and resolves nothing is an EMPTY ARRAY, not a missing field.
 
+**O13, O14, O15 and O16 are closed** (2026-12-07): the expression errors carry mongod's codes -- an unknown expression is 31325, an unsupported $meta field is 17308, a metadata the query cannot have is 40218, and a bad $hash/$hexHash algorithm is 10754002 -- and the shape mongod reports them in: a specification that is invalid is refused in the stage's shape (*"Invalid $project :: caused by :: <the reason>"*), a failure while the expression runs in the executor's shape (*"Executor error during aggregate command on namespace: <ns> :: caused by :: <the reason>"*), and a missing metadata bare. Measured on mongod 8.3.9 and 9.0.8.
+
+The shape turned out to be a rule of its own, and it is measured on its own in `expression-errors.md`: mongod words an expression failure by WHEN it raised the failure. A specification that is invalid is refused in the stage's own shape; a CONSTANT expression is folded by mongod's optimizer before the pipeline runs, so its failure is the optimizer's (*"Failed to optimize pipeline :: caused by :: <the reason>"*) and it fails the command even when the collection is empty; a failure that reads the document is the executor's; a missing metadata is bare. KryptonDB now folds the same expressions at the same moment -- the 94 operators mongod folds, measured one by one -- and answers all 34 measured cases exactly as both mongods do. What is left is the operators' own WORDS (**O36**): 62 of the 94 still word their failure differently, and that is the next row.
+
 **O18 and O19 are closed** (2026-12-07): a time-series `timeField` or `metaField` that starts with a dollar sign is refused with code 2 and mongod's words, and an index named `_id_` is refused with code 2 and mongod's words. One detail is named here: on a TIME-SERIES collection mongod names its own internal bucket key in the `_id_` refusal (`{control.min.t: 1, control.max.t: 1}`), while KryptonDB names the key the client asked for (`{ t: 1 }`). The code and the codeName are the same.
 
 Closing O18 and O19 exposed one more difference, closed here: mongod's `createIndexes` reply says whether the command created the collection (`createdCollectionAutomatically`), and KryptonDB now says it too.
@@ -327,7 +329,7 @@ Closing O18 and O19 exposed one more difference, closed here: mongod's `createIn
 
 **O3 is closed** (2026-12-07): a `$lookup` `let` expression that ERRORS is no longer swallowed and bound as `null`. mongod fails the command with the executor's message and the error's own code (an `$add` with a string is `14`, TypeMismatch). A `let` that is a field path resolving to nothing is still bound to MISSING, which is mongod's rule.
 
-**O4 / O10 are closed** (2026-12-07): the `$trim` family refuses a `chars` set over 4096 BYTES with mongod's code `12066800` (`Location12066800`) instead of trimming with a wrong value. The limit is on bytes, not characters. One difference is left and is named here: mongod detects the over-long `chars` when it OPTIMIZES the pipeline, so its message is `Failed to optimize pipeline :: caused by :: ...`, while KryptonDB detects it while the expression runs and answers `Executor error during aggregate command on namespace: <ns> :: caused by :: ...`. The code, the codeName and the reason are the same.
+**O4 / O10 are closed** (2026-12-07): the `$trim` family refuses a `chars` set over 4096 BYTES with mongod's code `12066800` (`Location12066800`) instead of trimming with a wrong value. The limit is on bytes, not characters. That difference is now closed too: mongod detects the over-long `chars` when it OPTIMIZES the pipeline, so its message is `Failed to optimize pipeline :: caused by :: ...`, and KryptonDB now folds the same expression at the same moment and answers the same message (see `expression-errors.md`). The code, the codeName and the reason are the same.
 
 | # | item | case | verdict | detail |
 |---|---|---|---|---|

@@ -39,6 +39,20 @@ comparison rules are the reference's own helpers.
 - **The time-series name rules mongod enforces were not enforced.** A
   `timeField` or `metaField` that starts with a dollar sign, and an index
   named `_id_`, are refused with code 2.
+- **An expression failure was always reported in the executor's shape.**
+  mongod words an expression failure by WHEN it raised it: a specification
+  that is invalid is refused in the stage's own shape (*"Invalid $project ::
+  caused by :: <the reason>"*), a CONSTANT expression is folded by mongod's
+  optimizer before the pipeline runs and its failure is the optimizer's
+  (*"Failed to optimize pipeline :: caused by :: <the reason>"* — and it
+  fails the command even when the collection is empty), a failure that reads
+  the document is the executor's (*"Executor error during aggregate command
+  on namespace: <ns> :: caused by :: <the reason>"*), and a metadata the query
+  cannot have is bare. KryptonDB folded nothing, so a constant failure was
+  answered per document (or not at all, on an empty collection) and a bad
+  specification was answered as if it were a runtime failure. The 94
+  operators mongod folds are measured one by one, so the code and the
+  measurement cannot drift.
 - **A command did not refuse the fields mongod refuses.** mongod closes the
   field set of most commands: a field its IDL request type does not know is
   refused with code `40415` (`IDLUnknownField`) and the message `BSON field

@@ -524,6 +524,21 @@ fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
             _ => {}
         }
     }
+    // mongod's optimizer folds every expression that reads nothing from the
+    // document, and a failure in such an expression fails the command before
+    // the pipeline reads a document -- even when the collection is empty
+    // (probed 8.3.9 and 9.0.8).
+    if let Err((stage, message)) = crate::commands::expr_errors::fold_pipeline(pipeline) {
+        let when = crate::commands::expr_errors::classify(&message);
+        let when = if when == crate::commands::expr_errors::When::Runtime {
+            crate::commands::expr_errors::When::Optimize
+        } else {
+            when
+        };
+        return Err(crate::commands::expr_errors::failure(
+            when, &stage, "", &message,
+        ));
+    }
     Ok(())
 }
 
@@ -1591,7 +1606,11 @@ pub fn run_pipeline(
                                         }
                                         match project_record(d.as_bytes(), &plan) {
                                             Ok(p) => projected.push(Src::Owned(p)),
-                                            Err(e) => return Err(expression_stage_error(e, &ns)),
+                                            Err(e) => {
+                                                return Err(expression_stage_error(
+                                                    e, &ns, "$group",
+                                                ))
+                                            }
                                         }
                                     }
                                     execute_group_stage_from(
@@ -1606,21 +1625,17 @@ pub fn run_pipeline(
                         // An `$expr` runtime error in the head's `$match`
                         // is mongod's error, not a non-match: the scan
                         // recorded it and the command fails with it.
-                        if let Some((code, message)) = kryptondb_core::document::take_expr_error() {
-                            return Err(map_engine_error(kryptondb_core::EngineError::QueryPlan {
-                                code,
-                                message,
-                            }));
+                        if let Some((_code, message)) = kryptondb_core::document::take_expr_error()
+                        {
+                            // An `$expr` failure is mongod's error, in the
+                            // shape mongod reports it in (probed 8.3.9 and
+                            // 9.0.8: the executor's).
+                            return Err(expression_stage_error(message, &ns, "$match"));
                         }
                         match grouped {
                             Ok(d) => d,
                             Err((code, e)) => {
-                                return Err(doc! {
-                                    "ok": 0.0,
-                                    "errmsg": e,
-                                    "code": code,
-                                    "codeName": percentile_code_name(code),
-                                })
+                                return Err(group_stage_error(code, e, &ns));
                             }
                         }
                     } else {
@@ -1680,7 +1695,7 @@ pub fn run_pipeline(
                             // The `$match` head: the filter is answered by the
                             // collection's own planner, so only the matches
                             // are materialized.
-                            match match_head(engine, db, coll, pipeline, snapshot, collation) {
+                            match match_head(engine, db, coll, pipeline, snapshot, collation, &ns) {
                                 Ok(Some((d, consumed))) => {
                                     skip_head = consumed;
                                     d
@@ -1761,6 +1776,16 @@ pub fn run_pipeline(
             "$match" => {
                 if let Bson::Document(m) = spec {
                     if let Err(e) = kryptondb_core::document::validate_filter(m) {
+                        // An expression failure inside the filter is mongod's
+                        // error, in the shape mongod reports it in (probed
+                        // 8.3.9 and 9.0.8: a "$match" "$expr" is bare).
+                        // A QUERY operator that mongod does not know keeps
+                        // its own code (2, BadValue).
+                        if m.contains_key("$expr")
+                            && crate::commands::expr_errors::code_for("$match", &e).is_some()
+                        {
+                            return Err(expression_stage_error(e, &ns, "$match"));
+                        }
                         return Err(crate::commands::common::filter_error_reply(e));
                     }
                     // A `$text` or geospatial predicate needs the
@@ -1820,6 +1845,13 @@ pub fn run_pipeline(
                                 );
                             }
                         }
+                    }
+                    // An `$expr` failure is mongod's error, not a
+                    // non-match: the scan recorded it and the command fails
+                    // with it (probed 8.3.9 and 9.0.8: the executor's
+                    // shape).
+                    if let Some((_code, message)) = kryptondb_core::document::take_expr_error() {
+                        return Err(expression_stage_error(message, &ns, "$match"));
                     }
                 }
             }
@@ -2243,12 +2275,7 @@ pub fn run_pipeline(
                     match execute_group_stage(docs, gspec, collation) {
                         Ok(d) => docs = d,
                         Err((code, e)) => {
-                            return Err(doc! {
-                                "ok": 0.0,
-                                "errmsg": e,
-                                "code": code,
-                                "codeName": percentile_code_name(code),
-                            })
+                            return Err(group_stage_error(code, e, &ns));
                         }
                     }
                 }
@@ -2398,18 +2425,10 @@ pub fn run_pipeline(
                                     nd.insert(k.clone(), v);
                                 }
                                 Err(e) => {
-                                    let (code, name) = if kryptondb_core::js::is_js_error(&e) {
-                                        (139_i32, "JSInterpreterFailure")
-                                    } else {
-                                        expression_error_code(&e)
-                                            .unwrap_or((168_i32, "Location168"))
-                                    };
-                                    return Err(doc! {
-                                        "ok": 0.0,
-                                        "errmsg": e,
-                                        "code": code,
-                                        "codeName": name,
-                                    });
+                                    // The failure is reported in the shape
+                                    // mongod reports it in (see
+                                    // `commands/expr_errors.rs`).
+                                    return Err(expression_stage_error(e, &ns, stage_name));
                                 }
                             }
                         }
@@ -2438,11 +2457,11 @@ pub fn run_pipeline(
                         "codeName": "Location40231",
                     });
                 };
-                docs = replace_root(docs, new_root)?;
+                docs = replace_root(docs, new_root, &ns, "$replaceRoot")?;
             }
             "$replaceWith" => {
                 // Sugar for {$replaceRoot: {newRoot: expr}}.
-                docs = replace_root(docs, spec)?;
+                docs = replace_root(docs, spec, &ns, "$replaceWith")?;
             }
             "$unset" => {
                 // Stage form: a string or an array of strings (paths).
@@ -2894,6 +2913,20 @@ fn is_last_stage(stage: &Document, pipeline: &[Document]) -> bool {
 /// messages back to the codes mongod returns. Without it every expression
 /// failure would answer with the generic location code.
 pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)> {
+    // The expression error codes mongod answers with (probed 8.3.9 and
+    // 9.0.8, 2026-12-07).
+    if message.starts_with("Unknown expression ") {
+        return Some((31325, "Location31325"));
+    }
+    if message.starts_with("Unsupported $meta field: ") {
+        return Some((17308, "Location17308"));
+    }
+    if message == "query requires $search root document id metadata, but it is not available" {
+        return Some((40218, "Location40218"));
+    }
+    if message.starts_with("Currently, the only supported algorithms for $hash are ") {
+        return Some((10754002, "Location10754002"));
+    }
     // The trim family's 4096-byte limit (probed 8.3.9 and 9.0.8): the
     // message is the executor's, so the code comes with it.
     for name in ["$trim", "$ltrim", "$rtrim"] {
@@ -3073,6 +3106,18 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
     {
         return Some((9, "FailedToParse"));
     }
+    // The $hash/$hexHash argument checks (probed 8.3.9 and 9.0.8): both
+    // are the code 9, the parse failure.
+    for name in ["$hash", "$hexHash"] {
+        if m.starts_with(&format!(
+            "{name} expects an object of named arguments but found: "
+        )) {
+            return Some((9, "FailedToParse"));
+        }
+        if m == format!("Missing 'input' parameter to {name}") {
+            return Some((9, "FailedToParse"));
+        }
+    }
     None
 }
 
@@ -3086,30 +3131,53 @@ fn expression_group_error(e: String) -> GroupError {
     (code, e)
 }
 
-/// The `$project` stage's error shape for an expression that failed.
-fn expression_stage_error(e: String, ns: &str) -> Document {
-    let (code, name) = if kryptondb_core::js::is_js_error(&e) {
-        (139_i32, "JSInterpreterFailure")
-    } else if let Some((c, n)) = expression_error_code(&e) {
-        (c, n)
-    } else {
-        (168_i32, "Location168")
-    };
-    // A RUNTIME failure inside the expression is reported by mongod in the
-    // executor shape, with the namespace in the message (probed 8.3.9 and
-    // 9.0.8): "Executor error during aggregate command on namespace: <ns> ::
-    // caused by :: <the reason>".
-    let errmsg = if code == 12066800 {
-        format!("Executor error during aggregate command on namespace: {ns} :: caused by :: {e}")
-    } else {
-        e
-    };
-    doc! {
-        "ok": 0.0,
-        "errmsg": errmsg,
-        "code": code,
-        "codeName": name,
+/// The `$group` stage's error shape.
+///
+/// mongod words an unknown accumulator its own way -- "unknown group
+/// operator '$X'", the code 15952, bare -- while an expression failure
+/// inside a group is the executor's (probed 8.3.9 and 9.0.8).
+fn group_stage_error(code: i32, e: String, ns: &str) -> Document {
+    // The group's OWN failures -- an unknown accumulator, a malformed
+    // accumulator, a percentile's specification, the memory limits -- are
+    // bare and carry their own code (probed 8.3.9 and 9.0.8). Only an
+    // EXPRESSION failure is the executor's.
+    const GROUP_CODES: &[i32] = &[
+        139, 146, 292, 15952, 15955, 40234, 40237, 40238, 40414, 7429703, 7436100, 7750301,
+        7750303, // The user-defined accumulator's own failures.
+        4544705, 4544706, 4544707, 4544708, 4544709, 4544710, 4544711,
+    ];
+    if GROUP_CODES.contains(&code)
+        || e.starts_with("$accumulator requires an object")
+        || e == "Currently only 'approximate' can be used as a percentile 'method'."
+    {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": e,
+            "code": code,
+            "codeName": percentile_code_name(code),
+        };
     }
+    expression_stage_error(e, ns, "$group")
+}
+
+/// A stage's error shape for an expression that failed.
+///
+/// The shape depends on WHEN mongod raises the failure, and the rules are
+/// measured (see `commands/expr_errors.rs` and the record
+/// `scripts/perf-campaign/results/2026-12-06/expression-errors.md`):
+/// a specification failure is refused in the stage's own shape, a constant
+/// failure is the optimizer's, and a runtime failure is the executor's.
+fn expression_stage_error(e: String, ns: &str, stage: &str) -> Document {
+    if kryptondb_core::js::is_js_error(&e) {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": e,
+            "code": 139_i32,
+            "codeName": "JSInterpreterFailure",
+        };
+    }
+    let when = crate::commands::expr_errors::classify(&e);
+    crate::commands::expr_errors::failure(when, stage, ns, &e)
 }
 
 /// Computed $project: evaluate every field expression per document. `_id` is
@@ -3186,7 +3254,7 @@ fn project_expression(
                     nd.insert(k.clone(), v);
                 }
                 Err(e) => {
-                    return Err(expression_stage_error(e, ns));
+                    return Err(expression_stage_error(e, ns, "$project"));
                 }
             }
         }
@@ -3197,7 +3265,12 @@ fn project_expression(
 
 /// $replaceRoot / $replaceWith core: each doc is replaced by the evaluated
 /// expression, which must be a document (40228 otherwise).
-fn replace_root(docs: Vec<Document>, new_root: &Bson) -> Result<Vec<Document>, Document> {
+fn replace_root(
+    docs: Vec<Document>,
+    new_root: &Bson,
+    ns: &str,
+    stage: &str,
+) -> Result<Vec<Document>, Document> {
     let mut out = Vec::with_capacity(docs.len());
     for d in docs {
         match eval_agg_expr(&d, new_root) {
@@ -3227,12 +3300,9 @@ fn replace_root(docs: Vec<Document>, new_root: &Bson) -> Result<Vec<Document>, D
                 });
             }
             Err(e) => {
-                return Err(doc! {
-                    "ok": 0.0,
-                    "errmsg": e,
-                    "code": 40228_i32,
-                    "codeName": "Location40228",
-                })
+                // The expression's own failure, in the shape mongod reports
+                // it in (see `commands/expr_errors.rs`).
+                return Err(expression_stage_error(e, ns, stage));
             }
         }
     }
@@ -6948,6 +7018,7 @@ fn match_head(
     pipeline: &[Document],
     snapshot: Option<&kryptondb_core::DatabaseState>,
     collation: Option<&MongodCollator>,
+    ns: &str,
 ) -> Result<Option<(Vec<Document>, usize)>, Document> {
     let Some(first) = pipeline.first() else {
         return Ok(None);
@@ -6967,6 +7038,14 @@ fn match_head(
     // The stage validates the filter; the head takes the stage's place,
     // so it validates here (the streaming group head does the same).
     if let Err(e) = kryptondb_core::document::validate_filter(filter) {
+        // An expression failure inside the filter is mongod's error, in the
+        // shape mongod reports it in (probed 8.3.9 and 9.0.8). A QUERY
+        // operator that mongod does not know keeps its own code (2).
+        if filter.contains_key("$expr")
+            && crate::commands::expr_errors::code_for("$match", &e).is_some()
+        {
+            return Err(expression_stage_error(e, ns, "$match"));
+        }
         return Err(crate::commands::common::filter_error_reply(e));
     }
     // A command collation, or a collection default collation, governs a
@@ -6984,6 +7063,13 @@ fn match_head(
             kryptondb_core::EngineError::DatabaseNotFound(_)
             | kryptondb_core::EngineError::CollectionNotFound(_, _),
         ) => Ok(Some((Vec::new(), 1))),
+        Err(kryptondb_core::EngineError::QueryPlan { message, .. })
+            if crate::commands::expr_errors::code_for("$match", &message).is_some() =>
+        {
+            // An `$expr` failure is mongod's error, in the shape mongod
+            // reports it in (probed 8.3.9 and 9.0.8: the executor's).
+            Err(expression_stage_error(message, ns, "$match"))
+        }
         Err(e) => Err(map_engine_error(e)),
     }
 }

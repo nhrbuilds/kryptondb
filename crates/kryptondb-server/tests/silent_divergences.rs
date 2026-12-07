@@ -831,7 +831,10 @@ fn expression_failures_use_mongod_error_codes() {
     }));
     assert_eq!(resp.body.get_i32("code"), Ok(2), "{:?}", resp.body);
     assert_eq!(resp.body.get_str("codeName"), Ok("BadValue"));
-    assert_eq!(resp.body.get_str("errmsg"), Ok("can't $divide by zero"));
+    assert_eq!(
+        resp.body.get_str("errmsg"),
+        Ok("Executor error during aggregate command on namespace: t.c :: caused by :: can't $divide by zero")
+    );
 
     let resp = router.handle(op(doc! {
         "aggregate": "c",
@@ -843,7 +846,7 @@ fn expression_failures_use_mongod_error_codes() {
     assert_eq!(resp.body.get_str("codeName"), Ok("ConversionFailure"));
     assert_eq!(
         resp.body.get_str("errmsg"),
-        Ok("Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal")
+        Ok("Executor error during aggregate command on namespace: t.c :: caused by :: Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal"),
     );
 
     let resp = router.handle(op(doc! {
@@ -856,7 +859,7 @@ fn expression_failures_use_mongod_error_codes() {
     assert_eq!(resp.body.get_str("codeName"), Ok("FailedToParse"));
     assert_eq!(
         resp.body.get_str("errmsg"),
-        Ok("$serializeEJSON expects an object of named arguments but found: string")
+        Ok("Invalid $project :: caused by :: $serializeEJSON expects an object of named arguments but found: string"),
     );
 }
 

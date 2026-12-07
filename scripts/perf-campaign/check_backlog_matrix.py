@@ -71,8 +71,8 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 86)
-    c.check("agree", verdicts.get("agree"), 62)
-    c.check("one-refuses", verdicts.get("one-refuses"), 10)
+    c.check("agree", verdicts.get("agree"), 67)
+    c.check("one-refuses", verdicts.get("one-refuses"), 5)
     c.check("values-differ", verdicts.get("values-differ"), 7)
     c.check("types-differ", verdicts.get("types-differ"), 6)
     c.check("random-value", verdicts.get("random-value"), 1)
@@ -83,15 +83,28 @@ def main() -> int:
     c.check("every case has a detail",
             sum(1 for case in cases if case["detail"] is None), 0)
 
-    # -- the numbers the record states must be in the record --
-    for number in ("86", "49", "22", "8", "6", "1"):
-        c.check("record quotes %s" % number, number in doc, True)
+    # -- the record's headline table must state the derived counts --
+    plain = doc.replace("*", "")
+
+    def record_count(label):
+        m = re.search(r"^\| %s \| (\d+) \|$" % re.escape(label), plain, re.M)
+        return int(m.group(1)) if m else None
+
+    for label, verdict in (
+        ("both servers agree", "agree"),
+        ("one server refuses, the other answers", "one-refuses"),
+        ("same documents, different values", "values-differ"),
+        ("same documents, different BSON types", "types-differ"),
+        ("a random value (comparable by type only)", "random-value"),
+    ):
+        c.check("the record's %s count" % label, record_count(label), verdicts.get(verdict))
+    c.check("the record's case count", record_count("cases measured"), 86)
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 19)
+    c.check("open items listed", len(open_ids), 18)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 24)
+    c.check("non-agree cases", len(non_agree), 19)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 
@@ -162,9 +175,6 @@ def main() -> int:
         "$planCacheStats on admin",
         "$listClusterCatalog on admin",
         "$listCatalog on admin",
-        "$hash with a bad algorithm",
-        "$meta with an unknown field",
-        "$sampleRate as an expression",
         "validationLevel constraint",
         "expression $currentDate",
         "$mergeObjects inside $setWindowFields",

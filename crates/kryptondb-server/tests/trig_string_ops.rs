@@ -167,13 +167,13 @@ fn trig_type_errors_use_mongod_message() {
 #[test]
 fn trig_domain_errors_use_mongod_message() {
     // probe20: "cannot apply $asin to 2, value must be in [-1,1]" (50989).
+    // The expression is constant, so mongod's optimizer folds it before
+    // the pipeline runs and the failure is the optimizer's (probed 8.3.9
+    // and 9.0.8).
     let (code, msg) = eval(doc! { "$asin": 2.0 }).unwrap_err();
     assert_eq!(
         msg,
-        "cannot apply $asin to 2, value must be in [-1,1] \u{2014} Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]"
-            .split(" \u{2014} ")
-            .next()
-            .unwrap()
+        "Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]"
     );
     assert_eq!(code, 50989);
     let (_, msg) = eval(doc! { "$acos": -1.5 }).unwrap_err();

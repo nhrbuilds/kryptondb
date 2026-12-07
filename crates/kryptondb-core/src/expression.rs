@@ -1636,7 +1636,7 @@ fn eval_hash(ctx: &EvalContext<'_>, arg: &Bson, hex: bool) -> Result<Bson, Strin
         "xxh64" => xxh64(&bytes, 0).to_be_bytes().to_vec(),
         other => {
             return Err(format!(
-                "Currently, the only supported algorithms for {name} are 'md5', 'sha256' and 'xxh64', found: {other}"
+                "Currently, the only supported algorithms for $hash are 'md5', 'sha256' and 'xxh64', found: {other}"
             ))
         }
     };
@@ -1755,6 +1755,11 @@ fn eval_meta(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
         // projection; an aggregation without a preceding sort cannot have
         // one (mongod's own error).
         "sortKey" => Err("cannot use sortKey $meta projection without a sort".into()),
+        // mongod knows the field; the metadata is what it needs, and a
+        // standalone has none (probed 8.3.9 and 9.0.8: 40218).
+        "searchRootDocumentId" => Err(
+            "query requires $search root document id metadata, but it is not available".to_string(),
+        ),
         other => Err(format!("Unsupported $meta field: {other}")),
     }
 }
