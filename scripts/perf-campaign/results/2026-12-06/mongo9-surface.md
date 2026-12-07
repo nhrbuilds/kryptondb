@@ -128,7 +128,7 @@ the owner's decision it stays an 8.3.9-parity row -- recorded here, not implemen
 ## 8. Where KryptonDB stands against the 9.0 reference
 
 The probe measures a third column: **KryptonDB 1.1.0** answers the same 26 cases.
-Of the 26, **20 match the 9.0 reference exactly**, 1 matches the 8.3.9 one, 4 are
+Of the 26, **23 match the 9.0 reference exactly**, 1 matches the 8.3.9 one, 1 is
 refused differently and 1 differs outright -- the `$queryStats` answer, whose counters
 are live on both servers and therefore never equal.
 
@@ -159,7 +159,10 @@ measurement -- every value shape, the `2dsphere` code 510 with its `errInfo`, an
 the `2d` codes -- is the geo write record:
 `results/2026-12-06/geo-write.md`.
 
-**Out of scope under the owner's decision** (measured here, not implemented): the
-`setQuerySettings`, `removeQuerySettings` and `configureQueryAnalyzer` commands
-(8.3.9 has them too, so they keep their 8.3.9 measurement) and the `analyze`
-command (9.0-only, but not one of the eleven).
+**The query-settings commands are implemented** (they are 8.3.9 commands, so they
+keep their 8.3.9 measurement): `setQuerySettings`, `removeQuerySettings` and
+`configureQueryAnalyzer` now answer the way mongod does, the shape hash parsed the
+way mongod parses it (the length first -- the code 16 -- then the hex-ness -- the
+code 2) and the commands refusing a standalone with the code 20, exactly like
+mongod on a standalone. The `analyze` command stays **out of scope** (9.0-only,
+but not one of the eleven).

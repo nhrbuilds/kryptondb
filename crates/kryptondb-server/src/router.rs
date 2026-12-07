@@ -12,6 +12,7 @@ use kryptondb_protocol::{handshake, op_msg::OpMsg};
 use crate::commands::admin;
 use crate::commands::crud;
 use crate::commands::meta;
+use crate::commands::misc;
 use crate::cursors::{CursorStore, DEFAULT_CURSOR_TTL_SECS, DEFAULT_MAX_CURSORS};
 use crate::session::{new_session_id, session_id, session_id_from_value, wants_snapshot};
 
@@ -782,6 +783,12 @@ impl Router {
             "create" => return Ok(admin::handle_create_collection(engine, &body)),
             "collMod" => return Ok(admin::handle_coll_mod(engine, &body)),
             "renameCollection" => return Ok(admin::handle_rename_collection(engine, &body)),
+            "features" => return Ok(misc::handle_features()),
+            "dbCheck" => return Ok(misc::handle_db_check(engine, &body)),
+            "getDatabaseVersion" => return Ok(misc::handle_get_database_version(&body)),
+            "configureQueryAnalyzer" => {
+                return Ok(misc::handle_configure_query_analyzer(engine, &body))
+            }
             "compact" => return Ok(admin::handle_compact(engine, &body)),
             "validate" => return Ok(admin::handle_validate(engine, &body)),
             "reIndex" => return Ok(admin::handle_re_index(engine, &body)),

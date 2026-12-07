@@ -351,3 +351,166 @@ fn re_index_rebuilds_and_keeps_queries_working() {
         .len();
     assert_eq!(idxs, 2);
 }
+
+// ------------------------------------------------ the missing commands ----
+//
+// mongod has four commands KryptonDB did not: `features`, `dbCheck`,
+// `getDatabaseVersion` and `configureQueryAnalyzer`. Every answer below
+// was measured against mongod 8.3.9 and mongod 9.0.8 (probed on
+// 127.0.0.1:27099 and 127.0.0.1:27100).
+
+#[test]
+fn features_answers_the_servers_own_capabilities() {
+    let router = seed();
+    let reply = router.handle(op(doc! { "features": 1, "$db": "admin" }));
+    assert_eq!(reply.body.get("ok"), Some(&Bson::Double(1.0)), "{reply:?}");
+    assert_eq!(
+        reply.body.get_document("js").unwrap().get_bool("utf8"),
+        Ok(true),
+        "{reply:?}"
+    );
+    // The oidMachine is a random seed the server keeps: the same number
+    // every call, like mongod's.
+    let first = reply.body.get_i64("oidMachine").ok();
+    let again = router.handle(op(doc! { "features": 1, "$db": "admin" }));
+    assert_eq!(again.body.get_i64("oidMachine").ok(), first, "{again:?}");
+    assert!(first.unwrap_or(0) > 0, "{reply:?}");
+}
+
+#[test]
+fn db_check_answers_ok_and_validates_the_collection() {
+    let router = seed();
+    let reply = router.handle(op(doc! { "dbCheck": "c", "$db": "t" }));
+    assert_eq!(reply.body.get("ok"), Some(&Bson::Double(1.0)), "{reply:?}");
+    // A collection that is not there is the namespace error.
+    let reply = router.handle(op(doc! { "dbCheck": "nope", "$db": "t" }));
+    assert_eq!(reply.body.get("ok"), Some(&Bson::Double(0.0)), "{reply:?}");
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(26)), "{reply:?}");
+}
+
+#[test]
+fn get_database_version_refuses_the_way_mongod_refuses_it() {
+    let router = seed();
+    // A standalone refuses it: the command only runs on a shard server.
+    let reply = router.handle(op(doc! {
+        "getDatabaseVersion": "t", "$db": "admin"
+    }));
+    assert_eq!(reply.body.get("ok"), Some(&Bson::Double(0.0)), "{reply:?}");
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(20)), "{reply:?}");
+    assert_eq!(
+        reply.body.get_str("errmsg").ok(),
+        Some("getDatabaseVersion can only be run on shard servers")
+    );
+    // The argument must be a string.
+    let reply = router.handle(op(doc! { "getDatabaseVersion": 1, "$db": "admin" }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(14)), "{reply:?}");
+    let reply = router.handle(op(doc! { "getDatabaseVersion": 1, "$db": "admin" }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(14)), "{reply:?}");
+}
+
+#[test]
+fn configure_query_analyzer_follows_mongods_rules() {
+    let router = seed();
+    // The mode is required, and it is checked before the command's own
+    // argument.
+    let reply = router.handle(op(doc! {
+        "configureQueryAnalyzer": "t.c", "$db": "admin"
+    }));
+    assert_eq!(
+        reply.body.get("code"),
+        Some(&Bson::Int32(40414)),
+        "{reply:?}"
+    );
+    // The command's own argument is the namespace, and it must be a
+    // string.
+    let reply = router.handle(op(doc! {
+        "configureQueryAnalyzer": 1, "mode": "off", "$db": "admin"
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(14)), "{reply:?}");
+    // The mode's own values are 'off' and 'full'.
+    let reply = router.handle(op(doc! {
+        "configureQueryAnalyzer": "t.c", "mode": "on", "$db": "admin"
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(2)), "{reply:?}");
+    // The namespace must be a collection's.
+    let reply = router.handle(op(doc! {
+        "configureQueryAnalyzer": "t", "mode": "off", "$db": "admin"
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(73)), "{reply:?}");
+    let reply = router.handle(op(doc! {
+        "configureQueryAnalyzer": "t.nope", "mode": "off", "$db": "admin"
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(26)), "{reply:?}");
+    // 'full' needs a samplesPerSecond.
+    let reply = router.handle(op(doc! {
+        "configureQueryAnalyzer": "t.c", "mode": "full", "$db": "admin"
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(72)), "{reply:?}");
+    // And 'off' is accepted.
+    let reply = router.handle(op(doc! {
+        "configureQueryAnalyzer": "t.c", "mode": "off", "$db": "admin"
+    }));
+    assert_eq!(reply.body.get("ok"), Some(&Bson::Double(1.0)), "{reply:?}");
+}
+
+/// The query-settings commands parse the shape hash the way mongod does
+/// (probed 8.3.9 and 9.0.8): a length that is not 32 bytes is the code
+/// 16, a hash that is not hex is the code 2, and the commands
+/// themselves refuse a standalone with the code 20.
+#[test]
+fn query_settings_follow_mongods_hash_rules() {
+    let router = seed();
+    let hash64 = "a".repeat(64);
+    // A hash that is not 32 bytes.
+    let reply = router.handle(op(doc! {
+        "setQuerySettings": "aabbccdd",
+        "settings": { "maxTimeMS": 1000 },
+        "$db": "admin",
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(16)), "{reply:?}");
+    assert_eq!(
+        reply.body.get_str("errmsg").ok(),
+        Some("Unsupported SHA256Block hash length: 4")
+    );
+    // The right length, but not hex.
+    let reply = router.handle(op(doc! {
+        "setQuerySettings": "z".repeat(64),
+        "settings": { "maxTimeMS": 1000 },
+        "$db": "admin",
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(2)), "{reply:?}");
+    // The settings are required.
+    let reply = router.handle(op(doc! {
+        "setQuerySettings": hash64.clone(),
+        "$db": "admin",
+    }));
+    assert_eq!(
+        reply.body.get("code"),
+        Some(&Bson::Int32(40414)),
+        "{reply:?}"
+    );
+    // And the command refuses a standalone.
+    let reply = router.handle(op(doc! {
+        "setQuerySettings": hash64.clone(),
+        "settings": { "maxTimeMS": 1000 },
+        "$db": "admin",
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(20)), "{reply:?}");
+    assert_eq!(
+        reply.body.get_str("errmsg").ok(),
+        Some("setQuerySettings can only run on replica sets or sharded clusters")
+    );
+    // removeQuerySettings: the same hash rules, and the type error.
+    let reply = router.handle(op(doc! {
+        "removeQuerySettings": "aabbccdd",
+        "$db": "admin",
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(16)), "{reply:?}");
+    let reply = router.handle(op(doc! { "removeQuerySettings": 1, "$db": "admin" }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(14)), "{reply:?}");
+    let reply = router.handle(op(doc! {
+        "removeQuerySettings": hash64,
+        "$db": "admin",
+    }));
+    assert_eq!(reply.body.get("code"), Some(&Bson::Int32(20)), "{reply:?}");
+}

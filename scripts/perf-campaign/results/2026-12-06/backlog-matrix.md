@@ -38,7 +38,7 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
 - **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **30** rows.
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **27** rows.
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -93,6 +93,8 @@ The **time-series measurement's `_id`** is closed as measured too: a measurement
 
 | O35 | **Creating a `system.buckets.<coll>` namespace directly** | refused: the code 491 (`CommandNotSupportedOnLegacyTimeseriesBucketsNamespace`) on 9.0.8, the code 20 (`IllegalOperation`) on 8.3.9 | **accepted** | `crates/kryptondb-server/src/commands/admin.rs` (the create parse) |
 
+O27-O29 are closed as **measured**: the three commands mongod has and KryptonDB did not -- `features`, `dbCheck` and `getDatabaseVersion` -- are answered now, with mongod own code and words (the `features` document carries the same shape, the `dbCheck` answer is mongod own `ok` after the same walk the `validate` command makes, and `getDatabaseVersion` refuses a standalone the way mongod refuses it). The query-settings commands (`setQuerySettings`, `removeQuerySettings` and `configureQueryAnalyzer`) are closed with them: the shape hash is parsed the way mongod parses it (the length first, then the hex-ness), and the commands refuse a standalone the way mongod refuses them.
+
 O31 is closed as **measured**: the `constraint` upgrade protocol is mongod's two-step `prepareConstraintValidationLevel` protocol, and KryptonDB now speaks it -- the flag is accepted and typed, the validator is frozen while it is set, the level it needs is materialised, the upgrade reaches `constraint` and drops the flag, and a collection that does not satisfy the validator is refused with mongod's own 12370902 and its own `$nor` hint. Measured on its own in `constraint-validation.md` (28 cases against mongod 8.3.9 **and** mongod 9.0.8). The old **O21** -- the level itself -- is closed too, and the difference against mongod 8.3.9 is deliberate: 8.3.9 refuses the level by its own feature-compatibility gate.
 
 O25/O26 are partly an artefact of the machine: mongod's 82 entries include every database on the host, KryptonDB's 48 its own. The **structural** part — `idxIdent` and `md.indexes` missing, `$listClusterCatalog` empty — is the divergence, and it is measured on both.
@@ -101,9 +103,6 @@ O25/O26 are partly an artefact of the machine: mongod's 82 entries include every
 
 | # | item | mongod | KryptonDB |
 |---|---|---|---|
-| O27 | **`features`** | `[{js: {utf8: true}, oidMachine: …, ok: 1.0}]` | `59`, no such command |
-| O28 | **`dbCheck`** | `{ok: 1.0}` | `59` |
-| O29 | **`getDatabaseVersion`** | `14` (the argument must be a string) | `59` |
 | O30 | **`listCollections` does not echo a collection's `validator`** | the `options` carry `{validator: {a: {$type: "int"}}}` | the `options` are `{}` — the validator is **not** echoed back |
 
 O30 was found by the probe's own `listCollections` case, which the record did not previously cite. The handler builds the `options` echo from the time-series and pre/post-image settings only (`crates/kryptondb-server/src/commands/admin.rs:381-400`), so a collection's `validator` is stored but not reported. A driver that reads the validator back through `listCollections` sees an empty `options`.
@@ -192,7 +191,7 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 7. **O11, O12** — `$currentDate` as an expression and `$mergeObjects` in `$setWindowFields`.
 8. **O22–O26** — the introspection stages at admin scope, including the `40415` refusal for an unknown `$currentOp` option.
 9. **O18–O20, O32** — the time-series name rules, the `validationAction` enum, and the time-series collection's own refusal of a `validationLevel`.
-10. **O27–O29** — the three missing commands (`features`, `dbCheck`, `getDatabaseVersion`).
+
 11. **O8** — the legacy-path `$geoNear` distance unit.
 14. **O34, O35** — the time-series options echo (`bucketMaxSpanSeconds` is missing) and the reserved `system.buckets.<coll>` namespace, which both mongods refuse to create.
 13. **O33** — the rename's target-exists message: mongod says *"target namespace exists"*, KryptonDB appends the namespace.
@@ -219,15 +218,15 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 18 | research-9.0 2 | expression $similarityCosine | agree | 1 document(s) identical, values and types |
 | 19 | research-9.0 2 | expression $setIsSubset | agree | 1 document(s) identical, values and types |
 | 20 | research-9.0 2 | expression $in | agree | 1 document(s) identical, values and types |
-| 21 | research-9.0 2 | expression $rand | random-value | $.x: mongod 0.1418708273883025 vs kryptondb 0.4826022872868466 |
+| 21 | research-9.0 2 | expression $rand | random-value | $.x: mongod 0.9250064182954228 vs kryptondb 0.08329935461038196 |
 | 22 | research-9.0 2 | expression $currentDate | one-refuses | kryptondb refused with code 168 |
 | 23 | research-9.0 2 | expression $convert to array | agree | 1 document(s) identical, values and types |
 | 24 | research-9.0 2 | expression $convert to object | agree | 1 document(s) identical, values and types |
 | 25 | research-9.0 2 | $mergeObjects inside $setWindowFields | one-refuses | kryptondb refused with code 40324 |
 | 26 | research-9.0 2 | $mergeObjects with object inputs | agree | 2 document(s) identical, values and types |
-| 27 | research-9.0 3 | the features command | one-refuses | kryptondb refused with code 59 |
-| 28 | research-9.0 3 | the dbCheck command | one-refuses | kryptondb refused with code 59 |
-| 29 | research-9.0 3 | the getDatabaseVersion command | one-refuses | both refused, different codes: mongod 14 / kryptondb 59 |
+| 27 | research-9.0 3 | the features command | values-differ | $.oidMachine: mongod 2366109970 vs kryptondb 1898054372 |
+| 28 | research-9.0 3 | the dbCheck command | agree | 1 document(s) identical, values and types |
+| 29 | research-9.0 3 | the getDatabaseVersion command | agree | both refused with code 14 |
 | 30 | research-9.0 4 | find with min and max and a key-pattern hint | agree | 2 document(s) identical, values and types |
 | 31 | research-9.0 4 | find with min and max and a named hint | agree | 2 document(s) identical, values and types |
 | 32 | research-9.0 4 | find with min and max and no hint | agree | both refused with code 291 |
@@ -243,8 +242,8 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 | 42 | research-9.0 6 | $currentOp on admin | values-differ | document count: mongod 4, kryptondb 0 |
 | 43 | research-9.0 6 | $currentOp with an unknown option | one-refuses | mongod refused with code 40415 |
 | 44 | research-9.0 6 | $planCacheStats on admin | one-refuses | mongod refused with code 73 |
-| 45 | research-9.0 6 | $listClusterCatalog on admin | values-differ | document count: mongod 77, kryptondb 0 |
-| 46 | research-9.0 6 | $listCatalog on admin | values-differ | document count: mongod 77, kryptondb 16 |
+| 45 | research-9.0 6 | $listClusterCatalog on admin | values-differ | document count: mongod 79, kryptondb 0 |
+| 46 | research-9.0 6 | $listCatalog on admin | values-differ | document count: mongod 79, kryptondb 16 |
 | 47 | research-9.0 6 | $indexStats with a trailing $project | agree | 2 document(s) identical, values and types |
 | 48 | research-9.0 6 | $collStats with a trailing $match | agree | 1 document(s) identical, values and types |
 | 49 | research-9.0 6 | $collStats with a trailing $project | agree | 1 document(s) identical, values and types |

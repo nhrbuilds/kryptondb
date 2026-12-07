@@ -71,9 +71,9 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 86)
-    c.check("agree", verdicts.get("agree"), 49)
-    c.check("one-refuses", verdicts.get("one-refuses"), 22)
-    c.check("values-differ", verdicts.get("values-differ"), 8)
+    c.check("agree", verdicts.get("agree"), 51)
+    c.check("one-refuses", verdicts.get("one-refuses"), 19)
+    c.check("values-differ", verdicts.get("values-differ"), 9)
     c.check("types-differ", verdicts.get("types-differ"), 6)
     c.check("random-value", verdicts.get("random-value"), 1)
     c.check("no case is left as order-differs",
@@ -89,9 +89,9 @@ def main() -> int:
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 30)
+    c.check("open items listed", len(open_ids), 27)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 37)
+    c.check("non-agree cases", len(non_agree), 35)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 
@@ -171,9 +171,6 @@ def main() -> int:
         "a time-series index named _id_",
         "validationAction errorAndLog",
         "validationLevel constraint",
-        "the features command",
-        "the dbCheck command",
-        "the getDatabaseVersion command",
         "expression $currentDate",
         "$mergeObjects inside $setWindowFields",
         "the validator collection's own definition",

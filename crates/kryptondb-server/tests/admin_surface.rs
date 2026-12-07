@@ -345,10 +345,20 @@ fn query_settings_commands_match_the_probed_832_replies() {
         "BSON field 'setQuerySettings.settings' is missing but a required field"
     );
 
-    // The hash parser rejects every payload this build accepts (probed).
+    // The hash is parsed the way mongod parses it (probed 8.3.9 and
+    // 9.0.8): the LENGTH first -- a hash that is not 32 bytes is the
+    // code 16 -- and only then the hex-ness.
     let resp = call(
         &r,
         doc! { "setQuerySettings": "c", "settings": { "query": "ab".repeat(32) }, "$db": "t" },
+    );
+    assert_eq!(
+        (code(&resp), msg(&resp).as_str()),
+        (2, "Hash input is not a hex string")
+    );
+    let resp = call(
+        &r,
+        doc! { "setQuerySettings": "z".repeat(64), "settings": { "query": "ab".repeat(32) }, "$db": "t" },
     );
     assert_eq!(
         (code(&resp), msg(&resp).as_str()),
@@ -377,6 +387,23 @@ fn query_settings_commands_match_the_probed_832_replies() {
     assert_eq!(
         (code(&resp), msg(&resp).as_str()),
         (2, "Hash input is not a hex string")
+    );
+    let resp = call(&r, doc! { "removeQuerySettings": "aabbccdd", "$db": "t" });
+    assert_eq!(
+        (code(&resp), msg(&resp).as_str()),
+        (16, "Unsupported SHA256Block hash length: 4")
+    );
+    // And the command refuses a standalone, the way mongod refuses it.
+    let resp = call(
+        &r,
+        doc! { "removeQuerySettings": "a".repeat(64), "$db": "t" },
+    );
+    assert_eq!(
+        (code(&resp), msg(&resp).as_str()),
+        (
+            20,
+            "removeQuerySettings can only run on replica sets or sharded clusters"
+        )
     );
 }
 

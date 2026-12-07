@@ -2204,30 +2204,48 @@ pub fn handle_plan_cache_clear_filters(filters: &PlanCacheFilters, body: &Docume
 
 // ------------------------------------------------------- query settings ----
 
-/// `setQuerySettings`: mongod 8.3.9's IDL requires an OBJECT `settings`
-/// (probed: an array is code 14) and then parses it as a query-shape hash;
-/// every payload this build accepts for parsing is rejected with the same
-/// code 2 "Hash input is not a hex string" (probed across field names, hash
-/// lengths and the admin/target databases). Pinned here rather than inventing
-/// a store mongod does not have.
+/// `setQuerySettings`: the settings of one query shape. mongod parses the
+/// hash the same way on both references (probed 8.3.9 and 9.0.8):
+///
+/// 1. the hash is decoded as SHA-256 bytes, so a length that is not 32
+///    bytes is the code 16 (`InvalidLength`), *"Unsupported SHA256Block
+///    hash length: N"*;
+/// 2. a hash of the right length that is not hex is the code 2
+///    (`BadValue`), *"Hash input is not a hex string"*;
+/// 3. the `settings` field is required (the code 40414) and must be an
+///    object (the code 14);
+/// 4. and then the command itself refuses: it only runs on a replica
+///    set or a sharded cluster, and KryptonDB is a standalone -- the
+///    code 20 (`IllegalOperation`).
 pub fn handle_set_query_settings(body: &Document) -> Document {
+    // mongod's IDL checks the command's own arguments FIRST (the settings
+    // are required and must be an object) and only then parses the hash.
     let Some(settings) = body.get("settings") else {
         return missing_field("setQuerySettings.settings");
     };
-    match settings {
-        Bson::Document(_) => doc! {
-            "ok": 0.0,
-            "errmsg": "Hash input is not a hex string",
-            "code": 2_i32,
-            "codeName": "BadValue",
-        },
-        other => wrong_type("setQuerySettings.settings", other, "object"),
+    if !matches!(settings, Bson::Document(_)) {
+        return wrong_type("setQuerySettings.settings", settings, "object");
+    }
+    if let Some(hash) = body.get("setQuerySettings") {
+        // The hash may be an OBJECT (a query shape) as well as a string;
+        // mongod only parses it as hex when it is a string, and an object
+        // reaches the replica-set refusal below.
+        if let Some(err) = query_shape_hash_error("setQuerySettings", hash, false) {
+            return err;
+        }
+    }
+    doc! {
+        "ok": 0.0,
+        "errmsg": "setQuerySettings can only run on replica sets or sharded clusters",
+        "code": 20_i32,
+        "codeName": "IllegalOperation",
     }
 }
 
-/// `removeQuerySettings`: `settings` and `query` are both unknown fields to
-/// 8.3.9's IDL parser; a bare command reaches the same hash parser as
-/// `setQuerySettings`.
+/// `removeQuerySettings`: the settings of one query shape are dropped.
+/// The `settings` and `query` fields are unknown to mongod's IDL parser
+/// (the code 40415), the hash is parsed the way `setQuerySettings` parses
+/// it, and then the command refuses the same way.
 pub fn handle_remove_query_settings(body: &Document) -> Document {
     for field in ["settings", "query"] {
         if body.contains_key(field) {
@@ -2239,14 +2257,61 @@ pub fn handle_remove_query_settings(body: &Document) -> Document {
             };
         }
     }
+    if let Some(hash) = body.get("removeQuerySettings") {
+        if let Some(err) = query_shape_hash_error("removeQuerySettings", hash, true) {
+            return err;
+        }
+    }
     doc! {
         "ok": 0.0,
-        "errmsg": "Hash input is not a hex string",
-        "code": 2_i32,
-        "codeName": "BadValue",
+        "errmsg": "removeQuerySettings can only run on replica sets or sharded clusters",
+        "code": 20_i32,
+        "codeName": "IllegalOperation",
     }
 }
 
+/// The query shape hash, parsed the way mongod parses it (probed 8.3.9
+/// and 9.0.8): a string is decoded as hex into SHA-256 bytes, so a
+/// length that is not 32 bytes is the code 16 and a hash that is not
+/// hex is the code 2. Anything that is not a string is mongod's type
+/// error.
+fn query_shape_hash_error(field: &str, hash: &Bson, type_error: bool) -> Option<Document> {
+    let Bson::String(text) = hash else {
+        if !type_error {
+            return None;
+        }
+        return Some(doc! {
+            "ok": 0.0,
+            "errmsg": format!(
+                "BSON field '{field}.{field}' is the wrong type '{}', expected types '[string, object]'",
+                super::aggregation::bson_type_name(hash)
+            ),
+            "code": 14_i32,
+            "codeName": "TypeMismatch",
+        });
+    };
+    // The hash must be hex FIRST, and a hex string has an even length:
+    // mongod refuses "c" and "abc" as *not hex* (probed 8.3.9 and 9.0.8),
+    // and only then measures the decoded length.
+    if text.len() % 2 != 0 || !text.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(doc! {
+            "ok": 0.0,
+            "errmsg": "Hash input is not a hex string",
+            "code": 2_i32,
+            "codeName": "BadValue",
+        });
+    }
+    let bytes = text.len() / 2;
+    if bytes != 32 {
+        return Some(doc! {
+            "ok": 0.0,
+            "errmsg": format!("Unsupported SHA256Block hash length: {bytes}"),
+            "code": 16_i32,
+            "codeName": "InvalidLength",
+        });
+    }
+    None
+}
 /// `getDiagnosticData`: mongod's admin-only diagnostic bundle. kryptondb reports
 /// the honest subset it has (serverStatus/connPoolStats) with the same
 /// top-level keys.

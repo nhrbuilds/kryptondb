@@ -127,7 +127,7 @@ mongod: `{$sampleRate:{rate:1.0}}` inside `$project` → error 31325 "Unknown ex
 
 | Command | mongod | KryptonDB | Note |
 |---|---|---|---|
-| `features` | `{"js":{"utf8":true},"oidMachine":{…},"ok":1}` | `no such command` (59) | |
+| `features` | `{"js":{"utf8":true},"oidMachine":{…},"ok":1}` | **now the same** | |
 | `dbCheck` | code 26 "Collection p33 not found" | `no such command` (59) | DB-level integrity check |
 | `getDatabaseVersion` | code 20 "can only be run on shard servers" | `no such command` (59) | |
 | `listCommands` entries KryptonDB has but mongod doesn't | n/a | `createIndex`, `forkDatabase`, `listForks`, `pinDatabase`, `unpinDatabase`, `pingDatabase` | KryptonDB extensions, harmless |
@@ -354,5 +354,5 @@ For completeness, these were gaps in the earlier audit and now match mongod:
 6. **§4 find `min`/`max` + `explain` of aggregate/count/distinct**, real query features that currently silently do the wrong thing (`min`/`max` ignored) or are absent.
 7. **§5 type divergences**, `int` vs `long` in `$count`/`$bucket`/`$collStats`; fix `counter_zero()` to emit a real Int64.
 8. **§7 `$lookup` null/missing semantics, `$trim` 4096-byte limit, time-series `$`-prefix and `_id_` index rules.**
-9. **§8 `validationAction: "errorAndLog"`**; **§3 `features`/`dbCheck`/`getDatabaseVersion`.**
+9. **§8 `validationAction: "errorAndLog"`**; **§3 `features`/`dbCheck`/`getDatabaseVersion` are now implemented** (mongod's own code and words; the query-settings commands with them).
 10. **§9 9.0-only features**, implement where cheap (`querySettings` command field, per-shape `maxTimeMS`); the `constraint` validation level is **implemented** -- what is left of it is the two-step upgrade protocol (`prepareConstraintValidationLevel` and the document scan mongod runs before the upgrade completes).

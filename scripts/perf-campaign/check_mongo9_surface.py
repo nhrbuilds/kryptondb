@@ -24,9 +24,9 @@ CASES = 26
 SAME = 13
 DIFFERS = 8
 REFUSES_DIFFER = 5
-KDB_MATCHES_9 = 20
+KDB_MATCHES_9 = 23
 KDB_MATCHES_8 = 1
-KDB_REFUSES_DIFFER = 4
+KDB_REFUSES_DIFFER = 1
 KDB_DIFFERS = 1
 
 # The outcomes the record quotes, case by case: the 8.3.9 answer, the
@@ -63,15 +63,15 @@ EXPECTED = {
     "setQuerySettings with a short hash": (
         "err 16 InvalidLength Unsupported SHA256Block hash length: 4",
         "err 16 InvalidLength Unsupported SHA256Block hash length: 4",
-        "err 2 BadValue Hash input is not a hex string"),
+        "err 16 InvalidLength Unsupported SHA256Block hash length: 4"),
     "removeQuerySettings with a short hash": (
         "err 16 InvalidLength Unsupported SHA256Block hash length: 4",
         "err 16 InvalidLength Unsupported SHA256Block hash length: 4",
-        "err 2 BadValue Hash input is not a hex string"),
+        "err 16 InvalidLength Unsupported SHA256Block hash length: 4"),
     "configureQueryAnalyzer": (
         "err 40414 IDLFailedToParse BSON field 'configureQueryAnalyzer.mode' is missing but a required field",
         "err 40414 IDLFailedToParse BSON field 'configureQueryAnalyzer.mode' is missing but a required field",
-        "err 59 CommandNotFound no such command: 'configureQueryAnalyzer'"),
+        "err 40414 IDLFailedToParse BSON field 'configureQueryAnalyzer.mode' is missing but a required field"),
     "$queryStats outside the admin database": (
         "err 73 InvalidNamespace $queryStats must be run against the 'admin' database with {aggregate: 1}",
         "err 73 InvalidNamespace $queryStats must be run against the 'admin' database with {aggregate: 1}",
