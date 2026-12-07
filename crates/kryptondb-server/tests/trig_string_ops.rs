@@ -149,16 +149,18 @@ fn trig_type_errors_use_mongod_message() {
         "unexpected message: {msg}"
     );
     assert_eq!(code, 28765);
-    // probe20b: `$sigmoid` uses the TypeMismatch code (14) instead.
+    // probe20b: `$sigmoid` is mongod's `$multiply` underneath, so the
+    // message and the TypeMismatch code (14) are its own (probed 8.3.9 and
+    // 9.0.8, 2026-12-08).
     let (code, msg) = eval(doc! { "$sigmoid": "x" }).unwrap_err();
     assert!(
-        msg.contains("$sigmoid only supports numeric types, not string"),
+        msg.contains("$multiply only supports numeric types, not string"),
         "unexpected message: {msg}"
     );
     assert_eq!(code, 14);
     let (code, msg) = eval(doc! { "$sigmoid": [1, 2] }).unwrap_err();
     assert!(
-        msg.contains("$sigmoid only supports numeric types, not array"),
+        msg.contains("$multiply only supports numeric types, not array"),
         "unexpected message: {msg}"
     );
     assert_eq!(code, 14);

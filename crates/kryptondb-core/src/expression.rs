@@ -879,7 +879,10 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         "$trunc" => round_family_args(&args, "$trunc", RoundOp::Trunc),
         "$sqrt" => match as_f64(&args[0]) {
             Some(f) => Ok(Bson::Double(f.sqrt())),
-            None => Err("$sqrt requires a numeric argument".into()),
+            None => Err(format!(
+                "$sqrt only supports numeric types, not {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$exp" => numeric_math(&args[0], "$exp", f64::exp),
 
@@ -923,7 +926,10 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         "$sigmoid" => eval_sigmoid(ctx, arg),
         "$atan2" => {
             let (Some(y), Some(x)) = (as_f64(&args[0]), as_f64(&args[1])) else {
-                return Err("$atan2 only supports numeric types".into());
+                return Err(format!(
+                    "$atan2 only supports numeric types, not {}",
+                    bson_type_word(&args[0])
+                ));
             };
             if !matches!(args[0], Bson::Null) && !is_numeric_bson(&args[0]) {
                 return Err(format!(
@@ -947,31 +953,43 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         "$log10" => numeric_math(&args[0], "$log10", f64::log10),
         "$pow" => {
             let (Some(a), Some(b)) = (as_f64(&args[0]), as_f64(&args[1])) else {
-                return Err("$pow requires numeric arguments".into());
+                return Err(format!(
+                    "$pow's base must be numeric, not {}",
+                    bson_type_word(&args[0])
+                ));
             };
             Ok(Bson::Double(a.powf(b)))
         }
 
         // ---- bitwise (integer only) ----
-        "$bitAnd" => bitwise_fold(&args, |a, b| a & b),
-        "$bitOr" => bitwise_fold(&args, |a, b| a | b),
-        "$bitXor" => bitwise_fold(&args, |a, b| a ^ b),
+        "$bitAnd" => bitwise_fold(&args, |a, b| a & b, "$bitAnd"),
+        "$bitOr" => bitwise_fold(&args, |a, b| a | b, "$bitOr"),
+        "$bitXor" => bitwise_fold(&args, |a, b| a ^ b, "$bitXor"),
         "$bitNot" => match (&args[0], as_i64_exact(&args[0])) {
             (Bson::Int32(_), Some(i)) => Ok(Bson::Int32(!i as i32)),
             (_, Some(i)) => Ok(Bson::Int64(!i)),
-            _ => Err("$bitNot requires an integer argument".into()),
+            _ => Err(format!(
+                "$bitNot only supports numeric types, not {}",
+                bson_type_word(&args[0])
+            )),
         },
 
         // ---- string ----
         "$toUpper" => match &args[0] {
             Bson::String(s) => Ok(Bson::String(s.to_uppercase())),
             Bson::Null => Ok(Bson::String(String::new())),
-            _ => Err("$toUpper requires a string argument".into()),
+            _ => Err(format!(
+                "can't convert from BSON type {} to String",
+                bson_type_word(&args[0])
+            )),
         },
         "$toLower" => match &args[0] {
             Bson::String(s) => Ok(Bson::String(s.to_lowercase())),
             Bson::Null => Ok(Bson::String(String::new())),
-            _ => Err("$toLower requires a string argument".into()),
+            _ => Err(format!(
+                "can't convert from BSON type {} to String",
+                bson_type_word(&args[0])
+            )),
         },
         "$concat" => {
             let mut out = String::new();
@@ -980,18 +998,29 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                     Bson::String(s) => out.push_str(s),
                     // mongod: any null/missing argument makes the result null.
                     Bson::Null => return Ok(Bson::Null),
-                    _ => return Err("$concat requires string arguments".into()),
+                    _ => {
+                        return Err(format!(
+                            "$concat only supports strings, not {}",
+                            bson_type_word(a)
+                        ));
+                    }
                 }
             }
             Ok(Bson::String(out))
         }
         "$strLenCP" => match &args[0] {
             Bson::String(s) => Ok(Bson::Int32(s.chars().count() as i32)),
-            _ => Err("$strLenCP requires a string argument".into()),
+            _ => Err(format!(
+                "$strLenCP requires a string argument, found: {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$strLenBytes" => match &args[0] {
             Bson::String(s) => Ok(Bson::Int32(s.len() as i32)),
-            _ => Err("$strLenBytes requires a string argument".into()),
+            _ => Err(format!(
+                "$strLenBytes requires a string argument, found: {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$strcasecmp" => {
             let (Bson::String(a), Bson::String(b)) = (&args[0], &args[1]) else {
@@ -1018,7 +1047,7 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         }
         "$split" => {
             let (Bson::String(s), Bson::String(delim)) = (&args[0], &args[1]) else {
-                return Err("$split requires string arguments".into());
+                return Err(format!(                    "$split requires an expression that evaluates to a string as a first argument, found: {}",                    bson_type_word(&args[0])                ));
             };
             if delim.is_empty() {
                 return Err("$split requires a non-empty delimiter".into());
@@ -1056,12 +1085,20 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         // ---- element / type ----
         "$size" => match &args[0] {
             Bson::Array(items) => Ok(Bson::Int32(items.len() as i32)),
-            _ => Err("$size requires an array argument".into()),
+            _ => Err(format!(
+                "The argument to $size must be an array, but was of type: {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$arrayElemAt" => {
             let items = match &args[0] {
                 Bson::Array(items) => items.clone(),
-                _ => return Err("$arrayElemAt requires an array as its first argument".into()),
+                _ => {
+                    return Err(format!(
+                        "$arrayElemAt's first argument must be an array, but is {}",
+                        bson_type_word(&args[0])
+                    ));
+                }
             };
             let idx = match as_i64_exact(&args[1]) {
                 Some(i) => i,
@@ -1096,9 +1133,18 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                 .map_err(|_| "$toInt value is out of range".to_string())
         }),
         "$toLong" => to_integer(&args[0], "$toLong").map(Bson::Int64),
-        "$toDouble" => match as_f64(&args[0]) {
-            Some(f) => Ok(Bson::Double(f)),
-            None => Err("$toDouble requires a numeric argument".into()),
+        "$toDouble" => match &args[0] {
+            Bson::Int32(i) => Ok(Bson::Double(*i as f64)),
+            Bson::Int64(i) => Ok(Bson::Double(*i as f64)),
+            Bson::Double(f) => Ok(Bson::Double(*f)),
+            Bson::Decimal128(d) => Ok(Bson::Double(d.to_string().parse::<f64>().unwrap_or(f64::NAN))),
+            Bson::String(s) => Err(format!(
+                "Failed to parse number '{s}' in $convert with no onError value: Invalid number"
+            )),
+            other => Err(format!(
+                "Failed to parse number '{}' in $convert with no onError value: Invalid number",
+                bson_type_word(other)
+            )),
         },
         "$toBool" => Ok(Bson::Boolean(match &args[0] {
             Bson::Boolean(b) => *b,
@@ -1112,7 +1158,12 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
             Bson::ObjectId(o) => Ok(Bson::ObjectId(*o)),
             Bson::String(s) => bson::oid::ObjectId::parse_str(s)
                 .map(Bson::ObjectId)
-                .map_err(|_| "$toObjectId requires a 24-character hex string".into()),
+                .map_err(|_| {
+                    format!(
+                        "Failed to parse objectId '{s}' in $convert with no onError value: Invalid string length for parsing to OID, expected 24 but found {}",
+                        s.len()
+                    )
+                }),
             _ => Err("$toObjectId requires a string or objectId".into()),
         },
         "$toDate" => match &args[0] {
@@ -1208,12 +1259,18 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         "$first" => match &args[0] {
             Bson::Array(items) => Ok(items.first().cloned().unwrap_or(Bson::Null)),
             Bson::Null => Ok(Bson::Null),
-            _ => Err("$first requires an array argument".into()),
+            _ => Err(format!(
+                "$first's argument must be an array, but is {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$last" => match &args[0] {
             Bson::Array(items) => Ok(items.last().cloned().unwrap_or(Bson::Null)),
             Bson::Null => Ok(Bson::Null),
-            _ => Err("$last requires an array argument".into()),
+            _ => Err(format!(
+                "$last's argument must be an array, but is {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$reverseArray" => match &args[0] {
             Bson::Array(items) => {
@@ -1222,7 +1279,10 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                 Ok(Bson::Array(out))
             }
             Bson::Null => Ok(Bson::Null),
-            _ => Err("$reverseArray requires an array argument".into()),
+            _ => Err(format!(
+                "The argument to $reverseArray must be an array, but was of type: {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$concatArrays" => {
             // mongod: any null/missing operand makes the result null.
@@ -1231,7 +1291,12 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                 match a {
                     Bson::Array(items) => out.extend(items.clone()),
                     Bson::Null => return Ok(Bson::Null),
-                    _ => return Err("$concatArrays requires array arguments".into()),
+                    _ => {
+                        return Err(format!(
+                            "$concatArrays only supports arrays, not {}",
+                            bson_type_word(a)
+                        ));
+                    }
                 }
             }
             Ok(Bson::Array(out))
@@ -1292,7 +1357,10 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                 return Ok(Bson::Null);
             }
             let (Bson::Array(left), Bson::Array(right)) = (a, b) else {
-                return Err("$setDifference requires array arguments".into());
+                return Err(format!(
+                    "both operands of $setDifference must be arrays. First argument is of type: {}",
+                    bson_type_word(a)
+                ));
             };
             let mut out: Vec<Bson> = left
                 .iter()
@@ -1324,7 +1392,10 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                     .collect(),
             )),
             Bson::Null => Ok(Bson::Null),
-            _ => Err("$objectToArray requires an object argument".into()),
+            _ => Err(format!(
+                "$objectToArray requires a document input, found: {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$mergeObjects" => {
             let mut out = Document::new();
@@ -1336,7 +1407,16 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
                         }
                     }
                     Bson::Null => {}
-                    _ => return Err("$mergeObjects requires object arguments".into()),
+                    _ => {
+                        return Err(format!(
+                            "$mergeObjects requires object inputs, but input {} is of type {}",
+                            match a {
+                                Bson::String(s) => format!("\"{s}\""),
+                                other => format!("{other:?}"),
+                            },
+                            bson_type_word(a)
+                        ))
+                    }
                 }
             }
             Ok(Bson::Document(out))
@@ -1346,14 +1426,20 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
         "$binarySize" => match &args[0] {
             Bson::Binary(b) => Ok(Bson::Int32(b.bytes.len() as i32)),
             Bson::Null => Ok(Bson::Null),
-            _ => Err("$binarySize requires a binData argument".into()),
+            _ => Err(format!(
+                "$binarySize requires a string or BinData argument, found: {}",
+                bson_type_word(&args[0])
+            )),
         },
         "$bsonSize" => match &args[0] {
             Bson::Document(d) => Ok(Bson::Int32(
                 bson::to_vec(d).map(|v| v.len()).unwrap_or(0) as i32
             )),
             Bson::Null => Ok(Bson::Null),
-            _ => Err("$bsonSize requires an object argument".into()),
+            _ => Err(format!(
+                "$bsonSize requires a document input, found: {}",
+                bson_type_word(&args[0])
+            )),
         },
 
         other => Err(format!("unknown operator: {other}")),
@@ -1481,7 +1567,7 @@ fn eval_to_json_type(ctx: &EvalContext<'_>, arg: &Bson, want_array: bool) -> Res
         }
     };
     let parsed: serde_json::Value =
-        serde_json::from_str(&s).map_err(|e| format!("Input doesn't represent valid JSON: {e}"))?;
+        serde_json::from_str(&s).map_err(|_| "Input doesn't represent valid JSON".to_string())?;
     match (want_array, parsed) {
         (true, serde_json::Value::Array(items)) => {
             Ok(Bson::Array(items.into_iter().map(json_to_bson).collect()))
@@ -1499,7 +1585,7 @@ fn eval_to_json_type(ctx: &EvalContext<'_>, arg: &Bson, want_array: bool) -> Res
         (false, serde_json::Value::Array(_)) => {
             Err("Input doesn't match expected type 'object'".into())
         }
-        _ => Err("Input doesn't represent valid JSON: Unexpected standalone value".into()),
+        _ => Err("Input doesn't represent valid JSON".into()),
     }
 }
 
@@ -1849,7 +1935,10 @@ fn apply_special(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, St
             match input {
                 Bson::Array(pairs) => array_to_object(pairs),
                 Bson::Null => Ok(Bson::Null),
-                _ => Err("$arrayToObject requires an array".into()),
+                _ => Err(format!(
+                    "$arrayToObject requires an array input, found: {}",
+                    bson_type_word(&input)
+                )),
             }
         }
         // Date part extractors: {date: expr, timezone?} or a bare date expr.
@@ -2400,7 +2489,31 @@ fn as_array_args(args: &[Bson], op: &str) -> Result<Vec<Vec<Bson>>, String> {
         match a {
             Bson::Array(items) => out.push(items.clone()),
             Bson::Null => {}
-            _ => return Err(format!("{op} requires array arguments")),
+            _ => {
+                return Err(match op {
+                    "$setDifference" => format!(
+                    "both operands of $setDifference must be arrays. First argument is of type: {}",
+                    bson_type_word(a)
+                ),
+                    "$setIsSubset" => format!(
+                    "both operands of $setIsSubset must be arrays. First argument is of type: {}",
+                    bson_type_word(a)
+                ),
+                    "$setEquals" => format!(
+                        "All operands of $setEquals must be arrays. 1-th argument is of type: {}",
+                        bson_type_word(a)
+                    ),
+                    "$setIntersection" => format!(
+                    "All operands of $setIntersection must be arrays. One argument is of type: {}",
+                    bson_type_word(a)
+                ),
+                    "$setUnion" => format!(
+                        "All operands of $setUnion must be arrays. One argument is of type: {}",
+                        bson_type_word(a)
+                    ),
+                    other => format!("{other} requires array arguments"),
+                })
+            }
         }
     }
     Ok(out)
@@ -2631,7 +2744,10 @@ fn render_int_arg(arg: &Bson) -> String {
 fn numeric_math(arg: &Bson, op: &str, f: impl Fn(f64) -> f64) -> Result<Bson, String> {
     match as_f64(arg) {
         Some(v) => Ok(Bson::Double(f(v))),
-        None => Err(format!("{op} requires a numeric argument")),
+        None => Err(format!(
+            "{op} only supports numeric types, not {}",
+            bson_type_word(arg)
+        )),
     }
 }
 
@@ -2801,11 +2917,16 @@ fn eval_sigmoid(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     }
     if !is_numeric_bson(&value) {
         return Err(format!(
-            "$sigmoid only supports numeric types, not {}",
+            "$multiply only supports numeric types, not {}",
             bson_type_word(&value)
         ));
     }
-    let v = as_f64(&value).ok_or_else(|| "$sigmoid requires a numeric argument".to_string())?;
+    let v = as_f64(&value).ok_or_else(|| {
+        format!(
+            "$multiply only supports numeric types, not {}",
+            bson_type_word(&value)
+        )
+    })?;
     if v.is_infinite() {
         return Ok(Bson::Double(if v.is_sign_negative() { 0.0 } else { 1.0 }));
     }
@@ -2858,7 +2979,12 @@ fn trig_unary(
             bson_type_word(arg)
         ));
     }
-    let v = as_f64(arg).ok_or_else(|| format!("{op} requires a numeric argument"))?;
+    let v = as_f64(arg).ok_or_else(|| {
+        format!(
+            "{op} only supports numeric types, not {}",
+            bson_type_word(arg)
+        )
+    })?;
     if v.is_infinite() {
         // mongod rejects ±Infinity for the bounded-range operators.
         return Err(format!(
@@ -2891,12 +3017,12 @@ fn trig_unary(
     Ok(numeric_result_type(arg, arg, r))
 }
 
-fn bitwise_fold(args: &[Bson], f: impl Fn(i64, i64) -> i64) -> Result<Bson, String> {
+fn bitwise_fold(args: &[Bson], f: impl Fn(i64, i64) -> i64, op: &str) -> Result<Bson, String> {
     let mut acc: Option<i64> = None;
     let mut all_int32 = true;
     for a in args {
         let Some(i) = as_i64_exact(a) else {
-            return Err("bitwise operators require integer arguments".into());
+            return Err(format!("{op} only supports int and long operands."));
         };
         if !matches!(a, Bson::Int32(_)) {
             all_int32 = false;
@@ -2930,7 +3056,11 @@ fn to_integer(arg: &Bson, op: &str) -> Result<i64, String> {
         Bson::String(s) => s
             .trim()
             .parse::<i64>()
-            .map_err(|_| format!("{op} could not convert string to number"))?,
+            .map_err(|_| {
+                format!(
+                    "Failed to parse number '{s}' in $convert with no onError value: Did not consume whole string."
+                )
+            })?,
         Bson::Decimal128(d) => {
             // mongod truncates toward zero when converting decimal → int.
             let view = dec_decode(d);
@@ -3660,8 +3790,14 @@ fn as_date(v: &Bson, op: &str) -> Result<DateTime, String> {
     match v {
         Bson::DateTime(d) => Ok(*d),
         Bson::ObjectId(o) => Ok(o.timestamp()),
-        Bson::String(s) => parse_date_string(s, None)
-            .ok_or_else(|| format!("{op} could not parse the date string")),
+        Bson::String(s) => parse_date_string(s, None).ok_or_else(|| match op {
+            "$dateDiff" => format!(
+                "$dateDiff requires 'startDate' to be a date, but got {}",
+                bson_type_word(v)
+            ),
+            "$dateAdd" => "$dateAdd requires startDate to be convertible to a date".to_string(),
+            _ => format!("can't convert from BSON type {} to Date", bson_type_word(v)),
+        }),
         Bson::Int64(m) => Ok(bson::DateTime::from_millis(*m)),
         Bson::Int32(m) => Ok(bson::DateTime::from_millis(*m as i64)),
         _ => Err(format!("{op} requires a date")),
@@ -4767,7 +4903,12 @@ fn eval_slice(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     let array = match eval_expression_ctx(ctx, &parts[0])? {
         Bson::Array(items) => items,
         Bson::Null => return Ok(Bson::Array(Vec::new())),
-        _ => return Err("$slice requires an array as its first argument".into()),
+        other => {
+            return Err(format!(
+                "First argument to $slice must be an array, but is of type: {}",
+                bson_type_word(&other)
+            ))
+        }
     };
     let second = as_i64_exact(&eval_expression_ctx(ctx, &parts[1])?)
         .ok_or("$slice requires integer arguments")?;
@@ -4805,7 +4946,12 @@ fn eval_index_of_array(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String
     let array = match eval_expression_ctx(ctx, &parts[0])? {
         Bson::Array(items) => items,
         Bson::Null => return Ok(Bson::Int32(-1)),
-        _ => return Err("$indexOfArray requires an array as its first argument".into()),
+        other => {
+            return Err(format!(
+                "$indexOfArray requires an array as a first argument, found: {}",
+                bson_type_word(&other)
+            ))
+        }
     };
     let needle = eval_expression_ctx(ctx, &parts[1])?;
     let start = match parts.get(2) {

@@ -33,8 +33,9 @@ fn to_array_and_to_object_parse_json_strings() {
     assert!(
         ev_err(doc! { "$toObject": "[1]" }).contains("Input doesn't match expected type 'object'")
     );
-    assert!(ev_err(doc! { "$toArray": "true" })
-        .contains("Input doesn't represent valid JSON: Unexpected standalone value"));
+    // mongod's own words (probed 8.3.9 and 9.0.8, 2026-12-08):
+    // "Input doesn't represent valid JSON".
+    assert!(ev_err(doc! { "$toArray": "true" }).contains("Input doesn't represent valid JSON"));
     assert!(ev_err(doc! { "$toObject": "not json" }).contains("Input doesn't represent valid JSON"));
 }
 

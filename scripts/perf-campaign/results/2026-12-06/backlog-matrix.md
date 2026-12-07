@@ -62,7 +62,7 @@ The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measu
 
 | # | item | mongod | KryptonDB | anchor |
 |---|---|---|---|---|
-| O36 | **An operator's own failure wording** | e.g. `$exp only supports numeric types, not string` (the code `28765`) | e.g. `$exp requires a numeric argument` (the code `168`) — **62 of the 94 folded operators differ** | `crates/kryptondb-core/src/expression.rs` (the operator's own message), measured in `expression-errors.md` |
+| O36 | **An operator's own failure wording** | e.g. `$exp only supports numeric types, not string` (the code `28765`) | **92 of the 94 folded operators now say it exactly** — **2 remain** (`$toDate`, `$dateFromString`: mongod's messages carry the date parser's position) | `crates/kryptondb-core/src/expression.rs` (the operator's own message), measured in `expression-errors.md` |
 | O37 | **A `$group` expression failure's own wording** | the code `7157803`, `Cannot apply $asin, value must be in [-1, 1]` | the code `50989`, `cannot apply $asin to 2, value must be in [-1,1]` — the SHAPE agrees (the executor's), the words do not | `crates/kryptondb-server/src/commands/aggregation.rs` (the group's error path), measured in `expression-errors.md` |
 | O24 | **`$currentOp` on admin** | live entries (the count depends on what is running on the host — 4 rows at the time of measurement) | `[]` | same |
 | O25 | **`$listClusterCatalog` on admin** | 82 entries | **0 entries** | `crates/kryptondb-server/src/commands/aggregation.rs:966-984` |
@@ -183,7 +183,7 @@ The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measu
 
 | # | item | mongod | KryptonDB | anchor |
 |---|---|---|---|---|
-| O36 | **An operator's own failure wording** | e.g. `$exp only supports numeric types, not string` (the code `28765`) | e.g. `$exp requires a numeric argument` (the code `168`) — **62 of the 94 folded operators differ** | `crates/kryptondb-core/src/expression.rs` (the operator's own message), measured in `expression-errors.md` |
+| O36 | **An operator's own failure wording** | e.g. `$exp only supports numeric types, not string` (the code `28765`) | **92 of the 94 folded operators now say it exactly** — **2 remain** (`$toDate`, `$dateFromString`: mongod's messages carry the date parser's position) | `crates/kryptondb-core/src/expression.rs` (the operator's own message), measured in `expression-errors.md` |
 | O37 | **A `$group` expression failure's own wording** | the code `7157803`, `Cannot apply $asin, value must be in [-1, 1]` | the code `50989`, `cannot apply $asin to 2, value must be in [-1,1]` — the SHAPE agrees (the executor's), the words do not | `crates/kryptondb-server/src/commands/aggregation.rs` (the group's error path), measured in `expression-errors.md` |
 | O24 | **`$currentOp` on admin** | live entries (the count depends on what is running on the host — 4 rows at the time of measurement) | `[]` | same |
 | O25 | **`$listClusterCatalog` on admin** | 82 entries | **0 entries** | `crates/kryptondb-server/src/commands/aggregation.rs:966-984` |
@@ -302,6 +302,8 @@ The shape turned out to be a rule of its own, and it is measured on its own in `
 Closing O18 and O19 exposed one more difference, closed here: mongod's `createIndexes` reply says whether the command created the collection (`createdCollectionAutomatically`), and KryptonDB now says it too.
 
 **O20 is closed** (2026-12-07): `validationAction: "errorAndLog"` (MongoDB 8.1+) is accepted at create and at collMod. On the wire it behaves exactly like "error" -- a document that fails the validator is refused with code 121 -- because the difference mongod makes is in its log, and KryptonDB has no log surface for it.
+
+**O36 is nearly closed** (2026-12-08): 92 of the 94 folded operators now word their failure exactly as mongod does, with mongod's own code (`$exp` says *"only supports numeric types, not string"*, the code 28765; `$concat` says *"only supports strings, not int"*, 16702; `$slice` says *"First argument to $slice must be an array, but is of type: int"*, 28724; the set family says *"All operands of $setUnion must be arrays. One argument is of type: string"*, 17043; the date-part family says *"can't convert from BSON type string to Date"*, 16006; `$sigmoid` is mongod's `$multiply` underneath, with its own message and the code 14). Two remain — `$toDate` and `$dateFromString` — whose mongod messages carry the date parser's own position (*"an incomplete date/time string has been found, with elements missing: \"x\""*), which KryptonDB does not reproduce. The shape and the code of both are right.
 
 **O40 is closed** (2026-12-08): the `$top`, `$topN`, `$bottom` and `$bottomN` window functions are implemented. The value is the FIRST (or the LAST) row of the window in the **operator's own** sort order -- the stage's `sortBy` does not decide it -- and every refusal is mongod's own code (5788001 ... 5788005, 5787902, 5787908). Measured in `missing-operators.md` (12 cases, all 12 agreeing).
 

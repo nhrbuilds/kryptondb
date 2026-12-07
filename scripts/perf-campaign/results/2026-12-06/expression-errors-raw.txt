@@ -187,11 +187,11 @@
 === FOLD $arrayElemAt
     mongo8 : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $arrayElemAt's first argument must be an array, but is int
     mongo9 : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $arrayElemAt's first argument must be an array, but is int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $arrayElemAt requires an array as its first argument
+    kdb    : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $arrayElemAt's first argument must be an array, but is int
 === FOLD $arrayToObject
     mongo8 : shape=FOLD code=40386 errmsg=Failed to optimize pipeline :: caused by :: $arrayToObject requires an array input, found: string
     mongo9 : shape=FOLD code=40386 errmsg=Failed to optimize pipeline :: caused by :: $arrayToObject requires an array input, found: string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $arrayToObject requires an array
+    kdb    : shape=FOLD code=40386 errmsg=Failed to optimize pipeline :: caused by :: $arrayToObject requires an array input, found: string
 === FOLD $asin
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $asin only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $asin only supports numeric types, not string
@@ -207,7 +207,7 @@
 === FOLD $atan2
     mongo8 : shape=FOLD code=51044 errmsg=Failed to optimize pipeline :: caused by :: $atan2 only supports numeric types, not string
     mongo9 : shape=FOLD code=51044 errmsg=Failed to optimize pipeline :: caused by :: $atan2 only supports numeric types, not string
-    kdb    : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $atan2 only supports numeric types
+    kdb    : shape=FOLD code=51044 errmsg=Failed to optimize pipeline :: caused by :: $atan2 only supports numeric types, not string
 === FOLD $atanh
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $atanh only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $atanh only supports numeric types, not string
@@ -215,27 +215,27 @@
 === FOLD $binarySize
     mongo8 : shape=FOLD code=51276 errmsg=Failed to optimize pipeline :: caused by :: $binarySize requires a string or BinData argument, found: int
     mongo9 : shape=FOLD code=51276 errmsg=Failed to optimize pipeline :: caused by :: $binarySize requires a string or BinData argument, found: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $binarySize requires a binData argument
+    kdb    : shape=FOLD code=51276 errmsg=Failed to optimize pipeline :: caused by :: $binarySize requires a string or BinData argument, found: int
 === FOLD $bitAnd
     mongo8 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitAnd only supports int and long operands.
     mongo9 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitAnd only supports int and long operands.
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: bitwise operators require integer arguments
+    kdb    : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitAnd only supports int and long operands.
 === FOLD $bitNot
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $bitNot only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $bitNot only supports numeric types, not string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $bitNot requires an integer argument
+    kdb    : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $bitNot only supports numeric types, not string
 === FOLD $bitOr
     mongo8 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitOr only supports int and long operands.
     mongo9 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitOr only supports int and long operands.
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: bitwise operators require integer arguments
+    kdb    : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitOr only supports int and long operands.
 === FOLD $bitXor
     mongo8 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitXor only supports int and long operands.
     mongo9 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitXor only supports int and long operands.
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: bitwise operators require integer arguments
+    kdb    : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitXor only supports int and long operands.
 === FOLD $bsonSize
     mongo8 : shape=FOLD code=31393 errmsg=Failed to optimize pipeline :: caused by :: $bsonSize requires a document input, found: string
     mongo9 : shape=FOLD code=31393 errmsg=Failed to optimize pipeline :: caused by :: $bsonSize requires a document input, found: string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $bsonSize requires an object argument
+    kdb    : shape=FOLD code=31393 errmsg=Failed to optimize pipeline :: caused by :: $bsonSize requires a document input, found: string
 === FOLD $ceil
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ceil only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ceil only supports numeric types, not string
@@ -243,11 +243,11 @@
 === FOLD $concat
     mongo8 : shape=FOLD code=16702 errmsg=Failed to optimize pipeline :: caused by :: $concat only supports strings, not int
     mongo9 : shape=FOLD code=16702 errmsg=Failed to optimize pipeline :: caused by :: $concat only supports strings, not int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $concat requires string arguments
+    kdb    : shape=FOLD code=16702 errmsg=Failed to optimize pipeline :: caused by :: $concat only supports strings, not int
 === FOLD $concatArrays
     mongo8 : shape=FOLD code=28664 errmsg=Failed to optimize pipeline :: caused by :: $concatArrays only supports arrays, not string
     mongo9 : shape=FOLD code=28664 errmsg=Failed to optimize pipeline :: caused by :: $concatArrays only supports arrays, not string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $concatArrays requires array arguments
+    kdb    : shape=FOLD code=28664 errmsg=Failed to optimize pipeline :: caused by :: $concatArrays only supports arrays, not string
 === FOLD $convert
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal
@@ -263,31 +263,31 @@
 === FOLD $dateAdd
     mongo8 : shape=FOLD code=5166403 errmsg=Failed to optimize pipeline :: caused by :: $dateAdd requires startDate to be convertible to a date
     mongo9 : shape=FOLD code=5166403 errmsg=Failed to optimize pipeline :: caused by :: $dateAdd requires startDate to be convertible to a date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $dateAdd could not parse the date string
+    kdb    : shape=FOLD code=5166403 errmsg=Failed to optimize pipeline :: caused by :: $dateAdd requires startDate to be convertible to a date
 === FOLD $dateDiff
     mongo8 : shape=FOLD code=5166307 errmsg=Failed to optimize pipeline :: caused by :: $dateDiff requires 'startDate' to be a date, but got string
     mongo9 : shape=FOLD code=5166307 errmsg=Failed to optimize pipeline :: caused by :: $dateDiff requires 'startDate' to be a date, but got string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $dateDiff could not parse the date string
+    kdb    : shape=FOLD code=5166307 errmsg=Failed to optimize pipeline :: caused by :: $dateDiff requires 'startDate' to be a date, but got string
 === FOLD $dateFromString
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $dateFromString could not parse the date string
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: $dateFromString could not parse the date string
 === FOLD $dateToString
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $dateToString could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $dayOfMonth
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $dayOfMonth could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $dayOfWeek
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $dayOfWeek could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $dayOfYear
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $dayOfYear could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $degreesToRadians
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $degreesToRadians only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $degreesToRadians only supports numeric types, not string
@@ -299,11 +299,11 @@
 === FOLD $exp
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $exp only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $exp only supports numeric types, not string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $exp requires a numeric argument
+    kdb    : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $exp only supports numeric types, not string
 === FOLD $first
     mongo8 : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $first's argument must be an array, but is string
     mongo9 : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $first's argument must be an array, but is string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $first requires an array argument
+    kdb    : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $first's argument must be an array, but is string
 === FOLD $floor
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $floor only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $floor only supports numeric types, not string
@@ -311,11 +311,11 @@
 === FOLD $hour
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $hour could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $indexOfArray
     mongo8 : shape=FOLD code=40090 errmsg=Failed to optimize pipeline :: caused by :: $indexOfArray requires an array as a first argument, found: int
     mongo9 : shape=FOLD code=40090 errmsg=Failed to optimize pipeline :: caused by :: $indexOfArray requires an array as a first argument, found: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $indexOfArray requires an array as its first argument
+    kdb    : shape=FOLD code=40090 errmsg=Failed to optimize pipeline :: caused by :: $indexOfArray requires an array as a first argument, found: int
 === FOLD $indexOfBytes
     mongo8 : shape=FOLD code=40091 errmsg=Failed to optimize pipeline :: caused by :: $indexOfBytes requires a string as the first argument, found: int
     mongo9 : shape=FOLD code=40091 errmsg=Failed to optimize pipeline :: caused by :: $indexOfBytes requires a string as the first argument, found: int
@@ -327,15 +327,15 @@
 === FOLD $isoWeek
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $isoWeek could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $isoWeekYear
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $isoWeekYear could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $last
     mongo8 : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $last's argument must be an array, but is string
     mongo9 : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $last's argument must be an array, but is string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $last requires an array argument
+    kdb    : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $last's argument must be an array, but is string
 === FOLD $let
     mongo8 : shape=FOLD code=2 errmsg=Failed to optimize pipeline :: caused by :: can't $divide by zero
     mongo9 : shape=FOLD code=2 errmsg=Failed to optimize pipeline :: caused by :: can't $divide by zero
@@ -343,11 +343,11 @@
 === FOLD $ln
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ln only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ln only supports numeric types, not string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $ln requires a numeric argument
+    kdb    : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ln only supports numeric types, not string
 === FOLD $log10
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $log10 only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $log10 only supports numeric types, not string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $log10 requires a numeric argument
+    kdb    : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $log10 only supports numeric types, not string
 === FOLD $ltrim
     mongo8 : shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $ltrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
     mongo9 : shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $ltrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
@@ -355,15 +355,15 @@
 === FOLD $mergeObjects
     mongo8 : shape=FOLD code=40400 errmsg=Failed to optimize pipeline :: caused by :: $mergeObjects requires object inputs, but input "x" is of type string
     mongo9 : shape=FOLD code=40400 errmsg=Failed to optimize pipeline :: caused by :: $mergeObjects requires object inputs, but input "x" is of type string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $mergeObjects requires object arguments
+    kdb    : shape=FOLD code=40400 errmsg=Failed to optimize pipeline :: caused by :: $mergeObjects requires object inputs, but input "x" is of type string
 === FOLD $millisecond
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $millisecond could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $minute
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $minute could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $mod
     mongo8 : shape=FOLD code=16611 errmsg=Failed to optimize pipeline :: caused by :: $mod only supports numeric types, not string and int
     mongo9 : shape=FOLD code=16611 errmsg=Failed to optimize pipeline :: caused by :: $mod only supports numeric types, not string and int
@@ -371,7 +371,7 @@
 === FOLD $month
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $month could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $multiply
     mongo8 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not string
     mongo9 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not string
@@ -379,11 +379,11 @@
 === FOLD $objectToArray
     mongo8 : shape=FOLD code=40390 errmsg=Failed to optimize pipeline :: caused by :: $objectToArray requires a document input, found: string
     mongo9 : shape=FOLD code=40390 errmsg=Failed to optimize pipeline :: caused by :: $objectToArray requires a document input, found: string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $objectToArray requires an object argument
+    kdb    : shape=FOLD code=40390 errmsg=Failed to optimize pipeline :: caused by :: $objectToArray requires a document input, found: string
 === FOLD $pow
     mongo8 : shape=FOLD code=28762 errmsg=Failed to optimize pipeline :: caused by :: $pow's base must be numeric, not string
     mongo9 : shape=FOLD code=28762 errmsg=Failed to optimize pipeline :: caused by :: $pow's base must be numeric, not string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $pow requires numeric arguments
+    kdb    : shape=FOLD code=28762 errmsg=Failed to optimize pipeline :: caused by :: $pow's base must be numeric, not string
 === FOLD $radiansToDegrees
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $radiansToDegrees only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $radiansToDegrees only supports numeric types, not string
@@ -391,7 +391,7 @@
 === FOLD $reverseArray
     mongo8 : shape=FOLD code=34435 errmsg=Failed to optimize pipeline :: caused by :: The argument to $reverseArray must be an array, but was of type: string
     mongo9 : shape=FOLD code=34435 errmsg=Failed to optimize pipeline :: caused by :: The argument to $reverseArray must be an array, but was of type: string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $reverseArray requires an array argument
+    kdb    : shape=FOLD code=34435 errmsg=Failed to optimize pipeline :: caused by :: The argument to $reverseArray must be an array, but was of type: string
 === FOLD $round
     mongo8 : shape=FOLD code=51081 errmsg=Failed to optimize pipeline :: caused by :: $round only supports numeric types, not string
     mongo9 : shape=FOLD code=51081 errmsg=Failed to optimize pipeline :: caused by :: $round only supports numeric types, not string
@@ -403,31 +403,31 @@
 === FOLD $second
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $second could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $setDifference
     mongo8 : shape=FOLD code=17048 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setDifference must be arrays. First argument is of type: int
     mongo9 : shape=FOLD code=17048 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setDifference must be arrays. First argument is of type: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $setDifference requires array arguments
+    kdb    : shape=FOLD code=17048 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setDifference must be arrays. First argument is of type: int
 === FOLD $setEquals
     mongo8 : shape=FOLD code=5887502 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setEquals must be arrays. 1-th argument is of type: int
     mongo9 : shape=FOLD code=5887502 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setEquals must be arrays. 1-th argument is of type: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $setEquals requires array arguments
+    kdb    : shape=FOLD code=5887502 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setEquals must be arrays. 1-th argument is of type: int
 === FOLD $setIntersection
     mongo8 : shape=FOLD code=17047 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setIntersection must be arrays. One argument is of type: string
     mongo9 : shape=FOLD code=17047 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setIntersection must be arrays. One argument is of type: string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $setIntersection requires array arguments
+    kdb    : shape=FOLD code=17047 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setIntersection must be arrays. One argument is of type: string
 === FOLD $setIsSubset
     mongo8 : shape=FOLD code=17046 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setIsSubset must be arrays. First argument is of type: int
     mongo9 : shape=FOLD code=17046 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setIsSubset must be arrays. First argument is of type: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $setIsSubset requires array arguments
+    kdb    : shape=FOLD code=17046 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setIsSubset must be arrays. First argument is of type: int
 === FOLD $setUnion
     mongo8 : shape=FOLD code=17043 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setUnion must be arrays. One argument is of type: string
     mongo9 : shape=FOLD code=17043 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setUnion must be arrays. One argument is of type: string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $setUnion requires array arguments
+    kdb    : shape=FOLD code=17043 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setUnion must be arrays. One argument is of type: string
 === FOLD $sigmoid
     mongo8 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not object
     mongo9 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not object
-    kdb    : shape=SPEC code=14 errmsg=Invalid $project :: caused by :: $sigmoid only supports numeric types, not object
+    kdb    : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not object
 === FOLD $sin
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sin only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sin only supports numeric types, not string
@@ -439,27 +439,27 @@
 === FOLD $size
     mongo8 : shape=FOLD code=17124 errmsg=Failed to optimize pipeline :: caused by :: The argument to $size must be an array, but was of type: string
     mongo9 : shape=FOLD code=17124 errmsg=Failed to optimize pipeline :: caused by :: The argument to $size must be an array, but was of type: string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $size requires an array argument
+    kdb    : shape=FOLD code=17124 errmsg=Failed to optimize pipeline :: caused by :: The argument to $size must be an array, but was of type: string
 === FOLD $slice
     mongo8 : shape=FOLD code=28724 errmsg=Failed to optimize pipeline :: caused by :: First argument to $slice must be an array, but is of type: int
     mongo9 : shape=FOLD code=28724 errmsg=Failed to optimize pipeline :: caused by :: First argument to $slice must be an array, but is of type: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $slice requires an array as its first argument
+    kdb    : shape=FOLD code=28724 errmsg=Failed to optimize pipeline :: caused by :: First argument to $slice must be an array, but is of type: int
 === FOLD $split
     mongo8 : shape=FOLD code=40085 errmsg=Failed to optimize pipeline :: caused by :: $split requires an expression that evaluates to a string as a first argument, found: int
     mongo9 : shape=FOLD code=40085 errmsg=Failed to optimize pipeline :: caused by :: $split requires an expression that evaluates to a string as a first argument, found: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $split requires string arguments
+    kdb    : shape=FOLD code=40085 errmsg=Failed to optimize pipeline :: caused by :: $split requires an expression that evaluates to a string as a first argument, found: int
 === FOLD $sqrt
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sqrt only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sqrt only supports numeric types, not string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $sqrt requires a numeric argument
+    kdb    : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sqrt only supports numeric types, not string
 === FOLD $strLenBytes
     mongo8 : shape=FOLD code=34473 errmsg=Failed to optimize pipeline :: caused by :: $strLenBytes requires a string argument, found: int
     mongo9 : shape=FOLD code=34473 errmsg=Failed to optimize pipeline :: caused by :: $strLenBytes requires a string argument, found: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $strLenBytes requires a string argument
+    kdb    : shape=FOLD code=34473 errmsg=Failed to optimize pipeline :: caused by :: $strLenBytes requires a string argument, found: int
 === FOLD $strLenCP
     mongo8 : shape=FOLD code=34471 errmsg=Failed to optimize pipeline :: caused by :: $strLenCP requires a string argument, found: int
     mongo9 : shape=FOLD code=34471 errmsg=Failed to optimize pipeline :: caused by :: $strLenCP requires a string argument, found: int
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $strLenCP requires a string argument
+    kdb    : shape=FOLD code=34471 errmsg=Failed to optimize pipeline :: caused by :: $strLenCP requires a string argument, found: int
 === FOLD $subtract
     mongo8 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: can't $subtract int from string
     mongo9 : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: can't $subtract int from string
@@ -467,7 +467,7 @@
 === FOLD $subtype
     mongo8 : shape=FOLD code=10389300 errmsg=Failed to optimize pipeline :: caused by :: Provided value: "x", does not have a subtype, but $subtype was used.
     mongo9 : shape=FOLD code=10389300 errmsg=Failed to optimize pipeline :: caused by :: Provided value: "x", does not have a subtype, but $subtype was used.
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: Provided value: "x", does not have a subtype, but $subtype was used.
+    kdb    : shape=FOLD code=10389300 errmsg=Failed to optimize pipeline :: caused by :: Provided value: "x", does not have a subtype, but $subtype was used.
 === FOLD $tan
     mongo8 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $tan only supports numeric types, not string
     mongo9 : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $tan only supports numeric types, not string
@@ -479,11 +479,11 @@
 === FOLD $toArray
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON: expected value at line 1 column 1
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
 === FOLD $toDate
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: an incomplete date/time string has been found, with elements missing: "x"
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: an incomplete date/time string has been found, with elements missing: "x"
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $toDate could not parse the date string
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: $toDate could not parse the date string
 === FOLD $toDecimal
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Failed to parse string to decimal
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Failed to parse string to decimal
@@ -491,35 +491,35 @@
 === FOLD $toDouble
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Invalid number
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Invalid number
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $toDouble requires a numeric argument
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Invalid number
 === FOLD $toInt
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $toInt could not convert string to number
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
 === FOLD $toLong
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $toLong could not convert string to number
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
 === FOLD $toLower
     mongo8 : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
     mongo9 : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $toLower requires a string argument
+    kdb    : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
 === FOLD $toObject
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON: expected value at line 1 column 1
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
 === FOLD $toObjectId
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse objectId 'x' in $convert with no onError value: Invalid string length for parsing to OID, expected 24 but found 1
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse objectId 'x' in $convert with no onError value: Invalid string length for parsing to OID, expected 24 but found 1
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $toObjectId requires a 24-character hex string
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse objectId 'x' in $convert with no onError value: Invalid string length for parsing to OID, expected 24 but found 1
 === FOLD $toUUID
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse BinData 'x' in $convert with no onError value: Invalid UUID string: x
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse BinData 'x' in $convert with no onError value: Invalid UUID string: x
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse BinData 'x' in $convert with no onError value: Invalid UUID string: x
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse BinData 'x' in $convert with no onError value: Invalid UUID string: x
 === FOLD $toUpper
     mongo8 : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
     mongo9 : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $toUpper requires a string argument
+    kdb    : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
 === FOLD $trim
     mongo8 : shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
     mongo9 : shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
@@ -531,19 +531,19 @@
 === FOLD $tsIncrement
     mongo8 : shape=FOLD code=5687302 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsIncrement must be a timestamp, but is string
     mongo9 : shape=FOLD code=5687302 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsIncrement must be a timestamp, but is string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsIncrement must be a timestamp, but is string
+    kdb    : shape=FOLD code=5687302 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsIncrement must be a timestamp, but is string
 === FOLD $tsSecond
     mongo8 : shape=FOLD code=5687301 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsSecond must be a timestamp, but is string
     mongo9 : shape=FOLD code=5687301 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsSecond must be a timestamp, but is string
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsSecond must be a timestamp, but is string
+    kdb    : shape=FOLD code=5687301 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsSecond must be a timestamp, but is string
 === FOLD $week
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $week could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === FOLD $year
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
-    kdb    : shape=FOLD code=168 errmsg=Failed to optimize pipeline :: caused by :: $year could not parse the date string
+    kdb    : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
 === SUMMARY
     cases: 34
     agree: 34

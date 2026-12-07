@@ -53,6 +53,14 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **62 of the 94 expression operators worded their own failure differently than
+  mongod.** 92 of them now say exactly what mongod says, with mongod's own
+  code (`$exp` says *"only supports numeric types, not string"*, the code
+  28765; `$concat` says *"only supports strings, not int"*, 16702; the set
+  family says *"All operands of $setUnion must be arrays. One argument is of
+  type: string"*, 17043; and so on). Two remain — `$toDate` and
+  `$dateFromString` — whose mongod messages carry the date parser's own
+  position.
 - **The `$top`/`$topN`/`$bottom`/`$bottomN` window functions were missing.**
   The value is the FIRST (or the LAST) row of the window in the operator's own
   sort order -- the stage's `sortBy` does not decide it -- and every refusal

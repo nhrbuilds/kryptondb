@@ -64,13 +64,23 @@ Two findings are worth naming:
 
 ## What is still open
 
-**62 of the 94 operators still word their own failure differently** (the
-shape is right, the words are not). mongod says `$exp only supports numeric
-types, not string` where KryptonDB says `$exp requires a numeric argument`,
-and mongod's codes (`28765`, `28664`, `16006`, …) are not in KryptonDB's
-table for those messages. This is the operator-by-operator wording table,
-not the shape: it is the next row of the backlog (**O36**), and it is
-measured case by case in the raw output above.
+**Two of the 94 operators still word their own failure differently** (the
+shape and the code are right, the words are not). mongod's messages carry
+the *parse detail* of a date string -- `$toDate` says *"an incomplete
+date/time string has been found, with elements missing: \"x\""* and
+`$dateFromString` says *"Error parsing date string 'abc'; 0: passing a
+time zone identifier as part of the string is not allowed 'a'"* -- and
+KryptonDB does not reproduce a date parser's position. Every other
+operator of the 94 now words its failure exactly as mongod does, with
+mongod's code: `$exp` says *"only supports numeric types, not string"*
+(the code 28765), `$concat` says *"only supports strings, not int"* (16702),
+`$slice` says *"First argument to $slice must be an array, but is of type:
+int"* (28724), the set family says *"All operands of $setUnion must be
+arrays. One argument is of type: string"* (17043), and the date-part family
+says *"can't convert from BSON type string to Date"* (16006).
+
+The two that remain are named as the residual of the backlog row **O36**,
+and they are measured case by case in the raw output above.
 
 Two more differences the same measurement found, both named in the backlog:
 

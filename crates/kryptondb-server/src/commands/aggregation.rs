@@ -3174,7 +3174,7 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
     if m == "can't $mod by zero" {
         return Some((16610, "Location16610"));
     }
-    if m.contains("only supports numeric types") {
+    if m.contains("only supports numeric types") && !m.starts_with("$atan2") {
         // `$sigmoid` reports TypeMismatch; the trigonometry family uses its
         // own location code (probed).
         if m.starts_with("$sigmoid") {
@@ -3226,6 +3226,206 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
     }
     if m.starts_with("The $percentile 'p' field must be an array of numbers") {
         return Some((7750301, "Location7750301"));
+    }
+    // The operators' own failure wording and code (probed 8.3.9 and
+    // 9.0.8, 2026-12-08): every message mongod uses for an operator's
+    // type failure, with the code it carries.
+    const OP_CODES: &[(&str, i32, &str)] = &[
+        (
+            "$sqrt only supports numeric types, not ",
+            28765,
+            "Location28765",
+        ),
+        (
+            "$atan2 only supports numeric types, not ",
+            51044,
+            "Location51044",
+        ),
+        (
+            "$concat only supports strings, not ",
+            16702,
+            "Location16702",
+        ),
+        (
+            "$strLenCP requires a string argument, found: ",
+            34471,
+            "Location34471",
+        ),
+        (
+            "$strLenBytes requires a string argument, found: ",
+            34473,
+            "Location34473",
+        ),
+        (
+            "$split requires an expression that evaluates to a string as a first argument, found: ",
+            40085,
+            "Location40085",
+        ),
+        (
+            "The argument to $size must be an array, but was of type: ",
+            17124,
+            "Location17124",
+        ),
+        (
+            "$arrayElemAt's first argument must be an array, but is ",
+            28689,
+            "Location28689",
+        ),
+        (
+            "$first's argument must be an array, but is ",
+            28689,
+            "Location28689",
+        ),
+        (
+            "$last's argument must be an array, but is ",
+            28689,
+            "Location28689",
+        ),
+        (
+            "The argument to $reverseArray must be an array, but was of type: ",
+            34435,
+            "Location34435",
+        ),
+        (
+            "$concatArrays only supports arrays, not ",
+            28664,
+            "Location28664",
+        ),
+        (
+            "$objectToArray requires a document input, found: ",
+            40390,
+            "Location40390",
+        ),
+        (
+            "$binarySize requires a string or BinData argument, found: ",
+            51276,
+            "Location51276",
+        ),
+        (
+            "$bsonSize requires a document input, found: ",
+            31393,
+            "Location31393",
+        ),
+        (
+            "$arrayToObject requires an array input, found: ",
+            40386,
+            "Location40386",
+        ),
+        ("$pow's base must be numeric, not ", 28762, "Location28762"),
+        (
+            "$mergeObjects requires object inputs, but input ",
+            40400,
+            "Location40400",
+        ),
+        (
+            "First argument to $slice must be an array, but is of type: ",
+            28724,
+            "Location28724",
+        ),
+        (
+            "$indexOfArray requires an array as a first argument, found: ",
+            40090,
+            "Location40090",
+        ),
+        (
+            "$bitAnd only supports int and long operands.",
+            14,
+            "TypeMismatch",
+        ),
+        (
+            "$bitOr only supports int and long operands.",
+            14,
+            "TypeMismatch",
+        ),
+        (
+            "$bitXor only supports int and long operands.",
+            14,
+            "TypeMismatch",
+        ),
+        (
+            "both operands of $setDifference must be arrays.",
+            17048,
+            "Location17048",
+        ),
+        (
+            "both operands of $setIsSubset must be arrays.",
+            17046,
+            "Location17046",
+        ),
+        (
+            "All operands of $setEquals must be arrays.",
+            5887502,
+            "Location5887502",
+        ),
+        (
+            "All operands of $setIntersection must be arrays.",
+            17047,
+            "Location17047",
+        ),
+        (
+            "All operands of $setUnion must be arrays.",
+            17043,
+            "Location17043",
+        ),
+        ("Failed to parse objectId ", 241, "ConversionFailure"),
+        (
+            "Input doesn't represent valid JSON",
+            241,
+            "ConversionFailure",
+        ),
+        (
+            "$dateDiff requires 'startDate' to be a date, but got ",
+            5166307,
+            "Location5166307",
+        ),
+        (
+            "$dateAdd requires startDate to be convertible to a date",
+            5166403,
+            "Location5166403",
+        ),
+        (
+            "$toDate could not parse the date string",
+            241,
+            "ConversionFailure",
+        ),
+        ("Provided value: ", 10389300, "Location10389300"),
+        ("Failed to parse BinData ", 241, "ConversionFailure"),
+        (
+            " Argument to $tsIncrement must be a timestamp, but is ",
+            5687302,
+            "Location5687302",
+        ),
+        (
+            " Argument to $tsSecond must be a timestamp, but is ",
+            5687301,
+            "Location5687301",
+        ),
+        (
+            "$dateFromString could not parse the date string",
+            241,
+            "ConversionFailure",
+        ),
+    ];
+    for (prefix, code, name) in OP_CODES {
+        if m.starts_with(prefix) {
+            return Some((*code, name));
+        }
+    }
+    // "$sigmoid" is mongod's "$multiply" underneath, and the message and
+    // the code are its own.
+    if m.starts_with("$multiply only supports numeric types, not ") {
+        return Some((14, "TypeMismatch"));
+    }
+    // The numeric family shares one code.
+    if m.contains("only supports numeric types, not ") {
+        return Some((28765, "Location28765"));
+    }
+    if m.starts_with("can't convert from BSON type ") && m.ends_with(" to String") {
+        return Some((16007, "Location16007"));
+    }
+    // The date-part family and $dateToString.
+    if m.starts_with("can't convert from BSON type ") && m.ends_with(" to Date") {
+        return Some((16006, "Location16006"));
     }
     // The "$currentDate" expression's argument (probed 8.3.9 and 9.0.8).
     // A window output field that is not a document (probed 8.3.9 and
