@@ -604,6 +604,18 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
             }
             let time_field = ts.get_str("timeField").unwrap_or_default().to_string();
             let meta_field = ts.get_str("metaField").ok().map(|s| s.to_string());
+            // mongod refuses a timeField or metaField that starts with a
+            // dollar sign (probed 8.3.9 and 9.0.8).
+            if time_field.starts_with('$')
+                || meta_field.as_deref().is_some_and(|m| m.starts_with('$'))
+            {
+                return doc! {
+                    "ok": 0.0,
+                    "errmsg": "The 'timeField' or 'metaField' cannot start with '$'",
+                    "code": 2_i32,
+                    "codeName": "BadValue",
+                };
+            }
             let granularity = ts.get_str("granularity").unwrap_or("seconds").to_string();
             let int_or = |v: Option<&Bson>| -> Option<i64> {
                 match v {
@@ -876,6 +888,12 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
     }
     // mongod counts the _id index in both counters.
     let num_before = engine.list_indexes(&db, &coll).len() as i32;
+    // mongod says in the reply whether the command created the collection
+    // itself (probed 8.3.9 and 9.0.8: `createdCollectionAutomatically`).
+    let existed = engine
+        .list_collections(&db)
+        .map(|names| names.iter().any(|n| n == &coll))
+        .unwrap_or(false);
     let mut num = 0;
     let mut created_specs: Vec<Document> = Vec::new();
     for (req, raw) in specs.into_iter().zip(raw_specs) {
@@ -957,6 +975,7 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         "ok": 1.0,
         "numIndexesBefore": num_before,
         "numIndexesAfter": num_before + num as i32,
+        "createdCollectionAutomatically": !existed,
     };
     if num == 0 {
         // mongod's idempotent re-create note.
@@ -1056,6 +1075,19 @@ fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static st
             ),
         ));
     };
+    // mongod reserves the `_id_` index name for the _id index itself
+    // (probed 8.3.9 and 9.0.8): an index named `_id_` is refused with the
+    // key pattern it found.
+    if name == "_id_" {
+        return Err((
+            2,
+            "BadValue",
+            format!(
+                "The index name '_id_' is reserved for the _id index, which must have key pattern {{_id: 1}}, found key: {}",
+                render(key)
+            ),
+        ));
+    }
     // Fields mongod's spec validation accepts (probed set, 12e/12f).
     let mut allowed: std::collections::HashSet<&str> = [
         "key",
