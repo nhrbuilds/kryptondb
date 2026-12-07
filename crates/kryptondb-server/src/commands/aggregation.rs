@@ -2484,7 +2484,7 @@ pub fn run_pipeline(
                         "codeName": "FailedToParse",
                     });
                 };
-                docs = lookup_stage(engine, db, docs, l, collation, snapshot)?;
+                docs = lookup_stage(engine, db, docs, l, collation, snapshot, &ns)?;
             }
             "$unionWith" => {
                 let (foreign, sub) = match spec {
@@ -3403,6 +3403,7 @@ fn lookup_stage(
     spec: &Document,
     collation: Option<&MongodCollator>,
     snapshot: Option<&kryptondb_core::DatabaseState>,
+    ns: &str,
 ) -> Result<Vec<Document>, Document> {
     let Some(Bson::String(from)) = spec.get("from") else {
         return Err(doc! {
@@ -3498,9 +3499,12 @@ fn lookup_stage(
             // available inside the sub-pipeline as $$name.
             //
             // A name whose expression is a field path that resolved to nothing
-            // is bound to MISSING, not to `null` (probed 8.3.9). A `let`
-            // expression that ERRORS still falls back to `null`, which is a
-            // separate known divergence — mongod raises it (14 TypeMismatch).
+            // is bound to MISSING, not to null (probed 8.3.9).
+            //
+            // A `let` expression that ERRORS is not swallowed: mongod fails
+            // the command with the executor's message and the error's own
+            // code (probed 8.3.9 and 9.0.8: an add with a string is 14,
+            // TypeMismatch).
             let (vars, missing) = match spec.get("let") {
                 Some(Bson::Document(lets)) => {
                     let mut vars = Document::new();
@@ -3511,8 +3515,20 @@ fn lookup_stage(
                                 vars.insert(name.clone(), v);
                             }
                             Ok(None) => missing.push(name.as_str()),
-                            Err(_) => {
-                                vars.insert(name.clone(), Bson::Null);
+                            Err(e) => {
+                                // The error is the command's error, not a
+                                // silent null binding (probed 8.3.9 and
+                                // 9.0.8).
+                                let (code, code_name) =
+                                    expression_error_code(&e).unwrap_or((168, "Location168"));
+                                return Err(doc! {
+                                    "ok": 0.0,
+                                    "errmsg": format!(
+                                        "Executor error during aggregate command on namespace: {ns} :: caused by :: {e}"
+                                    ),
+                                    "code": code,
+                                    "codeName": code_name,
+                                });
                             }
                         }
                     }
