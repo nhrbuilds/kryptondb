@@ -128,8 +128,10 @@ the owner's decision it stays an 8.3.9-parity row -- recorded here, not implemen
 ## 8. Where KryptonDB stands against the 9.0 reference
 
 The probe measures a third column: **KryptonDB 1.1.0** answers the same 26 cases.
-Of the 26, **19 match the 9.0 reference exactly**, 2 match the 8.3.9 one, 4 are
-refused differently and 1 differs outright.
+Of the 26, **20 match the 9.0 reference exactly**, 2 match the 8.3.9 one, 4 are
+refused differently and none differs outright.
+
+**The `$queryStats` stage's own rules are closed.** The stage takes no options: an unknown field is refused with mongod's code 40415 and its own words, and the field is checked before the namespace.
 
 **The constraint level and the time-series rename are closed.** The `validationLevel: "constraint"` level is accepted, stored and enforced, its upgrade speaks mongod's two-step `prepareConstraintValidationLevel` protocol, and 26 of the 28 cases of the dedicated [constraint record](constraint-validation.md) match mongod 9.0.8 word for word. A time-series collection is renamed like any other, and its MEASUREMENTS follow it (they live in `system.buckets.<coll>`); mongod 8.3.9 refused that rename with the view error, and that difference is the feature's own version gate.
 
@@ -145,8 +147,8 @@ field and honours it exactly as far as mongod honours it.
 | the surface | KryptonDB 1.1.0 | what is needed |
 |---|---|---|
 | `renameCollection`'s target-exists message | *"target namespace exists: <ns>"* | mongod says *"target namespace exists"* |
-| the `$queryStats` output | no documents, like 8.3.9 | the 9.0 metrics shape |
-| `$queryStats` with an unknown field | accepted | refuse it with code 40415 |
+| the `$queryStats` output | no documents, like 8.3.9 | the 9.0 metrics shape -- measured in the [query-stats record](query-stats.md); the analyzer itself is still missing |
+| `$queryStats` with an unknown field | **refused** with the code 40415 | closed |
 
 **The geo row is closed.** A document whose geo key is not a point was a **silent
 wrong answer** -- KryptonDB stored a document mongod refuses -- and it is refused

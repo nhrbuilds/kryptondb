@@ -640,3 +640,35 @@ fn documents_not_first_on_a_collection_is_refused() {
     assert_eq!(resp.get_f64("ok").unwrap_or(0.0), 1.0, "{resp:?}");
     assert_eq!(batch(&resp).len(), 1);
 }
+
+/// mongod 9.0's `$queryStats` takes NO options: an unknown field is
+/// refused with the code 40415 and the field's own path, and the field
+/// is checked BEFORE the namespace (probed 9.0.8).
+#[test]
+fn query_stats_refuses_an_unknown_field() {
+    let r = router();
+    let resp = agg(
+        &r,
+        "admin",
+        None,
+        doc! { "$queryStats": { "latencySLO": 1 } },
+    );
+    assert_eq!(code(&resp), 40415, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "BSON field '$queryStats.latencySLO' is an unknown field."
+    );
+    // On a user database the FIELD is refused first, not the namespace.
+    let resp = agg(&r, "t", None, doc! { "$queryStats": { "bogus": 1 } });
+    assert_eq!(code(&resp), 40415, "{resp:?}");
+    assert_eq!(
+        msg(&resp),
+        "BSON field '$queryStats.bogus' is an unknown field."
+    );
+    // With no options the stage answers, and the namespace rule still
+    // holds.
+    let resp = agg(&r, "admin", None, doc! { "$queryStats": {} });
+    assert_eq!(resp.get("ok"), Some(&Bson::Double(1.0)), "{resp:?}");
+    let resp = agg(&r, "t", None, doc! { "$queryStats": {} });
+    assert_eq!(code(&resp), 73, "{resp:?}");
+}

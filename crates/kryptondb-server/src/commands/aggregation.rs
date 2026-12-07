@@ -1091,6 +1091,20 @@ fn introspection_stage(
             stage_reply(ns, vec![])
         }
         "$queryStats" => {
+            // mongod 9.0's stage takes NO options: any field is refused
+            // with the code 40415 and the field's own path (probed 9.0.8).
+            // The field is checked BEFORE the namespace: a stage with an
+            // unknown field is refused with 40415 even on the wrong
+            // database.
+            if let Some(Bson::Document(opts)) = stage.get("$queryStats") {
+                if let Some(field) = opts.keys().next() {
+                    return Some(stage_error(
+                        40415,
+                        "IDLUnknownField",
+                        format!("BSON field '$queryStats.{field}' is an unknown field."),
+                    ));
+                }
+            }
             if db != "admin" || !coll.is_empty() {
                 return Some(stage_error(
                     73,

@@ -24,10 +24,10 @@ CASES = 26
 SAME = 13
 DIFFERS = 8
 REFUSES_DIFFER = 5
-KDB_MATCHES_9 = 19
+KDB_MATCHES_9 = 20
 KDB_MATCHES_8 = 2
 KDB_REFUSES_DIFFER = 4
-KDB_DIFFERS = 1
+KDB_DIFFERS = 0
 
 # The outcomes the record quotes, case by case: the 8.3.9 answer, the
 # 9.0.8 answer and KryptonDB's own.
@@ -79,7 +79,7 @@ EXPECTED = {
     "$queryStats with an unknown field": (
         "err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.",
         "err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field.",
-        "ok ns='admin.$cmd.aggregate' docs=0 first=-"),
+        "err 40415 IDLUnknownField BSON field '$queryStats.latencySLO' is an unknown field."),
     "create with validationLevel constraint": (
         "err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV",
         "ok {ok: float(1.0)}",
