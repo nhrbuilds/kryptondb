@@ -588,7 +588,7 @@ impl Engine {
             return Err(EngineError::BsonDepthUserStorage);
         }
         let opts = &state.options;
-        if opts.validation_level == crate::collection::ValidationLevel::Off {
+        if opts.effective_validation_level() == crate::collection::ValidationLevel::Off {
             return Ok(());
         }
         let Some(v) = &opts.validator else {
@@ -727,7 +727,7 @@ impl Engine {
             });
         }
         let opts = &state.options;
-        if opts.validation_level == crate::collection::ValidationLevel::Off {
+        if opts.effective_validation_level() == crate::collection::ValidationLevel::Off {
             return Ok(());
         }
         let Some(v) = &opts.validator else {
@@ -742,7 +742,7 @@ impl Engine {
         // validationLevel moderate exempts ONLY updates of documents that
         // were already invalid, inserts always validate.
         if is_update
-            && opts.validation_level == crate::collection::ValidationLevel::Moderate
+            && opts.effective_validation_level() == crate::collection::ValidationLevel::Moderate
             && !crate::document::matches(original, v)
         {
             return Ok(());
@@ -850,7 +850,7 @@ impl Engine {
             }
         }
         let opts = &state.options;
-        if opts.validation_level == crate::collection::ValidationLevel::Off {
+        if opts.effective_validation_level() == crate::collection::ValidationLevel::Off {
             return Ok(());
         }
         let Some(v) = &opts.validator else {
@@ -864,7 +864,7 @@ impl Engine {
         }
         // validationLevel moderate exempts ONLY updates of documents that
         // were already invalid, inserts always validate.
-        if opts.validation_level == crate::collection::ValidationLevel::Moderate
+        if opts.effective_validation_level() == crate::collection::ValidationLevel::Moderate
             && !crate::document::matches_raw(original, v)
         {
             return Ok(());

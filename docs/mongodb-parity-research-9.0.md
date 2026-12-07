@@ -298,8 +298,8 @@ The `counter_zero()` helper is the root of the last two. mongod's counters are p
 
 | Case | mongod 8.3.9 | KryptonDB |
 |---|---|---|
-| `validationAction: "errorAndLog"` | accepted (new in **8.1**) | **errors 9** "expected 'error' or 'warn'" |
-| `validationLevel: "constraint"` | errors 72 "Validation level 'constraint' is not supported with current FCV" (needs FCV 9.0) | errors 9 "expected 'off', 'moderate' or 'strict'" |
+| `validationAction: "errorAndLog"` | accepted (new in **8.1**) | **errors 2** "Enumeration value 'errorAndLog' for field 'create.validationAction' is not a valid value." |
+| `validationLevel: "constraint"` | errors 72 "Validation level 'constraint' is not supported with current FCV" (needs FCV 9.0) | **accepted** -- the level is a stored option of its own, every write is validated, and the refusals around it carry mongod 9.0.8's own code and words (measured; see the [constraint record](../scripts/perf-campaign/results/2026-12-06/constraint-validation.md)) |
 
 ---
 
@@ -311,7 +311,7 @@ From the 9.0 release notes and the current docs, these post-date the reference m
 - **`queryKnobs`** query setting (9.0, requires FCV 9.0).
 - **Per-shape `maxTimeMS`** via `setQuerySettings` (9.0, requires FCV 9.0).
 - **`$queryStats` output** gains `metrics.cursor`, `metrics.queryExec`, `metrics.queryPlanner`, `metrics.writes`; `$queryStats` now covers `update`/`insert`/`delete`; 1% default sampling (9.0).
-- **`validationLevel: "constraint"`**, applying rules to *all* inserts and updates with a guarantee every document satisfies them (9.0).
+- **`validationLevel: "constraint"`**, applying rules to *all* inserts and updates with a guarantee every document satisfies them (9.0). **Implemented** against the 9.0.8 reference: the level is stored as a level of its own (mongod's own catalog tells an absent level from an explicit `strict`), every write is validated, the validator is frozen while the level is `constraint`, and the refusals carry mongod's own code and words. The upgrade itself is mongod's two-step protocol (`prepareConstraintValidationLevel` first), which KryptonDB still refuses -- with mongod's own words -- until that flag is accepted.
 - **Multi-document transaction limit**, 10000 concurrent, `TooManyOpenTransactions` (9.0).
 - **Per-operation memory limit**, 1 GB / 20% of process memory; `ExceededMemoryLimit` / `QueryExceededMemoryLimitNoDiskUseAllowed` (9.0).
 - **BSON validation on by default**; `net.wireObjectCheck` / `--objcheck` deprecated (9.0).
@@ -355,4 +355,4 @@ For completeness, these were gaps in the earlier audit and now match mongod:
 7. **§5 type divergences**, `int` vs `long` in `$count`/`$bucket`/`$collStats`; fix `counter_zero()` to emit a real Int64.
 8. **§7 `$lookup` null/missing semantics, `$trim` 4096-byte limit, time-series `$`-prefix and `_id_` index rules.**
 9. **§8 `validationAction: "errorAndLog"`**; **§3 `features`/`dbCheck`/`getDatabaseVersion`.**
-10. **§9 9.0-only features**, implement where cheap (`querySettings` command field, per-shape `maxTimeMS`), document where structural (`constraint` validation level needs FCV machinery KryptonDB does not have).
+10. **§9 9.0-only features**, implement where cheap (`querySettings` command field, per-shape `maxTimeMS`); the `constraint` validation level is **implemented** -- what is left of it is the two-step upgrade protocol (`prepareConstraintValidationLevel` and the document scan mongod runs before the upgrade completes).

@@ -1387,6 +1387,10 @@ pub fn map_engine_error(e: EngineError) -> Document {
             // 8.3.9 and 9.0.8).
             doc! { "ok": 0.0, "errmsg": message, "code": code, "codeName": code_name(code) }
         }
+        EngineError::ValidationOptions { code, message } => {
+            // mongod's own words, with the code's own name (probed 9.0.8).
+            doc! { "ok": 0.0, "errmsg": message, "code": code, "codeName": code_name(code) }
+        }
         EngineError::QueryPlan { code, message } => {
             // A query that cannot be served: mongod's own code and message
             // (a missing text index, a missing geospatial index, a malformed

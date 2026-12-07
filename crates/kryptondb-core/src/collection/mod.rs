@@ -36,8 +36,16 @@ pub struct CollectionOptions {
     pub validator: Option<Document>,
     /// mongod's validationLevel: `strict` (default) validates every insert
     /// and update; `moderate` lets updates to already-invalid documents
-    /// through; `off` disables the validator.
-    pub validation_level: ValidationLevel,
+    /// through; `off` disables the validator; `constraint` (MongoDB 9.0)
+    /// validates every write AND holds the collection to the rule.
+    ///
+    /// `None` is mongod's UNSET level: the collection carries no
+    /// validationLevel option at all, which mongod's own catalog records
+    /// by the ABSENCE of the field. The behaviour is mongod's default
+    /// (`strict`), but the stored option is not `strict`, and mongod
+    /// tells the two apart where it matters (the `constraint` upgrade
+    /// path). See [`CollectionOptions::effective_validation_level`].
+    pub validation_level: Option<ValidationLevel>,
     /// mongod's validationAction: `error` (default) rejects invalid
     /// documents; `warn` accepts them (a standalone has no log surface, so
     /// `warn` is observably identical to accepting, the documents mongod
@@ -46,6 +54,17 @@ pub struct CollectionOptions {
     pub validation_action: ValidationAction,
     /// Time-series collection options (`create {timeseries: {...}}`).
     pub timeseries: Option<TimeSeriesSpec>,
+}
+
+impl CollectionOptions {
+    /// The level the WRITE path obeys: mongod's UNSET level is `strict`
+    /// (probed 9.0.8: a collection created with a validator and no
+    /// validationLevel refuses an invalid document), while the STORED
+    /// option stays absent. The upgrade path to `constraint` tells the
+    /// two apart, so both are kept.
+    pub fn effective_validation_level(&self) -> ValidationLevel {
+        self.validation_level.unwrap_or(ValidationLevel::Strict)
+    }
 }
 
 /// mongod's `validationLevel` for schema validation.
@@ -59,6 +78,36 @@ pub enum ValidationLevel {
     /// Validate every insert and update (mongod default).
     #[default]
     Strict,
+    /// mongod 9.0's `constraint`: every write is validated (like
+    /// `strict`) and the collection is HELD to the rule -- the validator
+    /// cannot be changed while the level is `constraint`, and the level
+    /// can only be reached from `strict`.
+    Constraint,
+}
+
+impl ValidationLevel {
+    /// The name mongod stores the level under (`listCollections`'s
+    /// `options.validationLevel`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ValidationLevel::Off => "off",
+            ValidationLevel::Moderate => "moderate",
+            ValidationLevel::Strict => "strict",
+            ValidationLevel::Constraint => "constraint",
+        }
+    }
+
+    /// The level mongod names, or `None` when the name is not one of
+    /// mongod's.
+    pub fn parse(name: &str) -> Option<ValidationLevel> {
+        match name {
+            "off" => Some(ValidationLevel::Off),
+            "moderate" => Some(ValidationLevel::Moderate),
+            "strict" => Some(ValidationLevel::Strict),
+            "constraint" => Some(ValidationLevel::Constraint),
+            _ => None,
+        }
+    }
 }
 
 /// mongod's `validationAction` for schema validation.

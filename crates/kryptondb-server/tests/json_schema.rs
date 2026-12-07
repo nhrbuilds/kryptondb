@@ -334,20 +334,35 @@ fn validation_levels_and_actions() {
         reply
     );
 
-    // Invalid enumeration values fail loudly.
+    // Invalid enumeration values fail loudly, with mongod's own code
+    // and words (probed 8.3.9 and 9.0.8).
     let reply = router
         .handle(op(doc! {
             "create": "x", "validator": {}, "validationLevel": "sometimes", "$db": "t",
         }))
         .body;
     assert_eq!(reply.get("ok"), Some(&Bson::Double(0.0)));
-    assert_eq!(reply.get("code"), Some(&Bson::Int32(9)));
+    assert_eq!(reply.get("code"), Some(&Bson::Int32(2)));
+    assert_eq!(
+        reply.get("errmsg"),
+        Some(&Bson::String(
+            "Enumeration value 'sometimes' for field 'create.validationLevel' is not a valid value."
+                .into()
+        ))
+    );
     let reply = router
         .handle(op(doc! {
             "create": "x", "validator": {}, "validationAction": "yell", "$db": "t",
         }))
         .body;
-    assert_eq!(reply.get("code"), Some(&Bson::Int32(9)));
+    assert_eq!(reply.get("code"), Some(&Bson::Int32(2)));
+    assert_eq!(
+        reply.get("errmsg"),
+        Some(&Bson::String(
+            "Enumeration value 'yell' for field 'create.validationAction' is not a valid value."
+                .into()
+        ))
+    );
 }
 
 /// `$jsonSchema` as a query operator: the matched subset on a deterministic

@@ -162,6 +162,11 @@ pub enum EngineError {
     WriteConflict,
     #[error("operation not supported in transaction: {0}")]
     UnsupportedInTransaction(String),
+    /// A `create`/`collMod` that mongod refuses because of the VALIDATION
+    /// options it carries: mongod's own code (2 `BadValue`) and its own
+    /// words (probed 9.0.8).
+    #[error("{message}")]
+    ValidationOptions { code: i32, message: String },
     /// A query that cannot be served, with mongod's error code and message:
     /// a missing text index, a missing geospatial index, a malformed `$text`
     /// or `$near` clause.

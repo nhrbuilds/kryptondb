@@ -1,0 +1,195 @@
+# reference 8: mongod 8.3.9
+# reference 9: mongod 9.0.8
+# cases: 24
+=== CASE create with validationLevel constraint
+    8.3.9 setup : -
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : -
+    9.0.8 : ok {ok: float(1.0)}
+    kdb setup : -
+    kdb : ok {ok: float(1.0)}
+
+=== CASE create with validationLevel constraint and warn
+    8.3.9 setup : -
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : -
+    9.0.8 : err 2 BadValue Validation action of 'warn' is not allowed when Validation level is 'constraint'
+    kdb setup : -
+    kdb : err 2 BadValue Validation action of 'warn' is not allowed when Validation level is 'constraint'
+
+=== CASE create with validationLevel constraint and no validator
+    8.3.9 setup : -
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : -
+    9.0.8 : ok {ok: float(1.0)}
+    kdb setup : -
+    kdb : ok {ok: float(1.0)}
+
+=== CASE create with validationLevel strict
+    8.3.9 setup : -
+    8.3.9 : ok {ok: float(1.0)}
+    9.0.8 setup : -
+    9.0.8 : ok {ok: float(1.0)}
+    kdb setup : -
+    kdb : ok {ok: float(1.0)}
+
+=== CASE create with a validator and no level
+    8.3.9 setup : -
+    8.3.9 : ok {ok: float(1.0)}
+    9.0.8 setup : -
+    9.0.8 : ok {ok: float(1.0)}
+    kdb setup : -
+    kdb : ok {ok: float(1.0)}
+
+=== CASE create with validationLevel bogus
+    8.3.9 setup : -
+    8.3.9 : err 2 BadValue Enumeration value 'bogus' for field 'create.validationLevel' is not a valid value.
+    9.0.8 setup : -
+    9.0.8 : err 2 BadValue Enumeration value 'bogus' for field 'create.validationLevel' is not a valid value.
+    kdb setup : -
+    kdb : err 2 BadValue Enumeration value 'bogus' for field 'create.validationLevel' is not a valid value.
+
+=== CASE create with validationAction bogus
+    8.3.9 setup : -
+    8.3.9 : err 2 BadValue Enumeration value 'yell' for field 'create.validationAction' is not a valid value.
+    9.0.8 setup : -
+    9.0.8 : err 2 BadValue Enumeration value 'yell' for field 'create.validationAction' is not a valid value.
+    kdb setup : -
+    kdb : err 2 BadValue Enumeration value 'yell' for field 'create.validationAction' is not a valid value.
+
+=== CASE create a time-series collection with a validationLevel
+    8.3.9 setup : -
+    8.3.9 : err 72 InvalidOptions constraint_validation_probe.cts: 'timeseries' is not allowed with 'validationLevel'
+    9.0.8 setup : -
+    9.0.8 : err 72 InvalidOptions constraint_validation_probe.cts: 'timeseries' is not allowed with 'validationLevel'
+    kdb setup : -
+    kdb : ok {ok: float(1.0)}
+
+=== CASE insert a valid document into a constraint collection
+    8.3.9 setup : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    8.3.9 : ok {n: int(1), ok: float(1.0)}
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : ok {n: int(1), ok: float(1.0)}
+    kdb setup : ok {ok: float(1.0)}
+    kdb : ok {n: int(1), ok: float(1.0)}
+
+=== CASE insert an invalid document into a constraint collection
+    8.3.9 setup : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    8.3.9 : ok {n: int(1), ok: float(1.0)}
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : ok {n: int(0), writeErrors: [{index: int(0), code: int(121), errmsg: str('Document failed validation'), errInfo: {failingDocumentId: int(2), details: {operatorName: str('$gt'), specifiedAs: {...}, reason: str('comparison failed'), consideredValue: int(1)}}}], ok: float(1.0)}
+    kdb setup : ok {ok: float(1.0)}
+    kdb : ok {n: int(0), writeErrors: [{index: int(0), code: int(121), errmsg: str('Document failed validation'), errInfo: {failingDocumentId: int(2), details: {operatorName: str('$gt'), specifiedAs: {...}, reason: str('comparison failed'), consideredValue: int(1)}}}], ok: float(1.0)}
+
+=== CASE update a valid document into an invalid one
+    8.3.9 setup : ok {n: int(1), ok: float(1.0)}
+    8.3.9 : ok {n: int(1), nModified: int(1), ok: float(1.0)}
+    9.0.8 setup : ok {n: int(1), ok: float(1.0)}
+    9.0.8 : ok {n: int(0), writeErrors: [{index: int(0), code: int(121), errmsg: str('Plan executor error during update :: caused by :: Document failed validation'), errInfo: {failingDocumentId: int(3), details: {operatorName: str('$gt'), specifiedAs: {...}, reason: str('comparison failed'), consideredValue: int(2)}}}], nModified: int(0), ok: float(1.0)}
+    kdb setup : ok {n: int(1), ok: float(1.0)}
+    kdb : ok {n: int(0), writeErrors: [{index: int(0), code: int(121), errmsg: str('Plan executor error during update :: caused by :: Document failed validation'), errInfo: {failingDocumentId: int(3), details: {operatorName: str('$gt'), specifiedAs: {...}, reason: str('comparison failed'), consideredValue: int(2)}}}], nModified: int(0), ok: float(1.0)}
+
+=== CASE collMod the validator of a constraint collection
+    8.3.9 setup : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    8.3.9 : err 26 NamespaceNotFound ns does not exist
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: Validator cannot be changed when Validation level is 'constraint'
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Validator cannot be changed when Validation level is 'constraint'
+
+=== CASE collMod a constraint collection to the warn action
+    8.3.9 setup : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    8.3.9 : err 26 NamespaceNotFound ns does not exist
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'
+
+=== CASE collMod a constraint collection back to strict
+    8.3.9 setup : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    8.3.9 : err 26 NamespaceNotFound ns does not exist
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : ok {ok: float(1.0)}
+    kdb setup : ok {ok: float(1.0)}
+    kdb : ok {ok: float(1.0)}
+
+=== CASE collMod a constraint collection to constraint again
+    8.3.9 setup : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : ok {ok: float(1.0)}
+    kdb setup : ok {ok: float(1.0)}
+    kdb : ok {ok: float(1.0)}
+
+=== CASE collMod a strict collection to constraint
+    8.3.9 setup : ok {ok: float(1.0)}
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true
+
+=== CASE collMod a collection without a level to constraint
+    8.3.9 setup : ok {ok: float(1.0)}
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: validationLevel can only be changed to 'constraint' from 'strict'
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: validationLevel can only be changed to 'constraint' from 'strict'
+
+=== CASE collMod a strict collection to constraint with a validator
+    8.3.9 setup : ok {ok: float(1.0)}
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: Cannot change the validator in the same collMod that upgrades validationLevel to 'constraint'
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Cannot change the validator in the same collMod that upgrades validationLevel to 'constraint'
+
+=== CASE collMod with a bogus validationLevel
+    8.3.9 setup : ok {ok: float(1.0)}
+    8.3.9 : err 2 BadValue Enumeration value 'bogus' for field 'collMod.validationLevel' is not a valid value.
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Enumeration value 'bogus' for field 'collMod.validationLevel' is not a valid value.
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Enumeration value 'bogus' for field 'collMod.validationLevel' is not a valid value.
+
+=== CASE collMod a strict collection to constraint with a validator and warn
+    8.3.9 setup : ok {ok: float(1.0)}
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'
+
+=== CASE collMod a moderate collection to constraint with warn
+    8.3.9 setup : ok {ok: float(1.0)}
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'
+
+=== CASE the prepare flag and then the upgrade
+    8.3.9 setup : err 40415 IDLUnknownField BSON field 'collMod.prepareConstraintValidationLevel' is an unknown field.
+    8.3.9 : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : ok {ok: float(1.0)}
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true
+
+=== CASE the prepare flag and the upgrade in one collMod
+    8.3.9 setup : ok {ok: float(1.0)}
+    8.3.9 : err 40415 IDLUnknownField BSON field 'collMod.prepareConstraintValidationLevel' is an unknown field.
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true
+    kdb setup : ok {ok: float(1.0)}
+    kdb : err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true
+
+=== CASE the options of a constraint collection
+    8.3.9 setup : err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV
+    8.3.9 : ok <no such collection>
+    9.0.8 setup : ok {ok: float(1.0)}
+    9.0.8 : ok {validator: {a: {$gt: int(10)}}, validationLevel: str('constraint')}
+    kdb setup : ok {ok: float(1.0)}
+    kdb : ok {}
+

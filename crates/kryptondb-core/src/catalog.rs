@@ -92,14 +92,13 @@ pub fn options_to_doc(options: &CollectionOptions) -> Document {
     if let Some(validator) = &options.validator {
         out.insert("validator", validator.clone());
     }
-    out.insert(
-        "validationLevel",
-        match options.validation_level {
-            ValidationLevel::Off => "off",
-            ValidationLevel::Moderate => "moderate",
-            ValidationLevel::Strict => "strict",
-        },
-    );
+    // mongod stores the level only when it was set: a collection
+    // created with a validator and no validationLevel carries NO
+    // validationLevel option (probed 9.0.8), and the options echo says
+    // so too.
+    if let Some(level) = options.validation_level {
+        out.insert("validationLevel", level.as_str());
+    }
     out.insert(
         "validationAction",
         match options.validation_action {
@@ -149,11 +148,10 @@ pub fn options_from_doc(doc: &Document) -> CollectionOptions {
             });
     }
     options.validator = doc.get_document("validator").ok().cloned();
-    options.validation_level = match doc.get_str("validationLevel").unwrap_or("strict") {
-        "off" => ValidationLevel::Off,
-        "moderate" => ValidationLevel::Moderate,
-        _ => ValidationLevel::Strict,
-    };
+    options.validation_level = doc
+        .get_str("validationLevel")
+        .ok()
+        .and_then(ValidationLevel::parse);
     options.validation_action = match doc.get_str("validationAction").unwrap_or("error") {
         "warn" => ValidationAction::Warn,
         _ => ValidationAction::Error,
@@ -478,7 +476,7 @@ mod tests {
         });
         options.change_stream_pre_and_post_images = true;
         options.validator = Some(doc! { "a": { "$type": "string" } });
-        options.validation_level = ValidationLevel::Moderate;
+        options.validation_level = Some(ValidationLevel::Moderate);
         options.validation_action = ValidationAction::Warn;
         options.timeseries = Some(TimeSeriesSpec {
             time_field: "t".into(),

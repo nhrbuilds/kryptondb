@@ -539,15 +539,20 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
         Bson::Document(d) => Some(d.clone()),
         _ => None,
     });
-    // mongod's validationLevel/validationAction: enumerated strings.
+    // mongod's validationLevel/validationAction: enumerated strings. The
+    // level set is mongod's own: 'off', 'moderate', 'strict' and (MongoDB
+    // 9.0) 'constraint'. An unknown value is refused with mongod's own
+    // words and code (probed 8.3.9 and 9.0.8 -- the two mongods say the
+    // same thing here).
     let validation_level = match body.get_str("validationLevel") {
         Ok("off") => Some(kryptondb_core::collection::ValidationLevel::Off),
         Ok("moderate") => Some(kryptondb_core::collection::ValidationLevel::Moderate),
         Ok("strict") => Some(kryptondb_core::collection::ValidationLevel::Strict),
+        Ok("constraint") => Some(kryptondb_core::collection::ValidationLevel::Constraint),
         Ok(other) => {
             return doc! { "ok": 0.0,
-            "errmsg": format!("Enumeration value for 'validationLevel' is not a valid value; expected 'off', 'moderate' or 'strict', got '{other}'"),
-            "code": 9_i32, "codeName": "FailedToParse" };
+            "errmsg": format!("Enumeration value '{other}' for field 'create.validationLevel' is not a valid value."),
+            "code": 2_i32, "codeName": "BadValue" };
         }
         Err(_) => None,
     };
@@ -556,8 +561,8 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
         Ok("warn") => Some(kryptondb_core::collection::ValidationAction::Warn),
         Ok(other) => {
             return doc! { "ok": 0.0,
-            "errmsg": format!("Enumeration value for 'validationAction' is not a valid value; expected 'error' or 'warn', got '{other}'"),
-            "code": 9_i32, "codeName": "FailedToParse" };
+            "errmsg": format!("Enumeration value '{other}' for field 'create.validationAction' is not a valid value."),
+            "code": 2_i32, "codeName": "BadValue" };
         }
         Err(_) => None,
     };
@@ -1540,6 +1545,7 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
         Ok("off") => Some(kryptondb_core::collection::ValidationLevel::Off),
         Ok("moderate") => Some(kryptondb_core::collection::ValidationLevel::Moderate),
         Ok("strict") => Some(kryptondb_core::collection::ValidationLevel::Strict),
+        Ok("constraint") => Some(kryptondb_core::collection::ValidationLevel::Constraint),
         Ok(other) => {
             return doc! {
                 "ok": 0.0,

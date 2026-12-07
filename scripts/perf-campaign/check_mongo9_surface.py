@@ -24,10 +24,10 @@ CASES = 23
 SAME = 12
 DIFFERS = 7
 REFUSES_DIFFER = 4
-KDB_MATCHES_9 = 15
+KDB_MATCHES_9 = 16
 KDB_MATCHES_8 = 3
 KDB_REFUSES_DIFFER = 3
-KDB_DIFFERS = 2
+KDB_DIFFERS = 1
 
 # The outcomes the record quotes, case by case: the 8.3.9 answer, the
 # 9.0.8 answer and KryptonDB's own.
@@ -87,7 +87,7 @@ EXPECTED = {
     "create with validationLevel constraint": (
         "err 72 InvalidOptions Validation level 'constraint' is not supported with current FCV",
         "ok {ok: float(1.0)}",
-        "err 9 FailedToParse Enumeration value for 'validationLevel' is not a valid value; expected 'off', 'moderate' or 'strict', got 'constraint'"),
+        "ok {ok: float(1.0)}"),
     "create with validationLevel strict": (
         "ok {ok: float(1.0)}",
         "ok {ok: float(1.0)}",

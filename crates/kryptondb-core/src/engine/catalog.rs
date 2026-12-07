@@ -538,6 +538,21 @@ impl Engine {
             // nothing. Empty validators are allowed (mongod: matches all).
             crate::document::validate_filter(v).map_err(EngineError::InvalidQuery)?;
         }
+        // mongod 9.0's `constraint` level cannot be combined with the
+        // `warn` action (probed 9.0.8: code 2, and the create-side
+        // message carries NO "Failed to set validation options :: caused
+        // by :: " prefix).
+        if validation_level == Some(crate::collection::ValidationLevel::Constraint)
+            && validation_action.unwrap_or(crate::collection::ValidationAction::Error)
+                == crate::collection::ValidationAction::Warn
+        {
+            return Err(EngineError::ValidationOptions {
+                code: 2,
+                message:
+                    "Validation action of 'warn' is not allowed when Validation level is 'constraint'"
+                        .into(),
+            });
+        }
         let handle = self.get_or_create_handle(db_name);
         let mut db = handle.write();
         // mongod rejects `create` on an existing namespace unconditionally
@@ -556,7 +571,7 @@ impl Engine {
             new_state.options.validator = Some(v);
         }
         if let Some(l) = validation_level {
-            new_state.options.validation_level = l;
+            new_state.options.validation_level = Some(l);
         }
         if let Some(a) = validation_action {
             new_state.options.validation_action = a;
@@ -644,13 +659,76 @@ impl Engine {
             })?;
         }
         let mut new_state = (*old_arc).clone();
+        // mongod 9.0's `constraint` rules (probed 9.0.8), in mongod's
+        // own order of refusal. The STORED level is what the checks
+        // key off: a collection created without a validationLevel carries
+        // no level at all, and mongod tells that apart from an explicit
+        // `strict` (probed 9.0.8).
+        let new_level = validation_level;
+        let new_action = validation_action;
+        let stored_level = old_arc.options.validation_level;
+        let resulting_level = new_level.unwrap_or(old_arc.options.effective_validation_level());
+        let resulting_action = new_action.unwrap_or(old_arc.options.validation_action);
+        // An UPGRADE is a collMod that asks for `constraint` while the
+        // collection is not at `constraint` yet.
+        let upgrading = new_level == Some(crate::collection::ValidationLevel::Constraint)
+            && stored_level != Some(crate::collection::ValidationLevel::Constraint);
+        // 1. `warn` cannot be combined with `constraint`. mongod checks
+        // this FIRST: it keys off the RESULTING level, so it refuses a
+        // collMod that asks for `constraint` AND the `warn` action even
+        // when the level itself cannot be reached (probed 9.0.8).
+        if resulting_level == crate::collection::ValidationLevel::Constraint
+            && resulting_action == crate::collection::ValidationAction::Warn
+        {
+            return Err(EngineError::ValidationOptions {
+                code: 2,
+                message: "Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'".into(),
+            });
+        }
+        if upgrading {
+            // 2. The level can only be reached from an explicit `strict`.
+            if stored_level != Some(crate::collection::ValidationLevel::Strict) {
+                return Err(EngineError::ValidationOptions {
+                    code: 2,
+                    message: "Failed to set validation options :: caused by :: validationLevel can only be changed to 'constraint' from 'strict'".into(),
+                });
+            }
+            // 3. The validator cannot change in the same collMod that
+            // upgrades the level.
+            if validator.is_some() {
+                return Err(EngineError::ValidationOptions {
+                    code: 2,
+                    message: "Failed to set validation options :: caused by :: Cannot change the validator in the same collMod that upgrades validationLevel to 'constraint'".into(),
+                });
+            }
+        }
+        if resulting_level == crate::collection::ValidationLevel::Constraint {
+            // 4. The validator is FROZEN at `constraint`: mongod refuses
+            // any collMod that carries one, even the same validator.
+            if validator.is_some() {
+                return Err(EngineError::ValidationOptions {
+                    code: 2,
+                    message: "Failed to set validation options :: caused by :: Validator cannot be changed when Validation level is 'constraint'".into(),
+                });
+            }
+        }
+        if upgrading {
+            // 5. The upgrade itself is a two-step protocol that starts
+            // with `prepareConstraintValidationLevel` (a MongoDB 9.0
+            // field). Until that flag can be set, every upgrade is
+            // refused with mongod's own words.
+            return Err(EngineError::ValidationOptions {
+                code: 2,
+                message: "Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true".into(),
+            });
+        }
         if let Some(v) = validator {
             new_state.options.validator = if v.is_empty() { None } else { Some(v) };
         }
-        if let Some(l) = validation_level {
-            new_state.options.validation_level = l;
+        if let Some(l) = new_level {
+            new_state.options.validation_level = Some(l);
         }
-        if let Some(a) = validation_action {
+        if let Some(a) = new_action {
             new_state.options.validation_action = a;
         }
         if let Some(enabled) = images {
