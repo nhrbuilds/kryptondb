@@ -17,8 +17,8 @@ all, and the operator set a `$setWindowFields` output accepts.
 
 | | count |
 |---|---|
-| cases measured | **7** |
-| KryptonDB answers exactly what mongod answers | **7** |
+| cases measured | **12** |
+| KryptonDB answers exactly what mongod answers | **12** |
 | the cases that differ | **0** |
 
 ## `$currentDate` as an expression
@@ -60,8 +60,36 @@ $rank, $setUnion, $shift, $sum, $top, $topN.
 The operators mongod does **not** know — `$currentDate`, `$setField`,
 anything else — are refused with that code 9.
 
-**One gap is named here:** the `$top`/`$bottom`/`$topN`/`$bottomN`
-family is known to mongod but is **not implemented** by KryptonDB, which
-still answers its own *"unsupported $setWindowFields operator $X"*. That is
-a missing feature, not a wrong refusal, and it is the next row of the
-backlog.
+## The `$top`/`$topN`/`$bottom`/`$bottomN` family
+
+mongod's rules (probed on mongod 8.3.9 and mongod 9.0.8, 2026-12-08): the
+argument is an object with an `output` expression and a `sortBy` document,
+and the N variants also take an `n`. The value is the FIRST (or the LAST)
+row of the window in the **operator's own** sort order — the stage's
+`sortBy` does not decide it:
+
+| the window (v = 10, 30) | the answer |
+|---|---|
+| `$top {output: '$v', sortBy: {v: -1}}` | 30 |
+| `$top {output: '$v', sortBy: {v: 1}}` | 10 |
+| `$bottom {output: '$v', sortBy: {v: 1}}` | 30 |
+| `$bottom {output: '$v', sortBy: {v: -1}}` | 10 |
+| `$topN {output: '$v', n: 2, sortBy: {v: -1}}` | [30, 10] |
+| `$bottomN {output: '$v', n: 2, sortBy: {v: 1}}` | [10, 30] |
+
+`$bottomN` takes the LAST rows **in the sortBy's own order** (not
+reversed). Every refusal is mongod's own code:
+
+| the argument | the refusal |
+|---|---|
+| not an object | the code **5788001**, *"specification must be an object; found $top: \"v\""* |
+| an unknown field | the code **5788002**, *"Unknown argument to $top 'bogus'"* |
+| no `n` (the N variants, checked **before** `output`) | the code **5788003**, *"Missing value for 'n'"* |
+| no `output` | the code **5788004**, *"Missing value for 'output'"* |
+| no `sortBy` | the code **5788005**, *"Missing value for 'sortBy'"* |
+| an `n` that is not an integer | the code **5787902**, *"Value for 'n' must be of integral type, but found \"x\""* |
+| an `n` that is not positive | the code **5787908**, *"'n' must be greater than 0, found -1"* |
+
+A window output **field** that is not a document is mongod's code 9
+(*"The field 'o' must be an object"*) — that message was KryptonDB's own
+wording before this row.

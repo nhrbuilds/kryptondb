@@ -49,6 +49,11 @@ CASES = [
     ('$mergeObjects in a window output', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$mergeObjects': '$w'}}}}),
     ('an unknown window operator', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$bogusOperator': 1}}}}),
     ('$currentDate in a window output', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$currentDate': {}}}}}),
+    ('$top of a field', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$top': {'output': '$v', 'sortBy': {'v': -1}}}}}}),
+    ('$topN of a field', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$topN': {'output': '$v', 'n': 2, 'sortBy': {'v': -1}}}}}}),
+    ('$bottom of a field', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$bottom': {'output': '$v', 'sortBy': {'v': 1}}}}}}),
+    ('$bottomN of a field', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$bottomN': {'output': '$v', 'n': 2, 'sortBy': {'v': 1}}}}}}),
+    ('$top without a sortBy', {'$setWindowFields': {'partitionBy': '$x', 'sortBy': {'a': 1}, 'output': {'o': {'$top': {'output': '$v'}}}}}),
 ]
 
 
@@ -78,7 +83,7 @@ def main() -> int:
             db.c.drop()
         except Exception:
             pass
-        db.c.insert_many([{'_id': 1, 'x': 'p', 'a': 1, 'w': {'k1': 1}}, {'_id': 2, 'x': 'p', 'a': 2, 'w': {'k2': 2}}])
+        db.c.insert_many([{'_id': 1, 'x': 'p', 'a': 1, 'w': {'k1': 1}, 'v': 10}, {'_id': 2, 'x': 'p', 'a': 2, 'w': {'k2': 2}, 'v': 30}])
         for title, stage in CASES:
             answers[(label, title)] = run_case(client, stage)
         client.close()

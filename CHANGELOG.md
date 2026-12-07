@@ -53,6 +53,11 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **The `$top`/`$topN`/`$bottom`/`$bottomN` window functions were missing.**
+  The value is the FIRST (or the LAST) row of the window in the operator's own
+  sort order -- the stage's `sortBy` does not decide it -- and every refusal
+  is mongod's own code (5788001 ... 5788005, 5787902, 5787908). A window
+  output field that is not a document is refused with mongod's code 9.
 - **The time-series rules mongod enforces were not enforced.** A time-series
   collection may not carry a validator (mongod's code 72), the options echo
   now carries the EFFECTIVE bucket span (the `hours` granularity answers

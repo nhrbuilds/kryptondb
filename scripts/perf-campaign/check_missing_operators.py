@@ -68,11 +68,11 @@ def main() -> int:
     doc = open(doc_path).read()
     c = Checker()
 
-    c.check("cases measured", len(cases), 7)
+    c.check("cases measured", len(cases), 12)
     c.check("every case has a verdict", sum(1 for case in cases if case["verdict"] is None), 0)
     agree = [case for case in cases if case["verdict"] == "agree"]
     differ = [case for case in cases if case["verdict"] == "differs"]
-    c.check("cases that agree", len(agree), 7)
+    c.check("cases that agree", len(agree), 12)
     c.check("cases that differ", len(differ), 0)
 
     # The refusals KryptonDB now answers like mongod, case by case.
@@ -88,6 +88,9 @@ def main() -> int:
         ),
         "$currentDate in a window output": (
             "error 9 Unrecognized window function, $currentDate",
+        ),
+        "$top without a sortBy": (
+            "error 5788005 Missing value for 'sortBy'",
         ),
     }
     by_title = {case["title"]: case for case in cases}
@@ -121,7 +124,26 @@ def main() -> int:
                 True,
             )
 
-    for number in ("7",):
+    # The top/bottom family answers the first (or the last) row of the
+    # window in the operator's own sort order.
+    values = {
+        "$top of a field": "o=int32:30",
+        "$topN of a field": "o=array:[int32:30,int32:10]",
+        "$bottom of a field": "o=int32:30",
+        "$bottomN of a field": "o=array:[int32:10,int32:30]",
+    }
+    for title, expected in values.items():
+        case = by_title.get(title)
+        c.check("the case %r is measured" % title, case is not None, True)
+        if case:
+            for label in ("mongo8", "mongo9", "kdb"):
+                c.check(
+                    "%s answers %s" % (label, expected),
+                    expected in case["answers"][label],
+                    True,
+                )
+
+    for number in ("12",):
         c.check("record quotes %s" % number, number in doc, True)
 
     for failure in c.failed:

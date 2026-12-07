@@ -1,7 +1,7 @@
 === CASE $currentDate with an empty object
-    mongo8 : document:{_id=int32:1,a=date:2026-12-07T20:17:10.554000}
-    mongo9 : document:{_id=int32:1,a=date:2026-12-07T20:17:10.589000}
-    kdb    : document:{_id=int32:1,a=date:2026-12-07T20:17:10.601000}
+    mongo8 : document:{_id=int32:1,a=date:2026-12-07T21:11:27.411000}
+    mongo9 : document:{_id=int32:1,a=date:2026-12-07T21:11:27.470000}
+    kdb    : document:{_id=int32:1,a=date:2026-12-07T21:11:27.496000}
     verdict: agree
 === CASE $currentDate with a boolean
     mongo8 : error 10065 Invalid $project :: caused by :: invalid parameter: expected an object ($currentDate)
@@ -14,14 +14,14 @@
     kdb    : error 9428201 Invalid $project :: caused by :: $currentDate does not currently accept arguments
     verdict: agree
 === CASE $currentDate in $addFields
-    mongo8 : document:{_id=int32:1,x=string:p,a=date:2026-12-07T20:17:10.557000,w=document:{k1=int32:1}}
-    mongo9 : document:{_id=int32:1,x=string:p,a=date:2026-12-07T20:17:10.593000,w=document:{k1=int32:1}}
-    kdb    : document:{_id=int32:1,x=string:p,a=date:2026-12-07T20:17:10.602000,w=document:{k1=int32:1}}
+    mongo8 : document:{_id=int32:1,x=string:p,a=date:2026-12-07T21:11:27.421000,w=document:{k1=int32:1},v=int32:10}
+    mongo9 : document:{_id=int32:1,x=string:p,a=date:2026-12-07T21:11:27.482000,w=document:{k1=int32:1},v=int32:10}
+    kdb    : document:{_id=int32:1,x=string:p,a=date:2026-12-07T21:11:27.497000,w=document:{k1=int32:1},v=int32:10}
     verdict: agree
 === CASE $mergeObjects in a window output
-    mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},o=document:{k1=int32:1,k2=int32:2}}
-    mongo9 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},o=document:{k1=int32:1,k2=int32:2}}
-    kdb    : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},o=document:{k1=int32:1,k2=int32:2}}
+    mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=document:{k1=int32:1,k2=int32:2}}
+    mongo9 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=document:{k1=int32:1,k2=int32:2}}
+    kdb    : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=document:{k1=int32:1,k2=int32:2}}
     verdict: agree
 === CASE an unknown window operator
     mongo8 : error 9 Unrecognized window function, $bogusOperator
@@ -33,7 +33,32 @@
     mongo9 : error 9 Unrecognized window function, $currentDate
     kdb    : error 9 Unrecognized window function, $currentDate
     verdict: agree
+=== CASE $top of a field
+    mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    mongo9 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    kdb    : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    verdict: agree
+=== CASE $topN of a field
+    mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:30,int32:10]}
+    mongo9 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:30,int32:10]}
+    kdb    : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:30,int32:10]}
+    verdict: agree
+=== CASE $bottom of a field
+    mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    mongo9 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    kdb    : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    verdict: agree
+=== CASE $bottomN of a field
+    mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:10,int32:30]}
+    mongo9 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:10,int32:30]}
+    kdb    : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:10,int32:30]}
+    verdict: agree
+=== CASE $top without a sortBy
+    mongo8 : error 5788005 Missing value for 'sortBy'
+    mongo9 : error 5788005 Missing value for 'sortBy'
+    kdb    : error 5788005 Missing value for 'sortBy'
+    verdict: agree
 === SUMMARY
-    cases: 7
-    agree: 7
+    cases: 12
+    agree: 12
     differ: 0

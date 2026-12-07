@@ -3228,6 +3228,11 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
         return Some((7750301, "Location7750301"));
     }
     // The "$currentDate" expression's argument (probed 8.3.9 and 9.0.8).
+    // A window output field that is not a document (probed 8.3.9 and
+    // 9.0.8: the code 9, "The field 'o' must be an object").
+    if m.starts_with("The field '") && m.ends_with("' must be an object") {
+        return Some((9, "FailedToParse"));
+    }
     if m == "invalid parameter: expected an object ($currentDate)" {
         return Some((10065, "Location10065"));
     }
@@ -5268,8 +5273,10 @@ fn set_window_fields_stage(
 
         for (field, fspec) in output.iter() {
             let Bson::Document(fdoc) = fspec else {
+                // mongod's own words (probed 8.3.9 and 9.0.8): the code 9,
+                // "The field 'o' must be an object".
                 return Err(stage_err(format!(
-                    "$setWindowFields output '{}' must be a document",
+                    "The field '{}' must be an object",
                     field
                 )));
             };
@@ -5441,8 +5448,156 @@ fn compute_special_window(
         "$linearFill" => Some(linear_fill_window(rows, axis, oparg, sort, has_window)),
         "$minMaxScaler" => Some(min_max_scaler_window(rows, axis, oparg, window, has_window)),
         "$setUnion" => Some(set_union_window(rows, axis, oparg, window)),
+        "$top" | "$topN" | "$bottom" | "$bottomN" => {
+            Some(top_bottom_window(rows, axis, oparg, window, op))
+        }
         _ => None,
     }
+}
+
+/// `$top`, `$topN`, `$bottom` and `$bottomN`: the value of the FIRST
+/// (or the LAST) row of the window in the operator's OWN sort order.
+///
+/// mongod's rules (probed on mongod 8.3.9 and mongod 9.0.8, 2026-12-08):
+/// the argument is an object with an `output` expression and a `sortBy`
+/// document, and the N variants also take an `n`; every refusal is
+/// mongod's own code (5788001 ... 5788005, 5787902, 5787908).
+fn top_bottom_window(
+    rows: &[Document],
+    axis: &[Option<f64>],
+    oparg: &Bson,
+    window: &WindowKind,
+    op: &str,
+) -> Result<Vec<Bson>, Document> {
+    let Some(spec) = oparg.as_document() else {
+        return Err(window_err(
+            5788001,
+            "Location5788001",
+            format!(
+                "specification must be an object; found {}: {}",
+                op,
+                // mongod prints a string argument as a field path: the
+                // leading '$' is not part of it.
+                match oparg {
+                    Bson::String(s) if s.starts_with('$') => format!("\"{}\"", &s[1..]),
+                    other => bson_repr(other),
+                }
+            ),
+        ));
+    };
+    // mongod's IDL: only the fields it knows are accepted.
+    for key in spec.keys() {
+        let known =
+            matches!(key.as_str(), "output" | "sortBy") || (op.ends_with('N') && key == "n");
+        if !known {
+            return Err(window_err(
+                5788002,
+                "Location5788002",
+                format!("Unknown argument to {} '{key}'", op),
+            ));
+        }
+    }
+    // The N variants check 'n' BEFORE 'output' (mongod's order).
+    let n = if op.ends_with('N') {
+        let Some(n) = spec.get("n") else {
+            return Err(window_err(
+                5788003,
+                "Location5788003",
+                "Missing value for 'n'".into(),
+            ));
+        };
+        let n = match n {
+            Bson::Int32(i) => *i as i64,
+            Bson::Int64(i) => *i,
+            other => {
+                return Err(window_err(
+                    5787902,
+                    "Location5787902",
+                    format!(
+                        "Value for 'n' must be of integral type, but found {}",
+                        bson_repr(other)
+                    ),
+                ))
+            }
+        };
+        if n <= 0 {
+            return Err(window_err(
+                5787908,
+                "Location5787908",
+                format!("'n' must be greater than 0, found {n}"),
+            ));
+        }
+        Some(n as usize)
+    } else {
+        None
+    };
+    let Some(output) = spec.get("output") else {
+        return Err(window_err(
+            5788004,
+            "Location5788004",
+            "Missing value for 'output'".into(),
+        ));
+    };
+    let Some(sort_by) = spec.get("sortBy") else {
+        return Err(window_err(
+            5788005,
+            "Location5788005",
+            "Missing value for 'sortBy'".into(),
+        ));
+    };
+    let mut out = Vec::with_capacity(rows.len());
+    for i in 0..rows.len() {
+        let span = window_span(window, axis, i, rows.len());
+        let mut values: Vec<Bson> = Vec::new();
+        if let Some((lo, hi)) = span {
+            let slice = &rows[lo..=hi];
+            // The window's rows in the operator's own sort order.
+            let mut sorted: Vec<&Document> = slice.iter().collect();
+            sort_docs_by_field(&mut sorted, sort_by);
+            let take = n.unwrap_or(1);
+            let selected: Vec<&Document> = match op {
+                "$top" | "$topN" => sorted.iter().take(take).copied().collect(),
+                // The LAST rows, in the sortBy's own order.
+                _ => sorted
+                    .iter()
+                    .skip(sorted.len().saturating_sub(take))
+                    .copied()
+                    .collect(),
+            };
+            for d in selected {
+                values.push(eval_agg_expr(d, output).unwrap_or(Bson::Null));
+            }
+        }
+        out.push(if n.is_some() {
+            Bson::Array(values)
+        } else {
+            values.into_iter().next().unwrap_or(Bson::Null)
+        });
+    }
+    Ok(out)
+}
+
+/// Sort the rows by the operator's own `sortBy` document: one field and
+/// its direction (1 ascending, -1 descending).
+fn sort_docs_by_field(docs: &mut [&Document], sort_by: &Bson) {
+    let Some(s) = sort_by.as_document() else {
+        return;
+    };
+    let Some((field, dir)) = s.iter().next() else {
+        return;
+    };
+    let descending = !matches!(dir, Bson::Int32(1) | Bson::Int64(1) | Bson::Double(1.0));
+    let null = Bson::Null;
+    docs.sort_by(|a, b| {
+        let x = a.get(field).unwrap_or(&null);
+        let y = b.get(field).unwrap_or(&null);
+        let ord = kryptondb_core::collection::cmp_values_collated(None, x, y);
+        if descending {
+            ord.reverse()
+        } else {
+            ord
+        }
+    });
 }
 
 fn ema_window(rows: &[Document], oparg: &Bson, has_window: bool) -> Result<Vec<Bson>, Document> {
