@@ -46,6 +46,11 @@ pub struct CollectionOptions {
     /// tells the two apart where it matters (the `constraint` upgrade
     /// path). See [`CollectionOptions::effective_validation_level`].
     pub validation_level: Option<ValidationLevel>,
+    /// mongod 9.0's `prepareConstraintValidationLevel`: the FIRST step of
+    /// the two-step protocol that raises a collection to the `constraint`
+    /// level. While it is set, the validator cannot change, and the level
+    /// it needs (`strict`) is materialised.
+    pub prepare_constraint_validation_level: bool,
     /// mongod's validationAction: `error` (default) rejects invalid
     /// documents; `warn` accepts them (a standalone has no log surface, so
     /// `warn` is observably identical to accepting, the documents mongod

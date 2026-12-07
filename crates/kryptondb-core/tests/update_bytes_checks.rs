@@ -122,6 +122,7 @@ fn the_byte_validator_agrees_with_the_parsed_one() {
                 None,
                 None,
                 None,
+                None,
             )
             .unwrap();
         for original in &docs {

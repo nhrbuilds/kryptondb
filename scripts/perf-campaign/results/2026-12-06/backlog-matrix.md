@@ -38,7 +38,7 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
 - **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **28** rows.
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **27** rows.
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -84,11 +84,9 @@ The **`$group` output order on equal keys** is **not** a KryptonDB defect. Measu
 | O25 | **`$listClusterCatalog` on admin** | 82 entries | **0 entries** | `crates/kryptondb-server/src/commands/aggregation.rs:966-984` |
 | O26 | **`$listCatalog` on admin** | 82 entries (one per collection on the host), each with `idxIdent` and `md.indexes` | 48 entries (one per collection it holds), **no `idxIdent`, no `md.indexes`** | same |
 
-| O31 | **The `constraint` upgrade protocol** (`prepareConstraintValidationLevel`) | 9.0.8: the flag in one collMod and the upgrade in a LATER one reach the level; both in one collMod is refused with the code 2 | every upgrade is refused with mongod's own words -- the prepare flag itself is not accepted yet | `crates/kryptondb-server/src/commands/admin.rs` (the collMod parse), measured in `constraint-validation.md` |
-
-O31 is what is left of the `constraint` surface: the level itself is accepted, stored and enforced (the old **O21**), and the UPGRADE to it is mongod's two-step protocol -- `prepareConstraintValidationLevel` in one collMod and `validationLevel: "constraint"` in a later one. KryptonDB does not accept the flag, so the upgrade never completes, and every upgrade is refused with mongod's own words for the step it refuses. The whole surface is measured on its own in `constraint-validation.md` (22 cases against mongod 8.3.9 **and** mongod 9.0.8).
-
 | O32 | **A time-series collection with a `validationLevel`** | code 72, `<ns>: 'timeseries' is not allowed with 'validationLevel'` | **accepted** | `crates/kryptondb-server/src/commands/admin.rs` (the create parse), measured in `constraint-validation.md` |
+
+O31 is closed as **measured**: the `constraint` upgrade protocol is mongod's two-step `prepareConstraintValidationLevel` protocol, and KryptonDB now speaks it -- the flag is accepted and typed, the validator is frozen while it is set, the level it needs is materialised, the upgrade reaches `constraint` and drops the flag, and a collection that does not satisfy the validator is refused with mongod's own 12370902 and its own `$nor` hint. Measured on its own in `constraint-validation.md` (28 cases against mongod 8.3.9 **and** mongod 9.0.8). The old **O21** -- the level itself -- is closed too, and the difference against mongod 8.3.9 is deliberate: 8.3.9 refuses the level by its own feature-compatibility gate.
 
 O25/O26 are partly an artefact of the machine: mongod's 82 entries include every database on the host, KryptonDB's 48 its own. The **structural** part — `idxIdent` and `md.indexes` missing, `$listClusterCatalog` empty — is the divergence, and it is measured on both.
 
@@ -109,7 +107,7 @@ O30 was found by the probe's own `listCollections` case, which the record did no
 |---|---|---|---|
 | `$collStats` `storageSize` / `totalIndexSize` | `4096` (WiredTiger allocates in 4 KiB blocks) | `46` (the bytes actually held) | mongod's number is its storage engine's allocation, KryptonDB's is the data's size. There is no honest way to report `4096` for an in-memory collection. **The types agree** — that is what this item was about. |
 | `$collStats` `host` / `localTime` | the mongod hostname / the local time | `localhost` / the local time | the server's own identity; it cannot be equal by construction |
-| `validationLevel: "constraint"` (a MongoDB 9.0 feature) | 8.3.9 refuses it with the code 72 (the FCV gate); 9.0.8 accepts it | **accepted**, and the level's rules are enforced | the level is a MongoDB 9.0 feature and mongod 8.3.9 refuses it by its own feature-compatibility gate. The owner moved this surface to MongoDB 9.0, so KryptonDB answers as mongod 9.0.8 does -- measured in `constraint-validation.md`, 22 cases, 19 of them word for word. |
+| `validationLevel: "constraint"` (a MongoDB 9.0 feature) | 8.3.9 refuses it with the code 72 (the FCV gate); 9.0.8 accepts it | **accepted**, and the level's rules are enforced | the level is a MongoDB 9.0 feature and mongod 8.3.9 refuses it by its own feature-compatibility gate. The owner moved this surface to MongoDB 9.0, so KryptonDB answers as mongod 9.0.8 does -- measured in `constraint-validation.md`, 28 cases, 26 of them word for word. |
 | `$collStats` `storageStats.indexDetails` | present (WiredTiger internals) | absent | there is no WiredTiger to describe |
 
 ### 5. Items the backlog lists that are NOT probeable here, and why
@@ -137,7 +135,7 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | B5 | `$indexStats` `accesses.ops` and `$collStats` `latencyStats` emitted as documents | **OPEN** | O7 |
 | B6 | `$trim`/`$ltrim`/`$rtrim` accept `chars` over 4096 bytes | **OPEN** | O4 / O10 |
 | B7 | Time-series `timeField`/`metaField` starting with `$`, an index named `_id_` | **OPEN** | O18, O19 |
-| B8 | `validationAction: "errorAndLog"` refused wrongly; the `constraint` upgrade protocol refused | **OPEN** | O20, O31 |
+| B8 | `validationAction: "errorAndLog"` refused wrongly | **OPEN** | O20 |
 | B9 | Introspection stages at admin scope | **OPEN** | O22–O26 |
 | B10 | Missing expression operators | **PARTLY OPEN** | `$currentDate` and `$mergeObjects` in `$setWindowFields` are open (O11, O12); `$convert` to array/object **agrees** and is closed |
 | B11 | Error-code divergences | **OPEN** | O13–O16 |
@@ -189,7 +187,6 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 9. **O18–O20, O32** — the time-series name rules, the `validationAction` enum, and the time-series collection's own refusal of a `validationLevel`.
 10. **O27–O29** — the three missing commands (`features`, `dbCheck`, `getDatabaseVersion`).
 11. **O8** — the legacy-path `$geoNear` distance unit.
-12. **O31** — the `constraint` upgrade protocol: the `prepareConstraintValidationLevel` flag, and the document scan mongod runs before the upgrade completes.
 
 | # | item | case | verdict | detail |
 |---|---|---|---|---|

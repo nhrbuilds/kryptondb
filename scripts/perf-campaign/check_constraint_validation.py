@@ -19,7 +19,7 @@ import os
 import sys
 
 # The number of cases the record quotes.
-CASES = 24
+CASES = 28
 
 # The answers, case by case: the 9.0.8 answer and KryptonDB's own.
 EXPECTED = {
@@ -88,10 +88,22 @@ EXPECTED = {
         "err 2 BadValue Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'"),
     "the prepare flag and then the upgrade": (
         "ok {ok: float(1.0)}",
-        "err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true"),
+        "ok {ok: float(1.0)}"),
     "the prepare flag and the upgrade in one collMod": (
         "err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true",
         "err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true"),
+    "the validator cannot change while the flag is set": (
+        "err 2 BadValue Failed to set validation options :: caused by :: Validator cannot be changed while prepareConstraintValidationLevel is set. To make validator changes, first run: db.runCommand({collMod: \"<collection>\", prepareConstraintValidationLevel: false})",
+        "err 2 BadValue Failed to set validation options :: caused by :: Validator cannot be changed while prepareConstraintValidationLevel is set. To make validator changes, first run: db.runCommand({collMod: \"<collection>\", prepareConstraintValidationLevel: false})"),
+    "the prepare flag with a wrong type": (
+        "err 14 TypeMismatch BSON field 'collMod.prepareConstraintValidationLevel' is the wrong type 'string', expected types '[int, long, bool, double, decimal]'",
+        "err 14 TypeMismatch BSON field 'collMod.prepareConstraintValidationLevel' is the wrong type 'string', expected types '[int, long, bool, double, decimal]'"),
+    "the prepare flag on a collection without a level, then the upgrade": (
+        "ok {ok: float(1.0)}",
+        "ok {ok: float(1.0)}"),
+    "the upgrade with a document that breaks the validator": (
+        "err 12370902 Location12370902 Cannot upgrade validationLevel to 'constraint': the collection contains documents that do not satisfy the validator. First offending document _id: 9 Run db.cw.find({\"$nor\": [{ a: { $gt: 10 } }]}) to find non-compliant documents.",
+        "err 12370902 Location12370902 Cannot upgrade validationLevel to 'constraint': the collection contains documents that do not satisfy the validator. First offending document _id: 9 Run db.cw.find({\"$nor\": [{ a: { $gt: 10 } }]}) to find non-compliant documents."),
     "the options of a constraint collection": (
         "ok {validator: {a: {$gt: int(10)}}, validationLevel: str('constraint')}",
         "ok {}"),
@@ -129,9 +141,6 @@ CLAIMS = [
 # The OPEN rows the record names: (case title, the 9.0 phrase, the
 # KryptonDB phrase).
 OPEN_ROWS = [
-    ("the prepare flag and then the upgrade",
-     "ok {ok: float(1.0)}",
-     "err 2 BadValue Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true"),
     ("create a time-series collection with a validationLevel",
      "'timeseries' is not allowed with 'validationLevel'",
      "ok {ok: float(1.0)}"),
@@ -211,7 +220,7 @@ def main() -> int:
     for title in order:
         if cases[title]["9.0.8"] == cases[title]["kdb"]:
             matching += 1
-    checker.check("cases that match 9.0.8 word for word", matching, 21)
+    checker.check("cases that match 9.0.8 word for word", matching, 26)
 
     # -- the claims the record's sentences rest on --
     for title, in9, ink in CLAIMS:

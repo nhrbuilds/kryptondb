@@ -634,6 +634,7 @@ impl Engine {
         validator: Option<Document>,
         validation_level: Option<crate::collection::ValidationLevel>,
         validation_action: Option<crate::collection::ValidationAction>,
+        prepare_constraint_validation_level: Option<bool>,
         images: Option<bool>,
         index_key: Option<&Document>,
         index_expire_after_seconds: Option<i64>,
@@ -667,6 +668,10 @@ impl Engine {
         let new_level = validation_level;
         let new_action = validation_action;
         let stored_level = old_arc.options.validation_level;
+        // The prepare flag has to be set in an EARLIER collMod: mongod
+        // refuses an upgrade that carries the flag in the same command
+        // (probed 9.0.8), so the check keys off the STORED flag.
+        let stored_prepare = old_arc.options.prepare_constraint_validation_level;
         let resulting_level = new_level.unwrap_or(old_arc.options.effective_validation_level());
         let resulting_action = new_action.unwrap_or(old_arc.options.validation_action);
         // An UPGRADE is a collMod that asks for `constraint` while the
@@ -685,25 +690,8 @@ impl Engine {
                 message: "Failed to set validation options :: caused by :: Validation action of 'warn' is not allowed when Validation level is 'constraint'".into(),
             });
         }
-        if upgrading {
-            // 2. The level can only be reached from an explicit `strict`.
-            if stored_level != Some(crate::collection::ValidationLevel::Strict) {
-                return Err(EngineError::ValidationOptions {
-                    code: 2,
-                    message: "Failed to set validation options :: caused by :: validationLevel can only be changed to 'constraint' from 'strict'".into(),
-                });
-            }
-            // 3. The validator cannot change in the same collMod that
-            // upgrades the level.
-            if validator.is_some() {
-                return Err(EngineError::ValidationOptions {
-                    code: 2,
-                    message: "Failed to set validation options :: caused by :: Cannot change the validator in the same collMod that upgrades validationLevel to 'constraint'".into(),
-                });
-            }
-        }
-        if resulting_level == crate::collection::ValidationLevel::Constraint {
-            // 4. The validator is FROZEN at `constraint`: mongod refuses
+        if !upgrading && resulting_level == crate::collection::ValidationLevel::Constraint {
+            // 2. The validator is FROZEN at `constraint`: mongod refuses
             // any collMod that carries one, even the same validator.
             if validator.is_some() {
                 return Err(EngineError::ValidationOptions {
@@ -712,15 +700,60 @@ impl Engine {
                 });
             }
         }
-        if upgrading {
-            // 5. The upgrade itself is a two-step protocol that starts
-            // with `prepareConstraintValidationLevel` (a MongoDB 9.0
-            // field). Until that flag can be set, every upgrade is
-            // refused with mongod's own words.
+        if stored_prepare && validator.is_some() {
+            // 3. While the prepare flag is set the validator is frozen
+            // too -- and the check is on the STORED flag, so even a
+            // collMod that clears it cannot carry a validator (probed
+            // 9.0.8).
             return Err(EngineError::ValidationOptions {
                 code: 2,
-                message: "Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true".into(),
+                message: "Failed to set validation options :: caused by :: Validator cannot be changed while prepareConstraintValidationLevel is set. To make validator changes, first run: db.runCommand({collMod: \"<collection>\", prepareConstraintValidationLevel: false})".into(),
             });
+        }
+        if upgrading {
+            // 4. The level can only be reached from an explicit `strict`.
+            if stored_level != Some(crate::collection::ValidationLevel::Strict) {
+                return Err(EngineError::ValidationOptions {
+                    code: 2,
+                    message: "Failed to set validation options :: caused by :: validationLevel can only be changed to 'constraint' from 'strict'".into(),
+                });
+            }
+            // 5. The validator cannot change in the same collMod that
+            // upgrades the level.
+            if validator.is_some() {
+                return Err(EngineError::ValidationOptions {
+                    code: 2,
+                    message: "Failed to set validation options :: caused by :: Cannot change the validator in the same collMod that upgrades validationLevel to 'constraint'".into(),
+                });
+            }
+            // 6. The upgrade itself is a two-step protocol that starts
+            // with `prepareConstraintValidationLevel` (a MongoDB 9.0
+            // field), set in an EARLIER collMod.
+            if !stored_prepare {
+                return Err(EngineError::ValidationOptions {
+                    code: 2,
+                    message: "Failed to set validation options :: caused by :: Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true".into(),
+                });
+            }
+            // 7. The collection must already satisfy the validator: mongod
+            // scans it and names the FIRST document that does not. The
+            // scan is a DDL scan (a collMod carries no maxTimeMS) and it
+            // stops at the first offender.
+            if let Some(v) = &old_arc.options.validator {
+                for (_rid, doc) in old_arc.iter() {
+                    if !crate::document::matches(doc, v) {
+                        return Err(EngineError::ValidationOptions {
+                            code: 12370902,
+                            message: format!(
+                                "Cannot upgrade validationLevel to 'constraint': the collection contains documents that do not satisfy the validator. First offending document _id: {} Run db.{}.find({{\"$nor\": [{}]}}) to find non-compliant documents.",
+                                super::render_id(doc.get("_id").unwrap_or(&Bson::Null)),
+                                coll_name,
+                                super::shell_value(&Bson::Document(v.clone())),
+                            ),
+                        });
+                    }
+                }
+            }
         }
         if let Some(v) = validator {
             new_state.options.validator = if v.is_empty() { None } else { Some(v) };
@@ -730,6 +763,22 @@ impl Engine {
         }
         if let Some(a) = new_action {
             new_state.options.validation_action = a;
+        }
+        // The prepare flag lives in the collection's options until the
+        // upgrade completes.
+        if let Some(p) = prepare_constraint_validation_level {
+            new_state.options.prepare_constraint_validation_level = p;
+        }
+        if upgrading {
+            // A completed upgrade drops the flag (probed 9.0.8).
+            new_state.options.prepare_constraint_validation_level = false;
+        }
+        // Setting the flag materialises the level the upgrade needs: a
+        // collection with no level at all gets `strict` (probed 9.0.8).
+        if new_state.options.prepare_constraint_validation_level
+            && new_state.options.validation_level.is_none()
+        {
+            new_state.options.validation_level = Some(crate::collection::ValidationLevel::Strict);
         }
         if let Some(enabled) = images {
             new_state.options.change_stream_pre_and_post_images = enabled;

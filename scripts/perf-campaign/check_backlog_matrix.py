@@ -89,7 +89,7 @@ def main() -> int:
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 28)
+    c.check("open items listed", len(open_ids), 27)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
     c.check("non-agree cases", len(non_agree), 37)
     c.check("every open item is a non-agree case or a documented pair",

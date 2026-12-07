@@ -99,6 +99,11 @@ pub fn options_to_doc(options: &CollectionOptions) -> Document {
     if let Some(level) = options.validation_level {
         out.insert("validationLevel", level.as_str());
     }
+    // mongod 9.0's prepare flag is stored only while it is set (the
+    // upgrade drops it).
+    if options.prepare_constraint_validation_level {
+        out.insert("prepareConstraintValidationLevel", true);
+    }
     out.insert(
         "validationAction",
         match options.validation_action {
@@ -152,6 +157,9 @@ pub fn options_from_doc(doc: &Document) -> CollectionOptions {
         .get_str("validationLevel")
         .ok()
         .and_then(ValidationLevel::parse);
+    options.prepare_constraint_validation_level = doc
+        .get_bool("prepareConstraintValidationLevel")
+        .unwrap_or(false);
     options.validation_action = match doc.get_str("validationAction").unwrap_or("error") {
         "warn" => ValidationAction::Warn,
         _ => ValidationAction::Error,

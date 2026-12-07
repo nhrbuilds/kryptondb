@@ -1567,6 +1567,28 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
         }
         Err(_) => None,
     };
+    // mongod 9.0's `prepareConstraintValidationLevel`: the FIRST step of
+    // the two-step protocol that raises a collection to the `constraint`
+    // level. Every number is accepted and read as a truthiness (probed
+    // 9.0.8: 0 clears the flag, 1 sets it); a string is a type error.
+    let prepare_constraint_validation_level = match body.get("prepareConstraintValidationLevel") {
+        Some(Bson::Boolean(b)) => Some(*b),
+        Some(Bson::Int32(n)) => Some(*n != 0),
+        Some(Bson::Int64(n)) => Some(*n != 0),
+        Some(Bson::Double(n)) => Some(*n != 0.0),
+        Some(Bson::Decimal128(raw)) => {
+            let view = kryptondb_core::dec128::decode(raw);
+            Some(kryptondb_core::dec128::dec_to_f64(&view) != 0.0)
+        }
+        Some(other) => {
+            return doc! { "ok": 0.0,
+            "errmsg": format!(
+                "BSON field 'collMod.prepareConstraintValidationLevel' is the wrong type '{}', expected types '[int, long, bool, double, decimal]'",
+                crate::commands::aggregation::bson_type_name(other)),
+            "code": 14_i32, "codeName": "TypeMismatch" };
+        }
+        None => None,
+    };
     let images = body
         .get_document("changeStreamPreAndPostImages")
         .ok()
@@ -1591,6 +1613,7 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
         validator,
         validation_level,
         validation_action,
+        prepare_constraint_validation_level,
         images,
         index_key.as_ref(),
         index_secs,

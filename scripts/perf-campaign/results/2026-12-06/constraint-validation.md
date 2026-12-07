@@ -5,12 +5,12 @@ stands against it. Measured against mongod 8.3.9 (`127.0.0.1:27099`),
 mongod 9.0.8 (`127.0.0.1:27100`, the MongoDB 9.0 reference in Docker)
 and kryptondb (`127.0.0.1:27199`).
 
-24 cases, the script `scripts/perf-campaign/probe_constraint_validation.py`,
+28 cases, the script `scripts/perf-campaign/probe_constraint_validation.py`,
 the raw output `constraint-validation-raw.txt`, the checker
 `scripts/perf-campaign/check_constraint_validation.py`.
 
-**21 of the 24 cases match mongod 9.0.8 exactly, word for word and code
-for code.** The three that do not are named below.
+**26 of the 28 cases match mongod 9.0.8 exactly, word for word and code
+for code.** The two that do not are named below.
 
 ## The rules
 
@@ -33,19 +33,42 @@ otherwise blur:
   'constraint'` -- even the very same validator.
 - **`warn` cannot be combined with `constraint`**, at create time and
   later, with the code 2 and the words `Validation action of 'warn' is
-  not allowed when Validation level is 'constraint'`.
-  This rule is checked FIRST: it keys off the RESULTING level, so it answers even
+  not allowed when Validation level is 'constraint'`. This rule is
+  checked FIRST: it keys off the RESULTING level, so it answers even
   when the level itself could not be reached (a `moderate` collection
   asking for `constraint` **and** `warn` at once is refused with
   the `warn` words, not with the `from 'strict'` ones).
 
-The upgrade itself is mongod's **two-step protocol**. The level is
-reached from an explicit `strict`, the validator cannot change in the
-same collMod that upgrades it, and `prepareConstraintValidationLevel`
-has to be set **in an earlier collMod** -- mongod refuses the flag and
-the upgrade in one collMod with the words `Cannot upgrade
-validationLevel to 'constraint' without first setting
-prepareConstraintValidationLevel to true`.
+## The prepare protocol
+
+The upgrade is mongod's **two-step protocol**, and the first step is the
+`prepareConstraintValidationLevel` field:
+
+1. A collMod that sets `prepareConstraintValidationLevel` prepares the
+   collection. While the flag is set, the **validator cannot change** --
+   the code 2 and the words `Validator cannot be changed while
+   prepareConstraintValidationLevel is set. To make validator changes,
+   first run: db.runCommand({collMod: "<collection>",
+   prepareConstraintValidationLevel: false})`. The check is on the
+   STORED flag, so even a collMod that clears it cannot carry a
+   validator.
+2. Setting the flag **materialises the level the upgrade needs**: a
+   collection with no level at all gets `strict`, so it can be raised.
+3. A LATER collMod that asks for `validationLevel: "constraint"` then
+   reaches the level, and the flag is dropped. The flag and the upgrade
+   in ONE collMod do not make it.
+4. The collection must already satisfy the validator. mongod scans it
+   and, if a document does not, refuses the upgrade with the code
+   12370902 (`Location12370902`) and the words `Cannot upgrade
+   validationLevel to 'constraint': the collection contains documents
+   that do not satisfy the validator. First offending document _id: <id>
+   Run db.<collection>.find({"$nor": [<validator>]}) to find
+   non-compliant documents.` -- the FIRST document in scan order, and
+   the validator in mongod's shell style.
+
+The flag's own type: every number is accepted and read as a truthiness
+(0 clears it, 1 sets it), a boolean is taken as it is, and a string is
+the code 14 `TypeMismatch`.
 
 ## The cases
 
@@ -72,24 +95,17 @@ prepareConstraintValidationLevel to true`.
 | collMod with a bogus `validationLevel` | code 2, `Enumeration value 'bogus' for field 'collMod.validationLevel' is not a valid value.` | **the same** |
 | collMod a strict collection to `constraint` with a validator **and** `warn` | code 2, `Validation action of 'warn' is not allowed when Validation level is 'constraint'` | **the same** |
 | collMod a moderate collection to `constraint` with `warn` | code 2, `Validation action of 'warn' is not allowed when Validation level is 'constraint'` | **the same** |
-| the prepare flag and then the upgrade | ok (the collection reaches `constraint`) | **refused** (open row) |
+| the prepare flag and then the upgrade | ok (the collection reaches `constraint`) | **ok** |
 | the prepare flag and the upgrade in one collMod | code 2, `Cannot upgrade validationLevel to 'constraint' without first setting prepareConstraintValidationLevel to true` | **the same** |
+| the validator cannot change while the flag is set | code 2, `Validator cannot be changed while prepareConstraintValidationLevel is set. To make validator changes, first run: db.runCommand({collMod: "<collection>", prepareConstraintValidationLevel: false})` | **the same** |
+| the prepare flag with a wrong type | code 14, `BSON field 'collMod.prepareConstraintValidationLevel' is the wrong type 'string', expected types '[int, long, bool, double, decimal]'` | **the same** |
+| the prepare flag on a collection without a level, then the upgrade | ok | **ok** |
+| the upgrade with a document that breaks the validator | code 12370902, `Cannot upgrade validationLevel to 'constraint': ... First offending document _id: 9 Run db.cw.find({"$nor": [{ a: { $gt: 10 } }]}) ...` | **the same** |
 | the options of a constraint collection | `{validator: {a: {$gt: 10}}, validationLevel: 'constraint'}` | **`{}`** (open row) |
 
 ## The rows this record does not close
 
-All three are NAMED, not skipped.
-
-**The upgrade cannot be completed.** mongod 9.0.8 reaches the level: a
-collMod that sets `prepareConstraintValidationLevel` and a LATER collMod
-that asks for `constraint` both succeed, and the collection's options
-then carry `validationLevel: 'constraint'`. KryptonDB refuses the
-upgrade with mongod's own words (`Cannot upgrade validationLevel to
-'constraint' without first setting prepareConstraintValidationLevel to
-true`), because the prepare flag itself is a MongoDB 9.0 field that
-KryptonDB does not accept yet. Until that flag is accepted, the level can
-be CREATED with but not REACHED by a collMod. The prepare protocol is a
-mechanism of its own.
+Both are NAMED, not skipped.
 
 **A time-series collection with a `validationLevel` is accepted by
 KryptonDB and refused by both mongods.** mongod refuses it with the code
