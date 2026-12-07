@@ -53,6 +53,14 @@ comparison rules are the reference's own helpers.
   specification was answered as if it were a runtime failure. The 94
   operators mongod folds are measured one by one, so the code and the
   measurement cannot drift.
+- **Two expression operators were missing.** `$currentDate` as an expression
+  answers the current date (mongod's expression form takes an empty object; a
+  non-object is refused with the code 10065 and a non-empty object with the
+  code 9428201, both while the stage is parsed), and `$mergeObjects` in a
+  `$setWindowFields` output answers the merge of the window's documents. An
+  operator a window output does not know is refused with mongod's code 9
+  (*"Unrecognized window function, $X"*) while the stage is parsed, and the
+  set of operators mongod knows is measured one by one.
 - **Some values carried another BSON type than mongod's.** A `$percentile` or
   a `$median` is always a double on mongod, whatever the input's type is;
   a `$bucketAuto` bucket's `_id.max` is the largest key (the last bucket's

@@ -75,6 +75,8 @@ const SPEC_MESSAGES: &[&str] = &[
     "Currently the only supported language specifier is 'js'.",
     "$function requires an object as an argument, found: ",
     "$sigmoid only supports numeric types, not ",
+    "invalid parameter: expected an object ($currentDate)",
+    "$currentDate does not currently accept arguments",
     "$replaceOne requires an object as an argument, found: ",
     "$replaceAll requires an object as an argument, found: ",
     "$ifNull needs at least two arguments",
@@ -405,6 +407,43 @@ pub fn stage_expressions(stage: &str, spec: &Bson) -> Vec<Bson> {
     out
 }
 
+/// The operators whose ARGUMENT mongod validates while it parses the
+/// stage, not while it runs it (probed on mongod 8.3.9 and mongod 9.0.8).
+/// `$currentDate` takes an empty object: a non-object is the code 10065
+/// and a non-empty object the code 9428201, and both are refused before
+/// the pipeline reads a document.
+fn check_parse_time_arguments(node: &Bson) -> Result<(), String> {
+    match node {
+        Bson::Document(d) => {
+            let Some((op, arg)) = operator_node(d) else {
+                for v in d.values() {
+                    check_parse_time_arguments(v)?;
+                }
+                return Ok(());
+            };
+            if op == "$currentDate" {
+                let Bson::Document(spec) = arg else {
+                    return Err("invalid parameter: expected an object ($currentDate)".to_string());
+                };
+                if !spec.is_empty() {
+                    return Err("$currentDate does not currently accept arguments".to_string());
+                }
+            }
+            for v in arguments(arg) {
+                check_parse_time_arguments(v)?;
+            }
+            Ok(())
+        }
+        Bson::Array(a) => {
+            for v in a {
+                check_parse_time_arguments(v)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Fold every stage's constant expressions, the way mongod's optimizer
 /// does. The failure is the failure of the whole command, and it is raised
 /// before the pipeline reads a document: mongod refuses a constant failure
@@ -415,6 +454,9 @@ pub fn fold_pipeline(pipeline: &[Document]) -> Result<(), (String, String)> {
             continue;
         };
         for expr in stage_expressions(name, spec) {
+            if let Err(e) = check_parse_time_arguments(&expr) {
+                return Err((name.clone(), e));
+            }
             if let Err(e) = fold_node(&expr) {
                 return Err((name.clone(), e));
             }

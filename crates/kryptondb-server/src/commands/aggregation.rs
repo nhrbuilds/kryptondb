@@ -327,6 +327,40 @@ fn percentile_code_name(code: i32) -> String {
     }
 }
 
+/// The window operators mongod knows (probed on mongod 8.3.9 and mongod 9.0.8,
+/// 2026-12-08): every one of them is accepted in a `$setWindowFields`
+/// output, and anything else is refused with the code 9 ("Unrecognized
+/// window function, $X").
+const WINDOW_OPERATORS: &[&str] = &[
+    "$addToSet",
+    "$avg",
+    "$bottom",
+    "$bottomN",
+    "$count",
+    "$covariancePop",
+    "$covarianceSamp",
+    "$denseRank",
+    "$derivative",
+    "$documentNumber",
+    "$expMovingAvg",
+    "$first",
+    "$integral",
+    "$last",
+    "$linearFill",
+    "$locf",
+    "$max",
+    "$mergeObjects",
+    "$min",
+    "$minMaxScaler",
+    "$push",
+    "$rank",
+    "$setUnion",
+    "$shift",
+    "$sum",
+    "$top",
+    "$topN",
+];
+
 /// mongod validates every stage's specification before the pipeline runs
 /// (probed 8.3.9): a malformed stage is a loud error carrying mongod's own
 /// code and message, never a silently skipped stage.
@@ -521,6 +555,33 @@ fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
                 }
             },
             "$unwind" => validate_unwind_spec(spec)?,
+            "$setWindowFields" => {
+                // mongod refuses an operator it does not know while it
+                // PARSES the stage (probed on mongod 8.3.9 and mongod
+                // 9.0.8): the code 9, "Unrecognized window function, $X".
+                let Some(output) = spec
+                    .as_document()
+                    .and_then(|d| d.get("output"))
+                    .and_then(|v| v.as_document())
+                else {
+                    return Ok(());
+                };
+                for (_field, fspec) in output {
+                    let Some(fdoc) = fspec.as_document() else {
+                        continue;
+                    };
+                    let Some((op, _)) = fdoc.iter().next() else {
+                        continue;
+                    };
+                    if !WINDOW_OPERATORS.contains(&op.as_str()) {
+                        return Err(stage_error(
+                            9,
+                            "FailedToParse",
+                            format!("Unrecognized window function, {op}"),
+                        ));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -3165,6 +3226,13 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
     }
     if m.starts_with("The $percentile 'p' field must be an array of numbers") {
         return Some((7750301, "Location7750301"));
+    }
+    // The "$currentDate" expression's argument (probed 8.3.9 and 9.0.8).
+    if m == "invalid parameter: expected an object ($currentDate)" {
+        return Some((10065, "Location10065"));
+    }
+    if m == "$currentDate does not currently accept arguments" {
+        return Some((9428201, "Location9428201"));
     }
     if m == "Currently only 'approximate' can be used as a percentile 'method'." {
         return Some((2, "BadValue"));
@@ -5839,6 +5907,40 @@ fn window_accumulate(
                 total.add(v);
             }
             Ok(total.get_value())
+        }
+        "$mergeObjects" => {
+            // mongod's window output may carry $mergeObjects (probed on
+            // mongod 8.3.9 and mongod 9.0.8): the value is the merge of
+            // the expression's documents over the window's rows, the later
+            // rows overwriting the earlier ones.
+            let vals = eval_all(slice)?;
+            let mut merged = Document::new();
+            for v in vals {
+                match v {
+                    Bson::Document(d) => {
+                        for (k, val) in d {
+                            merged.insert(k, val);
+                        }
+                    }
+                    Bson::Array(items) => {
+                        for item in items {
+                            if let Bson::Document(d) = item {
+                                for (k, val) in d {
+                                    merged.insert(k, val);
+                                }
+                            }
+                        }
+                    }
+                    Bson::Null => {}
+                    other => {
+                        return Err(format!(
+                            "$mergeObjects requires object inputs, but input is of type {}",
+                            bson_type_name(&other)
+                        ))
+                    }
+                }
+            }
+            Ok(Bson::Document(merged))
         }
         "$avg" => {
             // WindowFunctionAvg (window_function_avg.h): the sum through

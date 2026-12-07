@@ -444,6 +444,7 @@ const VARIADIC: &[&str] = &[
 /// documents, `onError` handlers).
 const SPECIAL: &[&str] = &[
     "$cond",
+    "$currentDate",
     "$rand",
     "$similarityCosine",
     "$similarityDotProduct",
@@ -1359,6 +1360,24 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
     }
 }
 
+/// `$currentDate`: the current date, as an expression.
+///
+/// mongod's EXPRESSION form takes an empty object (probed on mongod 8.3.9
+/// and mongod 9.0.8): a non-object argument is refused with the code
+/// 10065 ("invalid parameter: expected an object ($currentDate)") and a
+/// non-empty object with the code 9428201 ("$currentDate does not
+/// currently accept arguments"). The UPDATE form -- a boolean -- is a
+/// different operator and lives in the update path.
+fn eval_current_date(arg: &Bson) -> Result<Bson, String> {
+    let Bson::Document(spec) = arg else {
+        return Err("invalid parameter: expected an object ($currentDate)".to_string());
+    };
+    if !spec.is_empty() {
+        return Err("$currentDate does not currently accept arguments".to_string());
+    }
+    Ok(Bson::DateTime(bson::DateTime::now()))
+}
+
 /// `$function`: a JavaScript function body called with arguments. mongod's
 /// parse order (expression_function.cpp, probed 8.3.9): the object check,
 /// then `body`, then its constness and type, then `args`, then `lang` and
@@ -1772,6 +1791,7 @@ fn apply_special(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, St
             eval_vector_similarity(ctx, op, arg)
         }
         "$literal" => Ok(arg.clone()),
+        "$currentDate" => eval_current_date(arg),
         "$sigmoid" => eval_sigmoid(ctx, arg),
         "$toArray" => eval_to_json_type(ctx, arg, true),
         "$toObject" => eval_to_json_type(ctx, arg, false),

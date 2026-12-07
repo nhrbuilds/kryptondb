@@ -1,0 +1,39 @@
+=== CASE $currentDate with an empty object
+    mongo8 : document:{_id=int32:1,a=date:2026-12-07T20:17:10.554000}
+    mongo9 : document:{_id=int32:1,a=date:2026-12-07T20:17:10.589000}
+    kdb    : document:{_id=int32:1,a=date:2026-12-07T20:17:10.601000}
+    verdict: agree
+=== CASE $currentDate with a boolean
+    mongo8 : error 10065 Invalid $project :: caused by :: invalid parameter: expected an object ($currentDate)
+    mongo9 : error 10065 Invalid $project :: caused by :: invalid parameter: expected an object ($currentDate)
+    kdb    : error 10065 Invalid $project :: caused by :: invalid parameter: expected an object ($currentDate)
+    verdict: agree
+=== CASE $currentDate with an argument
+    mongo8 : error 9428201 Invalid $project :: caused by :: $currentDate does not currently accept arguments
+    mongo9 : error 9428201 Invalid $project :: caused by :: $currentDate does not currently accept arguments
+    kdb    : error 9428201 Invalid $project :: caused by :: $currentDate does not currently accept arguments
+    verdict: agree
+=== CASE $currentDate in $addFields
+    mongo8 : document:{_id=int32:1,x=string:p,a=date:2026-12-07T20:17:10.557000,w=document:{k1=int32:1}}
+    mongo9 : document:{_id=int32:1,x=string:p,a=date:2026-12-07T20:17:10.593000,w=document:{k1=int32:1}}
+    kdb    : document:{_id=int32:1,x=string:p,a=date:2026-12-07T20:17:10.602000,w=document:{k1=int32:1}}
+    verdict: agree
+=== CASE $mergeObjects in a window output
+    mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},o=document:{k1=int32:1,k2=int32:2}}
+    mongo9 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},o=document:{k1=int32:1,k2=int32:2}}
+    kdb    : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},o=document:{k1=int32:1,k2=int32:2}}
+    verdict: agree
+=== CASE an unknown window operator
+    mongo8 : error 9 Unrecognized window function, $bogusOperator
+    mongo9 : error 9 Unrecognized window function, $bogusOperator
+    kdb    : error 9 Unrecognized window function, $bogusOperator
+    verdict: agree
+=== CASE $currentDate in a window output
+    mongo8 : error 9 Unrecognized window function, $currentDate
+    mongo9 : error 9 Unrecognized window function, $currentDate
+    kdb    : error 9 Unrecognized window function, $currentDate
+    verdict: agree
+=== SUMMARY
+    cases: 7
+    agree: 7
+    differ: 0
