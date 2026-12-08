@@ -3504,6 +3504,14 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
             241,
             "ConversionFailure",
         ),
+        // The refusals of the date-string parser: the code mongod gives
+        // them (measured on mongod 8.3.9 and 9.0.8).
+        ("Error parsing date string ", 241, "ConversionFailure"),
+        (
+            "an incomplete date/time string has been found, with elements missing: ",
+            241,
+            "ConversionFailure",
+        ),
         ("Provided value: ", 10389300, "Location10389300"),
         ("Failed to parse BinData ", 241, "ConversionFailure"),
         (

@@ -1172,9 +1172,9 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
             Bson::Int32(millis) => Ok(Bson::DateTime(bson::DateTime::from_millis(*millis as i64))),
             Bson::Int64(millis) => Ok(Bson::DateTime(bson::DateTime::from_millis(*millis))),
             Bson::Double(millis) => Ok(Bson::DateTime(bson::DateTime::from_millis(*millis as i64))),
-            Bson::String(s) => parse_date_string(s, None)
-                .map(Bson::DateTime)
-                .ok_or_else(|| "$toDate could not parse the date string".into()),
+            Bson::String(s) => crate::dateparse::parse_date_string(s)
+                .map(|millis| Bson::DateTime(DateTime::from_millis(millis)))
+                .map_err(|e| e.message),
             _ => Err("$toDate requires a string, number, objectId or date".into()),
         },
 
@@ -3745,7 +3745,7 @@ fn convert_value_with_base(v: &Bson, to: &str, base: Option<u32>) -> Result<Bson
             Bson::ObjectId(o) => Ok(Bson::DateTime(o.timestamp())),
             Bson::Int64(m) => Ok(Bson::DateTime(bson::DateTime::from_millis(*m))),
             Bson::Int32(m) => Ok(Bson::DateTime(bson::DateTime::from_millis(*m as i64))),
-            Bson::String(s) => parse_date_string(s, None)
+            Bson::String(s) => parse_rfc3339_date_string(s, None)
                 .map(Bson::DateTime)
                 .ok_or_else(|| "could not convert string to date".into()),
             _ => Err("unsupported conversion to date".into()),
@@ -3790,7 +3790,7 @@ fn as_date(v: &Bson, op: &str) -> Result<DateTime, String> {
     match v {
         Bson::DateTime(d) => Ok(*d),
         Bson::ObjectId(o) => Ok(o.timestamp()),
-        Bson::String(s) => parse_date_string(s, None).ok_or_else(|| match op {
+        Bson::String(s) => parse_rfc3339_date_string(s, None).ok_or_else(|| match op {
             "$dateDiff" => format!(
                 "$dateDiff requires 'startDate' to be a date, but got {}",
                 bson_type_word(v)
@@ -3804,11 +3804,14 @@ fn as_date(v: &Bson, op: &str) -> Result<DateTime, String> {
     }
 }
 
-/// Parse a date string: RFC 3339 shapes carry their own offset (the
-/// `timezone` operand is ignored for them, like mongod); the "yyyy-mm-dd"
-/// and "yyyy-mm-dd HH:MM:SS" shapes have no offset and are interpreted in
-/// `tz` (UTC when absent).
-fn parse_date_string(s: &str, tz: Option<&TzSpec>) -> Option<DateTime> {
+/// Parse a date string the RFC 3339 way: the shapes that carry their own
+/// offset win over `tz`, the shapes without one are interpreted in `tz`
+/// (UTC when absent).
+///
+/// `$convert`, `$dateDiff` and `$dateAdd` keep this parser: mongod
+/// answers those with their own words, which are outside the date-string
+/// parser this module adds.
+fn parse_rfc3339_date_string(s: &str, tz: Option<&TzSpec>) -> Option<DateTime> {
     if let Ok(d) = DateTime::parse_rfc3339_str(s) {
         return Some(d);
     }
@@ -4086,16 +4089,40 @@ fn eval_date_from_string(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, Stri
                 None => Ok(Bson::Null),
             }
         }
-        Bson::DateTime(d) => Some(d),
-        Bson::String(s) => parse_date_string(&s, tz.as_ref()),
+        Bson::DateTime(d) => Some(Ok(d)),
+        Bson::String(s) => match crate::dateparse::parse_date_string_fields(&s) {
+            Ok(parsed) => Some(Ok(date_from_parsed(parsed, tz.as_ref()))),
+            Err(e) => Some(Err(e.message)),
+        },
         _ => None,
     };
     match parsed {
-        Some(d) => Ok(Bson::DateTime(d)),
+        Some(Ok(d)) => Ok(Bson::DateTime(d)),
+        // A string mongod refuses is the onError case, and the refusal is
+        // the message mongod words it in.
+        Some(Err(message)) => match spec.get("onError") {
+            Some(on_error) => eval_expression_ctx(ctx, on_error),
+            None => Err(message),
+        },
         None => match spec.get("onError") {
             Some(on_error) => eval_expression_ctx(ctx, on_error),
             None => Err("$dateFromString could not parse the date string".into()),
         },
+    }
+}
+
+/// The date a parsed string carries: a string with a zone of its own wins,
+/// and a string without one is read in the timezone (UTC when absent).
+fn date_from_parsed(parsed: crate::dateparse::ParsedDate, tz: Option<&TzSpec>) -> DateTime {
+    match (parsed.zone_minutes, tz) {
+        (Some(_), _) => DateTime::from_millis(parsed.millis),
+        (None, None) => DateTime::from_millis(parsed.millis),
+        (None, Some(tz)) => {
+            let local = DateTime::from_millis(parsed.local_millis)
+                .to_chrono()
+                .naive_utc();
+            date_from_local(local, Some(tz))
+        }
     }
 }
 

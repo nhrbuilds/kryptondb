@@ -46,6 +46,7 @@ pub mod collation;
 pub mod collection;
 pub mod compiled_expr;
 pub mod database;
+pub mod dateparse;
 pub mod deadline;
 pub mod dec128;
 pub mod decode;
@@ -76,6 +77,7 @@ pub mod timeseries;
 mod transaction;
 pub mod views;
 pub mod watch;
+pub mod zone_abbreviations;
 
 pub use collection::{CollectionState, FindPlan};
 pub use database::DatabaseState;

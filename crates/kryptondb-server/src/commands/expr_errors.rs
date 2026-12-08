@@ -85,6 +85,16 @@ const SPEC_MESSAGES: &[&str] = &[
     "Consider using $getField or $setField for a field path",
 ];
 
+/// The refusals of the date-string parser.
+///
+/// They are not specification failures: mongod folds the operator that
+/// carries them, so the failure is the optimizer's and keeps its shape
+/// ("Failed to optimize pipeline :: caused by :: ...").
+const DATE_MESSAGES: &[&str] = &[
+    "Error parsing date string ",
+    "an incomplete date/time string has been found, with elements missing: ",
+];
+
 /// The kind of failure a message is.
 pub fn classify(message: &str) -> When {
     if message.starts_with("query requires ")
@@ -94,6 +104,9 @@ pub fn classify(message: &str) -> When {
     }
     if SPEC_MESSAGES.iter().any(|p| message.starts_with(p)) {
         return When::Spec;
+    }
+    if DATE_MESSAGES.iter().any(|p| message.starts_with(p)) {
+        return When::Runtime;
     }
     When::Runtime
 }
