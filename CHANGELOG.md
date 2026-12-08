@@ -23,6 +23,18 @@ reference's own helpers.
 
 ### Performance
 
+- **A `getMore` with no `batchSize` fills its batch, the way mongod does.**
+  The first `find` batch is 101 documents, but a `getMore` that names no
+  `batchSize` kept draining 101 at a time, so an unbounded find paid **990
+  round trips** where mongod answers the same cursor in **one** (probed:
+  mongod's `getMore` returns 99,898 documents, 1,198,776 bytes, in a single
+  reply). The drain now fills a batch by BYTES, up to mongod's 16 MB reply
+  limit, when the command names no `batchSize`; an explicit `batchSize` still
+  drains exactly that many. KryptonDB's reply for the probed cursor is now the
+  same count and the same size as mongod's. An unbounded `$ne` find over 100k
+  documents went from **0.75x to 1.11x mongod** (worst round at parity), with
+  `updateMany` at 1.99x and `deleteMany` at 2.00x
+  (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
 - **A covered / index-only `find` answers from the index's own keys.** A
   projection whose every field is in the index no longer fetches a record:
   the documents are built from the index keys, and `explain` reports

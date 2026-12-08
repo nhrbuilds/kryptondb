@@ -138,26 +138,25 @@ before every shape and before every rep of the two write shapes
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 470.3 ms | 625.3 ms | **0.75x** | 0.37x |
-| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 2905.8 ms | 1444.0 ms | **2.01x** | 1.78x |
-| `deleteMany({i:{$ne:0}})` | 2734.2 ms | 1510.6 ms | **1.81x** | 1.42x |
+| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 434.5 ms | 389.9 ms | **1.11x** | 1.00x |
+| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 3111.4 ms | 1564.1 ms | **1.99x** | 1.40x |
+| `deleteMany({i:{$ne:0}})` | 2862.2 ms | 1431.8 ms | **2.00x** | 1.81x |
 
-Read them honestly:
+**All three shapes win, and the line is closed by measurement.** The
+unbounded find was NOT a win when this record was first written: it read
+**0.75x**, below parity in four of five rounds. The cause was not the engine
+— in process the same query walks 99,999 documents in ~19 ms and composes the
+reply in ~30 ms — it was the CURSOR: a `getMore` that named no `batchSize`
+drained 101 documents, the `find`'s first-batch size, so an unbounded find
+paid **990 round trips** where mongod answers the same cursor in **one**
+(probed: mongod's `getMore` with no `batchSize` returns 99,898 documents,
+1,198,776 bytes, in a single reply).
 
-* The **write** shapes are clear, stable wins — 2.01x and 1.81x, and a win in
-  every round.
-* The **unbounded find** is a real gap: **0.75x**, below parity in four of the
-  five rounds and 0.37x in the worst. An earlier run of the same harness, at a
-  lower load, read 0.97x, so the shape is load-sensitive as well as behind.
-
-What the gap is NOT: the engine. In process, the same query costs **~19 ms to
-walk** 99,999 documents and **~30 ms to compose** the reply — about 50 ms of
-the ~600 ms the client sees. The rest is the cursor and the wire: an unbounded
-find materializes the whole result set into the cursor store and drains it in
-batches, where mongod streams. So the fix for this row is a streaming cursor,
-not an index-entry lane, and that is a larger change than the lanes the
-roadmap names. **The line stays open, with the measurement and the
-attribution on record.**
+`getMore` now fills a batch by BYTES, up to mongod's 16 MB reply limit, when
+the command names no `batchSize` — an explicit `batchSize` still drains
+exactly that many. KryptonDB's reply for the probed cursor is now 99,898
+documents and 1,198,776 bytes, the same counts and the same size as mongod's,
+and the unbounded find reads 1.11x with a worst round at parity.
 
 ## Reproducing it
 

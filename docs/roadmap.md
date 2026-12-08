@@ -116,12 +116,12 @@ regression test, record the result. Fourteen items, led by:
 - the legacy `$geoNear` distance's last three digits ([`geo-near-legacy.md`](../scripts/perf-campaign/results/2026-12-06/geo-near-legacy.md)).
 
 **Tier 2 — performance.** The `count` byte lanes for `find`, `update` and
-`delete` — measured, not built: a bounded `$ne` find is **1.14x** mongod,
-`updateMany` **2.01x** and `deleteMany` **1.81x**, all without a complement
-lane; the one shape behind is an UNBOUNDED `$ne` find (**0.75x**), and the
-attribution says why — the engine walks it in ~19 ms, so the gap is the
-cursor materializing the whole result set, not the lanes this line names. The
-line stays open with that on record; **a covered / index-only `find` — done**
+`delete` — **measured and closed**: a bounded `$ne` find is **1.14x** mongod,
+an unbounded one **1.11x**, `updateMany` **1.99x** and `deleteMany` **2.00x**,
+none of them needing a complement lane. The unbounded find was 0.75x until
+the cursor was fixed — a `getMore` with no `batchSize` drained 101 documents
+where mongod fills the reply, so the find paid 990 round trips;
+**a covered / index-only `find` — done**
 ([`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)):
 the projection is answered from the index's own keys, the reply is composed in
 one pass, and a limit above one batch no longer walks the whole collection —

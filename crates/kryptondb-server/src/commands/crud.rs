@@ -9,7 +9,9 @@ use bson::{doc, Bson, Document};
 use kryptondb_core::Engine;
 use kryptondb_core::EngineError;
 
-use super::common::{bind_let, get_batch_size, get_db_from_body, let_bindings};
+use super::common::{
+    bind_let, get_batch_size, get_db_from_body, get_more_batch_size, let_bindings,
+};
 use crate::router::{map_engine_error, map_engine_error_executor};
 use crate::session::snapshot_for;
 
@@ -1390,8 +1392,13 @@ pub(crate) fn get_more_batch(store: &CursorStore, body: &Document) -> Option<Raw
     if !store.holds_records(id)? {
         return None;
     }
-    let batch_size = get_batch_size(body);
-    let (arcs, exhausted, ns, projection) = store.get_more_arcs(id, batch_size)?;
+    // A getMore that names a `batchSize` drains exactly that many; one that
+    // does not fills the reply the way mongod does, up to its byte limit,
+    // instead of paging at the find's 101-document first batch.
+    let (arcs, exhausted, ns, projection) = match body.get("batchSize").and_then(as_i64) {
+        Some(n) => store.get_more_arcs(id, n.clamp(1, MAX_BATCH as i64) as usize)?,
+        None => store.get_more_arcs_bytes(id, crate::cursors::GET_MORE_BYTE_BUDGET)?,
+    };
     let final_id = if exhausted { 0 } else { id };
     Some(RawFind::Bytes(super::common::compose_cursor_batch(
         &arcs,
@@ -1407,7 +1414,7 @@ pub fn handle_get_more(engine: &Engine, store: &CursorStore, body: &Document) ->
         .get("getMore")
         .and_then(as_i64)
         .unwrap_or(body.get("cursor").and_then(as_i64).unwrap_or(0));
-    let batch_size = get_batch_size(body);
+    let batch_size = get_more_batch_size(body);
     if id == 0 {
         return doc! { "cursor": { "id": 0_i64, "ns": "", "nextBatch": [] }, "ok": 1.0 };
     }

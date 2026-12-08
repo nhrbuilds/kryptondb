@@ -11,6 +11,16 @@ use bson::Document;
 
 pub const DEFAULT_BATCH: usize = 101;
 pub const MAX_BATCH: usize = 10000;
+/// The reply a `getMore` with no `batchSize` fills up to, mongod's own limit:
+/// the find's FIRST batch is 101 documents, but a getMore keeps filling the
+/// reply until it would exceed this (probed 8.3.9: a getMore with no
+/// `batchSize` answered 99,898 documents, 1.2 MB, in ONE reply, where
+/// kryptondb paged 101 at a time and paid 990 round trips for the same
+/// result).
+pub const GET_MORE_BYTE_BUDGET: usize = 16 * 1024 * 1024;
+/// The most documents one getMore batch may carry, whatever the byte budget
+/// allows: a bound on the batch's own bookkeeping, far above any real reply.
+pub const GET_MORE_MAX_DOCS: usize = 1_000_000;
 pub const DEFAULT_CURSOR_TTL_SECS: u64 = 600;
 pub const DEFAULT_MAX_CURSORS: usize = 1000;
 
@@ -574,6 +584,32 @@ impl CursorStore {
     /// Drain one batch from a cursor that holds the records themselves.
     /// A cursor holding parsed documents is left untouched, the parsed lane
     /// owns that drain.
+    /// [`Self::get_more_arcs`] filling the batch by BYTES instead of by a
+    /// document count: the reply a `getMore` with no `batchSize` carries.
+    pub fn get_more_arcs_bytes(&self, id: i64, budget: usize) -> Option<ArcsBatch> {
+        // The count this batch may carry, from the records' own sizes.
+        let map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        let count = {
+            let entry = map.get(&id)?;
+            let Cursor::Arcs { remaining, .. } = &entry.cursor else {
+                return None;
+            };
+            let mut bytes = 0usize;
+            let mut n = 0usize;
+            for doc in remaining.iter() {
+                // The record's bytes plus the array element's own overhead.
+                bytes += doc.as_bytes().len() + 12;
+                n += 1;
+                if bytes >= budget || n >= GET_MORE_MAX_DOCS {
+                    break;
+                }
+            }
+            n.max(1)
+        };
+        drop(map);
+        self.get_more_arcs(id, count)
+    }
+
     pub fn get_more_arcs(&self, id: i64, batch_size: usize) -> Option<ArcsBatch> {
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         let (created, no_timeout) = {

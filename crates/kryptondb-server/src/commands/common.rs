@@ -5,6 +5,17 @@ use bson::{doc, Bson, Document};
 
 use crate::cursors::{DEFAULT_BATCH, MAX_BATCH};
 
+/// The batch a `getMore` drains: the command's own `batchSize` when it names
+/// one, and a full batch when it does not. mongod's first `find` batch is 101
+/// documents; a `getMore` with no `batchSize` keeps filling the reply (probed
+/// 8.3.9: 99,898 documents in one reply).
+pub(crate) fn get_more_batch_size(body: &Document) -> usize {
+    match body.get("batchSize").and_then(as_i64) {
+        Some(n) => n.clamp(1, MAX_BATCH as i64) as usize,
+        None => MAX_BATCH,
+    }
+}
+
 pub(crate) fn get_batch_size(body: &Document) -> usize {
     let from_cursor = body
         .get("cursor")
