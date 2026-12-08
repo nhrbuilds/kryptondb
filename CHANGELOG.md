@@ -23,6 +23,48 @@ reference's own helpers.
 
 ### Performance
 
+- **A covered / index-only `find` answers from the index's own keys.** A
+  projection whose every field is in the index no longer fetches a record:
+  the documents are built from the index keys, and `explain` reports
+  `PROJECTION_COVERED` with `totalDocsExamined: 0`. The lane answers only
+  when the answer is the fetch lane's answer — the index holds every
+  document, one entry per document, its keys are the field's own encoded
+  values, the bounds answer the whole predicate, the projection keeps one
+  field with `_id` out, and every key decodes back to the value it was
+  written from. A NUMERIC field is deliberately not covered: the numeric
+  index key is type-erased by design (`Int32(5)`, `Int64(5)`, `Double(5.0)`
+  and `Decimal128("5")` share one key), so a covered answer could not return
+  the stored type, and mongod returns it (probed). Measured 2026-12-08
+  against mongod 8.3.9 on the 500k corpus, raw cursors, median of three
+  alternating rounds: a covered range **464.6 ms against 498.2 ms (1.07×)**,
+  an uncovered projection **482.0 ms against 629.5 ms (1.31×)**, and the
+  numeric range — which the lane declines, so the fetch lane answers —
+  **501.6 ms against 508.5 ms (1.01×, 0.93× in its worst round)**, where all
+  three shapes were 0.59–0.74× before this round
+  (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
+- **A limit above one batch no longer walks the whole collection.** The
+  bounded lane was capped at one batch, so `limit(100000)` over a
+  500,000-document collection fetched 500,000 records and truncated
+  afterwards; the first batch arrived 201 ms late where mongod answers its
+  first in 1.2 ms. Every positive limit now rides the engine's bounded walk.
+- **The cursor reply is composed in one pass.** A projected document was
+  built in a buffer of its own, copied into a scratch buffer and copied
+  again into the reply, and the batch allocated a `String` per element to
+  write six bytes. The reply is now written in wire order with the three
+  length prefixes patched in afterwards: one allocation per batch, one copy
+  per document, no per-document allocation. The output is byte-identical to
+  the previous builder's (pinned by the unit tests).
+- **`explain` answers the plan shapes mongod answers.** A plain find with a
+  limit now carries a LIMIT stage, a skip sits between the fetch and the
+  scan, a projection is its own PROJECTION_SIMPLE / PROJECTION_COVERED stage
+  (in the sorted branch too), and `executionStats` reports the BOUNDED
+  walk: a limit of 5 reads 5 keys and returns 5 documents, a skip reads
+  `skip + limit` keys and fetches only what it returns, and a COLLSCAN
+  examines 0 keys. With the index answering the whole predicate, a skipped
+  entry is now read and never fetched. Probed on 13 shapes against mongod
+  8.3.9 and 9.0.8 — 8 of 10 diverged before, 11 of 13 agree now, and the 2
+  that do not are the numeric covered projections above
+  (`scripts/perf-campaign/probe_explain_shapes.py`).
 - **The `$exists` predicate is answered from the element's presence, not
   from its value.** The scan loop had never been profiled; the profile
   (`scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md`) attributed

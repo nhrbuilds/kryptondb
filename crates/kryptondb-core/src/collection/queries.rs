@@ -223,6 +223,20 @@ impl CollectionState {
         let mut matched = 0usize;
         let mut fetched = 0usize;
         let mut checked = 0usize;
+        // When the index's bounds answer the WHOLE predicate, a key IS a
+        // match and the walk never has to fetch a document to decide one.
+        // mongod's SKIP stage sits BELOW the FETCH for exactly that plan
+        // (probed 8.3.9: `{i: {$gte: 10}}` with skip 3 and limit 5 reads 8
+        // keys and fetches 5 documents), so the entries a skip drops are
+        // read and never fetched.
+        let exact = match filter {
+            Some(f) if !spec.multikey => {
+                let answered = self.explained_answered_fields(spec, f);
+                crate::explain_filter::residual_filter(f, &answered, spec.hashed_field.as_deref())
+                    .is_none()
+            }
+            _ => false,
+        };
         loop {
             ids.clear();
             let end = walk_index_ordered(entry, &constraints, &dirs, cap, &mut ids);
@@ -231,6 +245,12 @@ impl CollectionState {
             // ones already checked.
             for rid in ids[checked.min(ids.len())..].iter().copied() {
                 if !seen.insert(rid) {
+                    continue;
+                }
+                if exact && matched < skip_n {
+                    // The key answers the predicate, so this entry is a
+                    // match the skip drops: read, never fetched.
+                    matched += 1;
                     continue;
                 }
                 let Some(doc) = self.documents.get(&rid) else {
@@ -399,14 +419,163 @@ impl CollectionState {
     /// queries, `$natural` order, in-memory sorts (the top-k keys are parsed
     /// values), text/geo predicates, anything the byte views don't cover.
     /// An absent limit means every match, the materialized lane's contract.
-    pub(crate) fn find_arcs(
+    /// The covered / index-only find: the projected documents built from the
+    /// index's OWN KEYS, with no record fetched at all (mongod's
+    /// `PROJECTION_COVERED`, which reports `totalDocsExamined: 0`).
+    ///
+    /// The gates are the ones that make the answer the fetch lane's answer:
+    /// the index must hold every document (not sparse, not partial), one
+    /// entry per document (not multikey), and its keys must be the field's
+    /// own encoded values (not hashed, wildcard, text, geo or collated); the
+    /// predicate must be one the bounds answer EXACTLY (mongod's plan then
+    /// carries no residual filter); the projection must keep one top-level
+    /// field with `_id` out; and every key walked must decode back to the
+    /// value it was written from.
+    ///
+    /// The last gate is why a NUMERIC field is not covered: the numeric key
+    /// is type-erased by design (`Int32(5)`, `Int64(5)`, `Double(5.0)` and
+    /// `Decimal128("5")` share one key), so a covered answer could not
+    /// return the stored type, and mongod returns the stored type (probed).
+    /// The lane declines and the fetch lane answers.
+    pub(crate) fn find_covered(
+        &self,
+        filter: &Document,
+        projection: &ParsedProjection,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+    ) -> Option<(Vec<Document>, WalkCounts)> {
+        // One field, one predicate: a second field's predicate is not this
+        // index's business.
+        if filter.len() != 1 {
+            return None;
+        }
+        let (field, predicate) = filter.iter().next()?;
+        // The projection must keep exactly this field, `_id` out.
+        if projection.covered_field()? != field {
+            return None;
+        }
+        // The planner's own winner, chosen the way the planner chooses it:
+        // a sorted query rides the index that serves its sort, an unsorted
+        // one the planner's own choice.
+        let mut backward = false;
+        let spec = match sort {
+            Some(s) => {
+                let spec = self.index_matching_sort(s, None)?;
+                if spec.fields.len() != 1 {
+                    return None;
+                }
+                backward = !is_ascending(s.get(&spec.fields[0].0).unwrap_or(&Bson::Int32(1)));
+                spec
+            }
+            None => self.best_spec_depth(filter, None)?.1,
+        };
+        if spec.fields.len() != 1 || spec.fields[0].0 != *field {
+            return None;
+        }
+        if spec.multikey
+            || spec.sparse
+            || spec.partial_filter.is_some()
+            || spec.collation.is_some()
+            || spec.hashed_field.is_some()
+            || spec.wildcard_prefix.is_some()
+            || spec.geo.is_some()
+            || spec.text.is_some()
+            || spec.fallback_keys
+        {
+            return None;
+        }
+        // The bounds must answer the WHOLE predicate: mongod's plan then
+        // carries no residual filter, which is the same condition the
+        // explain reports.
+        let answered = self.explained_answered_fields(spec, filter);
+        if crate::explain_filter::residual_filter(filter, &answered, None).is_some() {
+            return None;
+        }
+        let constraint = component_constraint_collated(predicate, None)?;
+        let entry = self.indexes.get(&spec.name)?;
+        let IndexEntry::Flat(map) = entry else {
+            return None;
+        };
+
+        let skip_n = skip_n(skip);
+        let want = want_count(limit);
+        let mut out: Vec<Document> = Vec::new();
+        let mut seen = 0usize;
+        let mut keys_examined = 0usize;
+        // The keys in the order the fetch lane walks them, so the covered
+        // answer's order is the fetch lane's order.
+        let entries: Vec<(&Vec<u8>, &LeafIds)> = match &constraint {
+            ComponentConstraint::Exact(key) => {
+                map.get(key).map(|l| vec![(key, l)]).unwrap_or_default()
+            }
+            ComponentConstraint::OneOf(keys) => keys
+                .iter()
+                .filter_map(|k| map.get(k).map(|l| (k, l)))
+                .collect(),
+            ComponentConstraint::Range { lower, upper } => {
+                map.range((lower.clone(), upper.clone())).collect()
+            }
+        };
+        // A sorted walk reads the index in the sort's direction.
+        let entries: Vec<(&Vec<u8>, &LeafIds)> = if backward {
+            entries.into_iter().rev().collect()
+        } else {
+            entries
+        };
+        'walk: for (key, leaf) in entries {
+            // A key that cannot be read back as its value declines the WHOLE
+            // lane: a partial covered answer would be a different answer.
+            let value = crate::document::decode_key_component(key)?;
+            for _rid in leaf.keys() {
+                // mongod's IXSCAN produces one key per (key, record id): the
+                // keys examined count the entries, not the distinct values.
+                keys_examined += 1;
+                if seen < skip_n {
+                    seen += 1;
+                    continue;
+                }
+                let mut d = Document::new();
+                d.insert(field.clone(), value.clone());
+                out.push(d);
+                if let Some(w) = want {
+                    if out.len() >= w {
+                        break 'walk;
+                    }
+                }
+            }
+        }
+        let n_returned = out.len();
+        Some((
+            out,
+            WalkCounts {
+                keys_examined,
+                // A covered find fetches no record at all.
+                docs_examined: 0,
+                n_returned,
+            },
+        ))
+    }
+
+    /// The byte lane for finds, with the walk's own counts: the index entries
+    /// it read, the documents it fetched and the documents it returned.
+    ///
+    /// `Some` when the query is served without materializing a single match;
+    /// `None` sends the caller to the parsed lanes (collated queries,
+    /// `$natural` order, in-memory sorts, text/geo predicates).
+    ///
+    /// `explain`'s `executionStats` reports what the query ACTUALLY did, so
+    /// the counts have to come from the bounded walk -- a limit of 5 reads 5
+    /// keys and returns 5 documents, and a skip reads `skip + limit` keys
+    /// while fetching only the ones it returns.
+    pub(crate) fn find_arcs_counted(
         &self,
         filter: Option<&Document>,
         limit: Option<i64>,
         skip: Option<i64>,
         sort: Option<&Document>,
         collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<Vec<Arc<crate::raw::StoredDoc>>> {
+    ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
         if collation.is_some() {
             return None;
         }
@@ -426,14 +595,25 @@ impl CollectionState {
         // The filter's `$expr` predicates, compiled once for this scan.
         let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
 
+        let skip_count = skip_n(skip);
         if sort.is_none() {
             if let Some(f) = filter {
                 if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
-                    return Some(arcs);
+                    // An `_id` range walks the primary index: every key it
+                    // reads is one document, and the skip's keys are read
+                    // and dropped before the fetch.
+                    let n = arcs.len();
+                    return Some((
+                        arcs,
+                        WalkCounts {
+                            keys_examined: n + skip_count,
+                            docs_examined: n,
+                            n_returned: n,
+                        },
+                    ));
                 }
             }
         }
-        let skip_count = skip_n(skip);
         let want = match limit {
             Some(l) if l > 0 => Some(l as usize),
             _ => None,
@@ -444,10 +624,27 @@ impl CollectionState {
         // sort never materializes the whole result set before paging.
         if let Some(sort_doc) = sort {
             return match self.index_matching_sort(sort_doc, None) {
-                Some(spec) => self
-                    .find_via_ordered_index_arcs(filter, &spec, Some(sort_doc), limit, skip, None)
-                    .map(|(arcs, _)| arcs),
-                None => self.page_sorted_handles(filter, sort_doc, &extras, skip_count, want),
+                Some(spec) => self.find_via_ordered_index_arcs(
+                    filter,
+                    &spec,
+                    Some(sort_doc),
+                    limit,
+                    skip,
+                    None,
+                ),
+                None => self
+                    .page_sorted_handles(filter, sort_doc, &extras, skip_count, want)
+                    .map(|arcs| {
+                        let n = arcs.len();
+                        (
+                            arcs,
+                            WalkCounts {
+                                keys_examined: 0,
+                                docs_examined: n + skip_count,
+                                n_returned: n,
+                            },
+                        )
+                    }),
             };
         }
         // 2) The streaming range lane: a filter an index constrains,
@@ -460,10 +657,10 @@ impl CollectionState {
         // the candidates lane's.
         if let Some(f) = filter {
             if let Some((_depth, spec)) = self.best_spec_depth(f, None) {
-                if let Some((arcs, _)) =
+                if let Some((arcs, counts)) =
                     self.find_via_ordered_index_arcs(Some(f), &spec, None, limit, skip, None)
                 {
-                    return Some(arcs);
+                    return Some((arcs, counts));
                 }
             }
         }
@@ -476,13 +673,17 @@ impl CollectionState {
                 ids.retain(|k| seen.insert(*k));
                 let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
                 let mut matched = 0usize;
+                let mut keys_examined = 0usize;
+                let mut docs_examined = 0usize;
                 for rid in ids {
                     if crate::deadline::exceeded() {
                         break;
                     }
+                    keys_examined += 1;
                     let Some(doc) = self.documents.get(&rid) else {
                         continue;
                     };
+                    docs_examined += 1;
                     if !filter_matches_bytes(doc.as_bytes(), f, None, compiled_exprs.as_ref()) {
                         continue;
                     }
@@ -496,16 +697,26 @@ impl CollectionState {
                         }
                     }
                 }
-                return Some(out);
+                let n_returned = out.len();
+                return Some((
+                    out,
+                    WalkCounts {
+                        keys_examined,
+                        docs_examined,
+                        n_returned,
+                    },
+                ));
             }
         }
         // 3) The plain collection scan, in record order.
         let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
         let mut skipped = 0usize;
+        let mut docs_examined = 0usize;
         for doc in self.documents.values() {
             if crate::deadline::exceeded() {
                 break;
             }
+            docs_examined += 1;
             if let Some(f) = filter {
                 if !filter_matches_extras_bytes(
                     doc.as_bytes(),
@@ -528,7 +739,17 @@ impl CollectionState {
                 }
             }
         }
-        Some(out)
+        // A collection scan reads no index keys at all: mongod reports
+        // `totalKeysExamined: 0` for a COLLSCAN, whatever it fetched.
+        let n_returned = out.len();
+        Some((
+            out,
+            WalkCounts {
+                keys_examined: 0,
+                docs_examined,
+                n_returned,
+            },
+        ))
     }
 
     fn find_filtered(

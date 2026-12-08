@@ -8,8 +8,9 @@ owner approval", approved 2026-12-02) has **no target for `count` or
 > Propose `count` and `distinct` targets for approval -- the approved
 > target table has none today.
 
-This is that proposal, with the measurement it rests on. **The proposal needs
-the owner's approval; nothing here changes the table until it is given.**
+This is that proposal, with the measurement it rests on. **The owner approved
+it on 2026-12-08**, and the three rows below are in the approved target table
+(`scripts/perf-campaign/results/2026-12-02/baseline.md`).
 
 | | |
 |---|---|

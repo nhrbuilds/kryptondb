@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// The byte lane's answer with its walk counts: the records it returned and
+/// what the walk read, fetched and returned.
+pub type CountedArcs = (
+    Vec<Arc<crate::raw::StoredDoc>>,
+    crate::collection::WalkCounts,
+);
+
+/// The covered lane's answer with its walk counts: the projected documents
+/// it built from the index's keys, and the keys it read.
+pub type CountedDocs = (Vec<Document>, crate::collection::WalkCounts);
+
 impl Engine {
     pub fn find_documents(
         &self,
@@ -482,7 +493,7 @@ impl Engine {
         if coll.options.timeseries.is_some() || coll.default_collation.is_some() {
             return Ok(None);
         }
-        let Some(arcs) = coll.find_arcs(filter, limit, skip, sort, None) else {
+        let Some((arcs, _counts)) = coll.find_arcs_counted(filter, limit, skip, sort, None) else {
             return Ok(None);
         };
         // A `$where` script that throws for any document fails the whole
@@ -506,6 +517,88 @@ impl Engine {
             self.record_read_ids(db_name, coll_name, dks);
         }
         Ok(Some(arcs))
+    }
+
+    /// [`Engine::find_arcs_in`] with the walk's own counts: the index entries
+    /// it read, the documents it fetched and the documents it returned.
+    /// `explain`'s `executionStats` reports what the query actually did, so
+    /// the counts come from the bounded walk -- a limit of 5 reads 5 keys,
+    /// and a skip reads `skip + limit` keys while fetching only what it
+    /// returns.
+    pub fn find_arcs_counted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<Option<CountedArcs>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        if let Some(f) = filter {
+            validate_filter(f).map_err(EngineError::InvalidQuery)?;
+        }
+        if let Some(s) = sort {
+            validate_sort(s).map_err(EngineError::InvalidQuery)?;
+        }
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        if coll.options.timeseries.is_some() || coll.default_collation.is_some() {
+            return Ok(None);
+        }
+        Ok(coll.find_arcs_counted(filter, limit, skip, sort, None))
+    }
+
+    /// The covered / index-only find: the projected documents built from the
+    /// index's own keys, with no record fetched (mongod's
+    /// `PROJECTION_COVERED`, `totalDocsExamined: 0`). `None` when the query
+    /// is not one an index can cover, and the fetch lane answers.
+    pub fn find_covered_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        projection: &crate::collection::ParsedProjection,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<Option<CountedDocs>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        validate_filter(filter).map_err(EngineError::InvalidQuery)?;
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        if coll.options.timeseries.is_some() || coll.default_collation.is_some() {
+            return Ok(None);
+        }
+        Ok(coll.find_covered(filter, projection, limit, skip, sort))
     }
 
     /// The full-text and geospatial predicates of a query, bound to the

@@ -5043,6 +5043,27 @@ impl ParsedProjection {
     pub fn is_pure(&self) -> bool {
         self.specials.is_empty() && !self.has_positional
     }
+
+    /// The one top-level field this projection keeps, when it is a pure
+    /// inclusion of exactly that field with `_id` excluded: the shape a
+    /// covered / index-only find can answer from an index key alone.
+    ///
+    /// `_id` must be excluded because it is not in a secondary index's
+    /// key, and a dotted path is out because a key holds one value, not a
+    /// subtree.
+    pub fn covered_field(&self) -> Option<&str> {
+        if !self.is_pure() || !self.include_mode || self.exclusion_mode || !self.id_excluded {
+            return None;
+        }
+        if self.tree.children.len() != 1 {
+            return None;
+        }
+        let (name, node) = self.tree.children.iter().next()?;
+        if !node.leaf || !node.children.is_empty() {
+            return None;
+        }
+        Some(name.as_str())
+    }
 }
 
 impl std::fmt::Debug for ParsedProjection {
@@ -5430,6 +5451,97 @@ pub fn project_stored_to_bytes(doc: &[u8], parsed: &ParsedProjection) -> Vec<u8>
     }
 }
 
+/// One element's bytes, appended verbatim: its type byte, its name, its
+/// value, the payload exactly as the record holds it.
+fn append_element_bytes(el: crate::raw::Element<'_>, out: &mut Vec<u8>) {
+    out.push(el.ty());
+    out.extend_from_slice(el.name().as_bytes());
+    out.push(0);
+    out.extend_from_slice(el.raw_value());
+}
+
+/// A document appended to `out`: a placeholder length prefix, the elements
+/// the closure writes, the terminator, and the length patched in place.
+///
+/// `None` leaves `out` exactly as it was, so a caller that has to fall back
+/// to another lane never sees a half-written document.
+fn append_document(
+    out: &mut Vec<u8>,
+    write: impl FnOnce(&mut Vec<u8>) -> Option<()>,
+) -> Option<()> {
+    let start = out.len();
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    if write(out).is_none() {
+        out.truncate(start);
+        return None;
+    }
+    out.push(0);
+    let len = out.len() - start;
+    out[start..start + 4].copy_from_slice(&(len as i32).to_le_bytes());
+    Some(())
+}
+
+/// [`project_stored_bytes`] appending into the caller's buffer: the reply
+/// builder writes every projected document straight into the batch it is
+/// assembling, so a result costs no allocation of its own.
+///
+/// `None` for a shape the byte reader cannot rebuild (a dotted include
+/// into an array, a dotted exclusion pruning inside a subtree), with `out`
+/// left as it was.
+pub fn project_stored_bytes_into(
+    doc: &[u8],
+    parsed: &ParsedProjection,
+    out: &mut Vec<u8>,
+) -> Option<()> {
+    if parsed.include_mode && !parsed.exclusion_mode {
+        // mongod's order (probed 8.3.9): `_id` first, then the RECORD's
+        // fields in the record's own order.
+        append_document(out, |out| {
+            if !parsed.id_excluded {
+                if let Some(id) = crate::raw::find_element(doc, "_id") {
+                    append_element_bytes(id, out);
+                }
+            }
+            for el in crate::raw::RawIter::new(doc) {
+                let name = el.name();
+                if name == "_id" {
+                    continue;
+                }
+                let Some(child) = parsed.tree.children.get(name) else {
+                    continue;
+                };
+                append_projected_element_bytes(el, child, out)?;
+            }
+            Some(())
+        })
+    } else {
+        // Exclusion keeps the record's field order, dropping the named
+        // paths. A dotted exclusion prunes inside a subtree, the byte
+        // reader answers top-level leaves only.
+        if parsed
+            .tree
+            .children
+            .values()
+            .any(|c| !c.children.is_empty())
+        {
+            return None;
+        }
+        append_document(out, |out| {
+            for el in crate::raw::RawIter::new(doc) {
+                let name = el.name();
+                if name == "_id" && parsed.id_excluded {
+                    continue;
+                }
+                if parsed.tree.children.contains_key(name) {
+                    continue;
+                }
+                append_element_bytes(el, out);
+            }
+            Some(())
+        })
+    }
+}
+
 /// One element's bytes, copied verbatim: its type byte, its name, its
 /// value, the payload exactly as the record holds it.
 fn element_bytes(el: crate::raw::Element<'_>) -> Vec<u8> {
@@ -5451,6 +5563,45 @@ fn build_document(elements: &[Vec<u8>]) -> Vec<u8> {
     }
     out.push(0);
     out
+}
+
+/// One element under a projection node, appended: a named path keeps the
+/// element verbatim; a dotted path rebuilds the subtree from the named
+/// children. `None` leaves `out` as it was.
+fn append_projected_element_bytes(
+    el: crate::raw::Element<'_>,
+    node: &ProjNode,
+    out: &mut Vec<u8>,
+) -> Option<()> {
+    if node.leaf || node.children.is_empty() {
+        append_element_bytes(el, out);
+        return Some(());
+    }
+    // A dotted include: the value is a document rebuilt from the named
+    // children. An array (or a scalar) with a dotted path is the parsed
+    // lane's shape, the byte reader does not rebuild it.
+    if el.ty() != 0x03 {
+        return None;
+    }
+    let start = out.len();
+    out.push(0x03);
+    out.extend_from_slice(el.name().as_bytes());
+    out.push(0);
+    let built = append_document(out, |out| {
+        for child_el in crate::raw::RawIter::new(el.raw_value()) {
+            let name = child_el.name();
+            let Some(child_node) = node.children.get(name) else {
+                continue;
+            };
+            append_projected_element_bytes(child_el, child_node, out)?;
+        }
+        Some(())
+    });
+    if built.is_none() {
+        out.truncate(start);
+        return None;
+    }
+    Some(())
 }
 
 /// One element under a projection node: a named path keeps the element

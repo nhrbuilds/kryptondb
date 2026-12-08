@@ -1,0 +1,3 @@
+covered range i>=0 limit 100k :: kryptondb=501.6 ms mongod=508.5 ms ratio=1.01x worst=0.93x
+covered range s>=v1 limit 100k :: kryptondb=464.6 ms mongod=498.2 ms ratio=1.07x worst=1.06x
+uncovered range i>=0 limit 100k :: kryptondb=482.0 ms mongod=629.5 ms ratio=1.31x worst=1.23x

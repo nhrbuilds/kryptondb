@@ -455,11 +455,61 @@ pub(crate) fn find_batch(
     // The bounded lane hands skip and limit to the engine, exactly like the
     // parsed limit lane; the materialized lane fetches everything and
     // post-processes.
-    let small_limit = limit.filter(|l| *l > 0 && (*l as usize) <= MAX_BATCH);
-    let (lane_limit, lane_skip) = match small_limit {
-        Some(_) => (small_limit, skip),
+    //
+    // EVERY positive limit rides the bounded lane. The lane used to be
+    // capped at one batch, so a limit above it walked the whole collection
+    // and truncated afterwards: `limit(100000)` over a 500k collection
+    // fetched 500,000 records to answer 100,000, and the first batch
+    // arrived 200 ms late. The engine's lanes all stop at the limit and
+    // apply the skip themselves, so the cap bought nothing but the walk.
+    let bounded_limit = limit.filter(|l| *l > 0);
+    let (lane_limit, lane_skip) = match bounded_limit {
+        Some(_) => (bounded_limit, skip),
         None => (None, None),
     };
+    // A covered / index-only find: the projection keeps one indexed field
+    // with `_id` out, so the documents are built from the index's own keys
+    // and no record is read. The lane declines for anything it cannot answer
+    // exactly (a numeric field among them: the numeric key is type-erased),
+    // and the fetch lane below answers.
+    // A sort is the sort's business, not the index walk's: a covered lane
+    // answers in index order, so a sorted query stays on the fetch lane.
+    if let (Some(f), Some(p)) = (filter.as_ref(), projection.as_deref()) {
+        if let Ok(Some((docs, _counts))) = engine.find_covered_in(
+            &db,
+            &coll,
+            f,
+            p,
+            limit,
+            skip,
+            sort.as_ref(),
+            snapshot.as_deref(),
+        ) {
+            record_find_shape(
+                engine,
+                &db,
+                &coll,
+                filter.as_ref(),
+                body.get_document("projection").ok(),
+                sort.as_ref(),
+                docs.len(),
+                lane_started,
+            );
+            let batch_size = get_batch_size(body);
+            let no_cursor_timeout =
+                matches!(body.get("noCursorTimeout"), Some(Bson::Boolean(true)));
+            let covered_ns = format!("{db}.{coll}");
+            return Some(RawFind::Doc(build_find_reply(
+                docs,
+                single_batch,
+                batch_size,
+                &covered_ns,
+                store,
+                no_cursor_timeout,
+                session_id(body).as_deref(),
+            )));
+        }
+    }
     let mut arcs = engine
         .find_arcs_in(
             &db,
@@ -574,6 +624,27 @@ pub(crate) fn find_batch(
 /// A `{$natural: 1|-1}` sort: the insertion order, which no index serves.
 fn sort_is_natural(sort: &Document) -> bool {
     sort.len() == 1 && sort.contains_key("$natural")
+}
+
+/// mongod's SKIP stage, in the place it sits: between the fetch and the
+/// scan (`LIMIT>FETCH>SKIP>IXSCAN`, probed 8.3.9), so the scan's keys are
+/// read and the skipped ones dropped before a document is fetched. A stage
+/// with no input stage (a COLLSCAN) is wrapped whole.
+fn with_skip_stage(stage: Document, skip: Option<i64>) -> Document {
+    let Some(n) = skip else {
+        return stage;
+    };
+    let mut out = stage;
+    match out.remove("inputStage") {
+        Some(Bson::Document(input)) => {
+            out.insert(
+                "inputStage",
+                doc! { "stage": "SKIP", "skipAmount": n, "inputStage": input },
+            );
+            out
+        }
+        _ => doc! { "stage": "SKIP", "skipAmount": n, "inputStage": out },
+    }
 }
 
 pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Document {
@@ -2856,6 +2927,35 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
             s
         }
     };
+    // A projection is a stage of its own in mongod's plan, above the fetch
+    // (probed 8.3.9): `PROJECTION_SIMPLE` when the records are fetched,
+    // `PROJECTION_COVERED` when the index answers every projected field.
+    let projection = inner.get_document("projection").ok().cloned();
+    // The counts the bounded walk reports come from the walk itself, so the
+    // sort is cloned before the plan builder consumes it.
+    let sort_for_stats = sort.clone();
+    // A covered / index-only find answers from the index's keys: the plan
+    // has no FETCH at all and `totalDocsExamined` is 0. The lane declines
+    // for anything it cannot answer exactly, and the fetch plan stands.
+    let covered = match (filter.as_ref(), projection.as_ref()) {
+        (Some(f), Some(p)) => {
+            let parsed = kryptondb_core::collection::parse_projection(p);
+            engine
+                .find_covered_in(
+                    &db,
+                    &coll,
+                    f,
+                    &parsed,
+                    limit,
+                    skip,
+                    sort_for_stats.as_ref(),
+                    snapshot.as_deref(),
+                )
+                .ok()
+                .flatten()
+        }
+        _ => None,
+    };
     let winning_plan = match &sort_plan {
         Some(sp) => {
             let ixscan = ixscan_stage(
@@ -2872,12 +2972,30 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
             if let Some(n) = skip {
                 walk = doc! { "stage": "SKIP", "skipAmount": n, "inputStage": walk };
             }
-            let mut stage = doc! { "stage": "FETCH" };
-            if let Some(f) = &sp.residual_filter {
-                stage.insert("filter", f.clone());
-            }
-            stage.insert("nss", ns.clone());
-            stage.insert("inputStage", walk);
+            let mut stage = if covered.is_some() {
+                // The index answers every projected field, so there is no
+                // fetch at all.
+                doc! {
+                    "stage": "PROJECTION_COVERED",
+                    "transformBy": projection.clone().unwrap_or_default(),
+                    "inputStage": walk,
+                }
+            } else {
+                let mut fetch = doc! { "stage": "FETCH" };
+                if let Some(f) = &sp.residual_filter {
+                    fetch.insert("filter", f.clone());
+                }
+                fetch.insert("nss", ns.clone());
+                fetch.insert("inputStage", walk);
+                if let Some(p) = projection.as_ref() {
+                    fetch = doc! {
+                        "stage": "PROJECTION_SIMPLE",
+                        "transformBy": p.clone(),
+                        "inputStage": fetch,
+                    };
+                }
+                fetch
+            };
             if let Some(n) = limit {
                 stage = doc! { "stage": "LIMIT", "limitAmount": n, "inputStage": stage };
             }
@@ -2897,7 +3015,48 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
                 s.insert("inputStage", fetch_stage);
                 s
             } else {
-                fetch_stage
+                // mongod's stages for a plain find: the SKIP sits between
+                // the fetch and the scan, a projection is its own stage
+                // above the fetch, and the LIMIT caps everything.
+                let mut stage = match covered.as_ref() {
+                    // The covered plan: the scan answers every projected
+                    // field, so the fetch is gone and the projection sits
+                    // directly on the scan.
+                    Some(_) => {
+                        let mut scan = match (&plan.index_name, &plan.index_key) {
+                            (Some(name), Some(key)) => ixscan_stage(
+                                &ns,
+                                name,
+                                key.clone(),
+                                plan.index_shape.as_ref(),
+                                "forward",
+                                plan.index_bounds.clone(),
+                            ),
+                            _ => fetch_stage,
+                        };
+                        scan = with_skip_stage(scan, skip);
+                        doc! {
+                            "stage": "PROJECTION_COVERED",
+                            "transformBy": projection.clone().unwrap_or_default(),
+                            "inputStage": scan,
+                        }
+                    }
+                    None => {
+                        let mut stage = with_skip_stage(fetch_stage, skip);
+                        if let Some(p) = projection.as_ref() {
+                            stage = doc! {
+                                "stage": "PROJECTION_SIMPLE",
+                                "transformBy": p.clone(),
+                                "inputStage": stage,
+                            };
+                        }
+                        stage
+                    }
+                };
+                if let Some(n) = limit {
+                    stage = doc! { "stage": "LIMIT", "limitAmount": n, "inputStage": stage };
+                }
+                stage
             }
         }
     };
@@ -2921,13 +3080,46 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
     if verbosity == "executionStats" {
         // The walk's own counts when the sort rides an index; the filter
         // plan's counts otherwise.
-        let (n_returned, keys_examined, docs_examined) = match sort_plan {
-            Some(sp) => (
-                sp.n_returned.unwrap_or(plan.n_returned),
-                sp.keys_examined.unwrap_or(plan.keys_examined),
-                sp.docs_examined.unwrap_or(plan.docs_examined),
+        // A covered find reads index keys and fetches nothing, whatever
+        // the plan above it does.
+        let (n_returned, keys_examined, docs_examined) = match covered.as_ref() {
+            Some((_docs, counts)) => (
+                counts.n_returned,
+                counts.keys_examined,
+                counts.docs_examined,
             ),
-            None => (plan.n_returned, plan.keys_examined, plan.docs_examined),
+            None => match sort_plan {
+                Some(sp) => (
+                    sp.n_returned.unwrap_or(plan.n_returned),
+                    sp.keys_examined.unwrap_or(plan.keys_examined),
+                    sp.docs_examined.unwrap_or(plan.docs_examined),
+                ),
+                None => {
+                    // The counts the query ACTUALLY produced. `executionStats`
+                    // is the executed plan, so the numbers come from the
+                    // bounded walk: a limit of 5 reads 5 keys and returns 5
+                    // documents, and a skip reads `skip + limit` keys while
+                    // fetching only what it returns. The plan's own counts walk
+                    // everything the filter could match, which is what the
+                    // planner needs and the opposite of what a limit does.
+                    match engine.find_arcs_counted_in(
+                        &db,
+                        &coll,
+                        filter.as_ref(),
+                        limit,
+                        skip,
+                        sort_for_stats.as_ref(),
+                        snapshot.as_deref(),
+                    ) {
+                        Ok(Some((_arcs, counts))) => (
+                            counts.n_returned,
+                            counts.keys_examined,
+                            counts.docs_examined,
+                        ),
+                        _ => (plan.n_returned, plan.keys_examined, plan.docs_examined),
+                    }
+                }
+            },
         };
         let mut es = doc! {
             "nReturned": n_returned as i64,

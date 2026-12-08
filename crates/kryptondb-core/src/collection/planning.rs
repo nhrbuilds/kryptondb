@@ -117,7 +117,11 @@ impl CollectionState {
     /// predicate is exactly what the bounds express, an equality, a range,
     /// or an `$in` of scalars. A null, an array or an operator the bounds
     /// only approximate keeps the predicate in the filter (probed 8.3.9).
-    fn explained_answered_fields(&self, spec: &IndexSpec, filter: &Document) -> Vec<String> {
+    pub(crate) fn explained_answered_fields(
+        &self,
+        spec: &IndexSpec,
+        filter: &Document,
+    ) -> Vec<String> {
         if spec.wildcard_prefix.is_some() {
             // A wildcard index answers the ONE path it walked; every other
             // path stays in the residual filter (probed 8.3.9).

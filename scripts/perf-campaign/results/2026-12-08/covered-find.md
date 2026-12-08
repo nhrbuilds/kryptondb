@@ -1,0 +1,142 @@
+# The covered / index-only find, and the result path behind it
+
+**What this is.** The roadmap carried a Tier 2 line this round closes:
+
+> a covered / index-only `find` — no such path exists, every lane fetches
+> and re-checks
+
+and the result path a projected find pays for every document it returns.
+Both are measured here, with the `explain` parity that came with them.
+
+| | |
+|---|---|
+| Reference | mongod **8.3.9**, `127.0.0.1:27099`, the same host |
+| KryptonDB | the **1.1.0** release binary, `127.0.0.1:27199` |
+| Harness | `scripts/perf-campaign/bench_covered_find_raw.py` (raw BSON cursors, so the number is the server's own work, not the driver's) |
+| Corpus | `scripts/perf-campaign/bench_covered_find.js` seeds it: 500,000 documents, indexes on `i` and `s` |
+| Raw output | `covered-find-raw.txt` and `explain-shapes-raw.txt` in this directory |
+| Measured | 2026-12-08, three alternating rounds, the p50 of five reps after a warm run |
+
+## What was wrong, and what changed
+
+Three things, in the order the profile found them:
+
+1. **A limit above one batch walked the whole collection.** The bounded
+   lane was capped at `MAX_BATCH` (10,000 documents), so `limit(100000)` over
+   a 500,000-document collection fetched 500,000 records and truncated
+   afterwards: the first batch arrived **201 ms** late, where mongod answers
+   its first batch in **1.2 ms**. Every positive limit now rides the engine's
+   bounded walk, which stops at the limit and applies the skip itself.
+2. **The reply was built twice per document.** A projected document was
+   built in a buffer of its own, copied into a scratch buffer, and copied
+   again into the reply; the batch named every element with a `String` it
+   allocated to write six bytes. The reply is now written in ONE pass, in
+   wire order, with the three length prefixes patched in afterwards: one
+   allocation for the batch, one copy per document, and no per-document
+   allocation at all.
+3. **There was no covered lane.** A projection whose every field is in the
+   index is now answered from the index's own keys: no record is read, and
+   `explain` says `PROJECTION_COVERED` with `totalDocsExamined: 0`.
+
+## The measurement
+
+| shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
+|---|---:|---:|---:|---:|
+| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 508.5 ms | 501.6 ms | **1.01x** | 0.93x |
+| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 498.2 ms | 464.6 ms | **1.07x** | 1.06x |
+| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 629.5 ms | 482.0 ms | **1.31x** | 1.23x |
+
+Read the rows honestly:
+
+* The **string** row is the covered lane: 1.07x, and a win in every round.
+* The **numeric** row is NOT covered — KryptonDB's covered lane declines a
+  numeric field (below) and the fetch lane answers — so that row is the
+  fetch lane at **parity**: 1.01x median, and **0.93x in its worst round**,
+  a narrow loss. It was 0.59x before this round's three changes.
+* The **uncovered** row is the plain projection over a fetch: 1.31x, a win
+  in every round. It was 0.74x before.
+
+Against the same query on the same server, the covered lane is the faster
+of the two lanes: `{s:1,_id:0}` reads 455.0 ms where the same query with
+`{s:1}` (which keeps `_id` and therefore cannot be covered) reads 514.8 ms.
+
+## What the covered lane answers, and what it declines
+
+The lane answers only when the answer is the fetch lane's answer:
+
+* the index holds every document (not sparse, not partial) and one entry per
+  document (not multikey), and its keys are the field's own encoded values
+  (not hashed, wildcard, text, geo or collated);
+* the predicate is one the bounds answer EXACTLY, which is the same
+  condition that leaves mongod's plan without a residual filter;
+* the projection keeps one top-level field with `_id` out (`_id` is not in a
+  secondary index's key);
+* every key walked decodes back to the value it was written from.
+
+**A numeric field is not covered, and that is deliberate.** KryptonDB's
+numeric index key is type-erased by design — `Int32(5)`, `Int64(5)`,
+`Double(5.0)` and `Decimal128("5")` share one key, which is what gives the
+index mongod's cross-type numeric equality. A covered answer built from that
+key could not return the stored type, and mongod returns the stored type
+(probed on 8.3.9 and 9.0.8: a covered projection over a field holding an
+int32, an int64, a double and a decimal returns all four types). The lane
+declines and the fetch lane answers, which `explain` says honestly
+(`PROJECTION_SIMPLE>FETCH>IXSCAN`, `totalDocsExamined` > 0).
+
+## `explain`: the plan shapes it now answers
+
+`scripts/perf-campaign/probe_explain_shapes.py` asks mongod 8.3.9, mongod
+9.0.8 and KryptonDB the same 13 questions and compares the stage chain, the
+`executionStats` counts AND the documents the query returns. Before this
+round **8 of 10** shapes diverged; now **11 of 13 agree** and the 2 that do
+not are the numeric covered projections named above.
+
+What was fixed:
+
+* a **LIMIT** stage for a plain find with a limit (there was none);
+* a **SKIP** stage where mongod puts it, between the fetch and the scan;
+* a **PROJECTION_SIMPLE** / **PROJECTION_COVERED** stage when a projection is
+  given (there was none, in the sorted branch either);
+* `executionStats` from the **bounded walk**: a limit of 5 reads 5 keys and
+  returns 5 documents, a skip reads `skip + limit` keys and fetches only what
+  it returns, and a COLLSCAN examines **0** keys.
+
+One behaviour changed with it: when the index answers the whole predicate, a
+skipped entry is now read and **never fetched**, which is what mongod's SKIP
+stage below the FETCH does.
+
+## The correctness that came with it
+
+* `crates/kryptondb-core/tests/covered_find.rs` — the key decoder reads a
+  key back as the value it was written from (strings, booleans, null,
+  undefined, min/max key, ObjectId, date, timestamp, binary, regex, document,
+  array) and declines a number and the code/symbol/dbpointer tag; the covered
+  lane answers exactly what the fetch lane answers, in the same order, for a
+  range, an equality, a limit, a skip, an `$in` and both sort directions; and
+  it declines a numeric field, a projection that keeps `_id`, a second
+  projected field and a predicate the bounds do not answer exactly.
+* `scripts/perf-campaign/probe_explain_shapes.py` compares the returned
+  documents as well as the plan, so a covered answer that differed from
+  mongod's would fail the probe.
+
+## Reproducing it
+
+```sh
+# seed both servers (the harness seeds its own corpus)
+mongosh --quiet --port 27199 scripts/perf-campaign/bench_covered_find.js
+mongosh --quiet --port 27099 scripts/perf-campaign/bench_covered_find.js
+
+# the server-side measurement, and the explain shapes
+target/bench-venv/bin/python scripts/perf-campaign/bench_covered_find_raw.py \
+    --out scripts/perf-campaign/results/2026-12-08/covered-find-raw.txt
+target/bench-venv/bin/python scripts/perf-campaign/probe_explain_shapes.py \
+    --out scripts/perf-campaign/results/2026-12-08/explain-shapes-raw.txt
+
+# and the checker, which re-derives every number in this record
+target/bench-venv/bin/python scripts/perf-campaign/check_covered_find.py
+```
+
+The host was not quiet (the load ran at 6.8--7.7 across the measurement,
+above the harness's own 0.6-per-core guard), so the claim is the **ratio**
+between two servers measured in the same session, alternating, on the same
+corpus — not the absolute milliseconds.

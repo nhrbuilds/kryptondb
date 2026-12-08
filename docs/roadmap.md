@@ -116,13 +116,20 @@ regression test, record the result. Fourteen items, led by:
 - the legacy `$geoNear` distance's last three digits ([`geo-near-legacy.md`](../scripts/perf-campaign/results/2026-12-06/geo-near-legacy.md)).
 
 **Tier 2 — performance.** Extend the `count` byte lanes to `find`, `update`
-and `delete`; a covered / index-only `find`; **profile the scan loop — done**
+and `delete`; **a covered / index-only `find` — done**
+([`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)):
+the projection is answered from the index's own keys, the reply is composed in
+one pass, and a limit above one batch no longer walks the whole collection —
+a covered range went from 0.59× to 1.07× mongod and an uncovered one from
+0.74× to 1.31×, and `explain` now answers 11 of 13 probed plan shapes (the 2
+that differ are the numeric covered projections, deliberate and recorded).
+**Profile the scan loop — done**
 ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md)):
 the profile found the `$exists` predicate materializing a value it never
 read, and the fast path that answers it from the element's presence took the
 predicate from 196.5 to 36.9 ns/doc and the scan **1.54×**. **The `count` and
-`distinct` targets are proposed and waiting for approval**: the approved
-target table has none today, and the proposal is measured
+`distinct` targets are approved** (2026-12-08): the approved target table
+had none, and the proposal it approved is measured
 ([`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md))
 — the count lanes are 8.2×–38.6× mongod, `distinct` 4.1×–4.4×, and the
 **unindexed scan is 1.91×** (1.89× in the worst round), a win in every round.
@@ -217,16 +224,17 @@ The two `$ne` rows include the new index-entry complement path. **The prefix
 written 70 minutes BEFORE the lane it measured landed, so it never described
 the code. On the current release build the lane is 2 ms against mongod's 33 ms,
 and both servers answer the same count (55555, the independently computed
-expectation). Two gaps remain unmeasured: a covered / index-only `find` (no
-such path exists — every lane fetches and re-checks) and the expression path
-resolver's array descent. The scan loop's per-document cost has been
-profiled ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md))
-and the `$exists` fast path it asked for landed.
+expectation). The covered / index-only `find` now exists
+([`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md))
+and the scan loop's per-document cost has been profiled
+([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md));
+the `$exists` fast path it asked for landed. The expression path resolver's
+array descent is fixed (Tier 1); no gap in that list is unmeasured now.
 
 **No target for `count` or `distinct` exists in the approved target table.** A
 proposal, with its measurement, is in
 [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md);
-it waits for the owner's approval.
+the owner approved it on 2026-12-08.
 
 Correctness, not speed, came first: the same probe found four silent wrong
 answers — a bare regex planned as an equality, a stored regex value invisible

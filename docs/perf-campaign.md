@@ -1752,7 +1752,14 @@ Still open:
   `"m"`. A successor bound increments the last **code point** (`/^é/` →
   `["é","ê")`), and the highest-code-point case is unprobeable from mongosh,
   so an implementation must decline rather than guess.
-- **No covered / index-only `find`.** Every find lane fetches and re-checks.
+- **A covered / index-only `find` exists**, for a projection whose every
+  field is in the index: the documents are built from the index's own keys,
+  no record is read, and `explain` reports `PROJECTION_COVERED` with
+  `totalDocsExamined: 0`
+  ([`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)).
+  A NUMERIC field is deliberately not covered: the numeric index key is
+  type-erased by design, so a covered answer could not return the stored
+  type, and mongod returns it. The lane declines and the fetch lane answers.
 - **The scan loop has been profiled**, and what it found was worth more
   than the known waste below. The profile
   ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md))
@@ -1802,8 +1809,8 @@ proposal, with the measurement it rests on, is in
 8.2×–38.6× mongod, `distinct` 4.1×–4.4×, and the **unindexed scan 1.91×** —
 after the scan loop was profiled
 ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md))
-and the `$exists` fast path it asked for landed. It waits for the owner's
-approval.
+and the `$exists` fast path it asked for landed. **The owner approved the
+three proposed rows on 2026-12-08**; they are in the approved target table.
 
 ## Standing constraints
 

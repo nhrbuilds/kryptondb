@@ -107,49 +107,31 @@ pub fn compose_cursor_batch(
     field: &str,
     projection: Option<&kryptondb_core::collection::ParsedProjection>,
 ) -> Vec<u8> {
-    // The batch's elements. Without a projection the records' own bytes go
-    // straight into the reply, exactly as before. With one, each record's
-    // projected bytes are built first (into one buffer, so a batch of ten
-    // thousand documents costs one allocation, not ten thousand), because
-    // the batch's length prefix must precede them.
-    let mut scratch: Vec<u8> = Vec::new();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    if let Some(p) = projection {
-        spans.reserve(records.len());
-        for r in records {
-            let bytes = kryptondb_core::collection::project_stored_to_bytes(r.as_bytes(), p);
-            spans.push((scratch.len(), bytes.len()));
-            scratch.extend_from_slice(&bytes);
-        }
-    }
-    // The length each document contributes to the batch.
-    let doc_len = |i: usize| match spans.get(i) {
-        Some((_, len)) => *len,
-        None => records[i].as_bytes().len(),
-    };
-    // Batch array: i32 header + one element per record + terminator.
-    let idx_name_len = |i: usize| i.to_string().len() + 1;
-    let batch_len: usize = 4
-        + (0..records.len())
-            .map(|i| 1 + idx_name_len(i) + doc_len(i))
-            .sum::<usize>()
-        + 1;
-    // cursor subdocument: id (Int64), ns (String), the batch array.
-    let cursor_len = 4
-        + (1 + 3 + 8) // 0x12 "id\0" i64
-        + (1 + 3 + 4 + ns.len() + 1) // 0x02 "ns\0" i32 length (with NUL) + bytes
-        + (1 + field.len() + 1 + batch_len) // batch_len has its own header
-        + 1;
-    let total = 4
-        + (1 + "cursor".len() + 1 + cursor_len)
-        + (1 + 3 + 8) // 0x01 "ok\0" f64 1.0
-        + 1;
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(&(total as i32).to_le_bytes());
-    // "cursor" subdocument element
+    // The reply is written in ONE pass, in the order the wire wants it, and
+    // the three length prefixes are patched in afterwards: a batch of ten
+    // thousand documents costs one allocation and one copy per document,
+    // where the previous shape built every projected document in a buffer of
+    // its own and copied it twice.
+    //
+    // An inclusion projection never grows a document, so the records' own
+    // byte total is a safe capacity for the batch.
+    let payload: usize = records.iter().map(|r| r.as_bytes().len()).sum();
+    let mut out: Vec<u8> = Vec::with_capacity(
+        4 + (1 + 6 + 1)
+            + (1 + 3 + 8)
+            + (1 + 3 + 4 + ns.len() + 1)
+            + (1 + field.len() + 1)
+            + 4
+            + payload
+            + records.len() * 12
+            + (1 + 3 + 8)
+            + 1,
+    );
+    out.extend_from_slice(&[0, 0, 0, 0]); // the reply's own length
     out.push(0x03);
     out.extend_from_slice(b"cursor\0");
-    out.extend_from_slice(&(cursor_len as i32).to_le_bytes());
+    let cursor_len_at = out.len();
+    out.extend_from_slice(&[0, 0, 0, 0]); // the cursor subdocument's length
     out.push(0x12);
     out.extend_from_slice(b"id\0");
     out.extend_from_slice(&id.to_le_bytes());
@@ -161,25 +143,62 @@ pub fn compose_cursor_batch(
     out.push(0x04);
     out.extend_from_slice(field.as_bytes());
     out.push(0);
-    out.extend_from_slice(&(batch_len as i32).to_le_bytes());
+    let batch_len_at = out.len();
+    out.extend_from_slice(&[0, 0, 0, 0]); // the batch array's length
     for (i, r) in records.iter().enumerate() {
         out.push(0x03);
-        out.extend_from_slice(i.to_string().as_bytes());
+        append_index_name(i, &mut out);
         out.push(0);
-        match spans.get(i) {
-            Some((offset, len)) => out.extend_from_slice(&scratch[*offset..*offset + *len]),
+        match projection {
+            // The projected document is written straight into the reply;
+            // a shape the byte reader cannot rebuild falls back to the
+            // parsed projector, which answers the same document.
+            Some(p) => {
+                let start = out.len();
+                if kryptondb_core::collection::project_stored_bytes_into(r.as_bytes(), p, &mut out)
+                    .is_none()
+                {
+                    out.truncate(start);
+                    let bytes =
+                        kryptondb_core::collection::project_stored_to_bytes(r.as_bytes(), p);
+                    out.extend_from_slice(&bytes);
+                }
+            }
             None => out.extend_from_slice(r.as_bytes()),
         }
     }
-    out.push(0);
-    // end of cursor subdocument
-    out.push(0);
-    // "ok": 1.0
+    out.push(0); // the batch array's terminator
+    let batch_len = out.len() - batch_len_at;
+    out[batch_len_at..batch_len_at + 4].copy_from_slice(&(batch_len as i32).to_le_bytes());
+    out.push(0); // the cursor subdocument's terminator
+    let cursor_len = out.len() - cursor_len_at;
+    out[cursor_len_at..cursor_len_at + 4].copy_from_slice(&(cursor_len as i32).to_le_bytes());
     out.push(0x01);
     out.extend_from_slice(b"ok\0");
     out.extend_from_slice(&1.0f64.to_le_bytes());
-    out.push(0);
+    out.push(0); // the reply's terminator
+    let total = out.len();
+    out[0..4].copy_from_slice(&(total as i32).to_le_bytes());
     out
+}
+
+/// An array element's index name, written without allocating: the batch
+/// names its elements `0`, `1`, ... and a reply of a hundred thousand
+/// documents would otherwise allocate a `String` per element to write six
+/// bytes.
+fn append_index_name(i: usize, out: &mut Vec<u8>) {
+    let mut buf = [0u8; 20];
+    let mut pos = buf.len();
+    let mut n = i;
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(&buf[pos..]);
 }
 
 /// The reply for a filter or validator parse error. Almost all of these are

@@ -2645,6 +2645,66 @@ pub fn encoded_key(v: &Bson) -> Vec<u8> {
     k
 }
 
+/// One encoded key component read back as the value it was written from,
+/// for the covered / index-only find.
+///
+/// `None` for a component whose encoding cannot be read back as the value
+/// it holds: a NUMBER (the numeric key is type-erased by design --
+/// `Int32(5)`, `Int64(5)`, `Double(5.0)` and `Decimal128("5")` share one
+/// key, so the stored type cannot be recovered) and `TAG_CODE` (the code,
+/// symbol and dbpointer family share a tag).
+pub fn decode_key_component(key: &[u8]) -> Option<Bson> {
+    let (tag, rest) = key.split_first()?;
+    match *tag {
+        TAG_MIN_KEY => Some(Bson::MinKey),
+        TAG_UNDEFINED => Some(Bson::Undefined),
+        TAG_NULL => Some(Bson::Null),
+        TAG_MAX_KEY => Some(Bson::MaxKey),
+        TAG_STRING => std::str::from_utf8(rest)
+            .ok()
+            .map(|s| Bson::String(s.to_string())),
+        TAG_OBJECT_ID => {
+            let bytes: [u8; 12] = rest.try_into().ok()?;
+            Some(Bson::ObjectId(bson::oid::ObjectId::from_bytes(bytes)))
+        }
+        TAG_BOOLEAN => Some(Bson::Boolean(*rest.first()? != 0)),
+        TAG_DATE => {
+            let bytes: [u8; 8] = rest.try_into().ok()?;
+            let millis = (u64::from_be_bytes(bytes) as i64) ^ i64::MIN;
+            Some(Bson::DateTime(bson::DateTime::from_millis(millis)))
+        }
+        TAG_TIMESTAMP => {
+            if rest.len() < 8 {
+                return None;
+            }
+            let time = u32::from_be_bytes(rest[0..4].try_into().ok()?);
+            let increment = u32::from_be_bytes(rest[4..8].try_into().ok()?);
+            Some(Bson::Timestamp(bson::Timestamp { time, increment }))
+        }
+        TAG_BINARY => {
+            let (subtype, bytes) = rest.split_first()?;
+            Some(Bson::Binary(bson::Binary {
+                subtype: bson::spec::BinarySubtype::from(*subtype),
+                bytes: bytes.to_vec(),
+            }))
+        }
+        TAG_REGEX => {
+            let nul = rest.iter().position(|&b| b == 0)?;
+            let pattern = std::str::from_utf8(&rest[..nul]).ok()?.to_string();
+            let options = std::str::from_utf8(&rest[nul + 1..]).ok()?.to_string();
+            Some(Bson::RegularExpression(bson::Regex { pattern, options }))
+        }
+        TAG_DOCUMENT => bson::from_slice::<Document>(rest).ok().map(Bson::Document),
+        TAG_ARRAY => {
+            // An array's key is its elements under their index keys, in
+            // order, so the document's values ARE the array.
+            let d = bson::from_slice::<Document>(rest).ok()?;
+            Some(Bson::Array(d.into_iter().map(|(_, v)| v).collect()))
+        }
+        _ => None,
+    }
+}
+
 /// The canonical encoded key of a value, written into `out`.
 pub(crate) fn write_key(v: &Bson, out: &mut impl KeySink) {
     match v {
