@@ -16,8 +16,8 @@ readme = "../../README.md"
 [dependencies]
 im.workspace = true
 rust_decimal.workspace = true
-kryptondb-core = { version = "1.0.0", path = "../kryptondb-core" }
-kryptondb-protocol = { version = "1.0.0", path = "../kryptondb-protocol" }
+kryptondb-core = { version = "1.1.0", path = "../kryptondb-core" }
+kryptondb-protocol = { version = "1.1.0", path = "../kryptondb-protocol" }
 tokio.workspace = true
 bson.workspace = true
 bytes.workspace = true

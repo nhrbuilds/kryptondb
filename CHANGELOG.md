@@ -3,153 +3,26 @@
 All notable changes to KryptonDB are documented here.
 
 ## [Unreleased]
-The parity and performance round: the numeric comparison now happens on the
-record's own bytes, the top-k borrows its sort key out of the record, and
-the `$project`+`$group` pipeline is a win against mongod 8.3.9 where it was
-a loss. Every measurement below is a **median of at least three runs on one
-binary** (the final parity round is a median of six), against mongod 8.3.9 on the
-same host. Nothing was removed to get there: the
-reference evaluator and the parsed matcher stay the fallback, and the
-comparison rules are the reference's own helpers.
 
-### Fixed
-- **The array filters of an `update` were read from the wrong place.** mongod
-  reads `arrayFilters` from each update STATEMENT (`updates[].arrayFilters`),
-  because the command may carry many statements and each has its own;
-  KryptonDB read them from the COMMAND. The form KryptonDB understood was the
-  form no driver sends, and the form drivers do send was **silently ignored**:
-  the update matched nothing and the server answered `ok` with `n: 0`. A
-  silent wrong answer is worse than an error.
-- **A field path that reached an array did not traverse it.** `"$items.price"`
-  over `[{price: 10}, {price: 20}, {qty: 3}]` is `[10, 20]` on mongod and was a
-  MISSING field here — the repository's highest-severity open divergence. The
-  resolver now applies the rest of the path to every element of an array, and
-  a path that reaches an array and resolves nothing is an EMPTY ARRAY, not a
-  missing field.
-- **The `$trim` family accepted a `chars` set over 4096 bytes.** mongod
-  refuses it with code `12066800`; KryptonDB trimmed anyway, which answered
-  with a wrong value. The limit is on bytes, not characters.
-- **A `$lookup` `let` expression that ERRORS was swallowed** and bound as
-  `null`, so the join answered with results built from a value that never
-  existed. mongod fails the command with the executor's message and the
-  error's own code (an `$add` with a string is `14`, TypeMismatch).
-- **`validationAction: "errorAndLog"` (MongoDB 8.1+) was refused**, so a
-  collection could not be created at all. It is accepted now, at create and
-  at collMod; on the wire it behaves exactly like `"error"`.
-- **The time-series name rules mongod enforces were not enforced.** A
-  `timeField` or `metaField` that starts with a dollar sign, and an index
-  named `_id_`, are refused with code 2.
-- **An expression failure was always reported in the executor's shape.**
-  mongod words an expression failure by WHEN it raised it: a specification
-  that is invalid is refused in the stage's own shape (*"Invalid $project ::
-  caused by :: <the reason>"*), a CONSTANT expression is folded by mongod's
-  optimizer before the pipeline runs and its failure is the optimizer's
-  (*"Failed to optimize pipeline :: caused by :: <the reason>"* — and it
-  fails the command even when the collection is empty), a failure that reads
-  the document is the executor's (*"Executor error during aggregate command
-  on namespace: <ns> :: caused by :: <the reason>"*), and a metadata the query
-  cannot have is bare. KryptonDB folded nothing, so a constant failure was
-  answered per document (or not at all, on an empty collection) and a bad
-  specification was answered as if it were a runtime failure. The 94
-  operators mongod folds are measured one by one, so the code and the
-  measurement cannot drift.
-- **`$currentOp` answered an empty list.** The server now registers every
-  connection and the command it runs, and `$currentOp` answers with both in
-  mongod's own shape — the running command with its document, the time it
-  started and how long it has been run, and the idle connections with
-  mongod's idle shape.
-- **The catalog stages did not answer with mongod's shape.** A `$listCatalog`
-  document now names every index with an ident of its own (`idxIdent`), and a
-  `$listClusterCatalog` lists every collection of the server — the way
-  mongod lists the cluster's on a standalone — with the collection's own
-  options in the document.
-- **mongod's `$group` path words an expression failure its own way, and
-  KryptonDB did not.** The group evaluates the accumulator's argument itself,
-  so its failures carry the group's own codes: a domain error is the code
-  7157803 (*"Cannot apply $asin, value must be in [-1, 1]"*), a division by
-  zero the code 4848401, an `$add` with a string the code 7157723 (*"only
-  numbers and dates are allowed in an $add expression"*), and so on.
-- **`$dateFromString` accepted an argument mongod refuses.** mongod's
-  expression form takes an object (`{dateString: ...}`); a plain string is
-  refused with the code 40540 (*"$dateFromString only supports an object as
-  an argument, found: string"*).
-- **62 of the 94 expression operators worded their own failure differently than
-  mongod.** 92 of them now say exactly what mongod says, with mongod's own
-  code (`$exp` says *"only supports numeric types, not string"*, the code
-  28765; `$concat` says *"only supports strings, not int"*, 16702; the set
-  family says *"All operands of $setUnion must be arrays. One argument is of
-  type: string"*, 17043; and so on). Two remain — `$toDate` and
-  `$dateFromString` — whose mongod messages carry the date parser's own
-  position.
-- **The `$top`/`$topN`/`$bottom`/`$bottomN` window functions were missing.**
-  The value is the FIRST (or the LAST) row of the window in the operator's own
-  sort order -- the stage's `sortBy` does not decide it -- and every refusal
-  is mongod's own code (5788001 ... 5788005, 5787902, 5787908). A window
-  output field that is not a document is refused with mongod's code 9.
-- **The time-series rules mongod enforces were not enforced.** A time-series
-  collection may not carry a validator (mongod's code 72), the options echo
-  now carries the EFFECTIVE bucket span (the `hours` granularity answers
-  2592000) even when the create did not name one, and a
-  `system.buckets.<coll>` namespace may not be created directly (mongod
-  9.0.8's code 491).
-- **Two expression operators were missing.** `$currentDate` as an expression
-  answers the current date (mongod's expression form takes an empty object; a
-  non-object is refused with the code 10065 and a non-empty object with the
-  code 9428201, both while the stage is parsed), and `$mergeObjects` in a
-  `$setWindowFields` output answers the merge of the window's documents. An
-  operator a window output does not know is refused with mongod's code 9
-  (*"Unrecognized window function, $X"*) while the stage is parsed, and the
-  set of operators mongod knows is measured one by one.
-- **Some values carried another BSON type than mongod's.** A `$percentile` or
-  a `$median` is always a double on mongod, whatever the input's type is;
-  a `$bucketAuto` bucket's `_id.max` is the largest key (the last bucket's
-  was null) and its `count` is an `int32`; and the counters of
-  `$collStats`'s `latencyStats` and of `$indexStats`'s `accesses.ops`
-  are plain numbers, not a three-field document.
-- **The introspection stages answered every argument with an empty list.**
-  `$currentOp`, `$planCacheStats`, `$listCatalog` and `$listClusterCatalog`
-  now refuse what mongod refuses, in mongod's words and in mongod's order: an
-  unknown `$currentOp` option is the code 40415, `$planCacheStats` refuses an
-  unknown field with the code 9 and `allHosts` with the code 4503200, and
-  `$listCatalog`/`$listClusterCatalog` refuse a specification they do not
-  take. The stages' **answers** -- the live `$currentOp` entries and the
-  cluster catalogs -- are still open and are named as such.
-- **A `renameCollection` did not refuse what mongod refuses.** The
-  target-exists message named the namespace (*"target namespace exists: <ns>"*)
-  where mongod says *"target namespace exists"*, and a rename against a
-  database that is not `admin` was accepted at all -- mongod refuses it with
-  the code 13 (*Unauthorized*, *"renameCollection may only be run against the
-  admin database."*) before it looks at the source.
-- **A command did not refuse the fields mongod refuses.** mongod closes the
-  field set of most commands: a field its IDL request type does not know is
-  refused with code `40415` (`IDLUnknownField`) and the message `BSON field
-  '<IDLTypeName>.<field>' is an unknown field.` — and the refusal comes
-  FIRST, before the namespace is resolved and before `maxTimeMS`,
-  `apiStrict` and the read concern are validated. The table is generated from
-  the measured strictness matrix, so the code and the measurement cannot drift
-  apart.
-- **`listCommands` did not tell the truth.** Four commands the router
-  dispatched (`features`, `dbCheck`, `getDatabaseVersion`,
-  `configureQueryAnalyzer`) were not advertised, four that it dispatched
-  (`connPoolSync`, `flushRouterConfig`, `saslContinue`, `saslStart`) were
-  not advertised either, and `pingDatabase` was advertised but not dispatched.
-  The advertisement and the dispatch surface now agree in both directions.
-- **A `createIndexes` reply did not say whether the command created the
-  collection** (`createdCollectionAutomatically`).
-- **`listCollections` did not echo the options a collection was given.** The
-  validator, the validation level and action it was given, the capped shape
-  and the `idIndex` mongod names in every entry are echoed now, and the cursor
-  names the command's namespace. The stored validation action is an `Option`
-  like the stored level, because mongod tells an unset action from an explicit
-  `error`.
+## [1.1.0] - 2026-12-08
+The parity and performance round, and the round that closed the repository's
+written backlog. Every item the docs called open is now closed **by
+measurement**: the divergence was probed against a live mongod, fixed, pinned
+by a regression test, and recorded in
+`scripts/perf-campaign/results/2026-12-06/`. The reference is mongod
+**8.3.9** and, for the MongoDB 9 surfaces, the **`mongo:9.0.8`** container.
 
-### Changed
-- The measured command surface grew from 97 advertised commands to 105, with
-  **3** commands still missing that are in scope for a standalone server
-  (was 7), and the command-field strictness from 1,243 looser pairs to 165 —
-  of which 158 are artifacts of the base body and 7 are real.
+The performance half of the round: the numeric comparison now happens on the
+record's own bytes, the top-k borrows its sort key out of the record, and the
+`$project`+`$group` pipeline is a win against mongod 8.3.9 where it was a
+loss. Every measurement below is a **median of at least three runs on one
+binary** (the final parity round is a median of six), against mongod 8.3.9 on
+the same host. Nothing was removed to get there: the reference evaluator and
+the parsed matcher stay the fallback, and the comparison rules are the
+reference's own helpers.
 
-## Performance
+### Performance
+
 - **The numeric comparison happens on the record's bytes.** The byte
   matcher and the compiled expression evaluator read the number out of the
   record's own bytes and compare it there, instead of building a `Bson` and
@@ -367,7 +240,9 @@ comparison rules are the reference's own helpers.
   continuity; and the pre-change tree was re-measured with the same harness,
   so both sides of every comparison are the same measurement.
 
-### Fixed- **A decimal128 that underflows an f64 was lost on the index lane.** The
+### Fixed
+
+- **A decimal128 that underflows an f64 was lost on the index lane.** The
   numeric index key buckets a value by its f64 approximation and orders it
   by an exact decimal suffix, and a decimal128 whose magnitude is below
   2^-1022 (about 2.2e-308) has no representable approximation: it underflows
@@ -491,7 +366,156 @@ comparison rules are the reference's own helpers.
   startup flag nor `setParameter maxIncomingConnections`), and code 24
   (`TooManyOpenFiles`) is the closest standard code, chosen here.
 
+- **The array filters of an `update` were read from the wrong place.** mongod
+  reads `arrayFilters` from each update STATEMENT (`updates[].arrayFilters`),
+  because the command may carry many statements and each has its own;
+  KryptonDB read them from the COMMAND. The form KryptonDB understood was the
+  form no driver sends, and the form drivers do send was **silently ignored**:
+  the update matched nothing and the server answered `ok` with `n: 0`. A
+  silent wrong answer is worse than an error.
+- **A field path that reached an array did not traverse it.** `"$items.price"`
+  over `[{price: 10}, {price: 20}, {qty: 3}]` is `[10, 20]` on mongod and was a
+  MISSING field here — the repository's highest-severity open divergence. The
+  resolver now applies the rest of the path to every element of an array, and
+  a path that reaches an array and resolves nothing is an EMPTY ARRAY, not a
+  missing field.
+- **The `$trim` family accepted a `chars` set over 4096 bytes.** mongod
+  refuses it with code `12066800`; KryptonDB trimmed anyway, which answered
+  with a wrong value. The limit is on bytes, not characters.
+- **A `$lookup` `let` expression that ERRORS was swallowed** and bound as
+  `null`, so the join answered with results built from a value that never
+  existed. mongod fails the command with the executor's message and the
+  error's own code (an `$add` with a string is `14`, TypeMismatch).
+- **`validationAction: "errorAndLog"` (MongoDB 8.1+) was refused**, so a
+  collection could not be created at all. It is accepted now, at create and
+  at collMod; on the wire it behaves exactly like `"error"`.
+- **The time-series name rules mongod enforces were not enforced.** A
+  `timeField` or `metaField` that starts with a dollar sign, and an index
+  named `_id_`, are refused with code 2.
+- **An expression failure was always reported in the executor's shape.**
+  mongod words an expression failure by WHEN it raised it: a specification
+  that is invalid is refused in the stage's own shape (*"Invalid $project ::
+  caused by :: <the reason>"*), a CONSTANT expression is folded by mongod's
+  optimizer before the pipeline runs and its failure is the optimizer's
+  (*"Failed to optimize pipeline :: caused by :: <the reason>"* — and it
+  fails the command even when the collection is empty), a failure that reads
+  the document is the executor's (*"Executor error during aggregate command
+  on namespace: <ns> :: caused by :: <the reason>"*), and a metadata the query
+  cannot have is bare. KryptonDB folded nothing, so a constant failure was
+  answered per document (or not at all, on an empty collection) and a bad
+  specification was answered as if it were a runtime failure. The 94
+  operators mongod folds are measured one by one, so the code and the
+  measurement cannot drift.
+- **`$currentOp` answered an empty list.** The server now registers every
+  connection and the command it runs, and `$currentOp` answers with both in
+  mongod's own shape — the running command with its document, the time it
+  started and how long it has been run, and the idle connections with
+  mongod's idle shape.
+- **The catalog stages did not answer with mongod's shape.** A `$listCatalog`
+  document now names every index with an ident of its own (`idxIdent`), and a
+  `$listClusterCatalog` lists every collection of the server — the way
+  mongod lists the cluster's on a standalone — with the collection's own
+  options in the document.
+- **mongod's `$group` path words an expression failure its own way, and
+  KryptonDB did not.** The group evaluates the accumulator's argument itself,
+  so its failures carry the group's own codes: a domain error is the code
+  7157803 (*"Cannot apply $asin, value must be in [-1, 1]"*), a division by
+  zero the code 4848401, an `$add` with a string the code 7157723 (*"only
+  numbers and dates are allowed in an $add expression"*), and so on.
+- **`$dateFromString` accepted an argument mongod refuses.** mongod's
+  expression form takes an object (`{dateString: ...}`); a plain string is
+  refused with the code 40540 (*"$dateFromString only supports an object as
+  an argument, found: string"*).
+- **62 of the 94 expression operators worded their own failure differently than
+  mongod.** 92 of them now say exactly what mongod says, with mongod's own
+  code (`$exp` says *"only supports numeric types, not string"*, the code
+  28765; `$concat` says *"only supports strings, not int"*, 16702; the set
+  family says *"All operands of $setUnion must be arrays. One argument is of
+  type: string"*, 17043; and so on). Two remain — `$toDate` and
+  `$dateFromString` — whose mongod messages carry the date parser's own
+  position.
+- **The `$top`/`$topN`/`$bottom`/`$bottomN` window functions were missing.**
+  The value is the FIRST (or the LAST) row of the window in the operator's own
+  sort order -- the stage's `sortBy` does not decide it -- and every refusal
+  is mongod's own code (5788001 ... 5788005, 5787902, 5787908). A window
+  output field that is not a document is refused with mongod's code 9.
+- **The time-series rules mongod enforces were not enforced.** A time-series
+  collection may not carry a validator (mongod's code 72), the options echo
+  now carries the EFFECTIVE bucket span (the `hours` granularity answers
+  2592000) even when the create did not name one, and a
+  `system.buckets.<coll>` namespace may not be created directly (mongod
+  9.0.8's code 491).
+- **Two expression operators were missing.** `$currentDate` as an expression
+  answers the current date (mongod's expression form takes an empty object; a
+  non-object is refused with the code 10065 and a non-empty object with the
+  code 9428201, both while the stage is parsed), and `$mergeObjects` in a
+  `$setWindowFields` output answers the merge of the window's documents. An
+  operator a window output does not know is refused with mongod's code 9
+  (*"Unrecognized window function, $X"*) while the stage is parsed, and the
+  set of operators mongod knows is measured one by one.
+- **Some values carried another BSON type than mongod's.** A `$percentile` or
+  a `$median` is always a double on mongod, whatever the input's type is;
+  a `$bucketAuto` bucket's `_id.max` is the largest key (the last bucket's
+  was null) and its `count` is an `int32`; and the counters of
+  `$collStats`'s `latencyStats` and of `$indexStats`'s `accesses.ops`
+  are plain numbers, not a three-field document.
+- **The introspection stages answered every argument with an empty list.**
+  `$currentOp`, `$planCacheStats`, `$listCatalog` and `$listClusterCatalog`
+  now refuse what mongod refuses, in mongod's words and in mongod's order: an
+  unknown `$currentOp` option is the code 40415, `$planCacheStats` refuses an
+  unknown field with the code 9 and `allHosts` with the code 4503200, and
+  `$listCatalog`/`$listClusterCatalog` refuse a specification they do not
+  take. The stages' **answers** -- the live `$currentOp` entries and the
+  cluster catalogs -- are still open and are named as such.
+- **A `renameCollection` did not refuse what mongod refuses.** The
+  target-exists message named the namespace (*"target namespace exists: <ns>"*)
+  where mongod says *"target namespace exists"*, and a rename against a
+  database that is not `admin` was accepted at all -- mongod refuses it with
+  the code 13 (*Unauthorized*, *"renameCollection may only be run against the
+  admin database."*) before it looks at the source.
+- **A command did not refuse the fields mongod refuses.** mongod closes the
+  field set of most commands: a field its IDL request type does not know is
+  refused with code `40415` (`IDLUnknownField`) and the message `BSON field
+  '<IDLTypeName>.<field>' is an unknown field.` — and the refusal comes
+  FIRST, before the namespace is resolved and before `maxTimeMS`,
+  `apiStrict` and the read concern are validated. The table is generated from
+  the measured strictness matrix, so the code and the measurement cannot drift
+  apart.
+- **`listCommands` did not tell the truth.** Four commands the router
+  dispatched (`features`, `dbCheck`, `getDatabaseVersion`,
+  `configureQueryAnalyzer`) were not advertised, four that it dispatched
+  (`connPoolSync`, `flushRouterConfig`, `saslContinue`, `saslStart`) were
+  not advertised either, and `pingDatabase` was advertised but not dispatched.
+  The advertisement and the dispatch surface now agree in both directions.
+- **A `createIndexes` reply did not say whether the command created the
+  collection** (`createdCollectionAutomatically`).
+- **`listCollections` did not echo the options a collection was given.** The
+  validator, the validation level and action it was given, the capped shape
+  and the `idIndex` mongod names in every entry are echoed now, and the cursor
+  names the command's namespace. The stored validation action is an `Option`
+  like the stored level, because mongod tells an unset action from an explicit
+  `error`.
+- **A date string was read by an RFC 3339 parser, and nothing else.** mongod
+  reads one with a vendored copy of PHP's `timelib`: a wide set of shapes
+  (`20260301`, `2026-W09-5`, `2 Jan 2026`, `Jan 2 2026 03:04:05`, `+0530`,
+  `EST`, `2026-01-02 03:04:05`, ...) and a refusal that names the position
+  and the character of the problem (*"Error parsing date string 'abc'; 0:
+  passing a time zone identifier as part of the string is not allowed 'a'"*).
+  KryptonDB read RFC 3339 strings only and refused every other string with
+  one word, so a client could not tell a shape mongod accepts from a shape it
+  does not. `$toDate` and `$dateFromString` now read a date string the way
+  mongod does -- mongod's own grammar, rule for rule, with its own measured
+  zone-abbreviation table -- and say its refusals the way mongod says them,
+  position and character included. Measured: **262 of 262** cases against
+  mongod 8.3.9 and mongod 9.0.8 (`date-formats.md`).
+- **The legacy `$geoNear` distance was three digits off in the last place.**
+  mongod does not report the S2 angle itself: the distance is computed in
+  METRES and divided back by the radius to report radians, and that round
+  trip is what the last digits carry. KryptonDB now does the same, so the
+  value agrees with mongod's on every point measured (`geo-near-legacy.md`).
+
 ### Added
+
 - **A `count` byte lane.** `count` and `distinct` answer from index entries
   where mongod does: the `$ne`/`$nin` complement path and a prefix-`$regex`
   two-interval range.
@@ -596,6 +620,7 @@ comparison rules are the reference's own helpers.
   sides of every pair, and the same index treatment on both sides.
 
 ### Changed
+
 - **The parity harness's ratio column was inverted for throughput rows.**
   `bench_parity` printed `mongod ÷ kryptondb` for every row, so the two
   `docs/s` rows reported the faster side as the loser: the recorded "bulk
@@ -617,7 +642,20 @@ comparison rules are the reference's own helpers.
   1.08×/1.15×/1.22×/1.18× after (four runs), but **no A/B isolates the
   change as the cause** — the attribution is a hypothesis.
 
+- The measured command surface grew from 97 advertised commands to 105, with
+  **3** commands still missing that are in scope for a standalone server
+  (was 7), and the command-field strictness from 1,243 looser pairs to 165 —
+  of which 158 are artifacts of the base body and 7 are real.
+- **The repository's written parity backlog is empty.** Every row the docs
+  called open is closed by measurement: the divergence was probed against a
+  live mongod, fixed, pinned by a regression test, and recorded. The
+  re-measurement is one script (`scripts/perf-campaign/re-measure-all.sh`)
+  that runs every probe against the three live servers — mongod 8.3.9, the
+  `mongo:9.0.8` container and the release binary — and checks every record
+  with its own checker: **33 checkers, all green**.
+
 ### Known gaps
+
 - **The server's concurrency headroom is now measured, and it is close to
   saturation.** The wire round on the shipped binary (2026-12-06,
   `scripts/perf-campaign/results/2026-12-06/wire-round-shipped-binary.md`)
@@ -698,6 +736,7 @@ so they were optimized, not trimmed. **Nothing has been removed.**
   rewritten either.
 
 ## [1.0.0] - 2026-11-30
+
 First stable release of KryptonDB for disposable local test, CI, and agent workflows. It
 implements part of the MongoDB wire protocol and behavior for supported commands;
 compatibility is limited to implemented behavior. See the
@@ -705,13 +744,17 @@ compatibility is limited to implemented behavior. See the
 
 This release consolidates the beta work into a versioned stable line and adds:
 
-### Added- Verified install path across platforms: `install.sh`, `install.mjs`, and
+### Added
+
+- Verified install path across platforms: `install.sh`, `install.mjs`, and
   `install.ps1` download release assets and verify their `.sha256` sidecars
   before installing.
 - `CODE_OF_CONDUCT.md`, issue and pull request templates, and `CODEOWNERS` for
   public contribution workflows.
 
-### Changed- Version is `1.0.0` across the workspace, crate path dependencies, the npm
+### Changed
+
+- Version is `1.0.0` across the workspace, crate path dependencies, the npm
   package, and the README. The prior `0.1.0-beta.1` docs, roadmap, and support
   table now describe the `1.0.0` line.
 - The CLI and the driver-backed integration tests use the official `mongodb`
@@ -721,9 +764,12 @@ This release consolidates the beta work into a versioned stable line and adds:
   npm manifests.
 
 ## [0.1.0-beta.1] - 2026-11-27
+
 First public beta of KryptonDB for disposable local test, CI, and agent workflows. It is an early release: compatibility is limited to implemented behavior, and the documented launch gates remain open.
 
-### Added- Expression operators: `$toArray`, `$toObject`, `$toUUID`, `$tsSecond`, `$tsIncrement`, `$createObjectId`, `$hash`, `$hexHash` and `$toHashedIndexKey`, with mongod 8.3.9's probed values, null rules and error messages. Query predicate `$sampleRate` completes the P2 operator set.
+### Added
+
+- Expression operators: `$toArray`, `$toObject`, `$toUUID`, `$tsSecond`, `$tsIncrement`, `$createObjectId`, `$hash`, `$hexHash` and `$toHashedIndexKey`, with mongod 8.3.9's probed values, null rules and error messages. Query predicate `$sampleRate` completes the P2 operator set.
 - `$changeStream.showExpandedEvents` emits DDL events (`create`, `createIndexes`, `dropIndexes`, `modify`) with mongod 8.3.9's probed operation descriptions, in collection, database and cluster streams.
 - `$text` tokenization is mongod's own: the Unicode 8.0.0 delimiter property set (`White_Space`, `Dash`, `Hyphen`, `Quotation_Mark`, `Terminal_Punctuation`, `Pattern_Syntax`, `STerm`, apostrophe except English) and the generated diacritic map, including pure combining marks and non-`Diacritic` `Mn` code points.
 - `$setWindowFields` operators `$expMovingAvg` (N and alpha forms), `$linearFill`, `$minMaxScaler` and window `$setUnion`, plus `$meta: "sortKey"` / `"indexKey"` projections with mongod's shapes and errors.
@@ -735,13 +781,16 @@ First public beta of KryptonDB for disposable local test, CI, and agent workflow
 - Process admin commands: `fsync`/`fsyncUnlock` with a real global write lock (writers wait, reads run, nested lock counts), `dropConnections`, `logRotate`, `rotateCertificates`, `autoCompact`, `setUserWriteBlockMode` (standalone's code 20), `get/setClusterParameter` (code 4 for every name), `planCacheSetFilter`/`planCacheListFilters`/`planCacheClearFilters`/`planCacheClear` with mongod's filter shape and exact validation errors, and `setQuerySettings`/`removeQuerySettings` with 8.3.9's IDL type checks and hash-parser replies. `getAuditConfig`, `setAuditConfig`, `serverInfo`, `shardConnPoolStats` and `getQuerySettings` are NOT commands on mongod 8.3.9 (probed 59), so they stay CommandNotFound.
 
 ### Core baseline
+
 The project baseline in this beta is a disposable local document store with a MongoDB wire-protocol
 surface for agents and tests. Compatibility is limited to implemented behavior.
 Previously developed as `mongoflash`; the repository, crates, binary, npm
 package, socket paths, installers, release assets and docs all ship as `kryptondb` with
 no aliases.
 
-#### Added- Expression parity: the full trigonometry family (`$sin` … `$radiansToDegrees`), `$sigmoid`, `$indexOfBytes`/`$indexOfCP`, `$replaceOne`, with mongod 8.3.9's probed values, null rules, error codes and messages.
+#### Added
+
+- Expression parity: the full trigonometry family (`$sin` … `$radiansToDegrees`), `$sigmoid`, `$indexOfBytes`/`$indexOfCP`, `$replaceOne`, with mongod 8.3.9's probed values, null rules, error codes and messages.
 - Decimal128 arithmetic matches mongod's BID128 rounding, double-to-decimal 15-digit view, large-coefficient exponent range and compensated `$sum`/`$avg` lanes.
 - MongoDB `OP_MSG 2013` server (`OP_QUERY` handshake, `hello/isMaster/buildInfo/ping`).
 - In-memory CoW storage engine (`im::OrdMap` + `HashMap` in `crates/kryptondb-core`), `forkDatabase` O(1) branching, per-DB sharding.
@@ -763,11 +812,15 @@ no aliases.
 - Release assets carry `.sha256` sidecars; `install.sh`, `install.mjs` and `install.ps1` verify them before installing.
 - `SECURITY.md`, `docs/readiness.md`, `BRAND.md`.
 
-#### Changed- Bulk inserts use one prepared batch (`insert_prepared_batch`): index options listed once, BSON sizes computed once per doc.
+#### Changed
+
+- Bulk inserts use one prepared batch (`insert_prepared_batch`): index options listed once, BSON sizes computed once per doc.
 - `estimated_bytes` is maintained on every write (`total_bytes`) instead of rescanning documents.
 - Update replies follow MongoDB semantics: an upsert returns `n:1, nModified:0, upserted:[{index, _id}]`; a matched update returns `n:1, nModified:1`.
 
-#### Fixed- Wire sessions: `lsid`/`$db`-first dispatch, `endSessions`, and `killCursors` work across all transports.
+#### Fixed
+
+- Wire sessions: `lsid`/`$db`-first dispatch, `endSessions`, and `killCursors` work across all transports.
 - Change-stream initial `getMore` no longer returns `nextBatch` for a different namespace.
 - Secondary indexes: duplicate values preserved (`OrdSet` buckets); `find` count matches docs not keys; updates move entries.
 - Numeric key: `Double(1.0)` vs `Int64(4607182418800017408)` collision gone; unified IEEE-754 ordering `-2 < -1.5 < 0 < 1 < 1.5 < 2`; Int32/Int64/Double cross-type equality holds.

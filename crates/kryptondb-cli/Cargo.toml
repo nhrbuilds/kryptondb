@@ -18,10 +18,10 @@ name = "kryptondb"
 path = "src/main.rs"
 
 [dependencies]
-kryptondb-core = { version = "1.0.0", path = "../kryptondb-core" }
-kryptondb-server = { version = "1.0.0", path = "../kryptondb-server" }
-kryptondb-protocol = { version = "1.0.0", path = "../kryptondb-protocol" }
-kryptondb-storage = { version = "1.0.0", path = "../kryptondb-storage" }
+kryptondb-core = { version = "1.1.0", path = "../kryptondb-core" }
+kryptondb-server = { version = "1.1.0", path = "../kryptondb-server" }
+kryptondb-protocol = { version = "1.1.0", path = "../kryptondb-protocol" }
+kryptondb-storage = { version = "1.1.0", path = "../kryptondb-storage" }
 tokio.workspace = true
 bson.workspace = true
 clap.workspace = true

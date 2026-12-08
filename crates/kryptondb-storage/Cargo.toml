@@ -15,6 +15,6 @@ readme = "../../README.md"
 
 [dependencies]
 bson.workspace = true
-kryptondb-core = { version = "1.0.0", path = "../kryptondb-core" }
+kryptondb-core = { version = "1.1.0", path = "../kryptondb-core" }
 crc32fast.workspace = true
 parking_lot.workspace = true

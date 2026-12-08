@@ -16,7 +16,7 @@ readme = "../../README.md"
 [dependencies]
 bson.workspace = true
 bytes.workspace = true
-kryptondb-core = { version = "1.0.0", path = "../kryptondb-core" }
+kryptondb-core = { version = "1.1.0", path = "../kryptondb-core" }
 tokio-util.workspace = true
 thiserror.workspace = true
 snap.workspace = true
