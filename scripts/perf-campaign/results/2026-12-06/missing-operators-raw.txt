@@ -1,7 +1,7 @@
 === CASE $currentDate with an empty object
-    mongo8 : document:{_id=int32:1,a=date:2026-12-08T19:42:33.501000}
-    mongo9 : document:{_id=int32:1,a=date:2026-12-08T19:42:33.547000}
-    kdb    : document:{_id=int32:1,a=date:2026-12-08T19:42:33.569000}
+    mongo8 : document:{_id=int32:1,a=date:2026-12-08T21:12:16.239000}
+    mongo9 : document:{_id=int32:1,a=date:2026-12-08T21:12:16.275000}
+    kdb    : document:{_id=int32:1,a=date:2026-12-08T21:12:16.293000}
     verdict: agree
 === CASE $currentDate with a boolean
     mongo8 : error 10065 Invalid $project :: caused by :: invalid parameter: expected an object ($currentDate)
@@ -14,9 +14,9 @@
     kdb    : error 9428201 Invalid $project :: caused by :: $currentDate does not currently accept arguments
     verdict: agree
 === CASE $currentDate in $addFields
-    mongo8 : document:{_id=int32:1,x=string:p,a=date:2026-12-08T19:42:33.503000,w=document:{k1=int32:1},v=int32:10}
-    mongo9 : document:{_id=int32:1,x=string:p,a=date:2026-12-08T19:42:33.553000,w=document:{k1=int32:1},v=int32:10}
-    kdb    : document:{_id=int32:1,x=string:p,a=date:2026-12-08T19:42:33.571000,w=document:{k1=int32:1},v=int32:10}
+    mongo8 : document:{_id=int32:1,x=string:p,a=date:2026-12-08T21:12:16.241000,w=document:{k1=int32:1},v=int32:10}
+    mongo9 : document:{_id=int32:1,x=string:p,a=date:2026-12-08T21:12:16.278000,w=document:{k1=int32:1},v=int32:10}
+    kdb    : document:{_id=int32:1,x=string:p,a=date:2026-12-08T21:12:16.294000,w=document:{k1=int32:1},v=int32:10}
     verdict: agree
 === CASE $mergeObjects in a window output
     mongo8 : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=document:{k1=int32:1,k2=int32:2}}

@@ -5,21 +5,23 @@ Reviewed 2026-12-09 against the current workspace and local verification record.
 ## State of this release, as measured
 
 **The records describe the binary this tree builds.** The release binary was
-rebuilt from `HEAD` at 2026-12-09 01:40 and every record was re-measured
+rebuilt from `HEAD` at 2026-12-09 03:10 and every record was re-measured
 against it: `scripts/perf-campaign/re-measure-all.sh` (33 probes and
-checkers) plus the three checkers the 2026-12-08 records added — **36
-checkers, all green**.
+checkers, every one passing) plus the three checkers the 2026-12-08 records
+added — **36 checkers, all green**.
 
 **Where the measured shapes stand against mongod 8.3.9** (the numbers live in
 [`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)
 and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md)):
 
-- wins: the `count` lanes (8.50× to 36.80×), `distinct` (4.26×, 3.97×), the
-  unindexed scan (1.78×, 1.76× worst round), a covered **string** range find
-  (1.10×), an uncovered projection (1.27×), the bounded `$ne` finds (1.14×,
-  1.17×), `updateMany` (2.03×) and `deleteMany` (1.98×) over a `$ne` filter;
-- **parity, not wins**: a covered **numeric** range find (0.99×, 0.96× worst
-  round) and an unbounded `$ne` find (1.03×, 0.98× worst round);
+- wins: the `count` lanes (9.40× to 36.20×), `distinct` (4.02×, 3.71×), the
+  unindexed scan (1.74×, 1.04× worst round), a covered **string** range find
+  (1.10×), an uncovered projection (1.29×), the bounded `$ne` finds (1.16×,
+  1.10×), `updateMany` (1.97×) and `deleteMany` (1.93×) over a `$ne` filter;
+- **parity, not wins**: a covered **numeric** range find (0.96×, 0.91× worst
+  round) — the lane answers it now, but trading a record fetch for building
+  each document does not pay on this shape — and an unbounded `$ne` find
+  (1.13× median, 1.07× worst round, with earlier runs at 1.03×/0.98×);
 - **no deliberate divergence left**: the covered lane answers integer fields
   too, when the index keyed exactly one numeric type (its sticky type mask
   says which, and the decode re-encodes to check itself). All 13 probed

@@ -76,9 +76,9 @@
 
 === CASE type_objectid
     verdict: agree
-    spec   : [{'key': {'t': 'text'}, 'name': 'tx', 'weights': ObjectId('6b185d8dd7bcdc248236253f')}]
-    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: ObjectId('6b185d8dd7bcdc248236253f') } :: caused by :: The field 'weights' must be an object, but got objectId
-    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: ObjectId('6b185d8dd7bcdc248236253f') } :: caused by :: The field 'weights' must be an object, but got objectId
+    spec   : [{'key': {'t': 'text'}, 'name': 'tx', 'weights': ObjectId('6b187288ee8821c763ee50fe')}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: ObjectId('6b187288ee8821c763ee50fe') } :: caused by :: The field 'weights' must be an object, but got objectId
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: ObjectId('6b187288ee8821c763ee50fe') } :: caused by :: The field 'weights' must be an object, but got objectId
     mongo-weights: None
     kdb-weights  : None
     mongo-key   : None
@@ -216,9 +216,9 @@
 
 === CASE member_objectid
     verdict: agree
-    spec   : [{'key': {'t': 'text'}, 'name': 'tx', 'weights': {'b': ObjectId('6b185d8dd7bcdc2482362540')}}]
-    mongo  : code=67 codeName=CannotCreateIndex errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: { b: ObjectId('6b185d8dd7bcdc2482362540') }, v: 2 } :: caused by :: weight for text index needs numeric type
-    kdb    : code=67 codeName=CannotCreateIndex errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: { b: ObjectId('6b185d8dd7bcdc2482362540') }, v: 2 } :: caused by :: weight for text index needs numeric type
+    spec   : [{'key': {'t': 'text'}, 'name': 'tx', 'weights': {'b': ObjectId('6b187288ee8821c763ee50ff')}}]
+    mongo  : code=67 codeName=CannotCreateIndex errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: { b: ObjectId('6b187288ee8821c763ee50ff') }, v: 2 } :: caused by :: weight for text index needs numeric type
+    kdb    : code=67 codeName=CannotCreateIndex errmsg=Error in specification { key: { t: "text" }, name: "tx", weights: { b: ObjectId('6b187288ee8821c763ee50ff') }, v: 2 } :: caused by :: weight for text index needs numeric type
     mongo-weights: None
     kdb-weights  : None
     mongo-key   : None
