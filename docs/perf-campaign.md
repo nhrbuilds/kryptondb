@@ -1790,7 +1790,13 @@ against mongod 8.3.9 with a raw OP_MSG client — mongosh serialises JavaScript
 `crates/kryptondb-core/tests/regression_audit.rs`. An `undefined` OPERAND is
 refused with mongod's code 2, "cannot compare to undefined".
 
-No target for `count` or `distinct` exists in the approved target table.
+No target for `count` or `distinct` exists in the approved target table. A
+proposal, with the measurement it rests on, is in
+[`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md)
+(2026-12-08, three alternating rounds on the 1.1.0 tree): the count lanes read
+8.9×–40.6× mongod and `distinct` 2.7×–2.8×, while the **unindexed scan is at
+parity** — the scan loop's per-document cost, which the roadmap still lists as
+never profiled. It waits for the owner's approval.
 
 ## Standing constraints
 

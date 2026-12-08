@@ -117,8 +117,13 @@ regression test, record the result. Fourteen items, led by:
 
 **Tier 2 — performance.** Extend the `count` byte lanes to `find`, `update`
 and `delete`; a covered / index-only `find`; profile the scan loop, which has
-never been profiled. Propose `count` and `distinct` targets for approval —
-the approved target table has none today.
+never been profiled. **The `count` and `distinct` targets are proposed and
+waiting for approval**: the approved target table has none today, and the
+proposal is measured
+([`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md))
+— the count lanes are 8.9×–40.6× mongod and `distinct` 2.7×–2.8×, while the
+**unindexed scan is at parity** (1.19× median, 0.86× in the worst round),
+which is the scan loop's per-document cost.
 
 **Tier 3 — release gates and CI.** A mongod differential job: the CI workflow
 now has one. It runs the `mongo:9.0.8` container beside KryptonDB and
@@ -215,7 +220,10 @@ such path exists — every lane fetches and re-checks), the scan loop, whose
 per-document cost has never been profiled, and the expression path resolver's
 array descent.
 
-**No target for `count` or `distinct` exists in the approved target table.**
+**No target for `count` or `distinct` exists in the approved target table.** A
+proposal, with its measurement, is in
+[`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md);
+it waits for the owner's approval.
 
 Correctness, not speed, came first: the same probe found four silent wrong
 answers — a bare regex planned as an equality, a stored regex value invisible
