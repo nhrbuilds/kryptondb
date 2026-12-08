@@ -68,6 +68,28 @@ def main() -> int:
                 ("%.2fx" % float(worst)) in doc, True)
     c.check("the harness measured five shapes", rows, 5)
 
+    # -- the unbounded $ne shapes --
+    ne_path = os.path.join(args.results_dir, "ne-unbounded-raw.txt")
+    c.check("the unbounded raw file exists", os.path.exists(ne_path), True)
+    if os.path.exists(ne_path):
+        summary = 0
+        for line in open(ne_path):
+            m = re.match(r"^(.*?) :: kryptondb=([0-9.]+) ms mongod=([0-9.]+) ms "
+                         r"ratio=([0-9.]+)x worst=([0-9.]+)x$", line.strip())
+            if not m:
+                continue
+            summary += 1
+            shape, kdb, mongo, ratio, worst = m.groups()
+            c.check("the record quotes the unbounded %s kryptondb median" % shape,
+                    "%.1f ms" % float(kdb) in doc, True)
+            c.check("the record quotes the unbounded %s mongod median" % shape,
+                    "%.1f ms" % float(mongo) in doc, True)
+            c.check("the record quotes the unbounded %s ratio" % shape,
+                    ("%.2fx" % float(ratio)) in doc, True)
+            c.check("the record quotes the unbounded %s worst round" % shape,
+                    ("%.2fx" % float(worst)) in doc, True)
+        c.check("the unbounded harness measured three shapes", summary, 3)
+
     # -- the explain tally --
     agree = deliberate = diverge = 0
     for line in open(explain_path):

@@ -123,20 +123,41 @@ stage below the FETCH does.
   documents as well as the plan, so a covered answer that differed from
   mongod's would fail the probe.
 
-## The count byte lanes for `find`, measured
+## The count byte lanes for `find`, `update` and `delete`, measured
 
 The roadmap's last Tier 2 line asks for the `count` byte lanes — the
 index-entry paths `count` uses for `$ne`, `$in` and a prefix `$regex` — to be
-extended to `find`, `update` and `delete`. The two `$ne` rows above measure
-the `find` half of that question on the same corpus, and they are already
-wins: **1.14x on both shapes**, without a complement lane.
+extended to `find`, `update` and `delete`. The two bounded `$ne` rows above
+are the `find` half on the 500k corpus: **1.14x on both shapes**, without a
+complement lane, because a bounded `$ne` stops as soon as the page is full.
 
-That is not an argument that the lanes would not help — it is the measurement:
-a `$ne` find with a limit stops as soon as the page is full, and the byte
-scan that answers it is cheaper per document than mongod's index walk plus
-fetch. The shape where an index-entry lane would matter is an UNBOUNDED `$ne`
-(or an `updateMany`/`deleteMany` over a `$ne` filter), which this record does
-not measure, so the line stays open rather than being closed on a guess.
+The unbounded half is measured separately, on a 100k corpus that is re-seeded
+before every shape and before every rep of the two write shapes
+(`scripts/perf-campaign/bench_ne_unbounded.py`, raw output
+`ne-unbounded-raw.txt`, five alternating rounds):
+
+| shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
+|---|---:|---:|---:|---:|
+| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 470.3 ms | 625.3 ms | **0.75x** | 0.37x |
+| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 2905.8 ms | 1444.0 ms | **2.01x** | 1.78x |
+| `deleteMany({i:{$ne:0}})` | 2734.2 ms | 1510.6 ms | **1.81x** | 1.42x |
+
+Read them honestly:
+
+* The **write** shapes are clear, stable wins — 2.01x and 1.81x, and a win in
+  every round.
+* The **unbounded find** is a real gap: **0.75x**, below parity in four of the
+  five rounds and 0.37x in the worst. An earlier run of the same harness, at a
+  lower load, read 0.97x, so the shape is load-sensitive as well as behind.
+
+What the gap is NOT: the engine. In process, the same query costs **~19 ms to
+walk** 99,999 documents and **~30 ms to compose** the reply — about 50 ms of
+the ~600 ms the client sees. The rest is the cursor and the wire: an unbounded
+find materializes the whole result set into the cursor store and drains it in
+batches, where mongod streams. So the fix for this row is a streaming cursor,
+not an index-entry lane, and that is a larger change than the lanes the
+roadmap names. **The line stays open, with the measurement and the
+attribution on record.**
 
 ## Reproducing it
 
