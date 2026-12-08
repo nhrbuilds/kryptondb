@@ -1,5 +1,5 @@
-covered range i>=0 limit 100k :: kryptondb=416.4 ms mongod=412.4 ms ratio=0.99x worst=0.96x
-covered range s>=v1 limit 100k :: kryptondb=400.8 ms mongod=446.1 ms ratio=1.11x worst=1.05x
-uncovered range i>=0 limit 100k :: kryptondb=394.5 ms mongod=515.8 ms ratio=1.31x worst=1.18x
-find $ne i limit 100k :: kryptondb=396.8 ms mongod=450.4 ms ratio=1.14x worst=1.07x
-find $ne s limit 100k :: kryptondb=390.5 ms mongod=446.7 ms ratio=1.14x worst=0.96x
+covered range i>=0 limit 100k :: kryptondb=425.3 ms mongod=419.7 ms ratio=0.99x worst=0.96x
+covered range s>=v1 limit 100k :: kryptondb=402.5 ms mongod=444.2 ms ratio=1.10x worst=1.06x
+uncovered range i>=0 limit 100k :: kryptondb=410.6 ms mongod=521.4 ms ratio=1.27x worst=1.20x
+find $ne i limit 100k :: kryptondb=379.3 ms mongod=432.3 ms ratio=1.14x worst=1.07x
+find $ne s limit 100k :: kryptondb=382.0 ms mongod=448.7 ms ratio=1.17x worst=1.11x

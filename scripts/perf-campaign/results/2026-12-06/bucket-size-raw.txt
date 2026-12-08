@@ -109,9 +109,9 @@
 
 === CASE refused_objectid
     verdict: agree
-    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': ObjectId('6b184ac8f490f5f0ab52a6b0')}]
-    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b184ac8f490f5f0ab52a6b0') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
-    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b184ac8f490f5f0ab52a6b0') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
+    spec   : [{'key': {'a': 1}, 'name': 'a_1', 'bucketSize': ObjectId('6b185d6401ce025460d3fb86')}]
+    mongo  : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b185d6401ce025460d3fb86') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
+    kdb    : code=14 codeName=TypeMismatch errmsg=Error in specification { key: { a: 1 }, name: "a_1", bucketSize: ObjectId('6b185d6401ce025460d3fb86') } :: caused by :: The field 'bucketSize' must be a number, but got objectId
     mongo-bucketSize: None
     kdb-bucketSize  : None
 

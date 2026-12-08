@@ -42,23 +42,23 @@ Three things, in the order the profile found them:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 412.4 ms | 416.4 ms | **0.99x** | 0.96x |
-| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 446.1 ms | 400.8 ms | **1.11x** | 1.05x |
-| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 515.8 ms | 394.5 ms | **1.31x** | 1.18x |
-| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 450.4 ms | 396.8 ms | **1.14x** | 1.07x |
-| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 446.7 ms | 390.5 ms | **1.14x** | 0.96x |
+| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 419.7 ms | 425.3 ms | **0.99x** | 0.96x |
+| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 444.2 ms | 402.5 ms | **1.10x** | 1.06x |
+| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 521.4 ms | 410.6 ms | **1.27x** | 1.20x |
+| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 432.3 ms | 379.3 ms | **1.14x** | 1.07x |
+| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 448.7 ms | 382.0 ms | **1.17x** | 1.11x |
 
 Read the rows honestly:
 
-* The **string covered** row is the covered lane: 1.11x, a win in every round.
+* The **string covered** row is the covered lane: 1.10x, a win in every round.
 * The **numeric covered** row is NOT covered — KryptonDB's covered lane
   declines a numeric field (below) and the fetch lane answers — so that row
-  is the fetch lane at **parity**: 0.99x median, 0.96x in its worst round. It
-  was 0.59x before this round's three changes.
-* The **uncovered** row is the plain projection over a fetch: 1.31x, a win
-  in every round. It was 0.74x before.
-* The two **`$ne`** rows are the roadmap's other open line, measured: 1.14x
-  on both, with one worst round at 0.96x. See the section below.
+  is the fetch lane at **parity, marginally behind**: 0.99x median, 0.96x in
+  its worst round. It was 0.59x before this round's three changes.
+* The **uncovered** row is the plain projection over a fetch: 1.27x, a win in
+  every round. It was 0.74x before.
+* The two **bounded `$ne`** rows are 1.14x and 1.17x, both wins in every
+  round. See the section below for the unbounded half.
 
 In a separate A/B on one server, the covered lane is also the faster of the
 two lanes for the SAME query: `{s:1,_id:0}` read 455.0 ms where `{s:1}` —
@@ -138,12 +138,12 @@ before every shape and before every rep of the two write shapes
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 434.5 ms | 389.9 ms | **1.11x** | 1.00x |
-| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 3111.4 ms | 1564.1 ms | **1.99x** | 1.40x |
-| `deleteMany({i:{$ne:0}})` | 2862.2 ms | 1431.8 ms | **2.00x** | 1.81x |
+| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 433.9 ms | 419.4 ms | **1.03x** | 0.98x |
+| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 3002.8 ms | 1479.4 ms | **2.03x** | 1.90x |
+| `deleteMany({i:{$ne:0}})` | 2801.1 ms | 1412.5 ms | **1.98x** | 1.77x |
 
-**All three shapes win, and the line is closed by measurement.** The
-unbounded find was NOT a win when this record was first written: it read
+**The two write shapes are clear wins; the unbounded find is at parity.** The
+unbounded find was a real loss when this record was first written: it read
 **0.75x**, below parity in four of five rounds. The cause was not the engine
 — in process the same query walks 99,999 documents in ~19 ms and composes the
 reply in ~30 ms — it was the CURSOR: a `getMore` that named no `batchSize`
@@ -155,8 +155,13 @@ paid **990 round trips** where mongod answers the same cursor in **one**
 `getMore` now fills a batch by BYTES, up to mongod's 16 MB reply limit, when
 the command names no `batchSize` — an explicit `batchSize` still drains
 exactly that many. KryptonDB's reply for the probed cursor is now 99,898
-documents and 1,198,776 bytes, the same counts and the same size as mongod's,
-and the unbounded find reads 1.11x with a worst round at parity.
+documents and 1,198,776 bytes, the same counts and the same size as mongod's.
+
+What the fix bought is parity, not a win: the unbounded find reads **1.03x**
+on the median and **0.98x in its worst round**, so this row is at parity and
+the line is measured, not closed. An earlier run of the same harness on the
+same code read 1.11x; the shape moves by a few percent with the host's load,
+and the honest statement is that it no longer loses the way it did.
 
 ## Reproducing it
 

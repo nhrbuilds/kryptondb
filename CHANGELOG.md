@@ -80,19 +80,19 @@ reference's own helpers.
 - **The `$exists` predicate is answered from the element's presence, not
   from its value.** The scan loop had never been profiled; the profile
   (`scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md`) attributed
-  the per-document cost of an unindexed scan to the iteration floor (26.4
-  ns/doc), the field lookup (136.7 ns/doc) and the predicate (196.5 ns/doc) —
+  the per-document cost of an unindexed scan to the iteration floor (24.8
+  ns/doc), the field lookup (124.0 ns/doc) and the predicate (203.2 ns/doc) —
   and the predicate's cost was **wasted**: `$exists` asks whether a field is
   there, and the byte matcher materialized the field's value and handed it to
   the parsed matcher to answer a question the element's own type byte already
-  answers. The fast path takes the predicate to **36.9 ns/doc** and the scan
-  to **1.54×**; every other stage is unchanged. Probed against mongod 8.3.9
+  answers. The fast path takes the predicate to **35.6 ns/doc** and the scan
+  to **1.53×**; every other stage is unchanged. Probed against mongod 8.3.9
   and mongod 9.0.8 on 15 `$exists` shapes (a missing field, a null, an
   `undefined` value, an array, a subdocument, a dotted path, truthy and falsy
   operands, an `undefined` operand, `$exists` beside another operator): all
   three servers agree on all 15. Against mongod 8.3.9 on the benchmark's 500k
   corpus, the unindexed `count({pad: {$exists: true}})` went from **1.19× to
-  1.91×** (worst round 0.86× → 1.89×) — the one row that had been at parity.
+  1.78×** (worst round 0.86× → 1.76×) — the one row that had been at parity.
 - **The numeric comparison happens on the record's bytes.** The byte
   matcher and the compiled expression evaluator read the number out of the
   record's own bytes and compare it there, instead of building a `Bson` and
