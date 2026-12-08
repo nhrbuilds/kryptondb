@@ -118,6 +118,7 @@ mod tests {
                 multikey: false,
                 multikey_paths: vec![],
                 fallback_keys: false,
+                numeric_types: 0,
             },
         );
         let snapshot = CollectionSnapshot::of("users", &state);

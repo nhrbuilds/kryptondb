@@ -30,6 +30,8 @@ impl CollectionState {
         let mut multikey = spec.multikey;
         let mut multikey_paths = spec.multikey_paths.clone();
         let mut fallback_keys = spec.fallback_keys;
+        // The numeric types this build keys, for the covered lane's mask.
+        let mut numeric_types = spec.numeric_types;
         let single = index_entry_is_flat(spec);
         let entry = if single {
             // The overwhelmingly common shape (and the _id index): keys are
@@ -38,6 +40,7 @@ impl CollectionState {
             // an arena of nested paths.
             let mut pairs: Vec<(Vec<u8>, u64)> = Vec::with_capacity(self.documents.len());
             for (rid, doc) in self.documents.iter() {
+                numeric_types |= crate::collection::index_numeric_type_bit(spec, doc.as_bytes());
                 match index_paths_raw(spec, doc.as_bytes()) {
                     Some(paths) => {
                         if paths.len() > 1 || doc_holds_indexed_array_raw(spec, doc.as_bytes()) {
@@ -84,6 +87,7 @@ impl CollectionState {
             let mut arena: Vec<Vec<Vec<u8>>> = Vec::with_capacity(self.documents.len());
             let mut flat: Vec<(u32, u64)> = Vec::with_capacity(self.documents.len());
             for (rid, doc) in self.documents.iter() {
+                numeric_types |= crate::collection::index_numeric_type_bit(spec, doc.as_bytes());
                 match index_paths_raw(spec, doc.as_bytes()) {
                     Some(paths) => {
                         if paths.len() > 1 || doc_holds_indexed_array_raw(spec, doc.as_bytes()) {
@@ -134,6 +138,7 @@ impl CollectionState {
         spec.multikey = multikey;
         spec.multikey_paths = multikey_paths;
         spec.fallback_keys = fallback_keys;
+        spec.numeric_types = numeric_types;
         let tspec = spec.text.clone();
         let spec_name = spec.name.clone();
         self.index_specs.insert(spec.name.clone(), spec);

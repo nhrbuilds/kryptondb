@@ -432,11 +432,14 @@ impl CollectionState {
     /// field with `_id` out; and every key walked must decode back to the
     /// value it was written from.
     ///
-    /// The last gate is why a NUMERIC field is not covered: the numeric key
-    /// is type-erased by design (`Int32(5)`, `Int64(5)`, `Double(5.0)` and
-    /// `Decimal128("5")` share one key), so a covered answer could not
-    /// return the stored type, and mongod returns the stored type (probed).
-    /// The lane declines and the fetch lane answers.
+    /// A NUMERIC field is covered only when this index has keyed exactly one
+    /// numeric type and that type is an integer: the numeric key is
+    /// type-erased by design (`Int32(5)`, `Int64(5)`, `Double(5.0)` and
+    /// `Decimal128("5")` share one key), and mongod returns the STORED type
+    /// (probed). The index's own sticky type mask says which type that is; a
+    /// mixed index, a double or a decimal declines and the fetch lane answers.
+    /// The decode itself is self-checking: a candidate value is accepted only
+    /// when re-encoding it reproduces the key byte for byte.
     pub(crate) fn find_covered(
         &self,
         filter: &Document,
@@ -526,7 +529,28 @@ impl CollectionState {
         'walk: for (key, leaf) in entries {
             // A key that cannot be read back as its value declines the WHOLE
             // lane: a partial covered answer would be a different answer.
-            let value = crate::document::decode_key_component(key)?;
+            //
+            // A NUMERIC key is type-erased, so it answers only when this
+            // index has keyed exactly one numeric type and that type is an
+            // integer: the mask is sticky, so a type that was ever indexed
+            // keeps the lane from guessing which entries hold it. A mixed
+            // index, a double, a decimal or an index whose history this
+            // build did not see all decline, and the fetch lane answers.
+            let value = if key.first() == Some(&crate::document::TAG_NUMBER) {
+                match spec.numeric_types {
+                    crate::collection::NUMERIC_INT32 => {
+                        crate::document::decode_numeric_key_int(key)
+                            .and_then(|v| i32::try_from(v).ok())
+                            .map(Bson::Int32)
+                    }
+                    crate::collection::NUMERIC_INT64 => {
+                        crate::document::decode_numeric_key_int(key).map(Bson::Int64)
+                    }
+                    _ => None,
+                }
+            } else {
+                crate::document::decode_key_component(key)
+            }?;
             for _rid in leaf.keys() {
                 // mongod's IXSCAN produces one key per (key, record id): the
                 // keys examined count the entries, not the distinct values.

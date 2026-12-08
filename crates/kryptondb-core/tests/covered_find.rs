@@ -55,10 +55,12 @@ fn a_key_reads_back_as_the_value_it_was_written_from() {
 }
 
 #[test]
-fn a_number_or_a_code_key_is_declined() {
+fn a_number_or_a_code_key_is_declined_by_the_plain_decoder() {
     // The numeric key is type-erased by design: 5 as an int32, an int64, a
-    // double and a decimal share one key, so the stored type cannot be
-    // recovered and a covered answer would be a different value.
+    // double and a decimal share one key, so the PLAIN decoder cannot know
+    // the stored type and must decline. The covered lane answers a numeric
+    // key only through the integer decoder below, and only when the index's
+    // own type mask names the type.
     for v in [
         Bson::Int32(5),
         Bson::Int64(5),
@@ -71,6 +73,39 @@ fn a_number_or_a_code_key_is_declined() {
             decode_key_component(&encoded_key(&v)),
             None,
             "{v:?} must not decode from its key"
+        );
+    }
+}
+
+#[test]
+fn an_integer_key_decodes_to_the_integer_it_was_written_from() {
+    // The integer decoder is self-checking: a candidate is accepted only
+    // when re-encoding it reproduces the key, so a wrong answer cannot pass.
+    for v in [
+        0i64,
+        1,
+        -1,
+        42,
+        -42,
+        1_000_000,
+        -1_000_000,
+        i64::MAX,
+        i64::MIN + 1,
+        9_007_199_254_740_993,
+    ] {
+        let key = encoded_key(&Bson::Int64(v));
+        assert_eq!(
+            kryptondb_core::document::decode_numeric_key_int(&key),
+            Some(v),
+            "the key of {v} must decode to itself"
+        );
+    }
+    // An int32's key is the same key, and decodes to the same value.
+    for v in [0i32, 7, -7, i32::MAX, i32::MIN] {
+        let key = encoded_key(&Bson::Int32(v));
+        assert_eq!(
+            kryptondb_core::document::decode_numeric_key_int(&key),
+            Some(v as i64),
         );
     }
 }
@@ -195,17 +230,46 @@ fn the_covered_lane_answers_what_the_fetch_lane_answers() {
 }
 
 #[test]
-fn the_covered_lane_declines_what_it_cannot_answer_exactly() {
+fn a_numeric_field_is_covered_only_when_its_index_keyed_one_integer_type() {
+    // One type (int32, the corpus's `n`): the lane answers, and the answer is
+    // the fetch lane's.
     let engine = engine_with_corpus();
-    // A numeric field: the key is type-erased, so the stored type cannot be
-    // recovered and the lane must stand down.
     let numeric = kryptondb_core::collection::parse_projection(&doc! { "n": 1, "_id": 0 });
+    let filter = doc! { "n": { "$gte": 1 } };
+    let (docs, counts) = engine
+        .find_covered_in("db", "c", &filter, &numeric, None, None, None, None)
+        .unwrap()
+        .expect("an int32-only index covers a numeric field");
+    assert_eq!(
+        docs,
+        fetched(
+            &engine,
+            &filter,
+            &doc! { "n": 1, "_id": 0 },
+            None,
+            None,
+            None
+        )
+    );
+    assert_eq!(counts.docs_examined, 0);
+
+    // Mixed numeric types in one index: the key cannot say which entry holds
+    // which type, so the lane stands down.
+    let mixed = Engine::new();
+    mixed
+        .insert_documents(
+            "db",
+            "c",
+            vec![doc! { "_id": 0, "n": 1_i32 }, doc! { "_id": 1, "n": 2_i64 }],
+        )
+        .unwrap();
+    mixed.create_index("db", "c", &doc! { "n": 1 }).unwrap();
     assert!(
-        engine
+        mixed
             .find_covered_in(
                 "db",
                 "c",
-                &doc! { "n": { "$gte": 1 } },
+                &doc! { "n": { "$gte": 0 } },
                 &numeric,
                 None,
                 None,
@@ -214,8 +278,39 @@ fn the_covered_lane_declines_what_it_cannot_answer_exactly() {
             )
             .unwrap()
             .is_none(),
-        "a numeric field must not be covered"
+        "a mixed numeric index must not be covered"
     );
+
+    // A double-only index: the decode cannot reproduce the stored double
+    // exactly, so the lane stands down too.
+    let doubles = Engine::new();
+    doubles
+        .insert_documents("db", "c", vec![doc! { "_id": 0, "n": 1.5_f64 }])
+        .unwrap();
+    doubles.create_index("db", "c", &doc! { "n": 1 }).unwrap();
+    assert!(
+        doubles
+            .find_covered_in(
+                "db",
+                "c",
+                &doc! { "n": { "$gte": 0 } },
+                &numeric,
+                None,
+                None,
+                None,
+                None
+            )
+            .unwrap()
+            .is_none(),
+        "a double index must not be covered"
+    );
+}
+
+#[test]
+fn the_covered_lane_declines_what_it_cannot_answer_exactly() {
+    let engine = engine_with_corpus();
+    // A numeric field's own rules are in the test above; what is left here is
+    // every other shape the lane must stand down for.
     // `_id` is not in the index key.
     let with_id = kryptondb_core::collection::parse_projection(&doc! { "s": 1 });
     assert!(

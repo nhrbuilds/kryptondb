@@ -43,17 +43,22 @@ reference's own helpers.
   document, one entry per document, its keys are the field's own encoded
   values, the bounds answer the whole predicate, the projection keeps one
   field with `_id` out, and every key decodes back to the value it was
-  written from. A NUMERIC field is deliberately not covered: the numeric
-  index key is type-erased by design (`Int32(5)`, `Int64(5)`, `Double(5.0)`
-  and `Decimal128("5")` share one key), so a covered answer could not return
-  the stored type, and mongod returns it (probed). Measured 2026-12-08
-  against mongod 8.3.9 on the 500k corpus, raw cursors, median of three
-  alternating rounds: a covered range **464.6 ms against 498.2 ms (1.07×)**,
-  an uncovered projection **482.0 ms against 629.5 ms (1.31×)**, and the
-  numeric range — which the lane declines, so the fetch lane answers —
-  **501.6 ms against 508.5 ms (1.01×, 0.93× in its worst round)**, where all
-  three shapes were 0.59–0.74× before this round
-  (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
+  written from. A NUMERIC field is covered when its index keyed exactly one
+  numeric type and that type is an integer: the numeric index key is
+  type-erased by design (`Int32(5)`, `Int64(5)`, `Double(5.0)` and
+  `Decimal128("5")` share one key) and mongod returns the stored type, so
+  each index carries a sticky mask of the numeric types it has keyed and the
+  lane answers only when that mask names one integer type; a mixed index, a
+  double or a decimal declines and the fetch lane answers. The decode is
+  self-checking: a candidate value is accepted only when re-encoding it
+  reproduces the key byte for byte. Measured 2026-12-09 against mongod 8.3.9
+  on the 500k corpus, raw cursors, median of three alternating rounds: a
+  covered string range **402.3 ms against 441.7 ms (1.10×)**, an uncovered
+  projection **417.2 ms against 536.2 ms (1.29×)**, and the covered numeric
+  range **439.4 ms against 422.8 ms (0.96×, 0.91× in its worst round)** — the
+  lane trades a record fetch for building each document, and on this shape
+  that trade does not pay — where all three shapes were 0.59–0.74× before
+  this round (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
 - **A limit above one batch no longer walks the whole collection.** The
   bounded lane was capped at one batch, so `limit(100000)` over a
   500,000-document collection fetched 500,000 records and truncated
@@ -74,25 +79,25 @@ reference's own helpers.
   `skip + limit` keys and fetches only what it returns, and a COLLSCAN
   examines 0 keys. With the index answering the whole predicate, a skipped
   entry is now read and never fetched. Probed on 13 shapes against mongod
-  8.3.9 and 9.0.8 — 8 of 10 diverged before, 11 of 13 agree now, and the 2
-  that do not are the numeric covered projections above
-  (`scripts/perf-campaign/probe_explain_shapes.py`).
+  8.3.9 and 9.0.8 — 8 of 10 diverged before; **all 13 agree now**, with no
+  deliberate divergence left, because the numeric covered projections are
+  served by the lane (`scripts/perf-campaign/probe_explain_shapes.py`).
 - **The `$exists` predicate is answered from the element's presence, not
   from its value.** The scan loop had never been profiled; the profile
   (`scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md`) attributed
-  the per-document cost of an unindexed scan to the iteration floor (24.8
-  ns/doc), the field lookup (124.0 ns/doc) and the predicate (203.2 ns/doc) —
+  the per-document cost of an unindexed scan to the iteration floor (25.7
+  ns/doc), the field lookup (126.6 ns/doc) and the predicate (187.8 ns/doc) —
   and the predicate's cost was **wasted**: `$exists` asks whether a field is
   there, and the byte matcher materialized the field's value and handed it to
   the parsed matcher to answer a question the element's own type byte already
-  answers. The fast path takes the predicate to **35.6 ns/doc** and the scan
-  to **1.53×**; every other stage is unchanged. Probed against mongod 8.3.9
+  answers. The fast path takes the predicate to **52.4 ns/doc** and the scan
+  to **1.51×**; every other stage is unchanged. Probed against mongod 8.3.9
   and mongod 9.0.8 on 15 `$exists` shapes (a missing field, a null, an
   `undefined` value, an array, a subdocument, a dotted path, truthy and falsy
   operands, an `undefined` operand, `$exists` beside another operator): all
   three servers agree on all 15. Against mongod 8.3.9 on the benchmark's 500k
   corpus, the unindexed `count({pad: {$exists: true}})` went from **1.19× to
-  1.78×** (worst round 0.86× → 1.76×) — the one row that had been at parity.
+  1.74×** (worst round 0.86× → 1.04×) — the one row that had been at parity.
 - **The numeric comparison happens on the record's bytes.** The byte
   matcher and the compiled expression evaluator read the number out of the
   record's own bytes and compare it there, instead of building a `Bson` and

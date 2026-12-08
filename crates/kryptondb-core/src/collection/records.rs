@@ -561,8 +561,13 @@ impl CollectionState {
                     let multikey =
                         new_paths.len() > 1 || doc_holds_indexed_array_raw(spec, stored.as_bytes());
                     let fallback = new_paths.iter().flatten().any(|k| !has_simple_tag(k));
-                    if multikey || fallback {
+                    // The numeric type this write keys, for the covered
+                    // lane's type mask. Sticky, like the flags below.
+                    let numeric_bit =
+                        crate::collection::index_numeric_type_bit(spec, stored.as_bytes());
+                    if multikey || fallback || numeric_bit != 0 {
                         if let Some(s) = self.index_specs.get_mut(&spec.name) {
+                            s.numeric_types |= numeric_bit;
                             if multikey {
                                 s.multikey = true;
                                 // mongod names the component that expanded.
@@ -665,8 +670,13 @@ impl CollectionState {
                     let multikey =
                         new_paths.len() > 1 || doc_holds_indexed_array_raw(spec, stored.as_bytes());
                     let fallback = new_paths.iter().flatten().any(|key| !has_simple_tag(key));
-                    if multikey || fallback {
+                    // The numeric type this write keys, for the covered
+                    // lane's type mask. Sticky, like the flags below.
+                    let numeric_bit =
+                        crate::collection::index_numeric_type_bit(spec, stored.as_bytes());
+                    if multikey || fallback || numeric_bit != 0 {
                         if let Some(index_spec) = self.index_specs.get_mut(&spec.name) {
+                            index_spec.numeric_types |= numeric_bit;
                             if multikey {
                                 index_spec.multikey = true;
                                 if let Some(field) = multikey_field_raw(spec, stored.as_bytes()) {

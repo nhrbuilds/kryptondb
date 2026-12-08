@@ -42,23 +42,24 @@ Three things, in the order the profile found them:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 419.7 ms | 425.3 ms | **0.99x** | 0.96x |
-| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 444.2 ms | 402.5 ms | **1.10x** | 1.06x |
-| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 521.4 ms | 410.6 ms | **1.27x** | 1.20x |
-| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 432.3 ms | 379.3 ms | **1.14x** | 1.07x |
-| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 448.7 ms | 382.0 ms | **1.17x** | 1.11x |
+| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 422.8 ms | 439.4 ms | **0.96x** | 0.91x |
+| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 441.7 ms | 402.3 ms | **1.10x** | 1.09x |
+| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 536.2 ms | 417.2 ms | **1.29x** | 0.90x |
+| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 451.3 ms | 389.8 ms | **1.16x** | 1.09x |
+| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 441.0 ms | 401.1 ms | **1.10x** | 0.97x |
 
 Read the rows honestly:
 
-* The **string covered** row is the covered lane: 1.10x, a win in every round.
-* The **numeric covered** row is NOT covered — KryptonDB's covered lane
-  declines a numeric field (below) and the fetch lane answers — so that row
-  is the fetch lane at **parity, marginally behind**: 0.99x median, 0.96x in
-  its worst round. It was 0.59x before this round's three changes.
-* The **uncovered** row is the plain projection over a fetch: 1.27x, a win in
-  every round. It was 0.74x before.
-* The two **bounded `$ne`** rows are 1.14x and 1.17x, both wins in every
-  round. See the section below for the unbounded half.
+* Both **covered** rows are the covered lane, and the string one wins: 1.10x,
+  a win in every round.
+* The **numeric covered** row is covered too — the lane answers an integer
+  field whose index keyed exactly one numeric type (below) — and it reads
+  **0.96x, marginally behind**, with 0.91x in its worst round. The covered
+  lane trades a record fetch for building each document, and this row is
+  where that trade does not pay; it was 0.59x before this round's changes.
+* The **uncovered** row is the plain projection over a fetch: 1.29x.
+* The two **bounded `$ne`** rows are 1.16x and 1.10x. See the section below
+  for the unbounded half.
 
 In a separate A/B on one server, the covered lane is also the faster of the
 two lanes for the SAME query: `{s:1,_id:0}` read 455.0 ms where `{s:1}` —
@@ -77,23 +78,29 @@ The lane answers only when the answer is the fetch lane's answer:
   secondary index's key);
 * every key walked decodes back to the value it was written from.
 
-**A numeric field is not covered, and that is deliberate.** KryptonDB's
-numeric index key is type-erased by design — `Int32(5)`, `Int64(5)`,
-`Double(5.0)` and `Decimal128("5")` share one key, which is what gives the
-index mongod's cross-type numeric equality. A covered answer built from that
-key could not return the stored type, and mongod returns the stored type
-(probed on 8.3.9 and 9.0.8: a covered projection over a field holding an
-int32, an int64, a double and a decimal returns all four types). The lane
-declines and the fetch lane answers, which `explain` says honestly
-(`PROJECTION_SIMPLE>FETCH>IXSCAN`, `totalDocsExamined` > 0).
+**A numeric field is covered when its index keyed exactly one integer type.**
+KryptonDB's numeric index key is type-erased by design — `Int32(5)`,
+`Int64(5)`, `Double(5.0)` and `Decimal128("5")` share one key, which is what
+gives the index mongod's cross-type numeric equality — and mongod returns the
+STORED type from a covered projection (probed on 8.3.9 and 9.0.8: a field
+holding an int32, an int64, a double and a decimal returns all four types).
+So each index carries a sticky mask of the numeric types it has ever keyed,
+and the lane answers a numeric key only when that mask names exactly one type
+and that type is an integer. A mixed index, a double, a decimal, or an index
+whose history this build did not see all decline, and the fetch lane answers.
+
+The decode itself is self-checking: a candidate value is accepted only when
+re-encoding it reproduces the key byte for byte, so a wrong answer cannot
+reach a client.
 
 ## `explain`: the plan shapes it now answers
 
 `scripts/perf-campaign/probe_explain_shapes.py` asks mongod 8.3.9, mongod
 9.0.8 and KryptonDB the same 13 questions and compares the stage chain, the
 `executionStats` counts AND the documents the query returns. Before this
-round **8 of 10** shapes diverged; now **11 of 13 agree** and the 2 that do
-not are the numeric covered projections named above.
+round **8 of 10** shapes diverged; now **13 of 13 agree**, with no deliberate
+divergence left — the numeric covered projections that used to be the two
+exceptions are served by the lane.
 
 What was fixed:
 
@@ -138,30 +145,28 @@ before every shape and before every rep of the two write shapes
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 433.9 ms | 419.4 ms | **1.03x** | 0.98x |
-| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 3002.8 ms | 1479.4 ms | **2.03x** | 1.90x |
-| `deleteMany({i:{$ne:0}})` | 2801.1 ms | 1412.5 ms | **1.98x** | 1.77x |
+| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 432.2 ms | 383.4 ms | **1.13x** | 1.07x |
+| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 2924.6 ms | 1481.8 ms | **1.97x** | 1.93x |
+| `deleteMany({i:{$ne:0}})` | 2760.8 ms | 1429.7 ms | **1.93x** | 1.81x |
 
-**The two write shapes are clear wins; the unbounded find is at parity.** The
-unbounded find was a real loss when this record was first written: it read
-**0.75x**, below parity in four of five rounds. The cause was not the engine
-— in process the same query walks 99,999 documents in ~19 ms and composes the
-reply in ~30 ms — it was the CURSOR: a `getMore` that named no `batchSize`
-drained 101 documents, the `find`'s first-batch size, so an unbounded find
-paid **990 round trips** where mongod answers the same cursor in **one**
-(probed: mongod's `getMore` with no `batchSize` returns 99,898 documents,
-1,198,776 bytes, in a single reply).
+**All three shapes win on this measurement.** The unbounded find was a real
+loss when this record was first written: it read **0.75x**, below parity in
+four of five rounds. The cause was not the engine — in process the same query
+walks 99,999 documents in ~19 ms and composes the reply in ~30 ms — it was the
+CURSOR: a `getMore` that named no `batchSize` drained 101 documents, the
+`find`'s first-batch size, so an unbounded find paid **990 round trips** where
+mongod answers the same cursor in **one** (probed: mongod's `getMore` with no
+`batchSize` returns 99,898 documents, 1,198,776 bytes, in a single reply).
 
 `getMore` now fills a batch by BYTES, up to mongod's 16 MB reply limit, when
 the command names no `batchSize` — an explicit `batchSize` still drains
 exactly that many. KryptonDB's reply for the probed cursor is now 99,898
 documents and 1,198,776 bytes, the same counts and the same size as mongod's.
 
-What the fix bought is parity, not a win: the unbounded find reads **1.03x**
-on the median and **0.98x in its worst round**, so this row is at parity and
-the line is measured, not closed. An earlier run of the same harness on the
-same code read 1.11x; the shape moves by a few percent with the host's load,
-and the honest statement is that it no longer loses the way it did.
+The unbounded find's own ratio moves with the host's load — an earlier run of
+the same harness on the same code read 1.03x with a 0.98x worst round — so the
+honest statement is that the row is a small win at a quiet load and parity at
+a busy one, and that it no longer loses the way it did.
 
 ## Reproducing it
 

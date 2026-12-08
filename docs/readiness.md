@@ -20,10 +20,10 @@ and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/co
   1.17×), `updateMany` (2.03×) and `deleteMany` (1.98×) over a `$ne` filter;
 - **parity, not wins**: a covered **numeric** range find (0.99×, 0.96× worst
   round) and an unbounded `$ne` find (1.03×, 0.98× worst round);
-- **one deliberate divergence**: the covered lane answers non-numeric fields
-  only, because KryptonDB's numeric index key is type-erased by design and a
-  covered answer could not return the stored type, which mongod returns. That
-  is why 2 of the 13 probed `explain` shapes differ.
+- **no deliberate divergence left**: the covered lane answers integer fields
+  too, when the index keyed exactly one numeric type (its sticky type mask
+  says which, and the decode re-encodes to check itself). All 13 probed
+  `explain` shapes agree with mongod 8.3.9 and 9.0.8.
 
 **What is still open, and who owns it.** The four remaining gates below: the
 hosted CI run and the platform artifacts need the owner's push, tag and

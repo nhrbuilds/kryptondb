@@ -330,6 +330,10 @@ pub fn index_from_doc(doc: &Document) -> Option<IndexSpec> {
             })
             .unwrap_or_default(),
         fallback_keys: doc.get_bool("fallbackKeys").unwrap_or(false),
+        // A catalog read back from a document carries no type history: the
+        // covered lane stands down for a numeric field until this index has
+        // been written to, which is the safe direction.
+        numeric_types: 0,
     })
 }
 
@@ -410,6 +414,7 @@ mod tests {
             multikey: false,
             multikey_paths: vec![],
             fallback_keys: false,
+            numeric_types: 0,
         }
     }
 
@@ -442,6 +447,7 @@ mod tests {
             multikey: true,
             multikey_paths: vec!["a".into()],
             fallback_keys: true,
+            numeric_types: 0,
         };
         let back = index_from_doc(&index_to_doc(&spec)).unwrap();
         assert_eq!(back, spec);

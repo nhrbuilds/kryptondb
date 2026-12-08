@@ -246,7 +246,24 @@ pub struct IndexSpec {
     /// over children is only entry-exact while this flag is clear. Sticky,
     /// like `multikey`.
     pub fallback_keys: bool,
+    /// The numeric BSON types this index has ever keyed, as the bits below.
+    ///
+    /// The numeric key is TYPE-ERASED by design (`Int32(5)`, `Int64(5)`,
+    /// `Double(5.0)` and `Decimal128("5")` share one key), which is what
+    /// gives the index mongod's cross-type numeric equality. A covered find
+    /// must return the STORED type, so it may answer from a numeric key only
+    /// when this mask names exactly one type and that type is an integer.
+    /// Sticky, like `multikey`: a type that was ever indexed keeps the lane
+    /// from answering, because the mask cannot say which entries hold it.
+    pub numeric_types: u8,
 }
+
+/// The numeric BSON types an index has keyed, as bits in
+/// [`IndexSpec::numeric_types`].
+pub const NUMERIC_INT32: u8 = 1;
+pub const NUMERIC_INT64: u8 = 2;
+pub const NUMERIC_DOUBLE: u8 = 4;
+pub const NUMERIC_DECIMAL128: u8 = 8;
 
 /// The options a `createIndexes` request carries for a text index.
 #[derive(Clone, Debug)]
@@ -467,6 +484,7 @@ impl IndexSpec {
             multikey: false,
             multikey_paths: Vec::new(),
             fallback_keys: false,
+            numeric_types: 0,
         })
     }
 
@@ -2406,6 +2424,32 @@ fn wildcard_leaves_raw(bytes: &[u8], prefix: &str) -> Vec<(String, Bson)> {
         }
     }
     out
+}
+
+/// The bit this document contributes to a single-field index's
+/// [`IndexSpec::numeric_types`] mask, or 0 when the indexed value is not a
+/// number (or the spec is not the plain single-field shape the covered lane
+/// serves). One `find_element`, the same read the key extraction already
+/// does for this shape.
+pub(crate) fn index_numeric_type_bit(spec: &IndexSpec, bytes: &[u8]) -> u8 {
+    if spec.fields.len() != 1
+        || spec.wildcard_prefix.is_some()
+        || spec.hashed_field.is_some()
+        || spec.fields[0].0.contains('.')
+    {
+        return 0;
+    }
+    let (field, _) = &spec.fields[0];
+    let Some(el) = crate::raw::find_element(bytes, field) else {
+        return 0;
+    };
+    match el.ty() {
+        0x10 => NUMERIC_INT32,
+        0x12 => NUMERIC_INT64,
+        0x01 => NUMERIC_DOUBLE,
+        0x13 => NUMERIC_DECIMAL128,
+        _ => 0,
+    }
 }
 
 /// The index paths a STORED document contributes, the raw twin of

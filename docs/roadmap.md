@@ -122,26 +122,26 @@ needing a complement lane; an UNBOUNDED `$ne` find is at **parity** (1.03x
 median, 0.98x worst round) — it was 0.75x until the cursor was fixed (a
 `getMore` with no `batchSize` drained 101 documents where mongod fills the
 reply, so the find paid 990 round trips), and it is no longer a loss but it
-is not a win either. **A covered / index-only `find` — done, for non-numeric
-fields**
+is not a win either. **A covered / index-only `find` — done, including
+integer fields whose index keyed exactly one numeric type**
 ([`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)):
 the projection is answered from the index's own keys, the reply is composed in
 one pass, and a limit above one batch no longer walks the whole collection —
 a covered STRING range went from 0.59× to **1.10×** mongod and an uncovered
-projection from 0.74× to **1.27×**, while the covered NUMERIC range stays at
-**parity (0.99×, 0.96× worst)** because the lane declines a numeric field;
-`explain` now answers 11 of 13 probed plan shapes (the 2 that differ are
-those same numeric covered projections, deliberate and recorded).
+projection from 0.74× to **1.29×**, while the covered NUMERIC range reads
+**0.96×** (0.91× worst) — the lane now answers it, trading a record fetch for
+building each document, and that trade does not pay on this shape; `explain`
+now answers **all 13** probed plan shapes, with no deliberate divergence left.
 **Profile the scan loop — done**
 ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md)):
 the profile found the `$exists` predicate materializing a value it never
 read, and the fast path that answers it from the element's presence took the
-predicate from 203.2 to 35.6 ns/doc and the scan **1.53×**. **The `count` and
+predicate from 187.8 to 52.4 ns/doc and the scan **1.51×**. **The `count` and
 `distinct` targets are approved** (2026-12-08): the approved target table
 had none, and the proposal it approved is measured
 ([`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md))
-— the count lanes are 8.5×–36.8× mongod, `distinct` 4.0×–4.3×, and the
-**unindexed scan is 1.78×** (1.76× in the worst round), a win in every round.
+— the count lanes are 9.4×–36.2× mongod, `distinct` 3.7×–4.0×, and the
+**unindexed scan is 1.74×** (1.04× in the worst round), a win in every round.
 
 **Tier 3 — release gates and CI.** A mongod differential job: the CI workflow
 now has one. It runs the `mongo:9.0.8` container beside KryptonDB and

@@ -2645,6 +2645,81 @@ pub fn encoded_key(v: &Bson) -> Vec<u8> {
     k
 }
 
+/// A NUMERIC key read back as the integer it was written from.
+///
+/// The numeric key is type-erased by design, so the decoder cannot know
+/// whether the stored value was an `Int32` or an `Int64` — the caller passes
+/// that in, from the index's own type mask — and it cannot know whether the
+/// key was written by the integer path or the general one. So the decode is
+/// SELF-CHECKING: a candidate value is accepted only when re-encoding it
+/// reproduces the key byte for byte, which makes a wrong answer impossible.
+pub fn decode_numeric_key_int(key: &[u8]) -> Option<i64> {
+    if key.first() != Some(&TAG_NUMBER) || key.len() < 1 + 8 + 36 {
+        return None;
+    }
+    for negate in [false, true] {
+        let mut suffix = [0u8; 36];
+        suffix.copy_from_slice(&key[9..45]);
+        if negate {
+            for b in suffix.iter_mut() {
+                *b = !*b;
+            }
+        }
+        let biased = u16::from_be_bytes([suffix[0], suffix[1]]) as i32;
+        let digits = &suffix[2..];
+        let first = digits.iter().position(|&b| b != b'0');
+        let (digit_count, significant) = match first {
+            Some(i) => (34 - i, &digits[i..]),
+            None => (1, &[][..]),
+        };
+        let mut coeff: u64 = 0;
+        let mut ok = true;
+        for &b in significant {
+            match coeff
+                .checked_mul(10)
+                .and_then(|v| v.checked_add((b - b'0') as u64))
+            {
+                Some(v) => coeff = v,
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let exp = biased - 8192 - (digit_count as i32 - 1);
+        if !(0..=19).contains(&exp) {
+            continue;
+        }
+        let mut magnitude = coeff;
+        let mut overflow = false;
+        for _ in 0..exp {
+            match magnitude.checked_mul(10) {
+                Some(v) => magnitude = v,
+                None => {
+                    overflow = true;
+                    break;
+                }
+            }
+        }
+        if overflow || magnitude > i64::MAX as u64 {
+            continue;
+        }
+        let value = if negate {
+            -(magnitude as i64)
+        } else {
+            magnitude as i64
+        };
+        // The self-check: the key this value encodes must be the key read.
+        if encoded_key(&Bson::Int64(value)) == key {
+            return Some(value);
+        }
+    }
+    None
+}
+
 /// One encoded key component read back as the value it was written from,
 /// for the covered / index-only find.
 ///
