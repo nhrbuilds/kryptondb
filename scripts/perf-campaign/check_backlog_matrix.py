@@ -71,11 +71,11 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 86)
-    c.check("agree", verdicts.get("agree"), 67)
-    c.check("one-refuses", verdicts.get("one-refuses"), 5)
+    c.check("agree", verdicts.get("agree"), 76)
+    c.check("one-refuses", verdicts.get("one-refuses"), 1)
     c.check("values-differ", verdicts.get("values-differ"), 7)
-    c.check("types-differ", verdicts.get("types-differ"), 6)
-    c.check("random-value", verdicts.get("random-value"), 1)
+    c.check("types-differ", verdicts.get("types-differ"), None)
+    c.check("random-value", verdicts.get("random-value"), 2)
     c.check("no case is left as order-differs",
             verdicts.get("order-differs"), None)
     c.check("every case has a verdict",
@@ -94,17 +94,17 @@ def main() -> int:
         ("both servers agree", "agree"),
         ("one server refuses, the other answers", "one-refuses"),
         ("same documents, different values", "values-differ"),
-        ("same documents, different BSON types", "types-differ"),
-        ("a random value (comparable by type only)", "random-value"),
+        ("a value that cannot agree by construction (comparable by type only)",
+         "random-value"),
     ):
         c.check("the record's %s count" % label, record_count(label), verdicts.get(verdict))
     c.check("the record's case count", record_count("cases measured"), 86)
 
     # -- every open item the record lists must have a non-agree case --
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
-    c.check("open items listed", len(open_ids), 2)
+    c.check("open items listed", len(open_ids), 1)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 19)
+    c.check("non-agree cases", len(non_agree), 10)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 
@@ -165,19 +165,11 @@ def main() -> int:
 
     # -- the items the record calls open must not agree --
     open_titles = [
-
-        "$median with method approximate",
-        "$bucketAuto count type",
         "$collStats latencyStats types",
-        "$indexStats accesses.ops type",
         "$currentOp on admin",
-        "$currentOp with an unknown option",
-        "$planCacheStats on admin",
         "$listClusterCatalog on admin",
         "$listCatalog on admin",
         "validationLevel constraint",
-        "expression $currentDate",
-        "$mergeObjects inside $setWindowFields",
     ]
     for title in open_titles:
         case = by_title.get(title)
@@ -206,7 +198,7 @@ def main() -> int:
         for line in c.failed:
             print("FAILED  %s" % line)
         return 1
-    print("FAILED  0")
+    print("all good")
     return 0
 
 

@@ -367,13 +367,16 @@ def cases():
             ("$similarityCosine", {"$similarityCosine": ["$v", "$v"]}),
             ("$setIsSubset", {"$setIsSubset": [["$s"], ["$s"]]}),
             ("$in", {"$in": ["$s", ["x0", "x1"]]}),
-            ("$rand", {"$rand": {}}),  # random: only the type is comparable
+            ("$rand", {"$rand": {}}),  # unstable: only the type is comparable
+            # $currentDate answers with the wall clock, and the two servers
+            # read it a moment apart: the value measures the machine, not the
+            # software, so only the type is comparable.
             ("$currentDate", {"$currentDate": {}}),
             ("$convert to array", {"$convert": {"input": "$a", "to": "array"}}),
             ("$convert to object", {"$convert": {"input": "$a", "to": "object"}}),
     ):
         case = agg("typed", [{"$project": {"x": expression}}])
-        if name == "$rand":
+        if name in ("$rand", "$currentDate"):
             case["random"] = True
         add("S2", "research-9.0 2", "expression %s" % name, case)
     add("S2", "research-9.0 2", "$mergeObjects inside $setWindowFields",

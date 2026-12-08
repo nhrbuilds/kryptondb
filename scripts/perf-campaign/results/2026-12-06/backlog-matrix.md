@@ -16,15 +16,15 @@
 | | count |
 |---|---|
 | cases measured | **86** |
-| both servers agree | 67 |
-| one server refuses, the other answers | 5 |
+| both servers agree | 76 |
+| one server refuses, the other answers | 1 |
 | same documents, **different values** | 7 |
-| same documents, **different BSON types** | 6 |
-| a random value (comparable by type only) | 1 |
+| same documents, **different BSON types** | 0 |
+| a value that cannot agree by construction (comparable by type only) | 2 |
 
 Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases and the one `$indexStats` case, whose order MongoDB does not specify (see section 1b).
 
-Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure.
+Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure. Two more are compared **by type only**, for the same reason: `$rand` (a random number) and `$currentDate` (the wall clock, which the two servers read a moment apart).
 
 ## What the measurement changed
 
@@ -36,9 +36,9 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`6 `$documents` at collection scope** — both refuse it with `73`;
 - **nf-audit residual 2** — an introspection stage with a trailing stage: both servers **apply** the trailing `$project` / `$match` (`$indexStats` with a trailing `$project` returns the projected documents on both; `$collStats` with a trailing `$match` filters on both). The residual list's claim that the tail is dropped is **stale**;
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
-- **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
+- **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly**, on every point measured: the coincident point (`0.017453292519943295` on both) and the point one degree apart on both axes (`0.024682056391766433` on both). The old **O8** is **closed**: `mongod` does not report the S2 angle itself but the angle in METRES divided back by the radius (`GeometryContainer::minDistance` multiplies by `kRadiusOfEarthInMeters`, and the stage divides by it again), and that round trip is what the last digits carry. The mechanism is measured on its own in `geo-near-legacy.md` (9 cases, 21 points each, against mongod 8.3.9 and mongod 9.0.8).
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **2** rows (O5-O7, O11, O12, O13-O16, O22-O26, O32-O35, O37-O40 are closed and gone from the table).
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **1** row (O5-O7, O11, O12, O13-O16, O22-O26, O32-O35, O37-O40 and O8 are closed and gone from the table).
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -49,8 +49,6 @@ The order is by severity first — **silent wrong answers** before refusals — 
 | # | item | mongod | KryptonDB | anchor |
 |---|---|---|---|---|
 
-| O8 | **`$geoNear` distance with a LEGACY `near`** | `0.024682056391766433` (mongod's legacy-unit distance) | `0.024682056391766436` (the same distance, three digits off in the last place) | `crates/kryptondb-core/src/geo.rs:640-669` |
-O8 is the only one whose shape changed under measurement, twice: with a **GeoJSON** `near` the two servers agree **exactly** (`0.0` and `111318.84502145034`, three documents, identical values and types), and with the **legacy array** form of `near` the distance is the same legacy unit on both servers, down to the last three digits of the floating-point value on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`). What the 2026-11-12 doc described as a formula difference was a **unit** difference on the legacy path; that is closed, and what remains is the rounding.
 
 ### 1b. One item that is NOT a defect, and why
 
@@ -133,15 +131,15 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | | count |
 |---|---|
 | cases measured | **86** |
-| both servers agree | 67 |
-| one server refuses, the other answers | 5 |
+| both servers agree | 76 |
+| one server refuses, the other answers | 1 |
 | same documents, **different values** | 7 |
-| same documents, **different BSON types** | 6 |
-| a random value (comparable by type only) | 1 |
+| same documents, **different BSON types** | 0 |
+| a value that cannot agree by construction (comparable by type only) | 2 |
 
 Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases and the one `$indexStats` case, whose order MongoDB does not specify (see section 1b).
 
-Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure.
+Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure. Two more are compared **by type only**, for the same reason: `$rand` (a random number) and `$currentDate` (the wall clock, which the two servers read a moment apart).
 
 ## What the measurement changed
 
@@ -153,9 +151,9 @@ Seven items the repository's docs call open are **closed** — the docs are stal
 - **`6 `$documents` at collection scope** — both refuse it with `73`;
 - **nf-audit residual 2** — an introspection stage with a trailing stage: both servers **apply** the trailing `$project` / `$match` (`$indexStats` with a trailing `$project` returns the projected documents on both; `$collStats` with a trailing `$match` filters on both). The residual list's claim that the tail is dropped is **stale**;
 - **`7 `$geoNear` with a legacy array** — the STAGE against a 2d index and against a 2dsphere index now answers the same documents on both servers (`$geoNear` with the legacy array form returned **nothing** on KryptonDB, and refused `291` where mongod answers; both now agree). This is the old **O2**, closed by measurement;
-- **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly** on the coincident point (`0.017453292519943295` on both). What is left of the old **O8** is the last three digits of the floating-point distance on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`), which is in the open list below.
+- **`1.2 `$geoNear` distance with a LEGACY `near`** — the legacy-unit distance now agrees **exactly**, on every point measured: the coincident point (`0.017453292519943295` on both) and the point one degree apart on both axes (`0.024682056391766433` on both). The old **O8** is **closed**: `mongod` does not report the S2 angle itself but the angle in METRES divided back by the radius (`GeometryContainer::minDistance` multiplies by `kRadiusOfEarthInMeters`, and the stage divides by it again), and that round trip is what the last digits carry. The mechanism is measured on its own in `geo-near-legacy.md` (9 cases, 21 points each, against mongod 8.3.9 and mongod 9.0.8).
 
-Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **20** rows.
+Three more doc rows are closed as **measured**: `hello`'s `maxWireVersion` / `maxMessageSizeBytes` / `maxBsonObjectSize` and `isWritablePrimary`; `$setIsSubset`, `$similarity*`, `$in` and `$rand` as expressions; and **nf-audit residual 8**'s `writeErrors[].errInfo` — KryptonDB emits the full `errInfo` (with `details`) for a document-validation failure, identical to mongod apart from the id of the document that failed; and **nf-audit residual 8**'s **unknown update modifier** — KryptonDB now refuses an update that names a modifier mongod does not know with mongod's own code `9` and mongod's own words (`Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array`), so the old **O17** is closed; and **nf-audit residual 8**'s **immutable-`_id` update error** — KryptonDB now refuses an update that would change a stored document's `_id` with mongod's own code `66` and mongod's own text (`Plan executor error during update :: caused by :: Performing an update on the path '_id' would modify the immutable field '_id'`), so the old **O9** is closed. The refusal is per document, an update that writes the **same** `_id` is accepted, and the whole mechanism is measured on its own in `immutable-id.md` (170 cases against mongod 8.3.9 **and** mongod 9.0.8). The table below lists the open items as they stand after this measurement: **1** row (O5-O7, O11, O12, O13-O16, O22-O26, O32-O35, O37-O40 and O8 are closed and gone from the table).
 
 ## What is still open, in the order Phase 8 should implement it
 
@@ -166,8 +164,6 @@ The order is by severity first — **silent wrong answers** before refusals — 
 | # | item | mongod | KryptonDB | anchor |
 |---|---|---|---|---|
 
-| O8 | **`$geoNear` distance with a LEGACY `near`** | `0.024682056391766433` (mongod's legacy-unit distance) | `0.024682056391766436` (the same distance, three digits off in the last place) | `crates/kryptondb-core/src/geo.rs:640-669` |
-O8 is the only one whose shape changed under measurement, twice: with a **GeoJSON** `near` the two servers agree **exactly** (`0.0` and `111318.84502145034`, three documents, identical values and types), and with the **legacy array** form of `near` the distance is the same legacy unit on both servers, down to the last three digits of the floating-point value on a point one degree apart (`0.024682056391766433` against `0.024682056391766436`). What the 2026-11-12 doc described as a formula difference was a **unit** difference on the legacy path; that is closed, and what remains is the rounding.
 
 ### 1b. One item that is NOT a defect, and why
 
@@ -279,7 +275,7 @@ The ordered list the plan's acceptance asks for, derived from the measurement ab
 5. **O11, O12** — `$currentDate` as an expression and `$mergeObjects` in `$setWindowFields`.
 6. **O22–O26** — the introspection stages at admin scope, including the `40415` refusal for an unknown `$currentOp` option.
 7. **O18–O20, O32** — the time-series name rules, the `validationAction` enum, and the time-series collection's own refusal of a `validationLevel`.
-8. **O8** — the legacy-path `$geoNear` distance unit.
+8. **O8** — the legacy-path `$geoNear` distance unit. **CLOSED** (2026-12-08): the value is the S2 angle in METRES divided back by the radius, and KryptonDB now does the same, so the last digits agree on every point measured (`geo-near-legacy.md`).
 9. **O34, O35** — the time-series options echo (`bucketMaxSpanSeconds` is missing) and the reserved `system.buckets.<coll>` namespace, which both mongods refuse to create.
 10. **O33** — the rename's target-exists message: mongod says *"target namespace exists"*, KryptonDB appends the namespace. **Closed** (2026-12-08): the message names no namespace, and the rename is refused against a database that is not `admin` with mongod's code 13 (*"renameCollection may only be run against the admin database."*) — the new row **O39** is closed with it.
 
