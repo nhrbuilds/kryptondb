@@ -66,7 +66,7 @@ def main() -> int:
                 ("%.2fx" % float(ratio)) in doc, True)
         c.check("the record quotes the %s worst round" % shape,
                 ("%.2fx" % float(worst)) in doc, True)
-    c.check("the harness measured three shapes", rows, 3)
+    c.check("the harness measured five shapes", rows, 5)
 
     # -- the explain tally --
     agree = deliberate = diverge = 0

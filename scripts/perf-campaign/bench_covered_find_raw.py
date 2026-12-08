@@ -22,12 +22,16 @@ from bson.raw_bson import RawBSONDocument
 from pymongo import MongoClient
 
 
-# The shapes: two a covered index can answer (one numeric, one string), and
-# one it cannot (the projection names a field that is not in the key).
+# The shapes: two a covered index can answer (one numeric, one string), one
+# it cannot (the projection names a field that is not in the key), and the
+# two `$ne` shapes the roadmap asks about -- the lanes `count` answers from
+# index entries, measured for `find`.
 SHAPES = [
     ("covered range i>=0 limit 100k", {"i": {"$gte": 0}}, {"i": 1, "_id": 0}, 100000),
     ("covered range s>=v1 limit 100k", {"s": {"$gte": "v1"}}, {"s": 1, "_id": 0}, 100000),
     ("uncovered range i>=0 limit 100k", {"i": {"$gte": 0}}, {"pad": 1, "_id": 0}, 100000),
+    ("find $ne i limit 100k", {"i": {"$ne": 0}}, {"i": 1, "_id": 0}, 100000),
+    ("find $ne s limit 100k", {"s": {"$ne": "v0"}}, {"s": 1, "_id": 0}, 100000),
 ]
 
 

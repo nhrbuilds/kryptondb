@@ -42,23 +42,27 @@ Three things, in the order the profile found them:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 508.5 ms | 501.6 ms | **1.01x** | 0.93x |
-| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 498.2 ms | 464.6 ms | **1.07x** | 1.06x |
-| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 629.5 ms | 482.0 ms | **1.31x** | 1.23x |
+| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 412.4 ms | 416.4 ms | **0.99x** | 0.96x |
+| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 446.1 ms | 400.8 ms | **1.11x** | 1.05x |
+| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 515.8 ms | 394.5 ms | **1.31x** | 1.18x |
+| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 450.4 ms | 396.8 ms | **1.14x** | 1.07x |
+| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 446.7 ms | 390.5 ms | **1.14x** | 0.96x |
 
 Read the rows honestly:
 
-* The **string** row is the covered lane: 1.07x, and a win in every round.
-* The **numeric** row is NOT covered — KryptonDB's covered lane declines a
-  numeric field (below) and the fetch lane answers — so that row is the
-  fetch lane at **parity**: 1.01x median, and **0.93x in its worst round**,
-  a narrow loss. It was 0.59x before this round's three changes.
+* The **string covered** row is the covered lane: 1.11x, a win in every round.
+* The **numeric covered** row is NOT covered — KryptonDB's covered lane
+  declines a numeric field (below) and the fetch lane answers — so that row
+  is the fetch lane at **parity**: 0.99x median, 0.96x in its worst round. It
+  was 0.59x before this round's three changes.
 * The **uncovered** row is the plain projection over a fetch: 1.31x, a win
   in every round. It was 0.74x before.
+* The two **`$ne`** rows are the roadmap's other open line, measured: 1.14x
+  on both, with one worst round at 0.96x. See the section below.
 
-Against the same query on the same server, the covered lane is the faster
-of the two lanes: `{s:1,_id:0}` reads 455.0 ms where the same query with
-`{s:1}` (which keeps `_id` and therefore cannot be covered) reads 514.8 ms.
+In a separate A/B on one server, the covered lane is also the faster of the
+two lanes for the SAME query: `{s:1,_id:0}` read 455.0 ms where `{s:1}` —
+which keeps `_id` and therefore cannot be covered — read 514.8 ms.
 
 ## What the covered lane answers, and what it declines
 
@@ -118,6 +122,21 @@ stage below the FETCH does.
 * `scripts/perf-campaign/probe_explain_shapes.py` compares the returned
   documents as well as the plan, so a covered answer that differed from
   mongod's would fail the probe.
+
+## The count byte lanes for `find`, measured
+
+The roadmap's last Tier 2 line asks for the `count` byte lanes — the
+index-entry paths `count` uses for `$ne`, `$in` and a prefix `$regex` — to be
+extended to `find`, `update` and `delete`. The two `$ne` rows above measure
+the `find` half of that question on the same corpus, and they are already
+wins: **1.14x on both shapes**, without a complement lane.
+
+That is not an argument that the lanes would not help — it is the measurement:
+a `$ne` find with a limit stops as soon as the page is full, and the byte
+scan that answers it is cheaper per document than mongod's index walk plus
+fetch. The shape where an index-entry lane would matter is an UNBOUNDED `$ne`
+(or an `updateMany`/`deleteMany` over a `$ne` filter), which this record does
+not measure, so the line stays open rather than being closed on a guess.
 
 ## Reproducing it
 

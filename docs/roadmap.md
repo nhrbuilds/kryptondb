@@ -115,8 +115,10 @@ regression test, record the result. Fourteen items, led by:
   262 of 262 cases);
 - the legacy `$geoNear` distance's last three digits ([`geo-near-legacy.md`](../scripts/perf-campaign/results/2026-12-06/geo-near-legacy.md)).
 
-**Tier 2 — performance.** Extend the `count` byte lanes to `find`, `update`
-and `delete`; **a covered / index-only `find` — done**
+**Tier 2 — performance.** The `count` byte lanes for `find`, `update` and
+`delete` — measured, not built: a bounded `$ne` find is already **1.14x**
+mongod without a complement lane, and the unbounded shape is unmeasured, so
+the line stays open; **a covered / index-only `find` — done**
 ([`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)):
 the projection is answered from the index's own keys, the reply is composed in
 one pass, and a limit above one batch no longer walks the whole collection —
