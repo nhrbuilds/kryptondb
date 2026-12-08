@@ -57,6 +57,13 @@ Read the rows honestly:
   **0.96x, marginally behind**, with 0.91x in its worst round. The covered
   lane trades a record fetch for building each document, and this row is
   where that trade does not pay; it was 0.59x before this round's changes.
+
+  The cost was measured in process, not guessed: for 100,000 numeric
+  documents the covered lane takes **~79 ms** and the reply's encode of those
+  documents **~16 ms**, where the fetch lane's byte path takes ~63 ms in all
+  (walk ~35 ms, compose ~28 ms). A byte-composed covered reply would save
+  only that ~16 ms — about 4% of the ~439 ms the client sees — so the row
+  stays at parity rather than a new cursor path being built for it.
 * The **uncovered** row is the plain projection over a fetch: 1.29x.
 * The two **bounded `$ne`** rows are 1.16x and 1.10x. See the section below
   for the unbounded half.
