@@ -120,8 +120,15 @@ def main() -> int:
     c.check("the record covers every case",
             sorted(data["cases"]) == sorted(EXPECTED), True)
 
-    # The field order mongod keeps the record in, quoted row by row.
+    # The field order mongod keeps the record in, quoted row by row. The one
+    # row mongod answers non-deterministically is held to its own rule:
+    # kryptondb's answer must be one of the orders mongod produces, and the
+    # sampling file must show mongod producing both.
     for case, expected in sorted(EXPECTED.items()):
+        if case == OPEN_UPSTREAM:
+            c.check("%s kryptondb answers one of mongod's orders" % case,
+                    by[case]["kryptondb"].get("order"), expected)
+            continue
         c.check("%s mongo9" % case, by[case]["mongo9.0.8"].get("order"), expected)
         c.check("%s kryptondb" % case, by[case]["kryptondb"].get("order"), expected)
 
@@ -155,6 +162,24 @@ def main() -> int:
             "update document must not be empty" in doc, True)
     c.check("the record names the upstream difference",
             "upstream" in doc.lower(), True)
+
+    # The non-determinism the row above rests on: the sampling file must
+    # show BOTH mongods producing both orders, and kryptondb one.
+    sample_path = os.path.join(args.results_dir,
+                                 "record-layout-upsert-order-raw.txt")
+    c.check("the sampling file exists", os.path.exists(sample_path), True)
+    if os.path.exists(sample_path):
+        sample = open(sample_path, encoding="utf-8").read()
+        for server in ("mongod 8.3.9", "mongod 9.0.8"):
+            line = next((l for l in sample.splitlines() if l.startswith(server)), "")
+            c.check("%s produces both orders" % server,
+                    ('\\"a\\",\\"b\\"' in line) and ('\\"b\\",\\"a\\"' in line), True)
+        kdb_line = next((l for l in sample.splitlines()
+                         if l.startswith("kryptondb")), "")
+        c.check("kryptondb produces one order",
+                ('\\"a\\",\\"b\\"' not in kdb_line), True)
+        c.check("the record quotes the sampling table",
+                "mongod 8.3.9 | 10 | 10" in doc, True)
 
     # The numbers the record states must be in the record.
     for number in ("21", "63"):

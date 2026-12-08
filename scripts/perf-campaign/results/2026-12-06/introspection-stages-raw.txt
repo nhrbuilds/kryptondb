@@ -5,7 +5,7 @@
     verdict: agree
 === CASE $currentOp with the fields mongod knows
     mongo8 : code=0 codeName= errmsg=ok docs=4
-    mongo9 : code=0 codeName= errmsg=ok docs=6
+    mongo9 : code=0 codeName= errmsg=ok docs=7
     kdb    : code=0 codeName= errmsg=ok docs=3
     verdict: differs
 === CASE $currentOp on a collection
@@ -46,7 +46,7 @@
 === CASE $listCatalog at admin scope
     mongo8 : code=0 codeName= errmsg=ok docs=101
     mongo9 : code=0 codeName= errmsg=ok docs=101
-    kdb    : code=0 codeName= errmsg=ok docs=205
+    kdb    : code=0 codeName= errmsg=ok docs=199
     verdict: differs
 === CASE $listClusterCatalog with a field
     mongo8 : code=40415 codeName=IDLUnknownField errmsg=BSON field '$listClusterCatalog.bogus' is an unknown field.
@@ -61,7 +61,7 @@
 === CASE $listClusterCatalog at admin scope
     mongo8 : code=0 codeName= errmsg=ok docs=101
     mongo9 : code=0 codeName= errmsg=ok docs=101
-    kdb    : code=0 codeName= errmsg=ok docs=205
+    kdb    : code=0 codeName= errmsg=ok docs=199
     verdict: differs
 === SUMMARY
     cases: 13

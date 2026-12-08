@@ -66,13 +66,25 @@ DIFFERENT mechanism from the record layout (it is the update's own
 refusal of an empty document, not the order of the fields), and it has its
 own row in the record of the update's refusals.
 
-**`upsert_operator_two_fields` — the two mongods disagree, upstream.** The
-filter carries two equality fields, and the upsert base document keeps
-them in the order the filter carried them. mongod 9.0.8 keeps that order
-(`_id, b, a, q`); mongod 8.3.9 sorts them (`_id, a, b, q`). The
-difference is between the two references themselves, so no single
-answer can match both. kryptondb follows 9.0.8, the MongoDB 9.0
-reference.
+**`upsert_operator_two_fields` — mongod is not deterministic here, upstream.**
+The filter carries two equality fields (`b`, then `a`), and the upsert base
+document mongod builds from it comes out in EITHER order, run to run. Twenty
+identical upserts against a fresh collection, on each server
+(`record-layout-upsert-order-raw.txt`):
+
+| server | `_id, a, b, q` | `_id, b, a, q` |
+|---|---:|---:|
+| mongod 8.3.9 | 10 | 10 |
+| mongod 9.0.8 | 11 | 9 |
+| kryptondb 1.1.0 | 0 | **20** |
+
+So there is no single mongod answer to match: the two references agree only
+in being a coin flip. An earlier version of this record said the two
+references DISAGREE — 8.3.9 sorting and 9.0.8 keeping the filter's order —
+and that was an artifact of sampling a coin flip once per server. kryptondb
+answers the filter's own order (`_id, b, a, q`) deterministically, which is
+one of mongod's two answers, and the row is recorded as upstream
+non-determinism rather than as a divergence.
 
 ## How the rule is implemented
 
