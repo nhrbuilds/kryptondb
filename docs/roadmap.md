@@ -120,8 +120,12 @@ and `delete`; a covered / index-only `find`; profile the scan loop, which has
 never been profiled. Propose `count` and `distinct` targets for approval —
 the approved target table has none today.
 
-**Tier 3 — release gates and CI.** A mongod differential job: no CI job
-touches mongod today, and the harness is still open.
+**Tier 3 — release gates and CI.** A mongod differential job: the CI workflow
+now has one. It runs the `mongo:9.0.8` container beside KryptonDB and
+compares them with the repository's own probes — the 86-case matrix and the
+131 date strings — and fails on any semantic difference
+(`scripts/perf-campaign/ci_differential.py`). The divergences that are
+deliberate are listed in the harness with the reason.
 
 Completion checks:
 
@@ -129,7 +133,8 @@ Completion checks:
   regression test, and recorded. **Met** — the backlog matrix has no open
   rows.
 - The differential harness runs in CI and fails on any semantic difference.
-  **Open** — no CI job touches mongod yet.
+  **Met** — the `mongod-differential` CI job runs the `mongo:9.0.8` container
+  beside KryptonDB and fails on any divergence.
 - No documented limit regresses, and every public performance claim carries
   its command, workload and raw result.
 

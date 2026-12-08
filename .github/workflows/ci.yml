@@ -132,6 +132,49 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.91.0
       - run: cargo check --workspace --all-targets --locked
 
+  # The mongod differential job: the two servers must answer the same.
+  #
+  # Every other job in this workflow tests KryptonDB against ITSELF. This
+  # one puts a real mongod next to it -- the same `mongo:9.0.8` image the
+  # release is measured against locally -- and fails on any semantic
+  # difference, so a divergence cannot reach a release without CI saying so.
+  #
+  # The case lists and the comparison rules are the repository's own probes,
+  # so CI and the records cannot drift apart.
+  mongod-differential:
+    runs-on: ubuntu-latest
+    services:
+      mongod:
+        image: mongo:9.0.8
+        ports:
+          - 27117:27017
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the Python the probes use
+        run: python3 -m pip install --upgrade 'pymongo>=4.6'
+      - name: Build the server
+        run: cargo build --release --locked -p kryptondb-cli
+      - name: Start KryptonDB
+        run: |
+          set -euo pipefail
+          ./target/release/kryptondb run --port 27118 --no-socket > kryptondb.log 2>&1 &
+          echo $! > kryptondb.pid
+          for _ in $(seq 1 30); do
+            if grep -q '^ready' kryptondb.log; then exit 0; fi
+            sleep 1
+          done
+          cat kryptondb.log
+          exit 1
+      - name: The two servers must answer the same
+        run: python3 scripts/perf-campaign/ci_differential.py --mongod-port 27117 --kryptondb-port 27118
+      - name: Stop KryptonDB
+        if: always()
+        run: |
+          if [ -f kryptondb.pid ]; then
+            kill -TERM "$(cat kryptondb.pid)" 2>/dev/null || true
+          fi
+
   audit:
     runs-on: ubuntu-latest
     steps:
