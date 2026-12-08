@@ -85,15 +85,22 @@ Completion checks:
 
 ### 1.1.0: correctness
 
-The tiers below are the order of work. **Nothing is removed in this release** —
-every parity feature keeps its behaviour, and the tiers only decide what gets
-looked at and in what order.
+**This release is prepared and not yet published.** The parity backlog the
+repository carried is **closed by measurement**: every row the docs called
+open was probed against a live mongod, fixed, pinned by a regression test, and
+recorded under
+[`scripts/perf-campaign/results/2026-12-06/`](../scripts/perf-campaign/results/2026-12-06/),
+and the re-measurement finds **no open rows**
+([`backlog-matrix.md`](../scripts/perf-campaign/results/2026-12-06/backlog-matrix.md)).
+The reference is mongod **8.3.9** and, for the MongoDB 9 surfaces, the
+**`mongo:9.0.8`** container.
+
+The work, in the order it was done:
 
 **Tier 0 — land the tree.** The work since 1.0.0 is committed on `dev` and
-spans two threads — the speed core and a correctness pass. Land it with the
-gates green, the status report persisted
-([`post-1.0.0-status.md`](post-1.0.0-status.md)), and every stale claim about
-the code corrected.
+spans two threads — the speed core and a correctness pass. The status report
+is persisted ([`post-1.0.0-status.md`](post-1.0.0-status.md)), and every
+stale claim about the code is corrected.
 
 **Tier 1 — correctness.** For each divergence: probe mongod first, fix, add a
 regression test, record the result. Fourteen items, led by:
@@ -101,7 +108,12 @@ regression test, record the result. Fourteen items, led by:
 - the expression path resolver's array descent — `$project:{x:"$items.price"}`
   answers `null` where mongod answers an array, because the resolver indexes
   an array numerically instead of mapping over its elements;
-- `$lookup` `let` with a missing value.
+- `$lookup` `let` with a missing value;
+- the operators' own failure wording — all 94 now say what mongod says, the
+  last two (`$toDate`, `$dateFromString`) with the date parser's own position
+  and character ([`date-formats.md`](../scripts/perf-campaign/results/2026-12-06/date-formats.md),
+  262 of 262 cases);
+- the legacy `$geoNear` distance's last three digits ([`geo-near-legacy.md`](../scripts/perf-campaign/results/2026-12-06/geo-near-legacy.md)).
 
 **Tier 2 — performance.** Extend the `count` byte lanes to `find`, `update`
 and `delete`; a covered / index-only `find`; profile the scan loop, which has
@@ -114,10 +126,17 @@ touches mongod today, and the harness is still open.
 Completion checks:
 
 - Every divergence is probed against a live mongod, fixed, pinned by a
-  regression test, and recorded.
+  regression test, and recorded. **Met** — the backlog matrix has no open
+  rows.
 - The differential harness runs in CI and fails on any semantic difference.
+  **Open** — no CI job touches mongod yet.
 - No documented limit regresses, and every public performance claim carries
   its command, workload and raw result.
+
+**What still gates the release.** The release itself is deferred: the hosted
+CI run of the documented workflow, the static ARM64, macOS and Windows
+artifacts, and two items that need the owner's sudo (`docs/readiness.md`
+carries the full list). Nothing is pushed until those are done.
 
 ### 1.2.0: the agent surface
 

@@ -1,11 +1,16 @@
 # KryptonDB after 1.0.0 — status
 
-Everything below is **uncommitted on `dev`**. No version string has been
-bumped, nothing has been pushed, and no release has been cut.
+**A dated snapshot: 2026-12-05, before the 1.1.0 release.** It records what
+the work since the 1.0.0 release was at that date, how it was verified, and
+what was still open *then*. It supersedes the state described in
+`docs/roadmap.md` and `docs/perf-campaign.md` where the two disagree — but
+**the current state is `docs/readiness.md`**, and the parity backlog it lists
+as open is now closed: the re-measurement against mongod 8.3.9 and the
+`mongo:9.0.8` container finds **no open rows**
+([`backlog-matrix.md`](../scripts/perf-campaign/results/2026-12-06/backlog-matrix.md)).
 
-This document records what the work since the 1.0.0 release actually is, how
-it was verified, and what is still open. It supersedes the state described in
-`docs/roadmap.md` and `docs/perf-campaign.md` where the two disagree.
+At the time of writing, everything below was uncommitted on `dev`: no version
+string had been bumped, nothing had been pushed, and no release had been cut.
 
 ## Method, and its limits
 
@@ -100,7 +105,11 @@ and against an independently computed expectation:
 The gap this table used to carry is gone. Details, method and the answer
 check: [`results/2026-12-05/stage-0-verification.md`](../scripts/perf-campaign/results/2026-12-05/stage-0-verification.md).
 
-## What is still open
+## What was still open (2026-12-05)
+
+**Items 1 to 3 below are closed** — they were the parity backlog's largest
+classes, and the re-measurement finds no open rows. The rest is still open,
+and `docs/readiness.md` carries the current list.
 
 1. **41 real filter divergences.** The differential oracle compares 300
    generated filters against mongod; 26 of the 67 differences are harness
