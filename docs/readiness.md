@@ -1,6 +1,35 @@
 # KryptonDB readiness
 
-Reviewed 2026-12-08 against the current workspace and local verification record.
+Reviewed 2026-12-09 against the current workspace and local verification record.
+
+## State of this release, as measured
+
+**The records describe the binary this tree builds.** The release binary was
+rebuilt from `HEAD` at 2026-12-09 01:40 and every record was re-measured
+against it: `scripts/perf-campaign/re-measure-all.sh` (33 probes and
+checkers) plus the three checkers the 2026-12-08 records added — **36
+checkers, all green**.
+
+**Where the measured shapes stand against mongod 8.3.9** (the numbers live in
+[`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)
+and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md)):
+
+- wins: the `count` lanes (8.50× to 36.80×), `distinct` (4.26×, 3.97×), the
+  unindexed scan (1.78×, 1.76× worst round), a covered **string** range find
+  (1.10×), an uncovered projection (1.27×), the bounded `$ne` finds (1.14×,
+  1.17×), `updateMany` (2.03×) and `deleteMany` (1.98×) over a `$ne` filter;
+- **parity, not wins**: a covered **numeric** range find (0.99×, 0.96× worst
+  round) and an unbounded `$ne` find (1.03×, 0.98× worst round);
+- **one deliberate divergence**: the covered lane answers non-numeric fields
+  only, because KryptonDB's numeric index key is type-erased by design and a
+  covered answer could not return the stored type, which mongod returns. That
+  is why 2 of the 13 probed `explain` shapes differ.
+
+**What is still open, and who owns it.** The four remaining gates below: the
+hosted CI run and the platform artifacts need the owner's push, tag and
+runners; representative-workload evidence needs a representative fixture;
+team fit is a product question. Until those close, this release is *prepared
+and locally verified*, not published or fully verified.
 
 ## Intended use
 
@@ -10,7 +39,7 @@ The product goal is speed for agent workloads: fastest forking, isolated per-age
 
 ## Current assessment
 
-**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.1.0`. On Linux the full workspace suite passes (**1,284 tests across 160 targets, no failures**, measured on this release's tree by the release gate on 2026-12-08), as do `cargo fmt` and `clippy -D warnings`. The **parity backlog is empty**: every item the repository's docs called open is closed by measurement -- the divergence was probed against a live mongod, fixed, pinned by a regression test, and recorded. The re-measurement is one script (`scripts/perf-campaign/re-measure-all.sh`) that runs every probe against the three live servers -- mongod 8.3.9, the `mongo:9.0.8` container and the release binary -- and checks every record with its own checker: **33 checkers, all green** against the 1.1.0 tree. The tree carries the 1.1.0 decimal128 index-lane fix: a decimal128 whose magnitude underflows an f64 was keyed onto zero's prefix, so the index lane placed a tiny NEGATIVE decimal above zero and lost it from `$lt 0` (and a tiny positive one from `$gt 0`), while the scan lane and mongod answered correctly; the key now keeps the value's sign through the smallest subnormal, and the differential sweep at 600 filters over three seeds reads **0 divergences** against mongod 8.3.9 (`scripts/perf-campaign/results/2026-12-05/decimal-index-lane.md`). The documented workflow was re-run end to end on this release's tree (2026-12-08, after the 1.1.0 parity round): seeding `examples/fixtures`, `kryptondb branch`, a `mongosh` read, an isolated write that the template does not see, `kryptondb drop`, and `examples/branch-fanout.sh` with `mongosh`, plus graceful SIGTERM shutdown (`KryptonDB: shut down`). The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
+**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.1.0`. On Linux the full workspace suite passes (**1,284 tests across 160 targets, no failures**, measured on this release's tree by the release gate on 2026-12-08), as do `cargo fmt` and `clippy -D warnings`. The **parity backlog is empty**: every item the repository's docs called open is closed by measurement -- the divergence was probed against a live mongod, fixed, pinned by a regression test, and recorded. The re-measurement is one script (`scripts/perf-campaign/re-measure-all.sh`) that runs every probe against the three live servers -- mongod 8.3.9, the `mongo:9.0.8` container and the release binary -- and checks every record with its own checker: **36 checkers, all green** against the binary this tree builds (the state section above carries the date and the standing of every measured shape). The tree carries the 1.1.0 decimal128 index-lane fix: a decimal128 whose magnitude underflows an f64 was keyed onto zero's prefix, so the index lane placed a tiny NEGATIVE decimal above zero and lost it from `$lt 0` (and a tiny positive one from `$gt 0`), while the scan lane and mongod answered correctly; the key now keeps the value's sign through the smallest subnormal, and the differential sweep at 600 filters over three seeds reads **0 divergences** against mongod 8.3.9 (`scripts/perf-campaign/results/2026-12-05/decimal-index-lane.md`). The documented workflow was re-run end to end on this release's tree (2026-12-08, after the 1.1.0 parity round): seeding `examples/fixtures`, `kryptondb branch`, a `mongosh` read, an isolated write that the template does not see, `kryptondb drop`, and `examples/branch-fanout.sh` with `mongosh`, plus graceful SIGTERM shutdown (`KryptonDB: shut down`). The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
 
 The hosted CI run of the branch example, the static Linux ARM64 and the macOS/Windows release artifacts, and representative team workloads are still pending. Treat this as verified on Linux and pending on the other advertised platforms; see the remaining gates below.
 
