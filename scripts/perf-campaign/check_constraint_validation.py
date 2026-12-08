@@ -106,7 +106,7 @@ EXPECTED = {
         "err 12370902 Location12370902 Cannot upgrade validationLevel to 'constraint': the collection contains documents that do not satisfy the validator. First offending document _id: 9 Run db.cw.find({\"$nor\": [{ a: { $gt: 10 } }]}) to find non-compliant documents."),
     "the options of a constraint collection": (
         "ok {validator: {a: {$gt: int(10)}}, validationLevel: str('constraint')}",
-        "ok {}"),
+        "ok {validator: {a: {$gt: int(10)}}, validationLevel: str('constraint')}"),
 }
 
 # The claims the record's sentences rest on, re-derived from the raw
@@ -144,9 +144,6 @@ OPEN_ROWS = [
     ("create a time-series collection with a validationLevel",
      "'timeseries' is not allowed with 'validationLevel'",
      "ok {ok: float(1.0)}"),
-    ("the options of a constraint collection",
-     "validationLevel: str('constraint')",
-     "ok {}"),
 ]
 
 
@@ -220,7 +217,7 @@ def main() -> int:
     for title in order:
         if cases[title]["9.0.8"] == cases[title]["kdb"]:
             matching += 1
-    checker.check("cases that match 9.0.8 word for word", matching, 26)
+    checker.check("cases that match 9.0.8 word for word", matching, 27)
 
     # -- the claims the record's sentences rest on --
     for title, in9, ink in CLAIMS:

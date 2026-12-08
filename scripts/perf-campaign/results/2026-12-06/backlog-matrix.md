@@ -16,15 +16,15 @@
 | | count |
 |---|---|
 | cases measured | **86** |
-| both servers agree | 76 |
+| both servers agree | 77 |
 | one server refuses, the other answers | 1 |
 | same documents, **different values** | 7 |
 | same documents, **different BSON types** | 0 |
-| a value that cannot agree by construction (comparable by type only) | 2 |
+| a value that cannot agree by construction (comparable by type only) | 1 |
 
 Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases and the one `$indexStats` case, whose order MongoDB does not specify (see section 1b).
 
-Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure. Two more are compared **by type only**, for the same reason: `$rand` (a random number) and `$currentDate` (the wall clock, which the two servers read a moment apart).
+Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure. Two more are compared **by type only**, for the same reason: `$rand` (a random number) and `$currentDate` (the wall clock, which the two servers read a moment apart). For `$currentDate` the TYPE is still compared -- a server that answered with a string instead of a date would be caught -- only the value is excused; without that the case's verdict would flip between runs.
 
 ## What the measurement changed
 
@@ -130,15 +130,15 @@ Each item of the plan's backlog table, with the verdict of this measurement.
 | | count |
 |---|---|
 | cases measured | **86** |
-| both servers agree | 76 |
+| both servers agree | 77 |
 | one server refuses, the other answers | 1 |
 | same documents, **different values** | 7 |
 | same documents, **different BSON types** | 0 |
-| a value that cannot agree by construction (comparable by type only) | 2 |
+| a value that cannot agree by construction (comparable by type only) | 1 |
 
 Every case is compared **value by value and type by type**: each scalar in the reply is compared by its BSON type (`int32` vs `int64` vs `double` vs `document`) and by its value, so a reply that renders similarly but has a different BSON type is still a divergence. The order of the reply is compared too, except for the two `$group` cases and the one `$indexStats` case, whose order MongoDB does not specify (see section 1b).
 
-Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure. Two more are compared **by type only**, for the same reason: `$rand` (a random number) and `$currentDate` (the wall clock, which the two servers read a moment apart).
+Three things are deliberately **excluded** from the comparison, because the two servers have no reason to agree on them and a difference there would measure the machine, not the software: `$collStats.host` and `.localTime`, the `uuid` of a collection, and the `errInfo.failingDocumentId` of a validation failure. Two more are compared **by type only**, for the same reason: `$rand` (a random number) and `$currentDate` (the wall clock, which the two servers read a moment apart). For `$currentDate` the TYPE is still compared -- a server that answered with a string instead of a date would be caught -- only the value is excused; without that the case's verdict would flip between runs.
 
 ## What the measurement changed
 

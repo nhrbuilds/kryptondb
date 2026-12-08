@@ -8290,7 +8290,7 @@
     "n": 1,
     "nModified": 1,
     "stored": [
-     "{z: int(1), _id: int(1)}"
+     "{_id: int(1), z: int(1)}"
     ],
     "upserted": null
    },
@@ -8474,7 +8474,7 @@
     "n": 1,
     "nModified": 0,
     "stored": [
-     "{x: int(1), _id: int(7), y: int(2)}"
+     "{_id: int(7), x: int(1), y: int(2)}"
     ],
     "upserted": [
      {
@@ -8495,7 +8495,7 @@
     "n": 1,
     "nModified": 0,
     "stored": [
-     "{x: int(1), _id: int(8)}"
+     "{_id: int(8), x: int(1)}"
     ],
     "upserted": [
      {
@@ -9818,7 +9818,7 @@
     "n": 1,
     "nModified": 0,
     "stored": [
-     "{z: int(1), _id: int(1)}"
+     "{_id: int(1), z: int(1)}"
     ],
     "upserted": [
      {
@@ -9839,7 +9839,7 @@
     "n": 1,
     "nModified": 0,
     "stored": [
-     "{x: int(1), _id: long(7)}"
+     "{_id: long(7), x: int(1)}"
     ],
     "upserted": [
      {

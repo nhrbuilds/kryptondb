@@ -223,5 +223,5 @@
     9.0.8 setup : ok {ok: float(1.0)}
     9.0.8 : ok {validator: {a: {$gt: int(10)}}, validationLevel: str('constraint')}
     kdb setup : ok {ok: float(1.0)}
-    kdb : ok {}
+    kdb : ok {validator: {a: {$gt: int(10)}}, validationLevel: str('constraint')}
 

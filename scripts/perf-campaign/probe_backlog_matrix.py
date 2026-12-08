@@ -220,12 +220,20 @@ def order_key(docs):
     return [repr(d.get("_id")) if isinstance(d, dict) else repr(d) for d in docs]
 
 
-def compare(left, right, focus=None, focus_skip_order=False, sort_key=None):
+def compare(left, right, focus=None, focus_skip_order=False, sort_key=None,
+             type_only_value=None):
     """('agree' | 'values-differ' | 'types-differ' | 'one-refuses', detail).
 
     focus, when given, is a list of path prefixes; only paths under them
     are compared. A case that is about one field must not report a
     difference in a field the two servers have no reason to share.
+
+    type_only_value, when given, is a list of paths whose VALUE cannot
+    agree by construction -- the wall clock, say. Their TYPE is still
+    compared, so a server that answered with a string instead of a date
+    would still be caught; only the value is excused. Without this the
+    verdict of such a case flips between runs, and a record whose counts
+    move on every run is not a measurement.
     """
     if left["kind"] == "error" or right["kind"] == "error":
         if left["kind"] == "error" and right["kind"] == "error":
@@ -268,6 +276,10 @@ def compare(left, right, focus=None, focus_skip_order=False, sort_key=None):
                 return "types-differ", "%s: mongod %s vs kryptondb %s (%s | %s)" % (
                     path, lkind, rkind, lvalue, rvalue)
             if lvalue != rvalue:
+                if type_only_value and path in type_only_value:
+                    # The value cannot agree by construction (the wall
+                    # clock); the type above already agreed.
+                    continue
                 return "values-differ", "%s: mongod %s vs kryptondb %s" % (
                     path, lvalue, rvalue)
     if order_key(left_docs) != order_key(right_docs) and not focus_skip_order:
@@ -376,8 +388,12 @@ def cases():
             ("$convert to object", {"$convert": {"input": "$a", "to": "object"}}),
     ):
         case = agg("typed", [{"$project": {"x": expression}}])
-        if name in ("$rand", "$currentDate"):
+        if name == "$rand":
             case["random"] = True
+        if name == "$currentDate":
+            # The wall clock: the value cannot agree (the two servers read
+            # it a moment apart), but the TYPE must.
+            case["type_only_value"] = ["$.x"]
         add("S2", "research-9.0 2", "expression %s" % name, case)
     add("S2", "research-9.0 2", "$mergeObjects inside $setWindowFields",
         agg("objs", [{"$setWindowFields": {
@@ -628,7 +644,8 @@ def main() -> int:
         right = run(kdb, case)
         verdict, detail = compare(left, right, case.get("focus"),
                                    bool(case.get("order_not_specified")),
-                                   case.get("sort_key"))
+                                   case.get("sort_key"),
+                                   case.get("type_only_value"))
         if case.get("random") and verdict == "values-differ":
             verdict = "random-value"
 

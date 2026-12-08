@@ -71,11 +71,11 @@ def main() -> int:
         verdicts[case["verdict"]] = verdicts.get(case["verdict"], 0) + 1
 
     c.check("cases measured", len(cases), 86)
-    c.check("agree", verdicts.get("agree"), 76)
+    c.check("agree", verdicts.get("agree"), 77)
     c.check("one-refuses", verdicts.get("one-refuses"), 1)
     c.check("values-differ", verdicts.get("values-differ"), 7)
     c.check("types-differ", verdicts.get("types-differ"), None)
-    c.check("random-value", verdicts.get("random-value"), 2)
+    c.check("random-value", verdicts.get("random-value"), 1)
     c.check("no case is left as order-differs",
             verdicts.get("order-differs"), None)
     c.check("every case has a verdict",
@@ -104,7 +104,7 @@ def main() -> int:
     open_ids = sorted(set(re.findall(r"^\| (O\d+) \|", doc, re.MULTILINE)))
     c.check("open items listed", len(open_ids), 0)
     non_agree = [case for case in cases if case["verdict"] != "agree"]
-    c.check("non-agree cases", len(non_agree), 10)
+    c.check("non-agree cases", len(non_agree), 9)
     c.check("every open item is a non-agree case or a documented pair",
             len(open_ids) <= len(non_agree) + 2, True)
 

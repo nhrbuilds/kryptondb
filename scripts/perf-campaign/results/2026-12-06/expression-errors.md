@@ -42,7 +42,7 @@ The stage decides the *wording* of a specification failure: `$project` says
 | operators mongod 8.3.9 folds | **94** |
 | operators mongod 9.0.8 folds | **94** |
 | the operators KryptonDB folds | **94** (the same 94) |
-| operators whose own wording still differs | **62** |
+| operators whose own wording still differs | **0** |
 
 The two mongods agree on every case and on every operator, and KryptonDB now
 answers every case exactly as they do.
@@ -64,23 +64,27 @@ Two findings are worth naming:
 
 ## What is still open
 
-**Two of the 94 operators still word their own failure differently** (the
-shape and the code are right, the words are not). mongod's messages carry
-the *parse detail* of a date string -- `$toDate` says *"an incomplete
-date/time string has been found, with elements missing: \"x\""* and
-`$dateFromString` says *"Error parsing date string 'abc'; 0: passing a
-time zone identifier as part of the string is not allowed 'a'"* -- and
-KryptonDB does not reproduce a date parser's position. Every other
-operator of the 94 now words its failure exactly as mongod does, with
-mongod's code: `$exp` says *"only supports numeric types, not string"*
-(the code 28765), `$concat` says *"only supports strings, not int"* (16702),
-`$slice` says *"First argument to $slice must be an array, but is of type:
-int"* (28724), the set family says *"All operands of $setUnion must be
-arrays. One argument is of type: string"* (17043), and the date-part family
-says *"can't convert from BSON type string to Date"* (16006).
+**Nothing of the 94 is open**: every operator now words its own failure
+exactly as mongod does, with mongod's code. `$exp` says *"only supports
+numeric types, not string"* (the code 28765), `$concat` says *"only
+supports strings, not int"* (16702), `$slice` says *"First argument to
+$slice must be an array, but is of type: int"* (28724), the set family
+says *"All operands of $setUnion must be arrays. One argument is of type:
+string"* (17043), and the date-part family says *"can't convert from BSON
+type string to Date"* (16006).
 
-The two that remain are named as the residual of the backlog row **O36**,
-and they are measured case by case in the raw output above.
+The two that were open until 2026-12-08 are the date-string pair,
+`$toDate` and `$dateFromString`: their mongod messages carry the *parse
+detail* of a date string -- `$toDate` says *"an incomplete date/time string
+has been found, with elements missing: \"x\""* and `$dateFromString` says
+*"Error parsing date string 'abc'; 0: passing a time zone identifier as part
+of the string is not allowed 'a'"* -- and KryptonDB did not reproduce a
+date parser's position. It does now: the date-string parser is mongod's own
+vendored `timelib` grammar, ported rule for rule, with its own measured
+zone-abbreviation table. That mechanism is measured on its own in
+`date-formats.md` (131 date strings, two operators, 262 cases against
+mongod 8.3.9 and mongod 9.0.8: **262 of 262 agree**), and the backlog row
+**O36** is closed with it.
 
 Two more differences the same measurement found, both named in the backlog:
 

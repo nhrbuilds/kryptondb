@@ -11,7 +11,7 @@
 === CASE $listClusterCatalog at admin
     mongo8 : documents=101 fields=db,idIndex,info,ns,options,sharded,type
     mongo9 : documents=101 fields=db,idIndex,info,ns,options,sharded,type
-    kdb    : documents=1 fields=db,idIndex,info,ns,options,sharded,type
+    kdb    : documents=205 fields=db,idIndex,info,ns,options,sharded,type
     verdict: differs
 === SUMMARY
     cases: 3

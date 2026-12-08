@@ -271,7 +271,7 @@
 === FOLD $dateFromString
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
-    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: $dateFromString could not parse the date string
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
 === FOLD $dateToString
     mongo8 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
     mongo9 : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
@@ -483,7 +483,7 @@
 === FOLD $toDate
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: an incomplete date/time string has been found, with elements missing: "x"
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: an incomplete date/time string has been found, with elements missing: "x"
-    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: $toDate could not parse the date string
+    kdb    : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: an incomplete date/time string has been found, with elements missing: "x"
 === FOLD $toDecimal
     mongo8 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Failed to parse string to decimal
     mongo9 : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Failed to parse string to decimal

@@ -9,8 +9,8 @@ and kryptondb (`127.0.0.1:27199`).
 the raw output `constraint-validation-raw.txt`, the checker
 `scripts/perf-campaign/check_constraint_validation.py`.
 
-**26 of the 28 cases match mongod 9.0.8 exactly, word for word and code
-for code.** The two that do not are named below.
+**27 of the 28 cases match mongod 9.0.8 exactly, word for word and code
+for code.** The one that does not is named below.
 
 ## The rules
 
@@ -101,11 +101,11 @@ the code 14 `TypeMismatch`.
 | the prepare flag with a wrong type | code 14, `BSON field 'collMod.prepareConstraintValidationLevel' is the wrong type 'string', expected types '[int, long, bool, double, decimal]'` | **the same** |
 | the prepare flag on a collection without a level, then the upgrade | ok | **ok** |
 | the upgrade with a document that breaks the validator | code 12370902, `Cannot upgrade validationLevel to 'constraint': ... First offending document _id: 9 Run db.cw.find({"$nor": [{ a: { $gt: 10 } }]}) ...` | **the same** |
-| the options of a constraint collection | `{validator: {a: {$gt: 10}}, validationLevel: 'constraint'}` | **`{}`** (open row) |
+| the options of a constraint collection | `{validator: {a: {$gt: 10}}, validationLevel: 'constraint'}` | **the same** |
 
 ## The rows this record does not close
 
-Both are NAMED, not skipped.
+One is NAMED, not skipped.
 
 **A time-series collection with a `validationLevel` is accepted by
 KryptonDB and refused by both mongods.** mongod refuses it with the code
@@ -115,11 +115,10 @@ is the time-series collection's own rule about the validation options,
 not the `constraint` level, so it is measured here and fixed in its own
 mechanism.
 
-**`listCollections` does not echo the validator or the level.** mongod
-echoes `{validator: ..., validationLevel: 'constraint'}` for a
-constraint collection; KryptonDB echoes nothing. The level IS stored and
-the rules ARE enforced -- the echo is missing, and it is the
-`listCollections` options gap that the backlog records as its own item.
+The second row of the table above -- `listCollections` not echoing the
+validator or the level -- is **closed** (2026-12-08): KryptonDB now echoes
+`{validator: ..., validationLevel: 'constraint'}` for a constraint
+collection, the same as mongod 9.0.8, so the case matches word for word.
 
 ## The 8.3.9 column
 

@@ -3,6 +3,7 @@
 # cases: 37
 # agree: 23
 # order-differs: 14
+
 === CASE geonear_legacy_near_on_a_2d_index
     verdict: order-differs
     command: {'aggregate': 'l2d', 'pipeline': [{'$geoNear': {'near': [0.0, 0.0], 'key': 'loc', 'distanceField': 'd'}}], 'cursor': {}}

@@ -151,7 +151,7 @@ def main() -> int:
         for f in folds
         if f["answers"]["mongo8"][1:] != f["answers"]["kdb"][1:]
     ]
-    c.check("operators whose wording still differs", len(worded), 2)
+    c.check("operators whose wording still differs", len(worded), 0)
 
     # The numbers the record quotes must be in the record.
     for number in ("34", "94", "62"):
