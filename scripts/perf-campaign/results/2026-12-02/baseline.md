@@ -256,9 +256,9 @@ until the owner approves.**
 | **Burst errors (500)** | **62 client / 1,287 rejections** | **0** | PGBoxDB serves 500 with 0 |
 | **Memory-accounting error** | **~24× over-report** | **≤ 1.5× vs measured RSS** | limits fire falsely today |
 | Concurrency | 1.05–1.17× (client-bound) | not targetable until a non-GIL client exists | needs a new harness |
-| `count` — the byte lane and the index lanes | 9.40×–36.20× mongod (median of 3 rounds) | **≥ 5× mongod, and never slower** | approved 2026-12-08; measured in [`count-distinct-targets.md`](../2026-12-08/count-distinct-targets.md) |
-| `distinct` | 4.02× and 3.71× mongod (median of 3 rounds) | **≥ 2× mongod** | approved 2026-12-08; same record |
-| `count` — the unindexed scan | 1.74× mongod (median), 1.04× worst round | **≥ 1.00× mongod** | approved 2026-12-08; the scan-loop profile ([`scan-loop-profile.md`](../2026-12-08/scan-loop-profile.md)) |
+| `count` — the byte lane and the index lanes | 7.03×–27.12× mongod (median of 3 rounds) | **≥ 5× mongod, and never slower** | approved 2026-12-08; measured in [`count-distinct-targets.md`](../2026-12-08/count-distinct-targets.md) |
+| `distinct` | 3.62× and 3.50× mongod (median of 3 rounds) | **≥ 2× mongod** | approved 2026-12-08; same record |
+| `count` — the unindexed scan | 1.83× mongod (median), 1.65× worst round | **≥ 1.00× mongod** | approved 2026-12-08; the scan-loop profile ([`scan-loop-profile.md`](../2026-12-08/scan-loop-profile.md)) |
 
 ## §4.2 positioning decision — needs the owner
 

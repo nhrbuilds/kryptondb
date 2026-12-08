@@ -140,8 +140,8 @@ predicate from 187.8 to 52.4 ns/doc and the scan **1.51×**. **The `count` and
 `distinct` targets are approved** (2026-12-08): the approved target table
 had none, and the proposal it approved is measured
 ([`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md))
-— the count lanes are 9.4×–36.2× mongod, `distinct` 3.7×–4.0×, and the
-**unindexed scan is 1.74×** (1.04× in the worst round), a win in every round.
+— the count lanes are 7.0×–27.1× mongod, `distinct` 3.5×–3.6×, and the
+**unindexed scan is 1.83×** (1.65× in the worst round), a win in every round.
 
 **Tier 3 — release gates and CI.** A mongod differential job: the CI workflow
 now has one. It runs the `mongo:9.0.8` container beside KryptonDB and

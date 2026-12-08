@@ -42,11 +42,11 @@ Three things, in the order the profile found them:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 422.8 ms | 439.4 ms | **0.96x** | 0.91x |
-| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 441.7 ms | 402.3 ms | **1.10x** | 1.09x |
-| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 536.2 ms | 417.2 ms | **1.29x** | 0.90x |
-| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 451.3 ms | 389.8 ms | **1.16x** | 1.09x |
-| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 441.0 ms | 401.1 ms | **1.10x** | 0.97x |
+| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 510.5 ms | 556.6 ms | **0.92x** | 0.92x |
+| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 459.9 ms | 435.3 ms | **1.06x** | 1.02x |
+| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 627.6 ms | 445.3 ms | **1.41x** | 1.08x |
+| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 489.2 ms | 405.8 ms | **1.21x** | 0.91x |
+| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 473.7 ms | 451.6 ms | **1.05x** | 1.04x |
 
 Read the rows honestly:
 
@@ -152,9 +152,9 @@ before every shape and before every rep of the two write shapes
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 432.2 ms | 383.4 ms | **1.13x** | 1.07x |
-| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 2924.6 ms | 1481.8 ms | **1.97x** | 1.93x |
-| `deleteMany({i:{$ne:0}})` | 2760.8 ms | 1429.7 ms | **1.93x** | 1.81x |
+| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 428.9 ms | 393.3 ms | **1.09x** | 0.92x |
+| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 2896.6 ms | 1529.6 ms | **1.89x** | 1.85x |
+| `deleteMany({i:{$ne:0}})` | 3258.9 ms | 1433.7 ms | **2.27x** | 1.91x |
 
 **All three shapes win on this measurement.** The unbounded find was a real
 loss when this record was first written: it read **0.75x**, below parity in

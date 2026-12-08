@@ -14,14 +14,15 @@ added — **36 checkers, all green**.
 [`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)
 and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md)):
 
-- wins: the `count` lanes (9.40× to 36.20×), `distinct` (4.02×, 3.71×), the
-  unindexed scan (1.74×, 1.04× worst round), a covered **string** range find
-  (1.10×), an uncovered projection (1.29×), the bounded `$ne` finds (1.16×,
-  1.10×), `updateMany` (1.97×) and `deleteMany` (1.93×) over a `$ne` filter;
-- **parity, not wins**: a covered **numeric** range find (0.96×, 0.91× worst
+- wins: the `count` lanes (7.03× to 27.12×), `distinct` (3.62×, 3.50×), the
+  unindexed scan (1.83×, 1.65× worst round), a covered **string** range find
+  (1.06×), an uncovered projection (1.41×), the bounded `$ne` finds (1.21×,
+  1.05×), `updateMany` (1.89×) and `deleteMany` (2.27×) over a `$ne` filter;
+- **at or below parity**: a covered **numeric** range find (0.92×, 0.92× worst
   round) — the lane answers it now, but trading a record fetch for building
-  each document does not pay on this shape — and an unbounded `$ne` find
-  (1.13× median, 1.07× worst round, with earlier runs at 1.03×/0.98×);
+  each document does not pay on this shape, and the record carries the
+  in-process cost that says why — and an unbounded `$ne` find (1.09× median,
+  0.92× worst round);
 - **no deliberate divergence left**: the covered lane answers integer fields
   too, when the index keyed exactly one numeric type (its sticky type mask
   says which, and the decode re-encodes to check itself). All 13 probed

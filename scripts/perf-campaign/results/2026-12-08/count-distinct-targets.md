@@ -43,12 +43,12 @@ Two things this measurement cannot carry, stated plainly:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
 |---|---:|---:|---:|---:|
-| `count({i:{$ne:0}})` | 188 ms | 20 ms | **9.40×** faster | 4.83× |
-| `count({s:{$ne:"v0"}})` | 181 ms | 5 ms | **36.20×** faster | 5.72× |
-| `count({s:{$regex:/^v1/}})` | 21 ms | 1 ms | **21.00×** faster | 3.00× |
-| `count({pad:{$exists:true}})` | 239 ms | 137 ms | **1.74×** faster | 1.04× |
-| `distinct("s")` -- 100k values | 579 ms | 144 ms | **4.02×** faster | 2.16× |
-| `distinct("i")` -- 500k values | 2589 ms | 698 ms | **3.71×** faster | 2.99× |
+| `count({i:{$ne:0}})` | 211 ms | 30 ms | **7.03×** faster | 6.60× |
+| `count({s:{$ne:"v0"}})` | 217 ms | 8 ms | **27.12×** faster | 22.75× |
+| `count({s:{$regex:/^v1/}})` | 22 ms | 2 ms | **11.00×** faster | 9.67× |
+| `count({pad:{$exists:true}})` | 274 ms | 150 ms | **1.83×** faster | 1.65× |
+| `distinct("s")` -- 100k values | 586 ms | 162 ms | **3.62×** faster | 2.86× |
+| `distinct("i")` -- 500k values | 2633 ms | 753 ms | **3.50×** faster | 3.33× |
 
 The medians are the median of each side's three round medians; the worst
 round is the slowest ratio any single round produced.
@@ -57,7 +57,7 @@ round is the slowest ratio any single round produced.
 unindexed scan -- is a win now: the scan loop was profiled
 ([`scan-loop-profile.md`](scan-loop-profile.md)), the `$exists` fast path
 that profile asked for landed, and the scan went from 1.19× median with a
-0.86× worst round to 1.74× with a 1.04× worst round.
+0.86× worst round to 1.83× with a 1.65× worst round.
 
 ## The proposal
 
@@ -65,9 +65,9 @@ Two rows for the approved target table, in the table's own shape:
 
 | Dimension | Measured now | Proposed target | Basis |
 |---|---|---|---|
-| `count` -- the byte lane and the index lanes | 9.40× to 36.20× mongod (median of 3 rounds) | **≥ 5× mongod, and never slower** | three lanes that answer from an index entry; the margin is there |
-| `distinct` | 4.02× and 3.71× mongod (median of 3 rounds) | **≥ 2× mongod** | two shapes, both index-backed |
-| `count` -- the unindexed scan | 1.74× mongod (median), 1.04× in the worst round | **≥ 1.00× mongod** | the scan loop's per-document cost, profiled and fixed |
+| `count` -- the byte lane and the index lanes | 7.03× to 27.12× mongod (median of 3 rounds) | **≥ 5× mongod, and never slower** | three lanes that answer from an index entry; the margin is there |
+| `distinct` | 3.62× and 3.50× mongod (median of 3 rounds) | **≥ 2× mongod** | two shapes, both index-backed |
+| `count` -- the unindexed scan | 1.83× mongod (median), 1.65× in the worst round | **≥ 1.00× mongod** | the scan loop's per-document cost, profiled and fixed |
 
 The third row is met today, and the way it was met is the profile:
 `$exists` asked whether a field was there, and the byte matcher
