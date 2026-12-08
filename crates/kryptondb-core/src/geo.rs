@@ -703,6 +703,19 @@ pub fn spherical_distance_meters(a: Point, b: Point) -> f64 {
     s2_point_distance_rad(a, b) * EARTH_RADIUS_METERS
 }
 
+/// The distance a **legacy** coordinate pair measures, in **radians**.
+///
+/// `mongod` does not report the S2 angle itself: `GeometryContainer::minDistance`
+/// returns the angle in METERS (`geometry_container.cpp` multiplies by
+/// `kRadiusOfEarthInMeters`) and the stage divides it back by the radius to
+/// report radians (`exec/classic/geo_near.cpp`). That round trip through the
+/// meters is what makes the last digits agree with `mongod`'s -- the bare
+/// angle is three ULP off on some points.
+pub fn legacy_point_distance_rad(a: Point, b: Point) -> f64 {
+    let meters = s2_point_distance_rad(a, b) * EARTH_RADIUS_METERS;
+    meters / EARTH_RADIUS_METERS
+}
+
 /// `mongod`'s `distanceCompare(p1, p2, radius)`; `<= 0` means "inside".
 ///
 /// The comparison is done on the axis-aligned components when one of them is

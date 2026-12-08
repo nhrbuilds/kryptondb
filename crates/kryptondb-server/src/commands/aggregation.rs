@@ -2392,7 +2392,14 @@ pub fn run_pipeline(
                             kryptondb_core::geo::s2_point_distance_rad(point, near_point)
                                 * kryptondb_core::geo::EARTH_RADIUS_METERS
                         }
-                        _ => kryptondb_core::geo::s2_point_distance_rad(point, near_point),
+                        _ => {
+                            // The legacy pair on the sphere measures in RADIANS,
+                            // and mongod's value is the angle in metres divided
+                            // back by the radius -- the round trip is what makes
+                            // the last digits agree (probed 8.3.9: the bare
+                            // angle is three ULP off on some points).
+                            kryptondb_core::geo::legacy_point_distance_rad(point, near_point)
+                        }
                     } * multiplier;
                     if let Some(max) = max_distance {
                         if distance > max {
