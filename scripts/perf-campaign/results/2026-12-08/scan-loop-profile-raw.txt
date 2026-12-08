@@ -1,0 +1,60 @@
+engine count, no filter (iteration floor) | baseline | round 1 | 13.0 ms | 26.1 ns/doc
+engine count, no filter (iteration floor) | baseline | round 2 | 13.2 ms | 26.4 ns/doc
+engine count, no filter (iteration floor) | baseline | round 3 | 13.4 ms | 26.9 ns/doc
+engine count, no filter (iteration floor) | baseline | round 4 | 13.3 ms | 26.6 ns/doc
+engine count, no filter (iteration floor) | baseline | round 5 | 11.9 ms | 23.9 ns/doc
+engine count, no filter (iteration floor) | candidate | round 1 | 13.5 ms | 27.0 ns/doc
+engine count, no filter (iteration floor) | candidate | round 2 | 12.9 ms | 25.7 ns/doc
+engine count, no filter (iteration floor) | candidate | round 3 | 13.3 ms | 26.5 ns/doc
+engine count, no filter (iteration floor) | candidate | round 4 | 12.4 ms | 24.9 ns/doc
+engine count, no filter (iteration floor) | candidate | round 5 | 13.0 ms | 26.1 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | baseline | round 1 | 255.1 ms | 510.3 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | baseline | round 2 | 249.9 ms | 499.7 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | baseline | round 3 | 249.9 ms | 499.7 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | baseline | round 4 | 255.4 ms | 510.8 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | baseline | round 5 | 243.3 ms | 486.6 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | candidate | round 1 | 161.7 ms | 323.5 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | candidate | round 2 | 159.3 ms | 318.6 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | candidate | round 3 | 162.3 ms | 324.5 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | candidate | round 4 | 162.3 ms | 324.6 ns/doc
+engine count, {pad:{$exists:true}} (the scan) | candidate | round 5 | 168.0 ms | 335.9 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | baseline | round 1 | 112.1 ms | 224.3 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | baseline | round 2 | 110.1 ms | 220.1 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | baseline | round 3 | 107.0 ms | 213.9 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | baseline | round 4 | 108.9 ms | 217.7 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | baseline | round 5 | 105.1 ms | 210.2 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | candidate | round 1 | 115.1 ms | 230.2 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | candidate | round 2 | 113.9 ms | 227.9 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | candidate | round 3 | 115.0 ms | 230.1 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | candidate | round 4 | 110.5 ms | 220.9 ns/doc
+engine count, {i:{$ne:0}} (the index lane) | candidate | round 5 | 114.1 ms | 228.2 ns/doc
+raw: find_element("pad") only | baseline | round 1 | 70.0 ms | 140.0 ns/doc
+raw: find_element("pad") only | baseline | round 2 | 68.4 ms | 136.7 ns/doc
+raw: find_element("pad") only | baseline | round 3 | 67.6 ms | 135.3 ns/doc
+raw: find_element("pad") only | baseline | round 4 | 69.8 ms | 139.6 ns/doc
+raw: find_element("pad") only | baseline | round 5 | 65.8 ms | 131.5 ns/doc
+raw: find_element("pad") only | candidate | round 1 | 67.9 ms | 135.9 ns/doc
+raw: find_element("pad") only | candidate | round 2 | 65.9 ms | 131.9 ns/doc
+raw: find_element("pad") only | candidate | round 3 | 66.6 ms | 133.2 ns/doc
+raw: find_element("pad") only | candidate | round 4 | 68.1 ms | 136.2 ns/doc
+raw: find_element("pad") only | candidate | round 5 | 72.4 ms | 144.9 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | baseline | round 1 | 167.9 ms | 335.9 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | baseline | round 2 | 166.6 ms | 333.2 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | baseline | round 3 | 165.7 ms | 331.3 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | baseline | round 4 | 168.8 ms | 337.6 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | baseline | round 5 | 161.3 ms | 322.6 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | candidate | round 1 | 82.5 ms | 165.0 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | candidate | round 2 | 85.5 ms | 171.1 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | candidate | round 3 | 86.4 ms | 172.8 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | candidate | round 4 | 87.8 ms | 175.6 ns/doc
+raw: the byte matcher, {pad:{$exists:true}} | candidate | round 5 | 87.2 ms | 174.3 ns/doc
+raw: the byte matcher, {s:"v0"} | baseline | round 1 | 73.7 ms | 147.3 ns/doc
+raw: the byte matcher, {s:"v0"} | baseline | round 2 | 72.7 ms | 145.4 ns/doc
+raw: the byte matcher, {s:"v0"} | baseline | round 3 | 71.6 ms | 143.1 ns/doc
+raw: the byte matcher, {s:"v0"} | baseline | round 4 | 75.0 ms | 150.1 ns/doc
+raw: the byte matcher, {s:"v0"} | baseline | round 5 | 74.6 ms | 149.2 ns/doc
+raw: the byte matcher, {s:"v0"} | candidate | round 1 | 75.1 ms | 150.2 ns/doc
+raw: the byte matcher, {s:"v0"} | candidate | round 2 | 72.1 ms | 144.1 ns/doc
+raw: the byte matcher, {s:"v0"} | candidate | round 3 | 75.2 ms | 150.4 ns/doc
+raw: the byte matcher, {s:"v0"} | candidate | round 4 | 78.8 ms | 157.6 ns/doc
+raw: the byte matcher, {s:"v0"} | candidate | round 5 | 74.8 ms | 149.6 ns/doc

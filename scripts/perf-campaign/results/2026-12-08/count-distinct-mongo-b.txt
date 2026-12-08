@@ -1,16 +1,16 @@
 seeding 500000 docs, 100000 distinct string values ...
-seeded in 5999 ms
+seeded in 5498 ms
 indexes built
 
 === 1. count with a NON-indexable filter (the byte lane) ===
-count {$ne:{i:0}} :: p50=171ms min=168ms max=186ms
-count {$ne:{s:'v0'}} :: p50=207ms min=181ms max=224ms
-count {$regex:/^v1/} :: p50=21ms min=21ms max=25ms
-count {$exists:true} on pad :: p50=239ms min=236ms max=242ms
+count {$ne:{i:0}} :: p50=179ms min=175ms max=190ms
+count {$ne:{s:'v0'}} :: p50=195ms min=191ms max=200ms
+count {$regex:/^v1/} :: p50=24ms min=22ms max=24ms
+count {$exists:true} on pad :: p50=296ms min=279ms max=299ms
 
 === 2. distinct on a HIGH-CARDINALITY indexed field ===
-distinct s (indexed, 100k values) :: p50=608ms min=590ms max=648ms
-distinct i (indexed, 500k values) :: p50=2902ms min=2725ms max=4025ms
+distinct s (indexed, 100k values) :: p50=646ms min=645ms max=770ms
+distinct i (indexed, 500k values) :: p50=2972ms min=2917ms max=3121ms
 
 === 3. correctness spot-check ===
 countDocuments({}) = 500000

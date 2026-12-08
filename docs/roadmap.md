@@ -116,14 +116,16 @@ regression test, record the result. Fourteen items, led by:
 - the legacy `$geoNear` distance's last three digits ([`geo-near-legacy.md`](../scripts/perf-campaign/results/2026-12-06/geo-near-legacy.md)).
 
 **Tier 2 — performance.** Extend the `count` byte lanes to `find`, `update`
-and `delete`; a covered / index-only `find`; profile the scan loop, which has
-never been profiled. **The `count` and `distinct` targets are proposed and
-waiting for approval**: the approved target table has none today, and the
-proposal is measured
+and `delete`; a covered / index-only `find`; **profile the scan loop — done**
+([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md)):
+the profile found the `$exists` predicate materializing a value it never
+read, and the fast path that answers it from the element's presence took the
+predicate from 196.5 to 36.9 ns/doc and the scan **1.54×**. **The `count` and
+`distinct` targets are proposed and waiting for approval**: the approved
+target table has none today, and the proposal is measured
 ([`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md))
-— the count lanes are 8.9×–40.6× mongod and `distinct` 2.7×–2.8×, while the
-**unindexed scan is at parity** (1.19× median, 0.86× in the worst round),
-which is the scan loop's per-document cost.
+— the count lanes are 8.2×–38.6× mongod, `distinct` 4.1×–4.4×, and the
+**unindexed scan is 1.91×** (1.89× in the worst round), a win in every round.
 
 **Tier 3 — release gates and CI.** A mongod differential job: the CI workflow
 now has one. It runs the `mongo:9.0.8` container beside KryptonDB and
@@ -215,10 +217,11 @@ The two `$ne` rows include the new index-entry complement path. **The prefix
 written 70 minutes BEFORE the lane it measured landed, so it never described
 the code. On the current release build the lane is 2 ms against mongod's 33 ms,
 and both servers answer the same count (55555, the independently computed
-expectation). Three gaps remain unmeasured: a covered / index-only `find` (no
-such path exists — every lane fetches and re-checks), the scan loop, whose
-per-document cost has never been profiled, and the expression path resolver's
-array descent.
+expectation). Two gaps remain unmeasured: a covered / index-only `find` (no
+such path exists — every lane fetches and re-checks) and the expression path
+resolver's array descent. The scan loop's per-document cost has been
+profiled ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md))
+and the `$exists` fast path it asked for landed.
 
 **No target for `count` or `distinct` exists in the approved target table.** A
 proposal, with its measurement, is in

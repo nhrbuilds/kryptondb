@@ -1753,10 +1753,15 @@ Still open:
   `["é","ê")`), and the highest-code-point case is unprobeable from mongosh,
   so an implementation must decline rather than guess.
 - **No covered / index-only `find`.** Every find lane fetches and re-checks.
-- **The scan loop has never been profiled.** The enumerable per-document work
-  (three allocations, a per-document `filter_needs_document` re-walk, a
-  per-document `$options` hash lookup, three TLS deadline reads) is known
-  waste, but nobody has measured where the time actually goes.
+- **The scan loop has been profiled**, and what it found was worth more
+  than the known waste below. The profile
+  ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md))
+  attributes the per-document cost to the iteration floor (26.4 ns/doc), the
+  field lookup (136.7 ns/doc) and the predicate (196.5 ns/doc before the
+  `$exists` fast path, 36.9 ns/doc after it). The remaining known waste --
+  three allocations, a per-document `filter_needs_document` re-walk, a
+  per-document `$options` hash lookup, three TLS deadline reads -- is still
+  unmeasured.
 
 Five silent wrong answers were found by the same probes and **are fixed**:
 
@@ -1794,9 +1799,11 @@ No target for `count` or `distinct` exists in the approved target table. A
 proposal, with the measurement it rests on, is in
 [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md)
 (2026-12-08, three alternating rounds on the 1.1.0 tree): the count lanes read
-8.9×–40.6× mongod and `distinct` 2.7×–2.8×, while the **unindexed scan is at
-parity** — the scan loop's per-document cost, which the roadmap still lists as
-never profiled. It waits for the owner's approval.
+8.2×–38.6× mongod, `distinct` 4.1×–4.4×, and the **unindexed scan 1.91×** —
+after the scan loop was profiled
+([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md))
+and the `$exists` fast path it asked for landed. It waits for the owner's
+approval.
 
 ## Standing constraints
 

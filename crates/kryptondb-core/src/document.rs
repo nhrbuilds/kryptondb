@@ -960,6 +960,26 @@ fn eq_coll(coll: Option<&MongodCollator>, a: &Bson, b: &Bson) -> bool {
     bson_equal_ordered(a, b)
 }
 
+/// What an `$exists` operand asks for: MongoDB coerces the operand to
+/// bool, so any truthy value means "must exist", not just literal 1.
+/// `undefined` coerces to FALSE (probed 8.3.9: on a corpus holding
+/// undefined, null and missing, `{$exists: undefined}` matched only the
+/// missing document), which is why `$exists` is the one operator that still
+/// accepts an undefined operand while every comparison refuses it.
+///
+/// The byte walk and the parsed matcher share this one answer, so the two
+/// lanes cannot drift on the coercion.
+fn exists_wants(expected: &Bson) -> bool {
+    match expected {
+        Bson::Boolean(b) => *b,
+        Bson::Int32(n) => *n != 0,
+        Bson::Int64(n) => *n != 0,
+        Bson::Double(n) => *n != 0.0,
+        Bson::Null | Bson::Undefined => false,
+        _ => true,
+    }
+}
+
 fn op_matches_collated(
     actual_opt: Option<&Bson>,
     op: &str,
@@ -978,14 +998,7 @@ fn op_matches_collated(
         // `{$exists: undefined}` matched only the missing document), which is
         // why `$exists` is the one operator that still accepts an undefined
         // operand while every comparison refuses it.
-        let want = match expected {
-            Bson::Boolean(b) => *b,
-            Bson::Int32(n) => *n != 0,
-            Bson::Int64(n) => *n != 0,
-            Bson::Double(n) => *n != 0.0,
-            Bson::Null | Bson::Undefined => false,
-            _ => true,
-        };
+        let want = exists_wants(expected);
         return actual_opt.is_some() == want;
     }
     let Some(actual) = actual_opt else {
@@ -1889,6 +1902,9 @@ fn raw_element_matches(
     expected: &Bson,
     coll: Option<&MongodCollator>,
 ) -> Option<bool> {
+    if let Some(r) = raw_exists_match(el, expected) {
+        return Some(r);
+    }
     if let Some(r) = raw_string_match(el, expected, coll) {
         return Some(r);
     }
@@ -1897,6 +1913,37 @@ fn raw_element_matches(
     }
     let v = el.to_bson()?;
     Some(value_matches_collated(Some(&v), expected, coll))
+}
+
+/// A `$exists` predicate, decided on the element's presence alone.
+///
+/// `$exists` asks whether the field is there, so the value is never read:
+/// the element's type byte says the field is present, and the operand's
+/// coercion ([`exists_wants`]) says whether presence is what the predicate
+/// wants. Nothing is materialized and the parsed matcher is not consulted,
+/// which is what makes an unindexed `count({field: {$exists: true}})`
+/// cheaper per document than it was.
+///
+/// `None` when this path must not answer: an operator document with more
+/// than `$exists` in it (the other operators still have to run), and an
+/// UNDEFINED value, whose presence the parsed matcher's own path
+/// resolution owns.
+fn raw_exists_match(el: crate::raw::Element<'_>, expected: &Bson) -> Option<bool> {
+    let Bson::Document(ops) = expected else {
+        return None;
+    };
+    if ops.len() != 1 {
+        return None;
+    }
+    let (op, operand) = ops.iter().next()?;
+    if op != "$exists" {
+        return None;
+    }
+    // BSON type 6 is UNDEFINED.
+    if el.ty() == 0x06 {
+        return None;
+    }
+    Some(exists_wants(operand))
 }
 
 /// A NUMERIC value compared with a numeric operand, decided on the
