@@ -45,11 +45,15 @@ and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/co
   measures;
 - **the per-op matrix has no losing row**: 64 of 64 rows at or above 1.00×
   over three runs measured in BOTH orders, each run starting at a load of
-  2.47–3.34 against the harness's 4.80 ceiling. The earlier three runs, taken
-  before the harness had a load guard, ran at 2.6–10.2 and read 61 of 64 with
-  three rows below 1.00×; measured on their own those rows are wins (small
-  `find_one` p95 1.54×, huge `insert_one` 1.16×). The lowest single
-  measurement anywhere in the three runs is 0.82×, on medium `insert_one`,
+  3.08–3.40 against the harness's 4.80 ceiling, and **no single measurement
+  below 1.00×** — the lowest is 1.08×, on huge `insert_one`. The eight
+  single-document and index-scan rows are measured with the two servers
+  interleaved sample by sample, because a burst against one server and then the
+  other let the host's drift decide a row whose server work is a seventh of its
+  round trip (huge `insert_one` read 0.97× that way while the path itself reads
+  1.68× net of the round trip). The earlier three runs, taken before the harness
+  had a load guard, ran at 2.6–10.2 and read 61 of 64 with three rows below
+  1.00×,
   [`per-op-matrix.md`](../scripts/perf-campaign/results/2026-12-09/per-op-matrix.md);
 - **no deliberate divergence left**: the covered lane answers integer fields
   too, when the index keyed exactly one numeric type (its sticky type mask

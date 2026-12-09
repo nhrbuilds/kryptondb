@@ -210,6 +210,222 @@ async fn projected_range(
     Ok(n)
 }
 
+/// The single-document rows and the three index-scan rows, measured with the
+/// two servers INTERLEAVED, sample by sample.
+///
+/// A burst against one server and then the other measures the host's drift
+/// as much as the servers. At the huge scale the round trip is ~205 µs of a
+/// ~238 µs insert, so the server's own work (33 µs against mongod's 56 µs,
+/// measured) is a seventh of the row and a drift of a few percent inside one
+/// burst decides it -- which is how a row the engine wins read 0.97x.
+/// Interleaving makes any drift inside the window hit both sides equally; the
+/// statistic is unchanged (the same p50/p95 of the same sample count).
+async fn single_doc_interleaved(
+    kryptondb: &Client,
+    mongo: &Client,
+    scale: Scale,
+    kryptondb_db: &str,
+    mongo_db: &str,
+) -> mongodb::error::Result<(ServerResults, ServerResults)> {
+    // Each suite ends by measuring `dropDatabase`, so this pass cannot read
+    // their collections: it seeds its own corpus on both servers.
+    let kdb_name = format!("{kryptondb_db}_single");
+    let mongo_name = format!("{mongo_db}_single");
+    for (client, name) in [(kryptondb, &kdb_name), (mongo, &mongo_name)] {
+        drop_db(client, name).await;
+        let coll = client.database(name).collection::<Document>("bench");
+        batch_insert(&coll, scale.docs, scale.batch()).await?;
+        coll.create_index(IndexModel::builder().keys(doc! { "i": 1 }).build())
+            .await?;
+    }
+    let kcoll = kryptondb
+        .database(&kdb_name)
+        .collection::<Document>("bench");
+    let mcoll = mongo.database(&mongo_name).collection::<Document>("bench");
+    let total = scale.docs as i64;
+    // Fresh ids, so this pass never collides with the corpus it just seeded.
+    let base = total + 1_000_000;
+
+    // ---- point reads ----
+    let n = scale.point_samples();
+    let mut k_point = Vec::with_capacity(n);
+    let mut m_point = Vec::with_capacity(n);
+    for k in 0..n {
+        let i = (k as i64).wrapping_mul(7919) % total;
+        if k % 2 == 0 {
+            let t = Instant::now();
+            let found = kcoll.find_one(doc! { "i": i }).await?;
+            k_point.push(ms(t));
+            assert!(found.is_some(), "point lookup {i} returned nothing");
+            let t = Instant::now();
+            let found = mcoll.find_one(doc! { "i": i }).await?;
+            m_point.push(ms(t));
+            assert!(found.is_some(), "point lookup {i} returned nothing");
+        } else {
+            let t = Instant::now();
+            let found = mcoll.find_one(doc! { "i": i }).await?;
+            m_point.push(ms(t));
+            assert!(found.is_some(), "point lookup {i} returned nothing");
+            let t = Instant::now();
+            let found = kcoll.find_one(doc! { "i": i }).await?;
+            k_point.push(ms(t));
+            assert!(found.is_some(), "point lookup {i} returned nothing");
+        }
+    }
+
+    // ---- single-document writes ----
+    let n = scale.write_samples();
+    let mut k_insert = Vec::with_capacity(n);
+    let mut m_insert = Vec::with_capacity(n);
+    let mut k_update = Vec::with_capacity(n);
+    let mut m_update = Vec::with_capacity(n);
+    let mut k_delete = Vec::with_capacity(n);
+    let mut m_delete = Vec::with_capacity(n);
+    for k in 0..n {
+        let id = base + k as i64;
+        let doc = doc_at(id);
+        let kdb_first = k % 2 == 0;
+        for side in 0..2 {
+            let kryptondb_turn = (side == 0) == kdb_first;
+            let (coll, insert, update, delete) = if kryptondb_turn {
+                (&kcoll, &mut k_insert, &mut k_update, &mut k_delete)
+            } else {
+                (&mcoll, &mut m_insert, &mut m_update, &mut m_delete)
+            };
+            let t = Instant::now();
+            coll.insert_one(doc.clone()).await?;
+            insert.push(ms(t));
+            let t = Instant::now();
+            let r = coll
+                .update_one(doc! { "_id": id }, doc! { "$inc": { "g": 1 } })
+                .await?;
+            update.push(ms(t));
+            assert_eq!(r.modified_count, 1, "update_one {id} matched nothing");
+            let t = Instant::now();
+            let r = coll.delete_one(doc! { "_id": id }).await?;
+            delete.push(ms(t));
+            assert_eq!(r.deleted_count, 1, "delete_one {id} deleted nothing");
+        }
+    }
+
+    // ---- the scan rows that ride the {i:1} index ----
+    // The same burst problem, with fewer samples: the huge scale takes five.
+    let half = total / 2;
+    let scan_n = scale.scan_samples().max(9);
+    let mut k_range = Vec::with_capacity(scan_n);
+    let mut m_range = Vec::with_capacity(scan_n);
+    let mut k_sort = Vec::with_capacity(scan_n);
+    let mut m_sort = Vec::with_capacity(scan_n);
+    let mut k_count = Vec::with_capacity(scan_n);
+    let mut m_count = Vec::with_capacity(scan_n);
+    for k in 0..scan_n {
+        let kdb_first = k % 2 == 0;
+        for side in 0..2 {
+            let kryptondb_turn = (side == 0) == kdb_first;
+            let coll = if kryptondb_turn { &kcoll } else { &mcoll };
+            let (range, sort, count) = if kryptondb_turn {
+                (&mut k_range, &mut k_sort, &mut k_count)
+            } else {
+                (&mut m_range, &mut m_sort, &mut m_count)
+            };
+            let t = Instant::now();
+            let n = range_find(coll, half, 100).await?;
+            range.push(ms(t));
+            assert_eq!(n, 100, "range limit 100 returned {n}");
+            let t = Instant::now();
+            let n = sort_desc(coll).await?;
+            sort.push(ms(t));
+            assert_eq!(n, 100, "sort i:-1 limit 100 returned {n}");
+            let t = Instant::now();
+            let n = coll.count_documents(doc! { "i": { "$gte": half } }).await?;
+            count.push(ms(t));
+            assert_eq!(n as i64, total - half, "count range returned {n}");
+        }
+    }
+
+    let kdb_rows: ServerResults = vec![
+        (
+            "find_one by {i:1} (p50)".into(),
+            stats(k_point.clone()).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "find_one by {i:1} (p95)".into(),
+            stats(k_point).p95 * 1000.0,
+            "µs",
+        ),
+        (
+            "insert_one (p50)".into(),
+            stats(k_insert).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "update_one by _id (p50)".into(),
+            stats(k_update).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "delete_one by _id (p50)".into(),
+            stats(k_delete).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "range {i:>=half} sort i:1 limit 100 (p50)".into(),
+            stats(k_range).p50,
+            "ms",
+        ),
+        ("sort i:-1 limit 100 (p50)".into(), stats(k_sort).p50, "ms"),
+        ("count {i:>=half} (p50)".into(), stats(k_count).p50, "ms"),
+    ];
+    let mongo_rows: ServerResults = vec![
+        (
+            "find_one by {i:1} (p50)".into(),
+            stats(m_point.clone()).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "find_one by {i:1} (p95)".into(),
+            stats(m_point).p95 * 1000.0,
+            "µs",
+        ),
+        (
+            "insert_one (p50)".into(),
+            stats(m_insert).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "update_one by _id (p50)".into(),
+            stats(m_update).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "delete_one by _id (p50)".into(),
+            stats(m_delete).p50 * 1000.0,
+            "µs",
+        ),
+        (
+            "range {i:>=half} sort i:1 limit 100 (p50)".into(),
+            stats(m_range).p50,
+            "ms",
+        ),
+        ("sort i:-1 limit 100 (p50)".into(), stats(m_sort).p50, "ms"),
+        ("count {i:>=half} (p50)".into(), stats(m_count).p50, "ms"),
+    ];
+    drop_db(kryptondb, &kdb_name).await;
+    drop_db(mongo, &mongo_name).await;
+    Ok((kdb_rows, mongo_rows))
+}
+
+/// Overwrite the rows a later pass measured, by name.
+fn replace_rows(rows: &mut ServerResults, fresh: &ServerResults) {
+    for (name, value, unit) in fresh {
+        if let Some(slot) = rows.iter_mut().find(|(n, _, _)| n == name) {
+            slot.1 = *value;
+            slot.2 = *unit;
+        }
+    }
+}
+
 async fn run_suite(
     client: &Client,
     scale: Scale,
@@ -715,11 +931,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .zip(k2_rows.iter())
             .map(|((name, a, unit), (_, b, _))| (name.clone(), median2(*a, *b), *unit))
             .collect();
-        let mongo_rows: Vec<_> = m1_rows
+        let mut mongo_rows: Vec<_> = m1_rows
             .iter()
             .zip(m2_rows.iter())
             .map(|((name, a, unit), (_, b, _))| (name.clone(), median2(*a, *b), *unit))
             .collect();
+        let mut kryptondb_rows = kryptondb_rows;
+        // The single-document rows are re-measured with the two servers
+        // interleaved, so a drift inside the window cannot favour either.
+        let (kdb_fresh, mongo_fresh) =
+            single_doc_interleaved(&kryptondb, &mongo, scale, &kryptondb_db, &mongo_db).await?;
+        replace_rows(&mut kryptondb_rows, &kdb_fresh);
+        replace_rows(&mut mongo_rows, &mongo_fresh);
         let kryptondb_checks = k1_checks;
         let mongo_checks = m1_checks;
         // The SECOND order's answers must agree too: the same workload has to

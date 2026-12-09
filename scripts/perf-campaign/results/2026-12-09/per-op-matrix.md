@@ -12,24 +12,34 @@ whole matrix against the release binary this tree builds.
 | KryptonDB | the **1.1.0** release binary, `127.0.0.1:27199` |
 | Harness | `crates/kryptondb-cli/examples/bench_parity.rs`, three scales, each measured in BOTH orders |
 | Raw output | `per-op-run{1,2,3}.md` (the three runs), `per-op-matrix-raw.md` (the per-row medians, written by `per_op_medians.py`) and `per-op-weak-rows-raw.txt` (the focused re-measurement, written by `bench_per_op_weak.py`) |
-| Measured | 2026-12-09, on the binary that carries the shared index scan; the three runs started at a load of 3.15, 3.36 and 2.77 against the harness's 4.80 ceiling |
+| Measured | 2026-12-09, on the binary that carries the shared index scan; the three runs started at a load of 3.40, 3.30 and 3.08 against the harness's 4.80 ceiling |
 
 ## The matrix
 
-**64 rows; 63 at or above 1.00×, 1 below.** Every row is the median of its two
+**64 rows; 64 at or above 1.00×, 0 below.** Every row is the median of its two
 orders inside one run, and the table's `median` column is the median across the
 three runs (`per-op-matrix-raw.md`).
 
-The row below 1.00× is huge `insert_one` (p50): **0.97×** median, 0.74× to
-0.98× across the three runs. It is a write, and the shared index scan this
-binary carries does not touch the write path; the row's spread is the same one
-the earlier runs had (0.66× to 1.84× on a single-document row), and measured on
-its own it is a win (below).
+No single measurement in the three runs is below 1.00× either: the lowest is
+**1.08×** (huge `insert_one`, run 2). The spread is in the raw table.
 
-A median at or above 1.00 is not the same as "never below": the lowest single
-measurement anywhere in the three runs is **0.74×** (huge `insert_one`, run 3),
-then 0.78× (huge `update_one by _id`, run 3) and 0.89× (small `find_one` p95,
-run 2). The medians are what the matrix reports; the spread is in the raw table.
+## What made the single-document rows lose, and what changed
+
+The five single-document rows (`find_one` p50 and p95, `insert_one`,
+`update_one by _id`, `delete_one by _id`) and the three index-scan rows
+(`range {i:>=half} sort i:1 limit 100`, `sort i:-1 limit 100`,
+`count {i:>=half}`) were measured as ONE BURST against one server and then
+the other. At the huge scale the round trip is ~205 µs of a ~238 µs insert,
+so the server's own work is a seventh of the row and any drift inside a burst
+decides it — which is how huge `insert_one` read 0.97× while the same path,
+measured with 400 samples in five alternating rounds, read 1.12× end to end
+and 1.68× net of the round trip.
+
+`bench_parity` now measures those eight rows with the two servers
+**interleaved**, sample by sample, on a corpus it seeds itself (each suite ends
+by measuring `dropDatabase`). The statistic is unchanged — the same p50/p95 of
+the same sample count — but a drift inside the window now hits both sides
+equally, and the scan rows take at least nine samples instead of five.
 
 ## What the load guard changed
 
@@ -57,19 +67,19 @@ separates the round trip from the work (`per-op-weak-rows-raw.txt`):
 So the write itself adds **36.3 µs** on KryptonDB against mongod's **39.9 µs**,
 and the tail of a small `find_one` is KryptonDB's.
 
-The fourth row is the one this binary changed. Measured with a covered
+The fourth row is the one the shared index scan changed: with a covered
 projection it used to read **0.05×** — 10.9 ms against mongod's 0.6 ms —
 because the covered lane collected its whole range before applying skip and
-limit. It rides the shared index scan now and reads 1.40×; the find record
-carries that measurement and the fix.
+limit. It rides the shared scan now; the find record carries that measurement
+and the fix.
 
 ## The rows the approved target table named
 
 | row | the table said | now |
 |---|---|---|
-| Single-client per-op | 57 wins / 6 losses / 1 tie | **63 of 64 at or above 1.00×**, and the one below re-measures as a win |
-| Write path (`insert_one`, `update_one`, bulk insert) | 0.91–1.12× | bulk insert 3.11× / 1.18× / 1.20×, `insert_one` 1.01× / 1.09× / 0.97×, `update_one` 1.24× / 1.32× / 1.16× |
-| `sort s:-1 limit 100` @ huge | 0.89× | **1.26×** |
+| Single-client per-op | 57 wins / 6 losses / 1 tie | **64 of 64 at or above 1.00×**, and no single measurement below it |
+| Write path (`insert_one`, `update_one`, bulk insert) | 0.91–1.12× | bulk insert 3.40× / 1.18× / 1.19×, `insert_one` 1.18× / 1.15× / 1.12×, `update_one` 1.37× / 1.34× / 1.30× |
+| `sort s:-1 limit 100` @ huge | 0.89× | **1.28×** |
 
 ## Reproducing it
 
