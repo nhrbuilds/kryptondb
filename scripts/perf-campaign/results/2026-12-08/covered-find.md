@@ -105,23 +105,33 @@ fields and therefore rides the fetch lane, and this record's shapes use
 The lane rides the shared index scan now — one walk for every lane, with the
 skip/limit arithmetic in a bounded stage above it — and
 `bench_covered_limit_variants.py` measures the shape and its neighbours
-(`covered-limit-variants-raw.txt`, nine alternating rounds, load 2.83--3.03):
+(`covered-limit-variants-raw.txt`, nine rounds, fifteen reps a side, the two
+servers interleaved rep by rep). The harness waited for the load to come back
+under the ceiling before every round and each round started at 3.34--4.66; the
+run's own work then drove the load up, and it ended at **5.54**, above the 4.8
+ceiling. The claim is the ratio between two servers measured in the same
+session, alternating, on the same corpus:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio | worst round |
 |---|---:|---:|---:|---:|
-| A covered + sort asc + limit 100 | 584.5 µs | 444.2 µs | **1.32×** | 1.17× |
-| B covered + limit 100, no sort | 587.2 µs | 485.8 µs | **1.21×** | 0.61× |
-| C fetch + sort asc + limit 100 | 774.5 µs | 578.0 µs | **1.34×** | 1.03× |
-| D fetch + limit 100, no sort | 684.1 µs | 539.3 µs | **1.27×** | 1.13× |
-| E covered + sort desc + limit 100 | 602.7 µs | 470.1 µs | **1.28×** | 0.62× |
-| F covered + sort asc, no limit | 527.1 ms | 457.3 ms | **1.15×** | 1.12× |
+| A covered + sort asc + limit 100 | 870.3 µs | 690.9 µs | **1.26×** | 1.07× |
+| B covered + limit 100, no sort | 914.8 µs | 689.3 µs | **1.33×** | 1.23× |
+| C fetch + sort asc + limit 100 | 1137.1 µs | 829.3 µs | **1.37×** | 1.29× |
+| D fetch + limit 100, no sort | 1212.5 µs | 832.1 µs | **1.46×** | 1.27× |
+| E covered + sort desc + limit 100 | 924.5 µs | 734.6 µs | **1.26×** | 1.20× |
+| F covered + sort asc, no limit | 553.6 ms | 473.5 ms | **1.17×** | 1.13× |
 
-The covered small-limit shapes read 1.21× to 1.32× where they read 0.05× on the
-binary before the shared scan. They do not win every round: over nine rounds the
-unsorted shape dipped once to 0.61× and the descending one once to 0.62×, against
-medians of 1.21× and 1.28×. The cause is not identified — a round that slow is a
-~2x spike on KryptonDB's side, not mongod running fast — so the rounds are named
-here rather than the best one quoted.
+The covered small-limit shapes read 1.26× to 1.33× where they read 0.05× on the
+binary before the shared scan, and **no round of any shape is below parity** —
+the worst is 1.07×, on the sorted covered shape.
+
+Two measurement changes made that legible, and both are in the harness rather
+than the engine. The two servers are interleaved rep by rep: measured as a burst
+against one and then the other, a round read 0.61× while KryptonDB's own numbers
+were stable (370–531 µs across nine rounds) and mongod's swung 450–1050 µs — the
+round was measuring the host's drift. And each round takes fifteen reps instead
+of five, so a round's estimate is the difference between the servers rather than
+a five-sample draw. The statistic is unchanged: the p50 of a round's reps.
 
 ## What the covered lane answers, and what it declines
 

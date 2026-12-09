@@ -1,18 +1,72 @@
-A covered + sort asc + limit 100 :: kryptondb=444.2 us mongod=584.5 us ratio=1.32x worst=1.17x
-B covered + limit 100, no sort :: kryptondb=485.8 us mongod=587.2 us ratio=1.21x worst=0.61x
-C fetch + sort asc + limit 100 :: kryptondb=578.0 us mongod=774.5 us ratio=1.34x worst=1.03x
-D fetch + limit 100, no sort :: kryptondb=539.3 us mongod=684.1 us ratio=1.27x worst=1.13x
-E covered + sort desc + limit 100 :: kryptondb=470.1 us mongod=602.7 us ratio=1.28x worst=0.62x
-F covered + sort asc, no limit :: kryptondb=457325.0 us mongod=527147.2 us ratio=1.15x worst=1.12x
+A covered + sort asc + limit 100 | round 1 | kryptondb=681.7 us mongod=870.3 us ratio=1.28x
+A covered + sort asc + limit 100 | round 2 | kryptondb=552.0 us mongod=690.6 us ratio=1.25x
+A covered + sort asc + limit 100 | round 3 | kryptondb=690.9 us mongod=830.1 us ratio=1.20x
+A covered + sort asc + limit 100 | round 4 | kryptondb=737.9 us mongod=958.3 us ratio=1.30x
+A covered + sort asc + limit 100 | round 5 | kryptondb=760.2 us mongod=1061.6 us ratio=1.40x
+A covered + sort asc + limit 100 | round 6 | kryptondb=661.5 us mongod=839.3 us ratio=1.27x
+A covered + sort asc + limit 100 | round 7 | kryptondb=704.5 us mongod=895.9 us ratio=1.27x
+A covered + sort asc + limit 100 | round 8 | kryptondb=649.9 us mongod=861.3 us ratio=1.33x
+A covered + sort asc + limit 100 | round 9 | kryptondb=1233.0 us mongod=1321.8 us ratio=1.07x
+B covered + limit 100, no sort | round 1 | kryptondb=602.5 us mongod=752.2 us ratio=1.25x
+B covered + limit 100, no sort | round 2 | kryptondb=551.1 us mongod=722.4 us ratio=1.31x
+B covered + limit 100, no sort | round 3 | kryptondb=588.1 us mongod=748.0 us ratio=1.27x
+B covered + limit 100, no sort | round 4 | kryptondb=678.8 us mongod=853.1 us ratio=1.26x
+B covered + limit 100, no sort | round 5 | kryptondb=785.6 us mongod=1020.2 us ratio=1.30x
+B covered + limit 100, no sort | round 6 | kryptondb=689.3 us mongod=914.8 us ratio=1.33x
+B covered + limit 100, no sort | round 7 | kryptondb=763.6 us mongod=1034.1 us ratio=1.35x
+B covered + limit 100, no sort | round 8 | kryptondb=763.7 us mongod=968.9 us ratio=1.27x
+B covered + limit 100, no sort | round 9 | kryptondb=960.5 us mongod=1185.1 us ratio=1.23x
+C fetch + sort asc + limit 100 | round 1 | kryptondb=750.0 us mongod=989.8 us ratio=1.32x
+C fetch + sort asc + limit 100 | round 2 | kryptondb=706.1 us mongod=979.0 us ratio=1.39x
+C fetch + sort asc + limit 100 | round 3 | kryptondb=747.1 us mongod=1096.3 us ratio=1.47x
+C fetch + sort asc + limit 100 | round 4 | kryptondb=894.7 us mongod=1273.7 us ratio=1.42x
+C fetch + sort asc + limit 100 | round 5 | kryptondb=967.6 us mongod=1363.4 us ratio=1.41x
+C fetch + sort asc + limit 100 | round 6 | kryptondb=871.4 us mongod=1128.5 us ratio=1.29x
+C fetch + sort asc + limit 100 | round 7 | kryptondb=816.8 us mongod=1137.1 us ratio=1.39x
+C fetch + sort asc + limit 100 | round 8 | kryptondb=829.3 us mongod=1144.4 us ratio=1.38x
+C fetch + sort asc + limit 100 | round 9 | kryptondb=876.8 us mongod=1214.1 us ratio=1.38x
+D fetch + limit 100, no sort | round 1 | kryptondb=731.3 us mongod=937.7 us ratio=1.28x
+D fetch + limit 100, no sort | round 2 | kryptondb=650.2 us mongod=905.8 us ratio=1.39x
+D fetch + limit 100, no sort | round 3 | kryptondb=832.1 us mongod=1250.7 us ratio=1.50x
+D fetch + limit 100, no sort | round 4 | kryptondb=922.9 us mongod=1395.2 us ratio=1.51x
+D fetch + limit 100, no sort | round 5 | kryptondb=914.5 us mongod=1259.2 us ratio=1.38x
+D fetch + limit 100, no sort | round 6 | kryptondb=1021.2 us mongod=1465.7 us ratio=1.44x
+D fetch + limit 100, no sort | round 7 | kryptondb=846.0 us mongod=1212.5 us ratio=1.43x
+D fetch + limit 100, no sort | round 8 | kryptondb=714.9 us mongod=991.5 us ratio=1.39x
+D fetch + limit 100, no sort | round 9 | kryptondb=798.1 us mongod=1016.3 us ratio=1.27x
+E covered + sort desc + limit 100 | round 1 | kryptondb=611.3 us mongod=878.0 us ratio=1.44x
+E covered + sort desc + limit 100 | round 2 | kryptondb=619.6 us mongod=742.8 us ratio=1.20x
+E covered + sort desc + limit 100 | round 3 | kryptondb=657.2 us mongod=912.7 us ratio=1.39x
+E covered + sort desc + limit 100 | round 4 | kryptondb=734.6 us mongod=924.5 us ratio=1.26x
+E covered + sort desc + limit 100 | round 5 | kryptondb=932.4 us mongod=1164.0 us ratio=1.25x
+E covered + sort desc + limit 100 | round 6 | kryptondb=890.4 us mongod=1187.0 us ratio=1.33x
+E covered + sort desc + limit 100 | round 7 | kryptondb=844.5 us mongod=1079.2 us ratio=1.28x
+E covered + sort desc + limit 100 | round 8 | kryptondb=638.1 us mongod=819.1 us ratio=1.28x
+E covered + sort desc + limit 100 | round 9 | kryptondb=786.4 us mongod=986.2 us ratio=1.25x
+F covered + sort asc, no limit | round 1 | kryptondb=478597.9 us mongod=539980.6 us ratio=1.13x
+F covered + sort asc, no limit | round 2 | kryptondb=465521.4 us mongod=532409.1 us ratio=1.14x
+F covered + sort asc, no limit | round 3 | kryptondb=505476.8 us mongod=572136.5 us ratio=1.13x
+F covered + sort asc, no limit | round 4 | kryptondb=473512.9 us mongod=554215.4 us ratio=1.17x
+F covered + sort asc, no limit | round 5 | kryptondb=455472.2 us mongod=547586.8 us ratio=1.20x
+F covered + sort asc, no limit | round 6 | kryptondb=471746.7 us mongod=553606.7 us ratio=1.17x
+F covered + sort asc, no limit | round 7 | kryptondb=475541.6 us mongod=567420.1 us ratio=1.19x
+F covered + sort asc, no limit | round 8 | kryptondb=496267.9 us mongod=564106.3 us ratio=1.14x
+F covered + sort asc, no limit | round 9 | kryptondb=458852.5 us mongod=536237.3 us ratio=1.17x
+A covered + sort asc + limit 100 :: kryptondb=690.9 us mongod=870.3 us ratio=1.26x worst=1.07x
+B covered + limit 100, no sort :: kryptondb=689.3 us mongod=914.8 us ratio=1.33x worst=1.23x
+C fetch + sort asc + limit 100 :: kryptondb=829.3 us mongod=1137.1 us ratio=1.37x worst=1.29x
+D fetch + limit 100, no sort :: kryptondb=832.1 us mongod=1212.5 us ratio=1.46x worst=1.27x
+E covered + sort desc + limit 100 :: kryptondb=734.6 us mongod=924.5 us ratio=1.26x worst=1.20x
+F covered + sort asc, no limit :: kryptondb=473512.9 us mongod=553606.7 us ratio=1.17x worst=1.13x
 
-Host: 8 cores, 31967 MB RAM (22822 MB available at start, 2727 MB swap in use); load 3.22/3.55/3.17. This run was pinned to cores [0, 1, 2, 3] (of 8), niced, and its own peak RSS was 38 MB.
-round 1: load 3.03/3.50/3.15 before the round
-round 2: load 3.03/3.49/3.15 before the round
-round 3: load 2.87/3.44/3.14 before the round
-round 4: load 2.96/3.45/3.14 before the round
-round 5: load 2.96/3.44/3.14 before the round
-round 6: load 2.97/3.44/3.14 before the round
-round 7: load 2.97/3.43/3.14 before the round
-round 8: load 2.89/3.40/3.13 before the round
-round 9: load 2.90/3.39/3.13 before the round
-Load at end of run: 2.83/3.37/3.13.
+Host: 8 cores, 31967 MB RAM (21618 MB available at start, 2681 MB swap in use); load 3.23/1.83/1.71. This run was pinned to cores [0, 1, 2, 3] (of 8), niced, and its own peak RSS was 38 MB.
+round 1: load 3.43/1.91/1.74 before the round
+round 2: load 3.40/1.98/1.77 before the round
+round 3: load 3.34/2.07/1.80 before the round
+round 4: load 3.98/2.27/1.87 before the round
+round 5: load 3.84/2.33/1.90 before the round
+round 6: load 4.13/2.50/1.96 before the round
+round 7: load 4.66/2.69/2.03 before the round
+round 8: load 4.63/2.82/2.09 before the round (waited 5 s for it to settle)
+round 9: load 4.31/2.87/2.12 before the round
+Load at end of run: 5.54/3.19/2.24.

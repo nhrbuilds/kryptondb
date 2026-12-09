@@ -28,7 +28,11 @@ import host_budget
 
 N = 500_000
 DB = "bench_variants"
-REPS = 5
+# Reps per side per round. Five gave a round whose median moved by a fifth
+# between runs, which is what let a round dip below parity when both servers'
+# noise lined up; fifteen makes the round's estimate the difference between
+# the servers rather than a five-sample draw.
+REPS = 15
 
 
 def seed(client) -> None:
@@ -45,23 +49,21 @@ def seed(client) -> None:
     db.c.create_index([("i", 1)])
 
 
-def run(coll, filt, proj, sort, limit) -> float:
-    """The p50 of REPS runs, in microseconds, after one warm run."""
-    def one():
-        cur = coll.find(filt, proj) if proj is not None else coll.find(filt)
-        if sort:
-            cur = cur.sort(sort)
-        if limit:
-            cur = cur.limit(limit)
-        return len(list(cur))
+def one(coll, filt, proj, sort, limit) -> int:
+    """One query, returning how many documents it answered."""
+    cur = coll.find(filt, proj) if proj is not None else coll.find(filt)
+    if sort:
+        cur = cur.sort(sort)
+    if limit:
+        cur = cur.limit(limit)
+    return len(list(cur))
 
-    one()
-    samples = []
-    for _ in range(REPS):
-        t = time.perf_counter()
-        one()
-        samples.append((time.perf_counter() - t) * 1e6)
-    return statistics.median(samples)
+
+def timed(coll, filt, proj, sort, limit) -> float:
+    """One timed query, in microseconds."""
+    t = time.perf_counter()
+    one(coll, filt, proj, sort, limit)
+    return (time.perf_counter() - t) * 1e6
 
 
 HALF = N // 2
@@ -112,6 +114,8 @@ def main() -> int:
     for _name, client in sides:
         seed(client)
 
+    kcoll = sides[0][1][DB]["c"]
+    mcoll = sides[1][1][DB]["c"]
     rounds = {label: {"kryptondb": [], "mongod": []} for label, *_ in SHAPES}
     for r in range(args.rounds):
         waited = pace(plan, args.allow_loaded)
@@ -119,13 +123,31 @@ def main() -> int:
         trace.append("round %d: load %.2f/%.2f/%.2f before the round%s"
                      % (r + 1, host["load1"], host["load5"], host["load15"],
                         (" (waited %d s for it to settle)" % waited) if waited else ""))
-        order = sides if r % 2 == 0 else list(reversed(sides))
-        for name, client in order:
-            coll = client[DB]["c"]
-            for label, filt, proj, sort, limit in SHAPES:
-                rounds[label][name].append(run(coll, filt, proj, sort, limit))
+        for label, filt, proj, sort, limit in SHAPES:
+            # Both sides warm, then the two servers INTERLEAVE rep by rep: a
+            # burst against one server and then the other measures the host's
+            # drift, and at ~400 us a round the drift decides the ratio.
+            one(kcoll, filt, proj, sort, limit)
+            one(mcoll, filt, proj, sort, limit)
+            kdb_samples = []
+            mongo_samples = []
+            for rep in range(REPS):
+                if (rep + r) % 2 == 0:
+                    kdb_samples.append(timed(kcoll, filt, proj, sort, limit))
+                    mongo_samples.append(timed(mcoll, filt, proj, sort, limit))
+                else:
+                    mongo_samples.append(timed(mcoll, filt, proj, sort, limit))
+                    kdb_samples.append(timed(kcoll, filt, proj, sort, limit))
+            rounds[label]["kryptondb"].append(statistics.median(kdb_samples))
+            rounds[label]["mongod"].append(statistics.median(mongo_samples))
 
     lines = []
+    # Every round, so a dip can be read as a spike on one side rather than
+    # guessed at from the summary alone.
+    for label, *_ in SHAPES:
+        for i, (k, m) in enumerate(zip(rounds[label]["kryptondb"], rounds[label]["mongod"])):
+            lines.append("%s | round %d | kryptondb=%.1f us mongod=%.1f us ratio=%.2fx"
+                         % (label, i + 1, k, m, m / k))
     for label, *_ in SHAPES:
         kdb = statistics.median(rounds[label]["kryptondb"])
         mongo = statistics.median(rounds[label]["mongod"])

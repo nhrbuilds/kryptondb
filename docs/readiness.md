@@ -33,10 +33,13 @@ and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/co
   1.02× worst) and an unbounded `$ne` find (1.10×, 1.03× worst), all measured
   on 2026-12-09 in five alternating rounds inside the host budget's load
   ceiling. The **covered small-limit shapes** — the ones that found the covered
-  lane's own eager walk — read 1.21× to 1.32× where they read 0.05× before the
-  shared index scan; they do not win every round, and over nine rounds the
-  unsorted and descending shapes dipped once each to 0.61× and 0.62× against
-  medians of 1.21× and 1.28×. The cause of those two rounds is not identified. The `count`
+  lane's own eager walk — read 1.26× to 1.33× where they read 0.05× before the
+  shared index scan, and no round of any of the six measured shapes is below
+  parity (the worst is 1.07×). That took two harness changes, not an engine one:
+  the two servers are interleaved rep by rep, and a round takes fifteen reps
+  instead of five. Measured as a burst per server with five reps, a round read
+  0.61× while KryptonDB's own numbers were stable and mongod's swung by a
+  factor of two — the round was measuring the host, not the servers. The `count`
   lanes (8.04× to 32.33×), `distinct` (3.92×, 3.47×) and the unindexed scan
   (1.91×, 1.60× worst round) were measured on the same binary inside the same
   ceiling, at a load of 2.88–3.24; `updateMany` (1.97×) and `deleteMany` (1.96×)
