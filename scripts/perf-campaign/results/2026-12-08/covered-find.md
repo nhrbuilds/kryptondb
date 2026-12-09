@@ -105,20 +105,23 @@ fields and therefore rides the fetch lane, and this record's shapes use
 The lane rides the shared index scan now — one walk for every lane, with the
 skip/limit arithmetic in a bounded stage above it — and
 `bench_covered_limit_variants.py` measures the shape and its neighbours
-(`covered-limit-variants-raw.txt`, five alternating rounds, load 2.81--3.36):
+(`covered-limit-variants-raw.txt`, nine alternating rounds, load 2.83--3.03):
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio | worst round |
 |---|---:|---:|---:|---:|
-| A covered + sort asc + limit 100 | 611.8 µs | 477.0 µs | **1.28×** | 1.21× |
-| B covered + limit 100, no sort | 545.9 µs | 435.3 µs | **1.25×** | 0.67× |
-| C fetch + sort asc + limit 100 | 723.6 µs | 534.8 µs | **1.35×** | 1.14× |
-| D fetch + limit 100, no sort | 770.3 µs | 514.6 µs | **1.50×** | 1.22× |
-| E covered + sort desc + limit 100 | 553.3 µs | 452.5 µs | **1.22×** | 1.09× |
-| F covered + sort asc, no limit | 510.5 ms | 451.7 ms | **1.13×** | 1.10× |
+| A covered + sort asc + limit 100 | 584.5 µs | 444.2 µs | **1.32×** | 1.17× |
+| B covered + limit 100, no sort | 587.2 µs | 485.8 µs | **1.21×** | 0.61× |
+| C fetch + sort asc + limit 100 | 774.5 µs | 578.0 µs | **1.34×** | 1.03× |
+| D fetch + limit 100, no sort | 684.1 µs | 539.3 µs | **1.27×** | 1.13× |
+| E covered + sort desc + limit 100 | 602.7 µs | 470.1 µs | **1.28×** | 0.62× |
+| F covered + sort asc, no limit | 527.1 ms | 457.3 ms | **1.15×** | 1.12× |
 
-The covered small-limit shapes read 1.22× to 1.28× where they read 0.05× on the
-binary before the shared scan. One round of B read 0.67×; the median of five is
-1.25×, and the row is named here rather than quoted at its best.
+The covered small-limit shapes read 1.21× to 1.32× where they read 0.05× on the
+binary before the shared scan. They do not win every round: over nine rounds the
+unsorted shape dipped once to 0.61× and the descending one once to 0.62×, against
+medians of 1.21× and 1.28×. The cause is not identified — a round that slow is a
+~2x spike on KryptonDB's side, not mongod running fast — so the rounds are named
+here rather than the best one quoted.
 
 ## What the covered lane answers, and what it declines
 
@@ -241,7 +244,7 @@ target/bench-venv/bin/python scripts/perf-campaign/bench_ne_unbounded.py \
 target/bench-venv/bin/python scripts/perf-campaign/probe_explain_shapes.py \
     --out scripts/perf-campaign/results/2026-12-08/explain-shapes-raw.txt
 target/bench-venv/bin/python scripts/perf-campaign/bench_covered_limit_variants.py \
-    --rounds 5 --out scripts/perf-campaign/results/2026-12-08/covered-limit-variants-raw.txt
+    --rounds 9 --out scripts/perf-campaign/results/2026-12-08/covered-limit-variants-raw.txt
 
 # and the checker, which re-derives every number in this record
 target/bench-venv/bin/python scripts/perf-campaign/check_covered_find.py

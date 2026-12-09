@@ -33,8 +33,10 @@ and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/co
   1.02× worst) and an unbounded `$ne` find (1.10×, 1.03× worst), all measured
   on 2026-12-09 in five alternating rounds inside the host budget's load
   ceiling. The **covered small-limit shapes** — the ones that found the covered
-  lane's own eager walk — read 1.22× to 1.28× where they read 0.05× before the
-  shared index scan, with one round of the unsorted shape at 0.67×. The `count`
+  lane's own eager walk — read 1.21× to 1.32× where they read 0.05× before the
+  shared index scan; they do not win every round, and over nine rounds the
+  unsorted and descending shapes dipped once each to 0.61× and 0.62× against
+  medians of 1.21× and 1.28×. The cause of those two rounds is not identified. The `count`
   lanes (8.04× to 32.33×), `distinct` (3.92×, 3.47×) and the unindexed scan
   (1.91×, 1.60× worst round) were measured on the same binary inside the same
   ceiling, at a load of 2.88–3.24; `updateMany` (1.97×) and `deleteMany` (1.96×)
