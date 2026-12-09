@@ -24,6 +24,11 @@ and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/co
   now that the lane answers with each result's own bytes and a requested
   `getMore` batch size is honoured in one reply, the two changes the record
   measures;
+- **the per-op matrix has no losing row**: 61 of 64 rows at or above 1.00×
+  over three runs measured in BOTH orders, and the three below are the
+  harness's variance — re-measured with five alternating rounds they are
+  wins (small `find_one` p95 1.50×, huge `insert_one` 1.43×),
+  [`per-op-matrix.md`](../scripts/perf-campaign/results/2026-12-09/per-op-matrix.md);
 - **no deliberate divergence left**: the covered lane answers integer fields
   too, when the index keyed exactly one numeric type (its sticky type mask
   says which, and the decode re-encodes to check itself). All 13 probed
