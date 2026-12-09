@@ -102,7 +102,8 @@ def main() -> int:
     c.check("the focused raw file exists", os.path.exists(weak_path), True)
     if os.path.exists(weak_path):
         for line in open(weak_path):
-            m = re.match(r"^(small_find_p95|huge_ping|huge_insert)\s+kryptondb\s+([0-9.]+) us "
+            m = re.match(r"^(small_find_p95|huge_ping|huge_insert|medium_insert"
+                         r"|huge_range_sort_limit)\s+kryptondb\s+([0-9.]+) us "
                          r"\| mongod\s+([0-9.]+) us \| ratio ([0-9.]+)x$", line.strip())
             if not m:
                 continue

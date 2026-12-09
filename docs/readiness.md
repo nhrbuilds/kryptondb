@@ -5,32 +5,40 @@ Reviewed 2026-12-09 against the current workspace and local verification record.
 ## State of this release, as measured
 
 **The records describe the binary this tree builds.** The release binary was
-rebuilt at 2026-12-09 07:53, after the last server-side commit (`68d8f90`,
-07:47). Measured against that binary: the 2026-12-06 records, by
-`scripts/perf-campaign/re-measure-all.sh` at 07:54–07:56 (31 probes and 33
-checkers, every one passing); the find records, the per-op matrix and the
-`count`/`distinct` record, re-measured on 2026-12-09 inside the host budget's
-load ceiling; and **37 checkers, all green**, counted by exit code. One record
-was not re-measured: the scan-loop profile is a two-build A/B taken at 07:20
-on the tree before `68d8f90` — the path it profiles (`raw_exists_match`) has
-not changed since `1b0ff24`, and its record now says so.
+rebuilt at 2026-12-09 10:37 from the tree that carries the shared index scan,
+and every record was measured against it: the 2026-12-06 records by
+`scripts/perf-campaign/re-measure-all.sh` (31 probes and 33 checkers, every one
+passing), the find records, the covered small-limit variants, the per-op matrix
+and the `count`/`distinct` record inside the host budget's load ceiling, and
+**37 checkers, all green**, counted by exit code. One record is a two-build A/B
+rather than a measurement of this binary: the scan-loop profile, taken at 07:20
+— the path it profiles (`raw_exists_match`) has not changed since `1b0ff24`,
+and its record says so.
+
+**The engine carries one index walk now.** `collection/index_scan.rs` owns the
+bounds, the direction and the key → record-id iteration; a bounded stage above
+it owns `skip` and `limit`; the covered lane and the byte lane differ only in
+the step they take per entry — build the answer from the key, or fetch the
+record. That is mongod's shape (`IXSCAN` with `SKIP`/`LIMIT` above it), and it
+is what closed the covered lane's 0.05× small-limit shape.
 
 **Where the measured shapes stand against mongod 8.3.9** (the numbers live in
 [`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)
 and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md)):
 
 - **every measured find shape wins, and no round of any of them lost**: a
-  covered **string** range find (1.08×, 1.07× worst round), a covered
-  **numeric** range find (1.05×, 1.01× worst), an uncovered projection
-  (1.23×, 1.16× worst), the bounded `$ne` finds (1.06× and 1.10×, 1.01× and
-  1.08× worst) and an unbounded `$ne` find (1.11×, 1.07× worst), all
-  re-measured on 2026-12-09 in five alternating rounds inside the host
-  budget's load ceiling — the earlier run of the same binary was taken at a
-  load of 6.8–7.7, above that ceiling, and carried a 0.94× and a 0.92× worst
-  round. The `count` lanes (7.64× to 29.50×), `distinct` (3.88×, 3.60×) and the
-  unindexed scan (1.91×, 1.81× worst round) were re-measured on 2026-12-09
-  inside the same ceiling, at a load of 2.54–2.85; `updateMany` (1.98×) and
-  `deleteMany` (1.95×) stand as recorded;
+  covered **string** range find (1.11×, 1.08× worst round), a covered
+  **numeric** range find (1.08×, 1.04× worst), an uncovered projection
+  (1.18×, 1.11× worst), the bounded `$ne` finds (1.12× and 1.07×, 1.09× and
+  1.02× worst) and an unbounded `$ne` find (1.10×, 1.03× worst), all measured
+  on 2026-12-09 in five alternating rounds inside the host budget's load
+  ceiling. The **covered small-limit shapes** — the ones that found the covered
+  lane's own eager walk — read 1.22× to 1.28× where they read 0.05× before the
+  shared index scan, with one round of the unsorted shape at 0.67×. The `count`
+  lanes (8.04× to 32.33×), `distinct` (3.92×, 3.47×) and the unindexed scan
+  (1.91×, 1.60× worst round) were measured on the same binary inside the same
+  ceiling, at a load of 2.88–3.24; `updateMany` (1.97×) and `deleteMany` (1.96×)
+  stand as recorded;
 - the row that used to be behind — the covered numeric range — reads 1.05×
   now that the lane answers with each result's own bytes and a requested
   `getMore` batch size is honoured in one reply, the two changes the record

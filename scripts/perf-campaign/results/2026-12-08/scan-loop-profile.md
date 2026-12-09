@@ -72,7 +72,7 @@ against mongod 8.3.9, reads:
 
 | shape | mongod | KryptonDB | ratio | worst round |
 |---|---:|---:|---:|---:|
-| `count({pad:{$exists:true}})` | 244 ms | **128 ms** | **1.91x** | 1.81x |
+| `count({pad:{$exists:true}})` | 252 ms | **132 ms** | **1.91x** | 1.60x |
 
 It is a win in every round now, and the proposed `count` target -- "never
 slower" -- is met with room to spare. The full table is in

@@ -18,7 +18,7 @@ it on 2026-12-08**, and the three rows below are in the approved target table
 | KryptonDB | the **1.1.0** release binary, `127.0.0.1:27199` |
 | Harness | `scripts/perf-campaign/bench_count_distinct.js` (it seeds its own 500k-document corpus) |
 | Raw output | `count-distinct-{kdb,mongo}-{a,b,c}.txt` in this directory |
-| Measured | 2026-12-09, three pairs, the order alternating, inside the host budget's load ceiling (the load ran at 2.54--2.85 against a ceiling of 4.8) |
+| Measured | 2026-12-09, on the binary that carries the shared index scan: three pairs, the order alternating, inside the host budget's load ceiling (the load ran at 2.88--3.24 against a ceiling of 4.8) |
 
 ## The method, and what it can carry
 
@@ -30,7 +30,7 @@ Two things this measurement cannot carry, stated plainly:
 
 * **The host was quiet this time.** Every run waited for the load to come back
   under the 0.6-per-core ceiling (4.8 here) before it started, and the load
-  across the six runs was 2.54--2.85. The 2026-12-08 measurement of these same
+  across the six runs was 2.88--3.24. The 2026-12-08 measurement of these same
   shapes ran at 3.7--5.0 with that guard overridden and read 7.91x to 37.20x on
   the count lanes. The claim is still the **RATIO** -- both servers measured in
   the same session, on the same host, on the same corpus -- and not the absolute
@@ -44,12 +44,12 @@ Two things this measurement cannot carry, stated plainly:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
 |---|---:|---:|---:|---:|
-| `count({i:{$ne:0}})` | 168 ms | 22 ms | **7.64×** faster | 7.55× |
-| `count({s:{$ne:"v0"}})` | 177 ms | 6 ms | **29.50×** faster | 28.83× |
-| `count({s:{$regex:/^v1/}})` | 21 ms | 2 ms | **10.50×** faster | 10.50× |
-| `count({pad:{$exists:true}})` | 244 ms | 128 ms | **1.91×** faster | 1.81× |
-| `distinct("s")` -- 100k values | 562 ms | 145 ms | **3.88×** faster | 3.81× |
-| `distinct("i")` -- 500k values | 2618 ms | 728 ms | **3.60×** faster | 3.54× |
+| `count({i:{$ne:0}})` | 185 ms | 23 ms | **8.04×** faster | 5.71× |
+| `count({s:{$ne:"v0"}})` | 194 ms | 6 ms | **32.33×** faster | 27.29× |
+| `count({s:{$regex:/^v1/}})` | 23 ms | 2 ms | **11.50×** faster | 10.00× |
+| `count({pad:{$exists:true}})` | 252 ms | 132 ms | **1.91×** faster | 1.60× |
+| `distinct("s")` -- 100k values | 615 ms | 157 ms | **3.92×** faster | 3.75× |
+| `distinct("i")` -- 500k values | 2700 ms | 777 ms | **3.47×** faster | 3.40× |
 
 The medians are the median of each side's three round medians; the worst
 round is the slowest ratio any single round produced.
@@ -58,7 +58,7 @@ round is the slowest ratio any single round produced.
 unindexed scan -- is a win now: the scan loop was profiled
 ([`scan-loop-profile.md`](scan-loop-profile.md)), the `$exists` fast path
 that profile asked for landed, and the scan went from 1.19× median with a
-0.86× worst round to 1.91× with a 1.81× worst round.
+0.86× worst round to 1.91× with a 1.60× worst round.
 
 ## The proposal
 
@@ -66,9 +66,9 @@ Two rows for the approved target table, in the table's own shape:
 
 | Dimension | Measured now | Proposed target | Basis |
 |---|---|---|---|
-| `count` -- the byte lane and the index lanes | 7.64× to 29.50× mongod (median of 3 rounds) | **≥ 5× mongod, and never slower** | three lanes that answer from an index entry; the margin is there |
-| `distinct` | 3.88× and 3.60× mongod (median of 3 rounds) | **≥ 2× mongod** | two shapes, both index-backed |
-| `count` -- the unindexed scan | 1.91× mongod (median), 1.81× in the worst round | **≥ 1.00× mongod** | the scan loop's per-document cost, profiled and fixed |
+| `count` -- the byte lane and the index lanes | 8.04× to 32.33× mongod (median of 3 rounds) | **≥ 5× mongod, and never slower** | three lanes that answer from an index entry; the margin is there |
+| `distinct` | 3.92× and 3.47× mongod (median of 3 rounds) | **≥ 2× mongod** | two shapes, both index-backed |
+| `count` -- the unindexed scan | 1.91× mongod (median), 1.60× in the worst round | **≥ 1.00× mongod** | the scan loop's per-document cost, profiled and fixed |
 
 The third row is met today, and the way it was met is the profile:
 `$exists` asked whether a field was there, and the byte matcher
@@ -86,5 +86,5 @@ corrected standing listed `count({s:{$regex:/^v1/}})` as **12× slower** than
 mongod -- with the note that the figure was written *before* the lane it
 measured had landed, so it never described the code.
 
-On this tree the same shape reads **10.50× faster** (median) -- the lane is
+On this tree the same shape reads **11.50× faster** (median) -- the lane is
 real, and the row that called it a loss was measuring a binary without it.

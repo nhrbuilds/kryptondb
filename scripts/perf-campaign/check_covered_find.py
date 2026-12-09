@@ -90,6 +90,24 @@ def main() -> int:
                     ("%.2fx" % float(worst)) in doc, True)
         c.check("the unbounded harness measured three shapes", summary, 3)
 
+    # -- the covered small-limit variants --
+    var_path = os.path.join(args.results_dir, "covered-limit-variants-raw.txt")
+    c.check("the covered-limit variants raw file exists", os.path.exists(var_path), True)
+    if os.path.exists(var_path):
+        variants = 0
+        for line in open(var_path):
+            m = re.match(r"^(.*?) :: kryptondb=([0-9.]+) us mongod=([0-9.]+) us "
+                         r"ratio=([0-9.]+)x worst=([0-9.]+)x$", line.strip())
+            if not m:
+                continue
+            variants += 1
+            shape, _kdb, _mongo, ratio, worst = m.groups()
+            c.check("the record quotes the %s ratio" % shape,
+                    ("%.2f×" % float(ratio)) in doc, True)
+            c.check("the record quotes the %s worst round" % shape,
+                    ("%.2f×" % float(worst)) in doc, True)
+        c.check("the variants harness measured six shapes", variants, 6)
+
     # -- the explain tally --
     agree = deliberate = diverge = 0
     for line in open(explain_path):

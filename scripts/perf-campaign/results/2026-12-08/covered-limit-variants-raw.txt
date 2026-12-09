@@ -1,0 +1,14 @@
+A covered + sort asc + limit 100 :: kryptondb=477.0 us mongod=611.8 us ratio=1.28x worst=1.21x
+B covered + limit 100, no sort :: kryptondb=435.3 us mongod=545.9 us ratio=1.25x worst=0.67x
+C fetch + sort asc + limit 100 :: kryptondb=534.8 us mongod=723.6 us ratio=1.35x worst=1.14x
+D fetch + limit 100, no sort :: kryptondb=514.6 us mongod=770.3 us ratio=1.50x worst=1.22x
+E covered + sort desc + limit 100 :: kryptondb=452.5 us mongod=553.3 us ratio=1.22x worst=1.09x
+F covered + sort asc, no limit :: kryptondb=451651.6 us mongod=510532.3 us ratio=1.13x worst=1.10x
+
+Host: 8 cores, 31967 MB RAM (22652 MB available at start, 2793 MB swap in use); load 2.94/3.08/3.89. This run was pinned to cores [0, 1, 2, 3] (of 8), niced, and its own peak RSS was 38 MB.
+round 1: load 2.81/3.04/3.87 before the round
+round 2: load 2.83/3.04/3.86 before the round
+round 3: load 3.08/3.09/3.87 before the round
+round 4: load 3.24/3.12/3.88 before the round
+round 5: load 3.22/3.12/3.87 before the round
+Load at end of run: 3.36/3.15/3.88.

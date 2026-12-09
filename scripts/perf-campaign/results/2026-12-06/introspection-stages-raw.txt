@@ -46,7 +46,7 @@
 === CASE $listCatalog at admin scope
     mongo8 : code=0 codeName= errmsg=ok docs=101
     mongo9 : code=0 codeName= errmsg=ok docs=101
-    kdb    : code=0 codeName= errmsg=ok docs=199
+    kdb    : code=0 codeName= errmsg=ok docs=202
     verdict: differs
 === CASE $listClusterCatalog with a field
     mongo8 : code=40415 codeName=IDLUnknownField errmsg=BSON field '$listClusterCatalog.bogus' is an unknown field.
@@ -61,7 +61,7 @@
 === CASE $listClusterCatalog at admin scope
     mongo8 : code=0 codeName= errmsg=ok docs=101
     mongo9 : code=0 codeName= errmsg=ok docs=101
-    kdb    : code=0 codeName= errmsg=ok docs=199
+    kdb    : code=0 codeName= errmsg=ok docs=202
     verdict: differs
 === SUMMARY
     cases: 13

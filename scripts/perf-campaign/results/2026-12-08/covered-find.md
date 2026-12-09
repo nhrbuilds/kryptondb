@@ -15,7 +15,7 @@ Both are measured here, with the `explain` parity that came with them.
 | Harness | `scripts/perf-campaign/bench_covered_find_raw.py` (raw BSON cursors, so the number is the server's own work, not the driver's) |
 | Corpus | `scripts/perf-campaign/bench_covered_find.js` seeds it: 500,000 documents, indexes on `i` and `s` |
 | Raw output | `covered-find-raw.txt` and `explain-shapes-raw.txt` in this directory |
-| Measured | 2026-12-09, **five** alternating rounds inside the host budget (the harness refuses to start above the 0.6-per-core load ceiling, pins itself to 4 of 8 cores, nices itself, and paces every round until the load is back under the ceiling), the p50 of five reps after a warm run. The in-process attribution figures in *Why the covered rows were behind* date from 2026-12-08 and were not re-measured. |
+| Measured | 2026-12-09, on the binary that carries the shared index scan: **five** alternating rounds inside the host budget (the harness refuses to start above the 0.6-per-core load ceiling, pins itself to 4 of 8 cores, nices itself, and paces every round until the load is back under the ceiling), the p50 of five reps after a warm run, at a load of 3.18--3.79. The in-process attribution figures in *Why the covered rows were behind* date from 2026-12-08 and were not re-measured. |
 
 ## What was wrong, and what changed
 
@@ -37,32 +37,33 @@ Three things, in the order the profile found them:
 3. **There was no covered lane.** A projection whose every field is in the
    index is now answered from the index's own keys: no record is read, and
    `explain` says `PROJECTION_COVERED` with `totalDocsExamined: 0`.
+4. **The covered lane walked the index itself, and eagerly.** It collected
+   every key in the range before applying skip and limit, so a small limit
+   over a wide range read the whole range. It rides the shared index scan now;
+   see *The covered lane's own walk* below, with the shape that found it.
 
 ## The measurement
 
-| shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
+| shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 418.3 ms | 398.1 ms | **1.05x** | 1.01x |
-| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 424.6 ms | 392.6 ms | **1.08x** | 1.07x |
-| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 524.9 ms | 425.7 ms | **1.23x** | 1.16x |
-| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 424.2 ms | 398.7 ms | **1.06x** | 1.01x |
-| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 437.5 ms | 398.5 ms | **1.10x** | 1.08x |
+| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 452.5 ms | 420.4 ms | **1.08x** | 1.04x |
+| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 457.0 ms | 411.1 ms | **1.11x** | 1.08x |
+| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 538.4 ms | 457.2 ms | **1.18x** | 1.11x |
+| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 475.8 ms | 425.9 ms | **1.12x** | 1.09x |
+| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 463.6 ms | 433.0 ms | **1.07x** | 1.02x |
 
 Read the rows honestly:
 
-* **Both covered rows win**: the string one 1.08x and the numeric one 1.05x.
+* **Both covered rows win**: the string one 1.11x and the numeric one 1.08x.
   The numeric row was 0.59x before this round's changes and 0.92x-0.96x
   while the lane still built a `Document` per result; the lane now answers
   with each result's own BYTES, and the reply carries them without a second
   encode.
-* The **uncovered** row is the plain projection over a fetch: 1.23x.
-* The two **bounded `$ne`** rows are 1.06x and 1.10x. See the section below
+* The **uncovered** row is the plain projection over a fetch: 1.18x.
+* The two **bounded `$ne`** rows are 1.12x and 1.07x. See the section below
   for the unbounded half.
 * **No round of any shape lost.** The worst single round across the five
-  rounds is 1.01x, on the covered numeric range and on the bounded `$ne` over
-  `i`. The 2026-12-08 measurement of this same binary carried a 0.94x worst
-  round on the bounded `$ne` string shape, taken at a load of 6.8--7.7; the
-  re-measurement ran at 2.31--2.78 against a ceiling of 4.8.
+  rounds is 1.02x, on the bounded `$ne` over `s`.
 
 ## Why the covered rows were behind, and what moved them
 
@@ -90,6 +91,34 @@ numerics — it was 1.09x the fetch lane on numerics before the direct encoder.
 In a separate A/B on one server, the covered lane is also the faster of the
 two lanes for the SAME query: `{s:1,_id:0}` read 455.0 ms where `{s:1}` —
 which keeps `_id` and therefore cannot be covered — read 514.8 ms.
+
+## The covered lane's own walk, and the shape that found it
+
+The covered lane used to walk the index itself, and eagerly: it collected
+every key in the range and only then applied skip and limit. On a wide range
+with a small limit that is the whole cost — `limit(100)` over half a 500k
+collection read 251,000 keys to answer 100 documents, **10.9 ms against
+mongod's 0.6 ms**. No harness measured it: the per-op matrix's row projects two
+fields and therefore rides the fetch lane, and this record's shapes use
+`limit(100000)`, where materialising the range is inherent.
+
+The lane rides the shared index scan now — one walk for every lane, with the
+skip/limit arithmetic in a bounded stage above it — and
+`bench_covered_limit_variants.py` measures the shape and its neighbours
+(`covered-limit-variants-raw.txt`, five alternating rounds, load 2.81--3.36):
+
+| shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio | worst round |
+|---|---:|---:|---:|---:|
+| A covered + sort asc + limit 100 | 611.8 µs | 477.0 µs | **1.28×** | 1.21× |
+| B covered + limit 100, no sort | 545.9 µs | 435.3 µs | **1.25×** | 0.67× |
+| C fetch + sort asc + limit 100 | 723.6 µs | 534.8 µs | **1.35×** | 1.14× |
+| D fetch + limit 100, no sort | 770.3 µs | 514.6 µs | **1.50×** | 1.22× |
+| E covered + sort desc + limit 100 | 553.3 µs | 452.5 µs | **1.22×** | 1.09× |
+| F covered + sort asc, no limit | 510.5 ms | 451.7 ms | **1.13×** | 1.10× |
+
+The covered small-limit shapes read 1.22× to 1.28× where they read 0.05× on the
+binary before the shared scan. One round of B read 0.67×; the median of five is
+1.25×, and the row is named here rather than quoted at its best.
 
 ## What the covered lane answers, and what it declines
 
@@ -171,9 +200,9 @@ before every shape and before every rep of the two write shapes
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 434.9 ms | 390.8 ms | **1.11x** | 1.07x |
-| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 2962.8 ms | 1493.7 ms | **1.98x** | 1.85x |
-| `deleteMany({i:{$ne:0}})` | 2841.6 ms | 1458.4 ms | **1.95x** | 1.91x |
+| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 455.4 ms | 413.4 ms | **1.10x** | 1.03x |
+| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 3132.7 ms | 1586.3 ms | **1.97x** | 1.95x |
+| `deleteMany({i:{$ne:0}})` | 2992.2 ms | 1524.4 ms | **1.96x** | 1.91x |
 
 **All three shapes win on this measurement.** The unbounded find was a real
 loss when this record was first written: it read **0.75x**, below parity in
@@ -191,11 +220,11 @@ to one 10,000-document batch. KryptonDB's reply for the probed cursor is now
 same size as mongod's, and every find shape pays one `getMore`.
 
 Measured inside the host budget on 2026-12-09, the unbounded find reads
-**1.11x** with a **1.07x** worst round, so no round of it lost either. The
-row's ratio does move with the host's load — the 2026-12-08 run of this same
-binary read 1.08x with a 0.92x worst round, taken at a load of 6.8--7.7 —
-which is why the harness now refuses to start above the budget's ceiling,
-paces every round, and writes the load into the raw output.
+**1.10x** with a **1.03x** worst round, so no round of it lost either. The
+row's ratio does move with the host's load — the 2026-12-08 run of the
+pre-refactor binary read 1.08x with a 0.92x worst round, taken at a load of
+6.8--7.7 — which is why the harness now refuses to start above the budget's
+ceiling, paces every round, and writes the load into the raw output.
 
 ## Reproducing it
 
@@ -211,6 +240,8 @@ target/bench-venv/bin/python scripts/perf-campaign/bench_ne_unbounded.py \
     --rounds 5 --out scripts/perf-campaign/results/2026-12-08/ne-unbounded-raw.txt
 target/bench-venv/bin/python scripts/perf-campaign/probe_explain_shapes.py \
     --out scripts/perf-campaign/results/2026-12-08/explain-shapes-raw.txt
+target/bench-venv/bin/python scripts/perf-campaign/bench_covered_limit_variants.py \
+    --rounds 5 --out scripts/perf-campaign/results/2026-12-08/covered-limit-variants-raw.txt
 
 # and the checker, which re-derives every number in this record
 target/bench-venv/bin/python scripts/perf-campaign/check_covered_find.py
@@ -221,6 +252,6 @@ This measurement ran **inside** the host budget. The harness imports
 itself to four of the eight cores, nices itself, waits before every round
 until the load is back under the ceiling, and writes the budget line and the
 load before each round into the raw output. The load across this run was
-2.31--3.18 against a ceiling of 4.8. The claim is still the **ratio** between
+3.18--3.79 against a ceiling of 4.8. The claim is still the **ratio** between
 two servers measured in the same session, alternating, on the same corpus —
 not the absolute milliseconds.

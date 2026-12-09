@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Measure the single-document rows a per-op matrix reads as variance, alone.
+"""Measure the single-document and single-query rows a per-op matrix reads as
+variance, alone.
 
 `bench_parity` measures every workload once per run, so a single-document row
 is one sample of a round trip and a busy host moves it by a factor of two.
-This harness measures the rows that read below 1.00 in a hot matrix run -- a
-small `find_one` p95, a huge `insert_one` p50, and the `ping` floor that
-separates the round trip from the work -- with five alternating rounds inside
-the host budget.
+This harness measures the rows that read below 1.00 in a matrix run -- a small
+`find_one` p95, a huge `insert_one` p50, the `ping` floor that separates the
+round trip from the work, the huge range-sort-limit row and the medium
+`insert_one` row -- with five alternating rounds inside the host budget.
 
 Usage: bench_per_op_weak.py [--kryptondb-port 27199] [--mongo-port 27099]
                             [--rounds 5] [--out FILE]
@@ -24,8 +25,10 @@ import host_budget
 
 
 SMALL = 1_000
+MEDIUM = 50_000
 HUGE = 500_000
 SAMPLES = 200
+FEW = 20  # the rows whose single sample costs ~200 ms
 DB = "bench_weak"
 
 
@@ -60,13 +63,36 @@ def find_one_p95(client) -> float:
     return pct(samples, 0.95)
 
 
-def insert_one_p50(client) -> float:
+def huge_insert_p50(client) -> float:
     coll = client[DB]["huge"]
     samples = []
     for k in range(SAMPLES):
         doc = {"i": HUGE + k, "s": "w%d" % k, "pad": "x" * 40}
         t = time.perf_counter()
         coll.insert_one(doc)
+        samples.append((time.perf_counter() - t) * 1e6)
+    return pct(samples, 0.5)
+
+
+def medium_insert_p50(client) -> float:
+    coll = client[DB]["medium"]
+    samples = []
+    for k in range(SAMPLES):
+        doc = {"i": MEDIUM + k, "s": "w%d" % k, "pad": "x" * 40}
+        t = time.perf_counter()
+        coll.insert_one(doc)
+        samples.append((time.perf_counter() - t) * 1e6)
+    return pct(samples, 0.5)
+
+
+def huge_range_sort_limit_p50(client) -> float:
+    """`range {i:>=half} sort i:1 limit 100` at the huge scale."""
+    coll = client[DB]["huge"]
+    samples = []
+    for _ in range(FEW):
+        t = time.perf_counter()
+        list(coll.find({"i": {"$gte": HUGE // 2}}, {"i": 1, "_id": 0})
+                 .sort("i", 1).limit(100))
         samples.append((time.perf_counter() - t) * 1e6)
     return pct(samples, 0.5)
 
@@ -113,11 +139,13 @@ def main() -> int:
         ("kryptondb", MongoClient("127.0.0.1", args.kryptondb_port, serverSelectionTimeoutMS=5000)),
         ("mongod", MongoClient("127.0.0.1", args.mongo_port, serverSelectionTimeoutMS=5000)),
     ]
-    for name, client in sides:
+    for _name, client in sides:
         seed(client, "huge", HUGE)
+        seed(client, "medium", MEDIUM)
 
-    shapes = {"small_find_p95": find_one_p95, "huge_insert": insert_one_p50,
-              "huge_ping": ping_p50}
+    shapes = {"small_find_p95": find_one_p95, "huge_ping": ping_p50,
+              "huge_insert": huge_insert_p50, "medium_insert": medium_insert_p50,
+              "huge_range_sort_limit": huge_range_sort_limit_p50}
     rounds = {label: {"kryptondb": [], "mongod": []} for label in shapes}
 
     for r in range(args.rounds):
@@ -133,13 +161,14 @@ def main() -> int:
                 if label == "huge_insert":
                     continue  # measured after the ping, so the floor is fresh
                 rounds[label][name].append(fn(client))
-            rounds["huge_insert"][name].append(insert_one_p50(client))
+            rounds["huge_insert"][name].append(huge_insert_p50(client))
 
     lines = []
-    for label in ("small_find_p95", "huge_ping", "huge_insert"):
+    for label in ("small_find_p95", "huge_ping", "huge_insert", "medium_insert",
+                  "huge_range_sort_limit"):
         kdb = statistics.median(rounds[label]["kryptondb"])
         mongo = statistics.median(rounds[label]["mongod"])
-        lines.append("%-14s  kryptondb %10.1f us | mongod %10.1f us | ratio %.2fx"
+        lines.append("%-22s  kryptondb %10.1f us | mongod %10.1f us | ratio %.2fx"
                      % (label, kdb, mongo, mongo / kdb))
     kdb_write = statistics.median(rounds["huge_insert"]["kryptondb"]) - statistics.median(rounds["huge_ping"]["kryptondb"])
     mongo_write = statistics.median(rounds["huge_insert"]["mongod"]) - statistics.median(rounds["huge_ping"]["mongod"])
