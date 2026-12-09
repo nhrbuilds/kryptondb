@@ -23,6 +23,8 @@ from bson.codec_options import CodecOptions
 from bson.raw_bson import RawBSONDocument
 from pymongo import MongoClient
 
+import host_budget
+
 
 N = 100_000
 CARD = 20_000
@@ -58,6 +60,28 @@ SHAPES = [
 ]
 
 
+def pace(plan: dict, allow_loaded: bool, max_wait: int = 180) -> int:
+    """Wait for the machine to come back under the budget's load ceiling.
+
+    `load1` is a lagging one-minute average, so the previous round keeps the
+    machine above the ceiling for minutes afterwards; measuring then would
+    describe the previous round's residue rather than the two servers.
+    Returns the seconds waited.
+    """
+    waited = 0
+    while host_budget.read_host()["load1"] > plan["load_ceiling"]:
+        if allow_loaded or waited >= max_wait:
+            break
+        time.sleep(5)
+        waited += 5
+    if not allow_loaded and host_budget.read_host()["load1"] > plan["load_ceiling"]:
+        raise SystemExit(
+            "refusing to benchmark a busy machine: load average %.2f is still "
+            "above the ceiling %s after waiting %d s.\nPass --allow-loaded to run "
+            "anyway (the result file will record that it was forced)."
+            % (host_budget.read_host()["load1"], plan["load_ceiling"], waited))
+    return waited
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--kryptondb-port", type=int, default=27199)
@@ -65,7 +89,11 @@ def main() -> int:
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--out", default=None)
+    host_budget.add_arguments(ap)
     args = ap.parse_args()
+
+    plan, pinned, budget_line = host_budget.start(args, need_mb=1024)
+    trace = [budget_line]
 
     sides = [
         ("kryptondb", MongoClient("127.0.0.1", args.kryptondb_port, serverSelectionTimeoutMS=5000)),
@@ -74,6 +102,11 @@ def main() -> int:
     rounds = {label: {"kryptondb": [], "mongod": []} for label, _ in SHAPES}
 
     for r in range(args.rounds):
+        waited = pace(plan, args.allow_loaded)
+        host = host_budget.read_host()
+        trace.append("round %d: load %.2f/%.2f/%.2f before the round%s"
+                     % (r + 1, host["load1"], host["load5"], host["load15"],
+                        (" (waited %d s for it to settle)" % waited) if waited else ""))
         order = sides if r % 2 == 0 else list(reversed(sides))
         for name, client in order:
             db = client[DB]
@@ -110,7 +143,8 @@ def main() -> int:
         worst = min(m / k for m, k in zip(rounds[label]["mongod"], rounds[label]["kryptondb"]))
         lines.append("%s :: kryptondb=%.1f ms mongod=%.1f ms ratio=%.2fx worst=%.2fx"
                      % (label, kdb, mongo, mongo / kdb, worst))
-    out = "\n".join(lines) + "\n"
+    trace.append(host_budget.load_after())
+    out = "\n".join(lines + [""] + trace) + "\n"
     print(out, end="")
     if args.out:
         with open(args.out, "w") as fh:
