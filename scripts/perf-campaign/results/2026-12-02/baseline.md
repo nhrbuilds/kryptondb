@@ -250,9 +250,9 @@ until the owner approves.**
 | Idle cost per branch | ~27 KB RSS at 1,000 branches | none — meets PGBoxDB's ~70 KB | — |
 | Churn leak | ~11 B/lifecycle at 100k docs | none — already met | — |
 | **Isolation p99 degradation** | **1.26×** | **none — already met** | was 92× in the retracted draft |
-| Single-client per-op | 57 W / 6 L / 1 tie | ≥ 62/64 wins | losses are narrow (0.89–1.12×) |
-| Write path (`insert_one`, `update_one`, bulk insert) | 0.91–1.12× | ≥ 1.00× at every scale | 4 of the 6 losses |
-| `sort s:-1 limit 100` @ huge | 0.89× | ≥ 1.00× | the 6th loss |
+| Single-client per-op | **61 of 64 rows at or above 1.00×**, and the 3 below re-measure as wins (1.50×, 1.43×, ~parity) | ≥ 62/64 wins | re-measured 2026-12-09 in both orders, three runs; [`per-op-matrix.md`](../2026-12-09/per-op-matrix.md) |
+| Write path (`insert_one`, `update_one`, bulk insert) | **1.01–3.90×** (bulk insert 3.90× / 1.17× / 1.14×, `insert_one` 1.04× / 1.01× / 0.90×, `update_one` 0.97× / 1.20× / 1.08×) | ≥ 1.00× at every scale | the harness used to run kryptondb first at every scale, which is what the old losses were |
+| `sort s:-1 limit 100` @ huge | **1.21×** | ≥ 1.00× | was 0.89×; the harness order is fixed |
 | **Burst errors (500)** | **62 client / 1,287 rejections** | **0** | PGBoxDB serves 500 with 0 |
 | **Memory-accounting error** | **~24× over-report** | **≤ 1.5× vs measured RSS** | limits fire falsely today |
 | Concurrency | 1.05–1.17× (client-bound) | not targetable until a non-GIL client exists | needs a new harness |

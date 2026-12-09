@@ -1,0 +1,4 @@
+small_find_p95  kryptondb    573.9 us | mongod    862.8 us | ratio 1.50x
+huge_ping       kryptondb    165.9 us | mongod    171.8 us | ratio 1.04x
+huge_insert     kryptondb    216.2 us | mongod    309.0 us | ratio 1.43x
+the write itself adds: kryptondb 50.3 us | mongod 137.2 us

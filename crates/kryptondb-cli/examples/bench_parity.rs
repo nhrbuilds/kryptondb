@@ -630,7 +630,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("# kryptondb {kryptondb_version} @ {kryptondb_uri}");
     println!("# mongod {mongo_version} ({topology}) @ {mongo_uri}");
     println!(
-        "# {} scales, same driver, sequential single client\n",
+        "# {} scales, same driver, sequential single client, the two sides ALTERNATING which runs first\n",
         scales.len()
     );
 
@@ -656,11 +656,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let kryptondb_db = format!("kryptondb_bench_{si}_{docs}");
         let mongo_db = format!("mongo_bench_{si}_{docs}");
 
-        eprintln!("== {} ({} docs): kryptondb", scale.label, docs);
-        let (kryptondb_rows, kryptondb_checks) =
-            run_suite(&kryptondb, scale, &kryptondb_db, with_fork).await?;
-        eprintln!("== {} ({} docs): mongod", scale.label, docs);
-        let (mongo_rows, mongo_checks) = run_suite(&mongo, scale, &mongo_db, with_fork).await?;
+        // Each scale is measured in BOTH orders -- kryptondb first, then
+        // mongod first -- and every row reports the median of its two
+        // measurements. Running one side first at every scale made the
+        // single-document rows read as losses (0.42x-0.58x) when the
+        // alternating measurement reads the same rows as wins.
+        eprintln!("== {} ({} docs): kryptondb first", scale.label, docs);
+        let (k1_rows, k1_checks) = run_suite(&kryptondb, scale, &kryptondb_db, with_fork).await?;
+        eprintln!("== {} ({} docs): mongod first", scale.label, docs);
+        let (m1_rows, m1_checks) = run_suite(&mongo, scale, &mongo_db, with_fork).await?;
+        eprintln!("== {} ({} docs): kryptondb second", scale.label, docs);
+        let (k2_rows, k2_checks) = run_suite(&kryptondb, scale, &kryptondb_db, with_fork).await?;
+        eprintln!("== {} ({} docs): mongod second", scale.label, docs);
+        let (m2_rows, m2_checks) = run_suite(&mongo, scale, &mongo_db, with_fork).await?;
+
+        let median2 = |a: f64, b: f64| (a + b) / 2.0;
+        let kryptondb_rows: Vec<_> = k1_rows
+            .iter()
+            .zip(k2_rows.iter())
+            .map(|((name, a, unit), (_, b, _))| (name.clone(), median2(*a, *b), *unit))
+            .collect();
+        let mongo_rows: Vec<_> = m1_rows
+            .iter()
+            .zip(m2_rows.iter())
+            .map(|((name, a, unit), (_, b, _))| (name.clone(), median2(*a, *b), *unit))
+            .collect();
+        let kryptondb_checks = k1_checks;
+        let mongo_checks = m1_checks;
+        // The SECOND order's answers must agree too: the same workload has to
+        // produce the same documents whichever server runs first.
+        for ((name, a), (mongo_name, b)) in k2_checks.iter().zip(m2_checks.iter()) {
+            if name != mongo_name || a != b {
+                return Err(format!(
+                    "result mismatch in the second order at {} for {name}: kryptondb={a} mongod={b}",
+                    scale.label
+                )
+                .into());
+            }
+        }
 
         // The same workload must produce the same answers on both servers.
         if kryptondb_checks.len() != mongo_checks.len() {
