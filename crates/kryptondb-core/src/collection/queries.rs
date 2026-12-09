@@ -1,5 +1,6 @@
 //! Collection scans, reads, counts, and distinct queries.
 
+use super::index_scan::{Bounded, IndexScan};
 use super::*;
 
 /// What a `$regex` predicate asks an index for: mongod's two intervals, the
@@ -205,24 +206,17 @@ impl CollectionState {
                 constraints.push(constraint);
             }
         }
-        let mut ids: Vec<u64> = Vec::new();
-        let skip_n = skip_n(skip);
-        let want = want_count(limit);
+        let mut bounded = Bounded::new(skip, limit);
         // The walk reads the index until the PAGE is full, mongod's plan
         // for a sorted find: the limit caps the documents the walk
         // returns, not the entries it reads (probed 8.3.9: a find with a
         // filter on another field reads 9997 index entries to return 100
-        // documents). So the walk's cap is on the entries read, and when
-        // the page is not full the walk reads on.
-        let mut cap = match want {
-            Some(w) => skip_n.saturating_add(w),
-            None => usize::MAX,
-        };
+        // documents). The scan's first round reads skip+limit entries and
+        // reads on with a bigger round while the page is not full.
+        let mut scan = IndexScan::new(entry, &constraints, &dirs, bounded.first_cap());
         let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
         let mut seen: HashSet<u64> = HashSet::new();
-        let mut matched = 0usize;
         let mut fetched = 0usize;
-        let mut checked = 0usize;
         // When the index's bounds answer the WHOLE predicate, a key IS a
         // match and the walk never has to fetch a document to decide one.
         // mongod's SKIP stage sits BELOW the FETCH for exactly that plan
@@ -237,67 +231,45 @@ impl CollectionState {
             }
             _ => false,
         };
-        loop {
-            ids.clear();
-            let end = walk_index_ordered(entry, &constraints, &dirs, cap, &mut ids);
-            // Only the entries this round adds are checked: the walk always
-            // starts at the top of the index, so the ones before are the
-            // ones already checked.
-            for rid in ids[checked.min(ids.len())..].iter().copied() {
-                if !seen.insert(rid) {
-                    continue;
-                }
-                if exact && matched < skip_n {
-                    // The key answers the predicate, so this entry is a
-                    // match the skip drops: read, never fetched.
-                    matched += 1;
-                    continue;
-                }
-                let Some(doc) = self.documents.get(&rid) else {
-                    continue;
-                };
-                fetched += 1;
-                if let Some(f) = filter {
-                    if !filter_matches_bytes(doc.as_bytes(), f, spec.collation.as_deref(), None) {
-                        continue;
-                    }
-                }
-                if matched >= skip_n {
-                    out.push(doc.clone());
-                    if let Some(w) = want {
-                        if out.len() >= w {
-                            let counts = WalkCounts {
-                                keys_examined: seen.len(),
-                                docs_examined: fetched,
-                                n_returned: out.len(),
-                            };
-                            return Some((out, counts));
-                        }
-                    }
-                }
-                matched += 1;
+        while !bounded.is_full() {
+            let Some((_key, rid)) = scan.next() else {
+                break;
+            };
+            if !seen.insert(rid) {
+                continue;
             }
-            checked = ids.len();
-            match end {
-                // The index ended: the result is complete, not a short
-                // page, mongod returns what matched, too.
-                WalkEnd::Complete => {
-                    let counts = WalkCounts {
-                        keys_examined: seen.len(),
-                        docs_examined: fetched,
-                        n_returned: out.len(),
-                    };
-                    return Some((out, counts));
+            if exact && bounded.skips_next() {
+                // The key answers the predicate, so this entry is a match the
+                // skip drops: read, never fetched.
+                bounded.drop_skipped();
+                continue;
+            }
+            let Some(doc) = self.documents.get(&rid) else {
+                continue;
+            };
+            fetched += 1;
+            if let Some(f) = filter {
+                if !filter_matches_bytes(doc.as_bytes(), f, spec.collation.as_deref(), None) {
+                    continue;
                 }
-                // The order the walk read is not the canonical one: the
-                // caller must sort in memory instead.
-                WalkEnd::Incomplete => return None,
-                // The cap stopped the walk: read on.
-                WalkEnd::Stopped => {
-                    cap = cap.saturating_mul(4).max(skip_n.saturating_add(1));
-                }
+            }
+            if bounded.keep() {
+                out.push(doc.clone());
             }
         }
+        // The order the walk read is not the canonical one: the caller must
+        // sort in memory instead, and nothing this walk produced counts.
+        if scan.ended() == Some(WalkEnd::Incomplete) {
+            return None;
+        }
+        // The index ended or the page is full: the result is what matched,
+        // mongod returns what matched, too.
+        let counts = WalkCounts {
+            keys_examined: seen.len(),
+            docs_examined: fetched,
+            n_returned: out.len(),
+        };
+        Some((out, counts))
     }
 
     pub fn find(
@@ -518,36 +490,30 @@ impl CollectionState {
         }
         let constraint = component_constraint_collated(predicate, None)?;
         let entry = self.indexes.get(&spec.name)?;
-        let IndexEntry::Flat(map) = entry else {
+        if !matches!(entry, IndexEntry::Flat(_)) {
             return None;
-        };
+        }
 
-        let skip_n = skip_n(skip);
-        let want = want_count(limit);
+        // One scan, one bounded stage: this lane's own walk is gone. A limit
+        // now stops the scan, so a covered `limit(100)` over half a collection
+        // reads the hundred keys it answers from instead of every key in the
+        // range (measured at ~10.5 ms against mongod's 0.6 ms on a 500k
+        // corpus), and an `$in` answers in the index's canonical order -- the
+        // order the fetch lane and mongod answer in.
+        let constraints = [constraint];
+        // The scan's direction is "ascending", this lane's `backward` flag is
+        // "descending": the same bit, inverted.
+        let dirs = [!backward];
+        let mut bounded = Bounded::new(skip, limit);
+        let mut scan = IndexScan::new(entry, &constraints, &dirs, bounded.first_cap());
         let mut out: Vec<Vec<u8>> = Vec::new();
-        let mut seen = 0usize;
-        let mut keys_examined = 0usize;
-        // The keys in the order the fetch lane walks them, so the covered
-        // answer's order is the fetch lane's order.
-        let entries: Vec<(&Vec<u8>, &LeafIds)> = match &constraint {
-            ComponentConstraint::Exact(key) => {
-                map.get(key).map(|l| vec![(key, l)]).unwrap_or_default()
-            }
-            ComponentConstraint::OneOf(keys) => keys
-                .iter()
-                .filter_map(|k| map.get(k).map(|l| (k, l)))
-                .collect(),
-            ComponentConstraint::Range { lower, upper } => {
-                map.range((lower.clone(), upper.clone())).collect()
-            }
-        };
-        // A sorted walk reads the index in the sort's direction.
-        let entries: Vec<(&Vec<u8>, &LeafIds)> = if backward {
-            entries.into_iter().rev().collect()
-        } else {
-            entries
-        };
-        'walk: for (key, leaf) in entries {
+        // The key decodes once per key, not once per record id: an equal-key
+        // leaf's ids all share it.
+        let mut decoded: Option<(&Vec<u8>, Bson)> = None;
+        while !bounded.is_full() {
+            let Some((key, _rid)) = scan.next() else {
+                break;
+            };
             // A key that cannot be read back as its value declines the WHOLE
             // lane: a partial covered answer would be a different answer.
             //
@@ -557,51 +523,50 @@ impl CollectionState {
             // keeps the lane from guessing which entries hold it. A mixed
             // index, a double, a decimal or an index whose history this
             // build did not see all decline, and the fetch lane answers.
-            let value = if key.first() == Some(&crate::document::TAG_NUMBER) {
-                match spec.numeric_types {
-                    crate::collection::NUMERIC_INT32 => {
-                        crate::document::decode_numeric_key_int(key)
-                            .and_then(|v| i32::try_from(v).ok())
-                            .map(Bson::Int32)
+            if decoded
+                .as_ref()
+                .map(|(k, _)| !std::ptr::eq(*k, key))
+                .unwrap_or(true)
+            {
+                let value = if key.first() == Some(&crate::document::TAG_NUMBER) {
+                    match spec.numeric_types {
+                        crate::collection::NUMERIC_INT32 => {
+                            crate::document::decode_numeric_key_int(key)
+                                .and_then(|v| i32::try_from(v).ok())
+                                .map(Bson::Int32)
+                        }
+                        crate::collection::NUMERIC_INT64 => {
+                            crate::document::decode_numeric_key_int(key).map(Bson::Int64)
+                        }
+                        _ => None,
                     }
-                    crate::collection::NUMERIC_INT64 => {
-                        crate::document::decode_numeric_key_int(key).map(Bson::Int64)
-                    }
-                    _ => None,
-                }
-            } else {
-                crate::document::decode_key_component(key)
-            }?;
-            for _rid in leaf.keys() {
-                // mongod's IXSCAN produces one key per (key, record id): the
-                // keys examined count the entries, not the distinct values.
-                keys_examined += 1;
-                if seen < skip_n {
-                    seen += 1;
-                    continue;
-                }
-                // The result document's own bytes, built without a
-                // `Document`: the lane used to materialize one per result and
-                // the reply encoded it again, which is what made a covered
-                // numeric find slower than mongod's.
-                let element = crate::raw::encode_element_fast(field, &value)?;
-                let mut doc = Vec::with_capacity(element.len() + 5);
-                doc.extend_from_slice(&((element.len() + 5) as i32).to_le_bytes());
-                doc.extend_from_slice(&element);
-                doc.push(0);
-                out.push(doc);
-                if let Some(w) = want {
-                    if out.len() >= w {
-                        break 'walk;
-                    }
-                }
+                } else {
+                    crate::document::decode_key_component(key)
+                }?;
+                decoded = Some((key, value));
             }
+            let (_, value) = decoded.as_ref()?;
+            if !bounded.keep() {
+                continue;
+            }
+            // The result document's own bytes, built without a
+            // `Document`: the lane used to materialize one per result and
+            // the reply encoded it again, which is what made a covered
+            // numeric find slower than mongod's.
+            let element = crate::raw::encode_element_fast(field, value)?;
+            let mut doc = Vec::with_capacity(element.len() + 5);
+            doc.extend_from_slice(&((element.len() + 5) as i32).to_le_bytes());
+            doc.extend_from_slice(&element);
+            doc.push(0);
+            out.push(doc);
         }
         let n_returned = out.len();
         Some((
             out,
             WalkCounts {
-                keys_examined,
+                // mongod's IXSCAN produces one key per (key, record id), so the
+                // keys examined count the entries the scan produced.
+                keys_examined: scan.entries_examined(),
                 // A covered find fetches no record at all.
                 docs_examined: 0,
                 n_returned,

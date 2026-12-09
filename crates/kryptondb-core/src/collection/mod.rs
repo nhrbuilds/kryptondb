@@ -1932,18 +1932,18 @@ enum WalkEnd {
     Incomplete,
 }
 
-fn walk_index_ordered(
-    entry: &IndexEntry,
+fn walk_index_ordered<'a>(
+    entry: &'a IndexEntry,
     constraints: &[ComponentConstraint],
     dirs: &[bool],
     cap: usize,
-    out: &mut Vec<u64>,
+    out: &mut Vec<(&'a Vec<u8>, u64)>,
 ) -> WalkEnd {
     if dirs.is_empty() {
         return WalkEnd::Complete;
     }
     match entry {
-        IndexEntry::Tree(tree) => walk_ordered_level(tree, 0, constraints, dirs, cap, out),
+        IndexEntry::Tree(tree) => walk_ordered_level(tree, 0, None, constraints, dirs, cap, out),
         IndexEntry::Flat(map) => walk_flat_ordered(map, constraints, dirs, cap, out),
     }
 }
@@ -1955,27 +1955,33 @@ fn walk_index_ordered(
 /// keys sorted among themselves. Returns `true` when the walk stopped at
 /// `cap` (incomplete, the caller must fall back), exactly like the tree
 /// walk.
-fn walk_flat_ordered(
-    map: &OrdMap<Vec<u8>, LeafIds>,
+fn walk_flat_ordered<'a>(
+    map: &'a OrdMap<Vec<u8>, LeafIds>,
     constraints: &[ComponentConstraint],
     dirs: &[bool],
     cap: usize,
-    out: &mut Vec<u64>,
+    out: &mut Vec<(&'a Vec<u8>, u64)>,
 ) -> WalkEnd {
-    fn emit_leaf(leaf: &LeafIds, ascending: bool, cap: usize, out: &mut Vec<u64>) -> bool {
+    fn emit_leaf<'a>(
+        key: &'a Vec<u8>,
+        leaf: &LeafIds,
+        ascending: bool,
+        cap: usize,
+        out: &mut Vec<(&'a Vec<u8>, u64)>,
+    ) -> bool {
         for rid in leaf.keys_directed(ascending) {
             if out.len() >= cap {
                 return true;
             }
-            out.push(rid);
+            out.push((key, rid));
         }
         false
     }
     let ascending = dirs[0];
     match constraints.first() {
-        Some(ComponentConstraint::Exact(k)) => match map.get(k) {
-            Some(leaf) => {
-                if emit_leaf(leaf, ascending, cap, out) {
+        Some(ComponentConstraint::Exact(k)) => match map.get_key_value(k) {
+            Some((key, leaf)) => {
+                if emit_leaf(key, leaf, ascending, cap, out) {
                     return WalkEnd::Stopped;
                 }
                 WalkEnd::Complete
@@ -1990,13 +1996,13 @@ fn walk_flat_ordered(
             // sort expects.
             if let ComponentConstraint::Range { lower, upper } = constraint {
                 let range = map.range((lower.clone(), upper.clone()));
-                let iter: Box<dyn Iterator<Item = (&Vec<u8>, &LeafIds)>> = if ascending {
+                let iter: Box<dyn Iterator<Item = (&'a Vec<u8>, &'a LeafIds)>> = if ascending {
                     Box::new(range)
                 } else {
                     Box::new(range.rev())
                 };
-                for (_key, leaf) in iter {
-                    if emit_leaf(leaf, ascending, cap, out) {
+                for (key, leaf) in iter {
+                    if emit_leaf(key, leaf, ascending, cap, out) {
                         return WalkEnd::Stopped;
                     }
                 }
@@ -2022,8 +2028,8 @@ fn walk_flat_ordered(
                 Box::new(keys.into_iter().rev())
             };
             for ek in iter {
-                if let Some(leaf) = map.get(&ek) {
-                    if emit_leaf(leaf, ascending, cap, out) {
+                if let Some((key, leaf)) = map.get_key_value(&ek) {
+                    if emit_leaf(key, leaf, ascending, cap, out) {
                         return WalkEnd::Stopped;
                     }
                 }
@@ -2036,18 +2042,24 @@ fn walk_flat_ordered(
     }
 }
 
-fn walk_flat_level_canonical(
-    map: &OrdMap<Vec<u8>, LeafIds>,
+fn walk_flat_level_canonical<'a>(
+    map: &'a OrdMap<Vec<u8>, LeafIds>,
     cap: usize,
-    out: &mut Vec<u64>,
+    out: &mut Vec<(&'a Vec<u8>, u64)>,
     ascending: bool,
 ) -> WalkEnd {
-    fn emit_leaf(leaf: &LeafIds, ascending: bool, cap: usize, out: &mut Vec<u64>) -> bool {
+    fn emit_leaf<'a>(
+        key: &'a Vec<u8>,
+        leaf: &LeafIds,
+        ascending: bool,
+        cap: usize,
+        out: &mut Vec<(&'a Vec<u8>, u64)>,
+    ) -> bool {
         for rid in leaf.keys_directed(ascending) {
             if out.len() >= cap {
                 return true;
             }
-            out.push(rid);
+            out.push((key, rid));
         }
         false
     }
@@ -2055,14 +2067,14 @@ fn walk_flat_level_canonical(
     // KeyString type bytes), so the map's own byte order IS the canonical
     // order, no type-group probing, no second sort.
     if ascending {
-        for (_key, leaf) in map.iter() {
-            if emit_leaf(leaf, ascending, cap, out) {
+        for (key, leaf) in map.iter() {
+            if emit_leaf(key, leaf, ascending, cap, out) {
                 return WalkEnd::Stopped;
             }
         }
     } else {
-        for (_key, leaf) in map.iter().rev() {
-            if emit_leaf(leaf, ascending, cap, out) {
+        for (key, leaf) in map.iter().rev() {
+            if emit_leaf(key, leaf, ascending, cap, out) {
                 return WalkEnd::Stopped;
             }
         }
@@ -2070,31 +2082,39 @@ fn walk_flat_level_canonical(
     WalkEnd::Complete
 }
 
-fn walk_ordered_level(
-    node: &IndexTree,
+fn walk_ordered_level<'a>(
+    node: &'a IndexTree,
     depth: usize,
+    key: Option<&'a Vec<u8>>,
     constraints: &[ComponentConstraint],
     dirs: &[bool],
     cap: usize,
-    out: &mut Vec<u64>,
+    out: &mut Vec<(&'a Vec<u8>, u64)>,
 ) -> WalkEnd {
     if depth == dirs.len() {
         // The leaf's direction is the walk's: `index_matching_sort` admits
         // only all-match or all-invert walks, and a backward scan reverses
         // the equal-key leaf's records with it.
         let leaf_asc = dirs.last().copied().unwrap_or(true);
+        // A leaf is always reached under a key: the root is entered at depth
+        // 0 and `dirs` is never empty here.
+        let Some(key) = key else {
+            return WalkEnd::Complete;
+        };
         for rid in node.ids.keys_directed(leaf_asc) {
             if out.len() >= cap {
                 return WalkEnd::Stopped;
             }
-            out.push(rid);
+            out.push((key, rid));
         }
         return WalkEnd::Complete;
     }
     let ascending = dirs[depth];
     match constraints.get(depth) {
-        Some(ComponentConstraint::Exact(k)) => match node.children.get(k) {
-            Some(child) => walk_ordered_level(child, depth + 1, constraints, dirs, cap, out),
+        Some(ComponentConstraint::Exact(k)) => match node.children.get_key_value(k) {
+            Some((key, child)) => {
+                walk_ordered_level(child, depth + 1, Some(key), constraints, dirs, cap, out)
+            }
             None => WalkEnd::Complete,
         },
         // A constrained level admits a bounded key set: materialize it, then
@@ -2127,8 +2147,15 @@ fn walk_ordered_level(
                                 }
                                 _ => {}
                             }
-                            let end =
-                                walk_ordered_level(child, depth + 1, constraints, dirs, cap, out);
+                            let end = walk_ordered_level(
+                                child,
+                                depth + 1,
+                                Some(key),
+                                constraints,
+                                dirs,
+                                cap,
+                                out,
+                            );
                             if end != WalkEnd::Complete {
                                 return end;
                             }
@@ -2142,8 +2169,15 @@ fn walk_ordered_level(
                                 }
                                 _ => {}
                             }
-                            let end =
-                                walk_ordered_level(child, depth + 1, constraints, dirs, cap, out);
+                            let end = walk_ordered_level(
+                                child,
+                                depth + 1,
+                                Some(key),
+                                constraints,
+                                dirs,
+                                cap,
+                                out,
+                            );
                             if end != WalkEnd::Complete {
                                 return end;
                             }
@@ -2173,8 +2207,16 @@ fn walk_ordered_level(
                 Box::new(keys.into_iter().rev())
             };
             for ek in iter {
-                if let Some(child) = node.children.get(&ek) {
-                    let end = walk_ordered_level(child, depth + 1, constraints, dirs, cap, out);
+                if let Some((key, child)) = node.children.get_key_value(&ek) {
+                    let end = walk_ordered_level(
+                        child,
+                        depth + 1,
+                        Some(key),
+                        constraints,
+                        dirs,
+                        cap,
+                        out,
+                    );
                     if end != WalkEnd::Complete {
                         return end;
                     }
@@ -2188,13 +2230,13 @@ fn walk_ordered_level(
     }
 }
 
-fn walk_level_canonical(
-    node: &IndexTree,
+fn walk_level_canonical<'a>(
+    node: &'a IndexTree,
     depth: usize,
     constraints: &[ComponentConstraint],
     dirs: &[bool],
     cap: usize,
-    out: &mut Vec<u64>,
+    out: &mut Vec<(&'a Vec<u8>, u64)>,
     ascending: bool,
 ) -> WalkEnd {
     // The key's type tag IS its place in the canonical order (mongod's
@@ -2204,15 +2246,15 @@ fn walk_level_canonical(
     // top-N O(n) at each index level, 10 ms per descending top-100 at 50k
     // docs, defeating the point of walking the index).
     if ascending {
-        for (_key, child) in node.children.iter() {
-            let end = walk_ordered_level(child, depth + 1, constraints, dirs, cap, out);
+        for (key, child) in node.children.iter() {
+            let end = walk_ordered_level(child, depth + 1, Some(key), constraints, dirs, cap, out);
             if end != WalkEnd::Complete {
                 return end;
             }
         }
     } else {
-        for (_key, child) in node.children.iter().rev() {
-            let end = walk_ordered_level(child, depth + 1, constraints, dirs, cap, out);
+        for (key, child) in node.children.iter().rev() {
+            let end = walk_ordered_level(child, depth + 1, Some(key), constraints, dirs, cap, out);
             if end != WalkEnd::Complete {
                 return end;
             }
@@ -3228,6 +3270,7 @@ pub(crate) enum BatchConflict {
     Unique { index: String, key: Document },
 }
 
+mod index_scan;
 mod indexes;
 mod planning;
 mod queries;

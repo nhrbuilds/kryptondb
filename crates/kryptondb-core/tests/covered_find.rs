@@ -307,6 +307,82 @@ fn a_numeric_field_is_covered_only_when_its_index_keyed_one_integer_type() {
 }
 
 #[test]
+fn a_covered_limit_reads_only_the_keys_it_answers_from() {
+    // The lane used to collect its whole range before applying skip and
+    // limit, so a covered `limit(100)` over a wide range read every key in
+    // it: measured at ~10.5 ms against mongod's 0.6 ms on a 500k corpus.
+    // The walk rides the shared scan now, and the counts say it is bounded.
+    let engine = Engine::new();
+    let docs: Vec<Document> = (0..5_000i32)
+        .map(|i| doc! { "_id": i, "n": i, "pad": "x".repeat(40) })
+        .collect();
+    engine.insert_documents("db", "c", docs).unwrap();
+    engine.create_index("db", "c", &doc! { "n": 1 }).unwrap();
+    let numeric = kryptondb_core::collection::parse_projection(&doc! { "n": 1, "_id": 0 });
+    let filter = doc! { "n": { "$gte": 0 } };
+
+    let (found, counts) = engine
+        .find_covered_in("db", "c", &filter, &numeric, Some(5), None, None, None)
+        .unwrap()
+        .expect("an int32-only index covers a numeric field");
+    assert_eq!(found.len(), 5);
+    assert_eq!(
+        counts.keys_examined, 5,
+        "a covered limit reads the keys it answers from, not the whole range"
+    );
+    assert_eq!(counts.docs_examined, 0);
+
+    // A skip reads skip+limit keys and returns limit documents, mongod's
+    // SKIP below the FETCH.
+    let (found, counts) = engine
+        .find_covered_in("db", "c", &filter, &numeric, Some(5), Some(3), None, None)
+        .unwrap()
+        .expect("covered");
+    assert_eq!(found.len(), 5);
+    assert_eq!(counts.keys_examined, 8);
+
+    // A descending sort reads the tail in reverse, and still only what it
+    // answers from.
+    let sort = doc! { "n": -1 };
+    let (found, counts) = engine
+        .find_covered_in(
+            "db",
+            "c",
+            &filter,
+            &numeric,
+            Some(5),
+            None,
+            Some(&sort),
+            None,
+        )
+        .unwrap()
+        .expect("covered");
+    assert_eq!(found.len(), 5);
+    assert_eq!(counts.keys_examined, 5);
+    assert_eq!(found[0].get_i32("n").unwrap(), 4_999);
+
+    // An `$in` list answers in the index's canonical order, not the
+    // predicate's: the covered lane and the fetch lane must agree on it.
+    let in_filter = doc! { "n": { "$in": [3, 1, 2] } };
+    let (covered, _) = engine
+        .find_covered_in("db", "c", &in_filter, &numeric, None, None, None, None)
+        .unwrap()
+        .expect("covered");
+    assert_eq!(
+        covered,
+        fetched(
+            &engine,
+            &in_filter,
+            &doc! { "n": 1, "_id": 0 },
+            None,
+            None,
+            None
+        ),
+        "an `$in` answer is the index's order on both lanes"
+    );
+}
+
+#[test]
 fn the_covered_lane_declines_what_it_cannot_answer_exactly() {
     let engine = engine_with_corpus();
     // A numeric field's own rules are in the test above; what is left here is
