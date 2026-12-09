@@ -577,12 +577,29 @@ fn fmt_value(v: f64, unit: &str) -> String {
     }
 }
 
+/// The kernel's load average, so this harness obeys the same host budget
+/// the Python harnesses do (`scripts/perf-campaign/host_budget.py`): a
+/// benchmark that runs on a machine that is already busy measures the
+/// other work, not the two servers.
+fn load_average() -> (f64, f64, f64) {
+    let text = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let mut parts = text.split_whitespace();
+    let mut next = || {
+        parts
+            .next()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    (next(), next(), next())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut kryptondb_uri = "mongodb://127.0.0.1:28017".to_string();
     let mut mongo_uri = "mongodb://127.0.0.1:27017".to_string();
     let mut scales = vec![1_000usize, 50_000, 500_000];
     let mut out_path: Option<String> = None;
+    let mut allow_loaded = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -597,12 +614,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .collect()
             }
             "--out" => out_path = Some(args.next().expect("--out path")),
+            "--allow-loaded" => allow_loaded = true,
             "--help" | "-h" => {
-                println!("usage: bench_parity [--kryptondb URI] [--mongo URI] [--scales 1000,50000,500000] [--out FILE]");
+                println!("usage: bench_parity [--kryptondb URI] [--mongo URI] [--scales 1000,50000,500000] [--out FILE] [--allow-loaded]");
                 return Ok(());
             }
             other => panic!("unknown argument {other}"),
         }
+    }
+
+    // The host budget: refuse to measure a machine that is already busy,
+    // and record what the machine looked like either way.
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    let ceiling = cores as f64 * 0.6;
+    let (l1, l5, l15) = load_average();
+    if l1 > ceiling && !allow_loaded {
+        return Err(format!(
+            "refusing to benchmark a busy machine: load average {l1:.2} is above \
+             the ceiling {ceiling:.2} for {cores} cores. This reading would describe \
+             the other work, not the servers. Wait for it to settle, or pass \
+             --allow-loaded to run anyway (the result file records that it was forced)."
+        )
+        .into());
     }
 
     let kryptondb = Client::with_uri_str(&kryptondb_uri).await?;
@@ -638,6 +673,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     report.push_str(&format!(
         "<!-- kryptondb {kryptondb_version}; mongod {mongo_version} ({topology}); scales {:?} -->\n",
         scales
+    ));
+    report.push_str(&format!(
+        "<!-- host: {cores} cores, load {l1:.2}/{l5:.2}/{l15:.2} at start, ceiling {ceiling:.2}{} -->\n",
+        if allow_loaded { ", FORCED on a busy machine" } else { "" }
     ));
     report
         .push_str("| Scale | Workload | kryptondb | mongod 8.3.9 | ratio (>1 = kryptondb faster; latency rows mongod ÷ kryptondb, throughput rows kryptondb ÷ mongod) |\n");
@@ -763,6 +802,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ));
         }
     }
+
+    let (e1, e5, e15) = load_average();
+    report.push_str(&format!("<!-- load at end: {e1:.2}/{e5:.2}/{e15:.2} -->\n"));
+    println!("load at end: {e1:.2}/{e5:.2}/{e15:.2}");
 
     if let Some(path) = out_path {
         std::fs::write(&path, &report)?;

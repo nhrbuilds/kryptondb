@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Measure the single-document rows a per-op matrix reads as variance, alone.
+
+`bench_parity` measures every workload once per run, so a single-document row
+is one sample of a round trip and a busy host moves it by a factor of two.
+This harness measures the rows that read below 1.00 in a hot matrix run -- a
+small `find_one` p95, a huge `insert_one` p50, and the `ping` floor that
+separates the round trip from the work -- with five alternating rounds inside
+the host budget.
+
+Usage: bench_per_op_weak.py [--kryptondb-port 27199] [--mongo-port 27099]
+                            [--rounds 5] [--out FILE]
+"""
+from __future__ import annotations
+
+import argparse
+import statistics
+import sys
+import time
+
+from pymongo import MongoClient
+
+import host_budget
+
+
+SMALL = 1_000
+HUGE = 500_000
+SAMPLES = 200
+DB = "bench_weak"
+
+
+def seed(client, name: str, docs: int) -> None:
+    """A fresh collection of `docs` documents, indexed on `i`."""
+    db = client[DB]
+    db[name].drop()
+    bulk = []
+    for i in range(docs):
+        bulk.append({"_id": i, "i": i, "s": "v%d" % (i % 1000), "pad": "x" * 40})
+        if len(bulk) == 50_000:
+            db[name].insert_many(bulk)
+            bulk = []
+    if bulk:
+        db[name].insert_many(bulk)
+    db[name].create_index([("i", 1)])
+
+
+def pct(samples: list[float], q: float) -> float:
+    ordered = sorted(samples)
+    return ordered[min(len(ordered) - 1, int(len(ordered) * q))]
+
+
+def find_one_p95(client) -> float:
+    coll = client[DB]["small"]
+    samples = []
+    for k in range(SAMPLES):
+        i = (k * 7919) % SMALL
+        t = time.perf_counter()
+        coll.find_one({"i": i})
+        samples.append((time.perf_counter() - t) * 1e6)
+    return pct(samples, 0.95)
+
+
+def insert_one_p50(client) -> float:
+    coll = client[DB]["huge"]
+    samples = []
+    for k in range(SAMPLES):
+        doc = {"i": HUGE + k, "s": "w%d" % k, "pad": "x" * 40}
+        t = time.perf_counter()
+        coll.insert_one(doc)
+        samples.append((time.perf_counter() - t) * 1e6)
+    return pct(samples, 0.5)
+
+
+def ping_p50(client) -> float:
+    samples = []
+    for _ in range(SAMPLES):
+        t = time.perf_counter()
+        client.admin.command("ping")
+        samples.append((time.perf_counter() - t) * 1e6)
+    return pct(samples, 0.5)
+
+
+def pace(plan: dict, allow_loaded: bool, max_wait: int = 180) -> int:
+    """Wait for the machine to come back under the budget's load ceiling."""
+    waited = 0
+    while host_budget.read_host()["load1"] > plan["load_ceiling"]:
+        if allow_loaded or waited >= max_wait:
+            break
+        time.sleep(5)
+        waited += 5
+    if not allow_loaded and host_budget.read_host()["load1"] > plan["load_ceiling"]:
+        raise SystemExit(
+            "refusing to benchmark a busy machine: load average %.2f is still "
+            "above the ceiling %s after waiting %d s.\nPass --allow-loaded to run "
+            "anyway (the result file will record that it was forced)."
+            % (host_budget.read_host()["load1"], plan["load_ceiling"], waited))
+    return waited
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--kryptondb-port", type=int, default=27199)
+    ap.add_argument("--mongo-port", type=int, default=27099)
+    ap.add_argument("--rounds", type=int, default=5)
+    ap.add_argument("--out", default=None)
+    host_budget.add_arguments(ap)
+    args = ap.parse_args()
+
+    plan, pinned, budget_line = host_budget.start(args, need_mb=1024)
+    trace = [budget_line]
+
+    sides = [
+        ("kryptondb", MongoClient("127.0.0.1", args.kryptondb_port, serverSelectionTimeoutMS=5000)),
+        ("mongod", MongoClient("127.0.0.1", args.mongo_port, serverSelectionTimeoutMS=5000)),
+    ]
+    for name, client in sides:
+        seed(client, "huge", HUGE)
+
+    shapes = {"small_find_p95": find_one_p95, "huge_insert": insert_one_p50,
+              "huge_ping": ping_p50}
+    rounds = {label: {"kryptondb": [], "mongod": []} for label in shapes}
+
+    for r in range(args.rounds):
+        waited = pace(plan, args.allow_loaded)
+        host = host_budget.read_host()
+        trace.append("round %d: load %.2f/%.2f/%.2f before the round%s"
+                     % (r + 1, host["load1"], host["load5"], host["load15"],
+                        (" (waited %d s for it to settle)" % waited) if waited else ""))
+        order = sides if r % 2 == 0 else list(reversed(sides))
+        for name, client in order:
+            seed(client, "small", SMALL)
+            for label, fn in shapes.items():
+                if label == "huge_insert":
+                    continue  # measured after the ping, so the floor is fresh
+                rounds[label][name].append(fn(client))
+            rounds["huge_insert"][name].append(insert_one_p50(client))
+
+    lines = []
+    for label in ("small_find_p95", "huge_ping", "huge_insert"):
+        kdb = statistics.median(rounds[label]["kryptondb"])
+        mongo = statistics.median(rounds[label]["mongod"])
+        lines.append("%-14s  kryptondb %10.1f us | mongod %10.1f us | ratio %.2fx"
+                     % (label, kdb, mongo, mongo / kdb))
+    kdb_write = statistics.median(rounds["huge_insert"]["kryptondb"]) - statistics.median(rounds["huge_ping"]["kryptondb"])
+    mongo_write = statistics.median(rounds["huge_insert"]["mongod"]) - statistics.median(rounds["huge_ping"]["mongod"])
+    lines.append("the write itself adds: kryptondb %.1f us | mongod %.1f us"
+                 % (kdb_write, mongo_write))
+    trace.append(host_budget.load_after())
+    out = "\n".join(lines + [""] + trace) + "\n"
+    print(out, end="")
+    if args.out:
+        with open(args.out, "w") as fh:
+            fh.write(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
