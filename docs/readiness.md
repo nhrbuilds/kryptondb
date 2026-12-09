@@ -6,11 +6,14 @@ Reviewed 2026-12-09 against the current workspace and local verification record.
 
 **The records describe the binary this tree builds.** The release binary was
 rebuilt at 2026-12-09 07:53, after the last server-side commit (`68d8f90`,
-07:47), and every record was re-measured against it:
-`scripts/perf-campaign/re-measure-all.sh` (33 probes and checkers, every one
-passing) plus the three checkers the 2026-12-08 records added — **37
-checkers, all green**, counted by exit code on 2026-12-09. The find records
-were measured again on 2026-12-09 inside the host budget's load ceiling.
+07:47). Measured against that binary: the 2026-12-06 records, by
+`scripts/perf-campaign/re-measure-all.sh` at 07:54–07:56 (31 probes and 33
+checkers, every one passing); the find records, the per-op matrix and the
+`count`/`distinct` record, re-measured on 2026-12-09 inside the host budget's
+load ceiling; and **37 checkers, all green**, counted by exit code. One record
+was not re-measured: the scan-loop profile is a two-build A/B taken at 07:20
+on the tree before `68d8f90` — the path it profiles (`raw_exists_match`) has
+not changed since `1b0ff24`, and its record now says so.
 
 **Where the measured shapes stand against mongod 8.3.9** (the numbers live in
 [`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)
@@ -24,8 +27,9 @@ and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/co
   re-measured on 2026-12-09 in five alternating rounds inside the host
   budget's load ceiling — the earlier run of the same binary was taken at a
   load of 6.8–7.7, above that ceiling, and carried a 0.94× and a 0.92× worst
-  round. The `count` lanes (7.91× to 37.20×), `distinct` (4.29×, 3.78×), the
-  unindexed scan (1.96×, 1.91× worst round), `updateMany` (1.98×) and
+  round. The `count` lanes (7.64× to 29.50×), `distinct` (3.88×, 3.60×) and the
+  unindexed scan (1.91×, 1.81× worst round) were re-measured on 2026-12-09
+  inside the same ceiling, at a load of 2.54–2.85; `updateMany` (1.98×) and
   `deleteMany` (1.95×) stand as recorded;
 - the row that used to be behind — the covered numeric range — reads 1.05×
   now that the lane answers with each result's own bytes and a requested

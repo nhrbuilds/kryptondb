@@ -19,7 +19,7 @@ The profile found the cost and the fix, and the fix moved the row.
 | Harness | `crates/kryptondb-core/examples/scan_probe.rs` (500,000 documents, a 40-byte `pad` string, 100,000 distinct `s` values -- the benchmark's corpus) |
 | Runner | `scripts/perf-campaign/compare_scan_probe.py` -- the two builds alternate, so the host's load cannot favour either |
 | Raw output | `scan-loop-profile-raw.txt` in this directory (six stages x two builds x five rounds) |
-| Measured | 2026-12-08 |
+| Measured | 2026-12-09 07:20, on the tree as it stood before `68d8f90` (the find-lane commit of 07:47). The path this record profiles -- `raw_exists_match` in `document.rs` -- has not changed since `1b0ff24`, so the A/B still describes the code this tree ships; the two-build comparison was not re-run. |
 
 ## What the scan costs, and where
 
@@ -72,7 +72,7 @@ against mongod 8.3.9, reads:
 
 | shape | mongod | KryptonDB | ratio | worst round |
 |---|---:|---:|---:|---:|
-| `count({pad:{$exists:true}})` | 247 ms | **126 ms** | **1.96x** | 1.91x |
+| `count({pad:{$exists:true}})` | 244 ms | **128 ms** | **1.91x** | 1.81x |
 
 It is a win in every round now, and the proposed `count` target -- "never
 slower" -- is met with room to spare. The full table is in
@@ -107,11 +107,12 @@ case `_id: 2` (an `undefined` value) is in the differential probe.
 ## Reproducing it
 
 ```sh
-# the baseline build: the tree before the fast path
-git stash push crates/kryptondb-core/src/document.rs
+# the baseline build: document.rs as it was before the fast path. (A stash
+# cannot do this on a clean tree -- there is nothing to stash.)
+git checkout 1b0ff24^ -- crates/kryptondb-core/src/document.rs
 cargo build --release -p kryptondb-core --example scan_probe
 cp target/release/examples/scan_probe target/probe-scratch/scan_probe_base
-git stash pop
+git checkout HEAD -- crates/kryptondb-core/src/document.rs
 
 # the candidate build, and the comparison
 cargo build --release -p kryptondb-core --example scan_probe
@@ -124,7 +125,9 @@ target/bench-venv/bin/python scripts/perf-campaign/compare_scan_probe.py \
 target/bench-venv/bin/python scripts/perf-campaign/check_scan_loop_profile.py
 ```
 
-The numbers are the medians of five alternating rounds. The host is not a
-quiet machine (the load ran at 3.7--5.0 during the measurement), so the
-claim is the **ratio** between two builds measured in the same session,
-alternating, on the same corpus -- not the absolute milliseconds.
+The stage numbers are the medians of five alternating rounds. The host was
+not a quiet machine during that A/B (the load ran at 3.7--5.0), so the claim
+is the **ratio** between two builds measured in the same session, alternating,
+on the same corpus -- not the absolute milliseconds. The `count` row above
+comes from the re-measured [`count-distinct-targets.md`](count-distinct-targets.md)
+(2026-12-09, load 2.54--2.85), not from this profile.
