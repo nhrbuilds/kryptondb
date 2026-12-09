@@ -31,13 +31,13 @@ and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/co
   now that the lane answers with each result's own bytes and a requested
   `getMore` batch size is honoured in one reply, the two changes the record
   measures;
-- **the per-op matrix has no losing row**: 61 of 64 rows at or above 1.00×
-  over three runs measured in BOTH orders, and the three below are the
-  harness's variance — re-measured with five alternating rounds they are
-  wins (small `find_one` p95 1.50×, huge `insert_one` 1.43×). The matrix
-  itself ran at a load of 2.6–10.2, above the budget's ceiling, which is why
-  those three rows are re-measured on their own at a quiet load rather than
-  read off the matrix,
+- **the per-op matrix has no losing row**: 64 of 64 rows at or above 1.00×
+  over three runs measured in BOTH orders, each run starting at a load of
+  2.47–3.34 against the harness's 4.80 ceiling. The earlier three runs, taken
+  before the harness had a load guard, ran at 2.6–10.2 and read 61 of 64 with
+  three rows below 1.00×; measured on their own those rows are wins (small
+  `find_one` p95 1.54×, huge `insert_one` 1.16×). The lowest single
+  measurement anywhere in the three runs is 0.82×, on medium `insert_one`,
   [`per-op-matrix.md`](../scripts/perf-campaign/results/2026-12-09/per-op-matrix.md);
 - **no deliberate divergence left**: the covered lane answers integer fields
   too, when the index keyed exactly one numeric type (its sticky type mask

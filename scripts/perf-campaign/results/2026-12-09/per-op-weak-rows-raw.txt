@@ -1,4 +1,12 @@
-small_find_p95  kryptondb    573.9 us | mongod    862.8 us | ratio 1.50x
-huge_ping       kryptondb    165.9 us | mongod    171.8 us | ratio 1.04x
-huge_insert     kryptondb    216.2 us | mongod    309.0 us | ratio 1.43x
-the write itself adds: kryptondb 50.3 us | mongod 137.2 us
+small_find_p95  kryptondb      578.0 us | mongod      888.2 us | ratio 1.54x
+huge_ping       kryptondb      183.1 us | mongod      195.2 us | ratio 1.07x
+huge_insert     kryptondb      214.8 us | mongod      249.0 us | ratio 1.16x
+the write itself adds: kryptondb 31.7 us | mongod 53.8 us
+
+Host: 8 cores, 31967 MB RAM (23201 MB available at start, 1767 MB swap in use); load 3.10/3.12/3.27. This run was pinned to cores [0, 1, 2, 3] (of 8), niced, and its own peak RSS was 38 MB.
+round 1: load 2.93/3.08/3.26 before the round
+round 2: load 2.93/3.08/3.26 before the round
+round 3: load 2.85/3.06/3.25 before the round
+round 4: load 2.85/3.06/3.25 before the round
+round 5: load 2.85/3.06/3.25 before the round
+Load at end of run: 2.85/3.06/3.25.

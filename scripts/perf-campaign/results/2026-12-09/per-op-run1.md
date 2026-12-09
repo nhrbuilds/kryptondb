@@ -1,67 +1,69 @@
 <!-- kryptondb 8.3.9; mongod 8.3.9 (standalone); scales [1000, 50000, 500000] -->
+<!-- host: 8 cores, load 2.47/3.18/3.38 at start, ceiling 4.80 -->
 | Scale | Workload | kryptondb | mongod 8.3.9 | ratio (>1 = kryptondb faster; latency rows mongod ÷ kryptondb, throughput rows kryptondb ÷ mongod) |
 |---:|---|---:|---:|---:|
-| small | bulk insert | 51k docs/s | 25k docs/s | 2.06× |
-| small | create index {i:1} | 5.1 ms | 26.9 ms | 5.31× |
-| small | find_one by {i:1} (p50) | 206 µs | 276 µs | 1.34× |
-| small | find_one by {i:1} (p95) | 2.4 ms | 1.6 ms | 0.67× |
-| small | range {i:>=half} sort i:1 limit 100 (p50) | 797 µs | 1.4 ms | 1.70× |
-| small | sort i:-1 limit 100 (p50) | 845 µs | 1.2 ms | 1.38× |
-| small | count {i:>=half} (p50) | 211 µs | 760 µs | 3.61× |
-| small | distinct g (p50) | 459 µs | 1.3 ms | 2.78× |
-| small | $group 100 buckets (p50) | 2.2 ms | 2.7 ms | 1.25× |
-| small | $match+$count over a scan (p50) | 290 µs | 886 µs | 3.06× |
-| small | insert_one (p50) | 240 µs | 237 µs | 0.99× |
-| small | update_one by _id (p50) | 197 µs | 191 µs | 0.97× |
-| small | delete_one by _id (p50) | 179 µs | 187 µs | 1.04× |
-| small | update_many 10% of docs (p50) | 943 µs | 2.5 ms | 2.69× |
-| small | create index {g:1} | 2.8 ms | 27.6 ms | 9.75× |
-| small | delete_many 10% of docs | 1.1 ms | 3.6 ms | 3.14× |
-| small | $lookup+$count orders→users (p50) | 1.4 ms | 3.9 ms | 2.73× |
-| small | project {g,s} i:>=half limit 10000 (p50) | 1.8 ms | 2.1 ms | 1.20× |
-| small | sort s:-1 limit 100 (p50) | 2.0 ms | 2.2 ms | 1.14× |
-| small | sort s:1 no limit (p50) | 6.1 ms | 8.8 ms | 1.45× |
-| small | dropDatabase | 401 µs | 4.1 ms | 10.17× |
-| medium | bulk insert | 119k docs/s | 108k docs/s | 1.10× |
-| medium | create index {i:1} | 63.8 ms | 145.7 ms | 2.28× |
-| medium | find_one by {i:1} (p50) | 122 µs | 174 µs | 1.42× |
-| medium | find_one by {i:1} (p95) | 196 µs | 421 µs | 2.15× |
-| medium | range {i:>=half} sort i:1 limit 100 (p50) | 677 µs | 1000 µs | 1.48× |
-| medium | sort i:-1 limit 100 (p50) | 609 µs | 2.5 ms | 4.08× |
-| medium | count {i:>=half} (p50) | 1.1 ms | 11.0 ms | 9.94× |
-| medium | distinct g (p50) | 12.7 ms | 42.1 ms | 3.32× |
-| medium | $group 100 buckets (p50) | 23.9 ms | 50.0 ms | 2.09× |
-| medium | $match+$count over a scan (p50) | 1.1 ms | 10.7 ms | 9.52× |
-| medium | insert_one (p50) | 121 µs | 227 µs | 1.87× |
-| medium | update_one by _id (p50) | 104 µs | 240 µs | 2.30× |
-| medium | delete_one by _id (p50) | 97 µs | 216 µs | 2.21× |
-| medium | update_many 10% of docs (p50) | 28.6 ms | 100.4 ms | 3.52× |
-| medium | create index {g:1} | 54.4 ms | 141.1 ms | 2.59× |
-| medium | delete_many 10% of docs | 34.9 ms | 83.4 ms | 2.39× |
-| medium | $lookup+$count orders→users (p50) | 50.6 ms | 153.9 ms | 3.04× |
-| medium | project {g,s} i:>=half limit 10000 (p50) | 26.1 ms | 38.7 ms | 1.48× |
-| medium | sort s:-1 limit 100 (p50) | 25.8 ms | 33.3 ms | 1.29× |
-| medium | sort s:1 no limit (p50) | 246.1 ms | 314.4 ms | 1.28× |
-| medium | dropDatabase | 220 µs | 829 µs | 3.77× |
-| huge | bulk insert | 123k docs/s | 107k docs/s | 1.14× |
-| huge | create index {i:1} | 731.2 ms | 1.33 s | 1.82× |
-| huge | find_one by {i:1} (p50) | 125 µs | 238 µs | 1.89× |
-| huge | find_one by {i:1} (p95) | 289 µs | 580 µs | 2.00× |
-| huge | range {i:>=half} sort i:1 limit 100 (p50) | 672 µs | 790 µs | 1.17× |
-| huge | sort i:-1 limit 100 (p50) | 529 µs | 769 µs | 1.45× |
-| huge | count {i:>=half} (p50) | 11.0 ms | 88.3 ms | 8.06× |
-| huge | distinct g (p50) | 129.5 ms | 387.2 ms | 2.99× |
-| huge | $group 100 buckets (p50) | 256.3 ms | 497.8 ms | 1.94× |
-| huge | $match+$count over a scan (p50) | 11.7 ms | 103.1 ms | 8.83× |
-| huge | insert_one (p50) | 283 µs | 202 µs | 0.72× |
-| huge | update_one by _id (p50) | 240 µs | 260 µs | 1.08× |
-| huge | delete_one by _id (p50) | 225 µs | 247 µs | 1.10× |
-| huge | update_many 10% of docs (p50) | 338.2 ms | 1.25 s | 3.70× |
-| huge | create index {g:1} | 732.8 ms | 1.64 s | 2.24× |
-| huge | delete_many 10% of docs | 439.0 ms | 1.20 s | 2.74× |
-| huge | $lookup+$count orders→users (p50) | 450.9 ms | 1.42 s | 3.14× |
-| huge | project {g,s} i:>=half limit 10000 (p50) | 30.9 ms | 40.3 ms | 1.30× |
-| huge | sort s:-1 limit 100 (p50) | 258.8 ms | 314.2 ms | 1.21× |
-| huge | sort s:1 no limit (p50) | 2.71 s | 3.78 s | 1.39× |
-| huge | forkDatabase 500k (O(1) COW) | 150 µs | 3.23 s | 21551.32× |
-| huge | dropDatabase | 161 µs | 2.7 ms | 16.62× |
+| small | bulk insert | 91k docs/s | 35k docs/s | 2.58× |
+| small | create index {i:1} | 2.6 ms | 24.0 ms | 9.10× |
+| small | find_one by {i:1} (p50) | 118 µs | 157 µs | 1.34× |
+| small | find_one by {i:1} (p95) | 192 µs | 361 µs | 1.88× |
+| small | range {i:>=half} sort i:1 limit 100 (p50) | 676 µs | 812 µs | 1.20× |
+| small | sort i:-1 limit 100 (p50) | 636 µs | 879 µs | 1.38× |
+| small | count {i:>=half} (p50) | 147 µs | 514 µs | 3.51× |
+| small | distinct g (p50) | 430 µs | 958 µs | 2.23× |
+| small | $group 100 buckets (p50) | 1.3 ms | 1.9 ms | 1.50× |
+| small | $match+$count over a scan (p50) | 159 µs | 578 µs | 3.64× |
+| small | insert_one (p50) | 138 µs | 134 µs | 0.97× |
+| small | update_one by _id (p50) | 127 µs | 135 µs | 1.06× |
+| small | delete_one by _id (p50) | 116 µs | 136 µs | 1.17× |
+| small | update_many 10% of docs (p50) | 911 µs | 2.3 ms | 2.54× |
+| small | create index {g:1} | 1.6 ms | 23.9 ms | 14.56× |
+| small | delete_many 10% of docs | 677 µs | 2.8 ms | 4.07× |
+| small | $lookup+$count orders→users (p50) | 3.8 ms | 3.5 ms | 0.92× |
+| small | project {g,s} i:>=half limit 10000 (p50) | 1.3 ms | 1.7 ms | 1.29× |
+| small | sort s:-1 limit 100 (p50) | 1.8 ms | 1.9 ms | 1.07× |
+| small | sort s:1 no limit (p50) | 6.1 ms | 5.9 ms | 0.96× |
+| small | dropDatabase | 174 µs | 754 µs | 4.34× |
+| medium | bulk insert | 141k docs/s | 113k docs/s | 1.25× |
+| medium | create index {i:1} | 61.3 ms | 131.4 ms | 2.14× |
+| medium | find_one by {i:1} (p50) | 104 µs | 155 µs | 1.49× |
+| medium | find_one by {i:1} (p95) | 157 µs | 363 µs | 2.30× |
+| medium | range {i:>=half} sort i:1 limit 100 (p50) | 601 µs | 891 µs | 1.48× |
+| medium | sort i:-1 limit 100 (p50) | 561 µs | 831 µs | 1.48× |
+| medium | count {i:>=half} (p50) | 1.1 ms | 8.6 ms | 7.88× |
+| medium | distinct g (p50) | 12.4 ms | 35.5 ms | 2.85× |
+| medium | $group 100 buckets (p50) | 22.3 ms | 44.0 ms | 1.97× |
+| medium | $match+$count over a scan (p50) | 1.0 ms | 8.4 ms | 8.01× |
+| medium | insert_one (p50) | 115 µs | 130 µs | 1.13× |
+| medium | update_one by _id (p50) | 108 µs | 156 µs | 1.45× |
+| medium | delete_one by _id (p50) | 94 µs | 150 µs | 1.59× |
+| medium | update_many 10% of docs (p50) | 27.9 ms | 99.8 ms | 3.58× |
+| medium | create index {g:1} | 52.1 ms | 130.0 ms | 2.50× |
+| medium | delete_many 10% of docs | 36.4 ms | 77.9 ms | 2.14× |
+| medium | $lookup+$count orders→users (p50) | 45.7 ms | 111.1 ms | 2.43× |
+| medium | project {g,s} i:>=half limit 10000 (p50) | 23.7 ms | 30.9 ms | 1.31× |
+| medium | sort s:-1 limit 100 (p50) | 24.3 ms | 29.6 ms | 1.22× |
+| medium | sort s:1 no limit (p50) | 227.5 ms | 279.8 ms | 1.23× |
+| medium | dropDatabase | 239 µs | 1.2 ms | 4.86× |
+| huge | bulk insert | 148k docs/s | 123k docs/s | 1.20× |
+| huge | create index {i:1} | 682.6 ms | 1.23 s | 1.80× |
+| huge | find_one by {i:1} (p50) | 107 µs | 226 µs | 2.11× |
+| huge | find_one by {i:1} (p95) | 166 µs | 529 µs | 3.19× |
+| huge | range {i:>=half} sort i:1 limit 100 (p50) | 552 µs | 774 µs | 1.40× |
+| huge | sort i:-1 limit 100 (p50) | 535 µs | 707 µs | 1.32× |
+| huge | count {i:>=half} (p50) | 10.5 ms | 77.9 ms | 7.43× |
+| huge | distinct g (p50) | 109.5 ms | 353.6 ms | 3.23× |
+| huge | $group 100 buckets (p50) | 202.5 ms | 411.4 ms | 2.03× |
+| huge | $match+$count over a scan (p50) | 10.6 ms | 78.8 ms | 7.43× |
+| huge | insert_one (p50) | 109 µs | 113 µs | 1.04× |
+| huge | update_one by _id (p50) | 106 µs | 121 µs | 1.15× |
+| huge | delete_one by _id (p50) | 98 µs | 127 µs | 1.30× |
+| huge | update_many 10% of docs (p50) | 283.3 ms | 998.1 ms | 3.52× |
+| huge | create index {g:1} | 639.2 ms | 1.22 s | 1.91× |
+| huge | delete_many 10% of docs | 455.1 ms | 809.0 ms | 1.78× |
+| huge | $lookup+$count orders→users (p50) | 409.2 ms | 1.09 s | 2.66× |
+| huge | project {g,s} i:>=half limit 10000 (p50) | 24.9 ms | 31.0 ms | 1.24× |
+| huge | sort s:-1 limit 100 (p50) | 219.5 ms | 283.2 ms | 1.29× |
+| huge | sort s:1 no limit (p50) | 2.23 s | 2.99 s | 1.34× |
+| huge | forkDatabase 500k (O(1) COW) | 147 µs | 1.75 s | 11937.14× |
+| huge | dropDatabase | 96 µs | 500 µs | 5.19× |
+<!-- load at end: 3.34/3.30/3.40 -->

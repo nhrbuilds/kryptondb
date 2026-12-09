@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Check the per-op matrix record against its own raw output.
 
-The record (results/2026-12-09/per-op-matrix.md) quotes the row count, the
-rows below 1.00 with their spread, the focused re-measurement of the weak
-rows, and the rows the approved target table named. This script re-derives
-every one of those numbers from the raw files.
+The record (results/2026-12-09/per-op-matrix.md) quotes the row count, how many
+rows are at or above 1.00, the rows below with their spread, the lowest single
+measurement, the focused re-measurement of the weak rows, and the rows the
+approved target table named. This script re-derives every one of those numbers
+from the raw files, so the record cannot drift from the measurement -- and it
+derives the counts rather than asserting them, so a matrix that changed cannot
+be reported as the same matrix.
 
 Usage:
   check_per_op_matrix.py [--results-dir scripts/perf-campaign/results/2026-12-09]
@@ -73,10 +76,12 @@ def main() -> int:
         medians[key] = (statistics.median(vals), min(vals), max(vals))
 
     below = sorted((m, k) for k, (m, _lo, _hi) in medians.items() if m < 1.0)
-    c.check("three rows have a median below 1.00", len(below), 3)
+    above = len(keys) - len(below)
     c.check("the record quotes the row count", "64 rows" in doc, True)
-    c.check("the record quotes 61 rows at or above 1.00",
-            "61 at or above 1.00" in doc, True)
+    c.check("the record quotes the rows at or above 1.00",
+            ("%d at or above 1.00" % above) in doc, True)
+    c.check("the record quotes the rows below 1.00",
+            ("%d below" % len(below)) in doc, True)
 
     for med, key in below:
         _m, lo, hi = medians[key]
@@ -87,6 +92,10 @@ def main() -> int:
                 ("%.2f×" % lo) in doc, True)
         c.check("the record quotes the %s maximum" % label,
                 ("%.2f×" % hi) in doc, True)
+
+    lowest = min(lo for (_m, lo, _hi) in medians.values())
+    c.check("the record quotes the lowest single measurement",
+            ("%.2f×" % lowest) in doc, True)
 
     # -- the focused re-measurement --
     weak_path = os.path.join(args.results_dir, "per-op-weak-rows-raw.txt")
