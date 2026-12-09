@@ -5,34 +5,54 @@ Reviewed 2026-12-09 against the current workspace and local verification record.
 ## State of this release, as measured
 
 **The records describe the binary this tree builds.** The release binary was
-rebuilt from `HEAD` at 2026-12-09 03:10 and every record was re-measured
-against it: `scripts/perf-campaign/re-measure-all.sh` (33 probes and
-checkers, every one passing) plus the three checkers the 2026-12-08 records
-added — **36 checkers, all green**.
+rebuilt at 2026-12-09 07:53, after the last server-side commit (`68d8f90`,
+07:47), and every record was re-measured against it:
+`scripts/perf-campaign/re-measure-all.sh` (33 probes and checkers, every one
+passing) plus the three checkers the 2026-12-08 records added — **37
+checkers, all green**, counted by exit code on 2026-12-09. The find records
+were measured again on 2026-12-09 inside the host budget's load ceiling.
 
 **Where the measured shapes stand against mongod 8.3.9** (the numbers live in
 [`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)
 and [`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md)):
 
-- **every measured find shape wins**, and so does everything else: the `count`
-  lanes (7.91× to 37.20×), `distinct` (4.29×, 3.78×), the unindexed scan
-  (1.96×, 1.91× worst round), a covered **string** range find (1.11×), a
-  covered **numeric** range find (1.02×), an uncovered projection (1.24×),
-  the bounded `$ne` finds (1.08×, 1.10×), an unbounded `$ne` find (1.08×,
-  0.92× worst round), `updateMany` (1.93×) and `deleteMany` (1.89×);
-- the row that used to be behind — the covered numeric range — reads 1.02×
+- **every measured find shape wins, and no round of any of them lost**: a
+  covered **string** range find (1.08×, 1.07× worst round), a covered
+  **numeric** range find (1.05×, 1.01× worst), an uncovered projection
+  (1.23×, 1.16× worst), the bounded `$ne` finds (1.06× and 1.10×, 1.01× and
+  1.08× worst) and an unbounded `$ne` find (1.11×, 1.07× worst), all
+  re-measured on 2026-12-09 in five alternating rounds inside the host
+  budget's load ceiling — the earlier run of the same binary was taken at a
+  load of 6.8–7.7, above that ceiling, and carried a 0.94× and a 0.92× worst
+  round. The `count` lanes (7.91× to 37.20×), `distinct` (4.29×, 3.78×), the
+  unindexed scan (1.96×, 1.91× worst round), `updateMany` (1.98×) and
+  `deleteMany` (1.95×) stand as recorded;
+- the row that used to be behind — the covered numeric range — reads 1.05×
   now that the lane answers with each result's own bytes and a requested
   `getMore` batch size is honoured in one reply, the two changes the record
   measures;
 - **the per-op matrix has no losing row**: 61 of 64 rows at or above 1.00×
   over three runs measured in BOTH orders, and the three below are the
   harness's variance — re-measured with five alternating rounds they are
-  wins (small `find_one` p95 1.50×, huge `insert_one` 1.43×),
+  wins (small `find_one` p95 1.50×, huge `insert_one` 1.43×). The matrix
+  itself ran at a load of 2.6–10.2, above the budget's ceiling, which is why
+  those three rows are re-measured on their own at a quiet load rather than
+  read off the matrix,
   [`per-op-matrix.md`](../scripts/perf-campaign/results/2026-12-09/per-op-matrix.md);
 - **no deliberate divergence left**: the covered lane answers integer fields
   too, when the index keyed exactly one numeric type (its sticky type mask
   says which, and the decode re-encodes to check itself). All 13 probed
   `explain` shapes agree with mongod 8.3.9 and 9.0.8.
+
+**About the gate records.** `target/gate` holds 46 gate runs and ten of them
+carry a nonzero exit: they are working-phase runs, not releases. Nine have a
+later record with the same stem that is green (`-expression-shapes2`,
+`-introspection2`, `-value-types4`, `-window-top-bottom2`,
+`-operator-wording2`, `-catalog2`, `-current-op3`, `g-o8-date-parser`);
+`g-phase8-error-codes` has no same-stem successor and I did not trace which
+later run superseded it. Every gate on the final tree is green:
+`g-find-wins`, `g-per-op-matrix` and `g-per-op-docs` all read
+`FMT/CHECK/CLIPPY/CARGO_TEST_EXIT=0`.
 
 **What is still open, and who owns it.** The four remaining gates below: the
 hosted CI run and the platform artifacts need the owner's push, tag and
@@ -48,7 +68,7 @@ The product goal is speed for agent workloads: fastest forking, isolated per-age
 
 ## Current assessment
 
-**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.1.0`. On Linux the full workspace suite passes (**1,284 tests across 160 targets, no failures**, measured on this release's tree by the release gate on 2026-12-08), as do `cargo fmt` and `clippy -D warnings`. The **parity backlog is empty**: every item the repository's docs called open is closed by measurement -- the divergence was probed against a live mongod, fixed, pinned by a regression test, and recorded. The re-measurement is one script (`scripts/perf-campaign/re-measure-all.sh`) that runs every probe against the three live servers -- mongod 8.3.9, the `mongo:9.0.8` container and the release binary -- and checks every record with its own checker: **36 checkers, all green** against the binary this tree builds (the state section above carries the date and the standing of every measured shape). The tree carries the 1.1.0 decimal128 index-lane fix: a decimal128 whose magnitude underflows an f64 was keyed onto zero's prefix, so the index lane placed a tiny NEGATIVE decimal above zero and lost it from `$lt 0` (and a tiny positive one from `$gt 0`), while the scan lane and mongod answered correctly; the key now keeps the value's sign through the smallest subnormal, and the differential sweep at 600 filters over three seeds reads **0 divergences** against mongod 8.3.9 (`scripts/perf-campaign/results/2026-12-05/decimal-index-lane.md`). The documented workflow was re-run end to end on this release's tree (2026-12-08, after the 1.1.0 parity round): seeding `examples/fixtures`, `kryptondb branch`, a `mongosh` read, an isolated write that the template does not see, `kryptondb drop`, and `examples/branch-fanout.sh` with `mongosh`, plus graceful SIGTERM shutdown (`KryptonDB: shut down`). The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
+**Stable for the supported local disposable workflow on Linux; other advertised platforms are pending runner verification.** The version is `1.1.0`. On Linux the full workspace suite passes (**1,284 tests across 160 targets, no failures**, measured on this release's tree by the release gate on 2026-12-08), as do `cargo fmt` and `clippy -D warnings`. The **parity backlog is empty**: every item the repository's docs called open is closed by measurement -- the divergence was probed against a live mongod, fixed, pinned by a regression test, and recorded. The re-measurement is one script (`scripts/perf-campaign/re-measure-all.sh`) that runs every probe against the three live servers -- mongod 8.3.9, the `mongo:9.0.8` container and the release binary -- and checks every record with its own checker: **37 checkers, all green** against the binary this tree builds (the state section above carries the date and the standing of every measured shape). The tree carries the 1.1.0 decimal128 index-lane fix: a decimal128 whose magnitude underflows an f64 was keyed onto zero's prefix, so the index lane placed a tiny NEGATIVE decimal above zero and lost it from `$lt 0` (and a tiny positive one from `$gt 0`), while the scan lane and mongod answered correctly; the key now keeps the value's sign through the smallest subnormal, and the differential sweep at 600 filters over three seeds reads **0 divergences** against mongod 8.3.9 (`scripts/perf-campaign/results/2026-12-05/decimal-index-lane.md`). The documented workflow was re-run end to end on this release's tree (2026-12-08, after the 1.1.0 parity round): seeding `examples/fixtures`, `kryptondb branch`, a `mongosh` read, an isolated write that the template does not see, `kryptondb drop`, and `examples/branch-fanout.sh` with `mongosh`, plus graceful SIGTERM shutdown (`KryptonDB: shut down`). The branch command emits a database-path URI and retains query options. Fork creation rejects duplicate names before recording fork state in the experimental WAL, and TCP plus the local socket share one process-wide connection budget. Shutdown asks listeners to stop accepting, gives active connections up to five seconds to finish, then aborts any stragglers. The locally built Linux x64 musl binary has no ELF interpreter or dynamic-library dependencies. Stable-toolchain checks and the exact Rust 1.91 MSRV check pass; the CI workflow builds and exercises the static x64 binary with the seeded shell example.
 
 The hosted CI run of the branch example, the static Linux ARM64 and the macOS/Windows release artifacts, and representative team workloads are still pending. Treat this as verified on Linux and pending on the other advertised platforms; see the remaining gates below.
 

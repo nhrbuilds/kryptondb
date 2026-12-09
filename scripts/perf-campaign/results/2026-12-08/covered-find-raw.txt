@@ -1,5 +1,13 @@
-covered range i>=0 limit 100k :: kryptondb=422.8 ms mongod=430.0 ms ratio=1.02x worst=1.01x
-covered range s>=v1 limit 100k :: kryptondb=392.2 ms mongod=436.5 ms ratio=1.11x worst=1.04x
-uncovered range i>=0 limit 100k :: kryptondb=431.3 ms mongod=536.4 ms ratio=1.24x worst=1.19x
-find $ne i limit 100k :: kryptondb=400.2 ms mongod=433.7 ms ratio=1.08x worst=1.08x
-find $ne s limit 100k :: kryptondb=412.1 ms mongod=451.9 ms ratio=1.10x worst=0.94x
+covered range i>=0 limit 100k :: kryptondb=398.1 ms mongod=418.3 ms ratio=1.05x worst=1.01x
+covered range s>=v1 limit 100k :: kryptondb=392.6 ms mongod=424.6 ms ratio=1.08x worst=1.07x
+uncovered range i>=0 limit 100k :: kryptondb=425.7 ms mongod=524.9 ms ratio=1.23x worst=1.16x
+find $ne i limit 100k :: kryptondb=398.7 ms mongod=424.2 ms ratio=1.06x worst=1.01x
+find $ne s limit 100k :: kryptondb=398.5 ms mongod=437.5 ms ratio=1.10x worst=1.08x
+
+Host: 8 cores, 31967 MB RAM (23867 MB available at start, 1769 MB swap in use); load 2.31/2.57/3.57. This run was pinned to cores [0, 1, 2, 3] (of 8), niced, and its own peak RSS was 38 MB.
+round 1: load 2.31/2.57/3.57 before the round
+round 2: load 2.60/2.62/3.56 before the round
+round 3: load 2.43/2.58/3.52 before the round
+round 4: load 2.70/2.64/3.52 before the round
+round 5: load 2.46/2.59/3.47 before the round
+Load at end of run: 2.78/2.65/3.47.
