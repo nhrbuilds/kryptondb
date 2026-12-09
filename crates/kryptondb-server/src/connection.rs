@@ -329,6 +329,10 @@ pub async fn serve_uds(
                                         connection_wait,
                                         waiting.clone(),
                                         queue_limit,
+                                        // A named pipe has no peer socket
+                                        // address; the UDS branch passes None
+                                        // for the same reason.
+                                        None,
                                     )
                                     .await;
                                 });
