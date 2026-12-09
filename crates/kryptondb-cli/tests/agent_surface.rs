@@ -218,10 +218,27 @@ fn exec_runs_in_the_callers_directory_with_the_branch_environment() {
     assert_eq!(code(&output), 0, "{}", stderr(&output));
     let text = stdout(&output);
     let printed = text.trim();
-    assert_eq!(
-        printed,
-        std::fs::canonicalize(&sub).unwrap().to_string_lossy(),
-        "the command must run in the caller's directory"
+    // The claim is that the command ran in the CALLER's directory. On Unix
+    // `pwd` and `canonicalize` spell it identically; on the Windows runner
+    // `pwd` is MSYS's, which prints a POSIX path (`/tmp/...`), while
+    // `canonicalize` returns the `\\?\` extended form -- two spellings of one
+    // directory. Where they differ, compare the directory's own name and its
+    // parent, which the per-run project name makes unambiguous.
+    let expected = std::fs::canonicalize(&sub).unwrap();
+    let expected_text = expected.to_string_lossy().into_owned();
+    let expected_tail = {
+        let mut parts: Vec<String> = expected
+            .components()
+            .rev()
+            .take(2)
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        parts.reverse();
+        parts.join("/")
+    };
+    assert!(
+        printed == expected_text || printed.replace('\\', "/").ends_with(&expected_tail),
+        "the command must run in the caller's directory: printed {printed:?}, expected {expected_text:?}"
     );
 
     // The environment is injected.
