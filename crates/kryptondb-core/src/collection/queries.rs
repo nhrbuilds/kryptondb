@@ -448,6 +448,27 @@ impl CollectionState {
         skip: Option<i64>,
         sort: Option<&Document>,
     ) -> Option<(Vec<Document>, WalkCounts)> {
+        let (bytes, counts) = self.find_covered_bytes(filter, projection, limit, skip, sort)?;
+        let mut docs = Vec::with_capacity(bytes.len());
+        for b in &bytes {
+            docs.push(bson::from_slice::<Document>(b).ok()?);
+        }
+        Some((docs, counts))
+    }
+
+    /// [`Self::find_covered`] answering with each result document's own BYTES.
+    ///
+    /// The lane used to materialize a `Document` per result and the reply
+    /// encoded it again; the bytes are built once, so a covered numeric find
+    /// no longer pays for two encodes per document.
+    pub(crate) fn find_covered_bytes(
+        &self,
+        filter: &Document,
+        projection: &ParsedProjection,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+    ) -> Option<(Vec<Vec<u8>>, WalkCounts)> {
         // One field, one predicate: a second field's predicate is not this
         // index's business.
         if filter.len() != 1 {
@@ -503,7 +524,7 @@ impl CollectionState {
 
         let skip_n = skip_n(skip);
         let want = want_count(limit);
-        let mut out: Vec<Document> = Vec::new();
+        let mut out: Vec<Vec<u8>> = Vec::new();
         let mut seen = 0usize;
         let mut keys_examined = 0usize;
         // The keys in the order the fetch lane walks them, so the covered
@@ -559,9 +580,16 @@ impl CollectionState {
                     seen += 1;
                     continue;
                 }
-                let mut d = Document::new();
-                d.insert(field.clone(), value.clone());
-                out.push(d);
+                // The result document's own bytes, built without a
+                // `Document`: the lane used to materialize one per result and
+                // the reply encoded it again, which is what made a covered
+                // numeric find slower than mongod's.
+                let element = crate::raw::encode_element_fast(field, &value)?;
+                let mut doc = Vec::with_capacity(element.len() + 5);
+                doc.extend_from_slice(&((element.len() + 5) as i32).to_le_bytes());
+                doc.extend_from_slice(&element);
+                doc.push(0);
+                out.push(doc);
                 if let Some(w) = want {
                     if out.len() >= w {
                         break 'walk;

@@ -42,31 +42,45 @@ Three things, in the order the profile found them:
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 3) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 510.5 ms | 556.6 ms | **0.92x** | 0.92x |
-| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 459.9 ms | 435.3 ms | **1.06x** | 1.02x |
-| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 627.6 ms | 445.3 ms | **1.41x** | 1.08x |
-| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 489.2 ms | 405.8 ms | **1.21x** | 0.91x |
-| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 473.7 ms | 451.6 ms | **1.05x** | 1.04x |
+| `find({i:{$gte:0}}, {i:1,_id:0}).limit(100000)` | 430.0 ms | 422.8 ms | **1.02x** | 1.01x |
+| `find({s:{$gte:"v1"}}, {s:1,_id:0}).limit(100000)` | 436.5 ms | 392.2 ms | **1.11x** | 1.04x |
+| `find({i:{$gte:0}}, {pad:1,_id:0}).limit(100000)` | 536.4 ms | 431.3 ms | **1.24x** | 1.19x |
+| `find({i:{$ne:0}}, {i:1,_id:0}).limit(100000)` | 433.7 ms | 400.2 ms | **1.08x** | 1.08x |
+| `find({s:{$ne:"v0"}}, {s:1,_id:0}).limit(100000)` | 451.9 ms | 412.1 ms | **1.10x** | 0.94x |
 
 Read the rows honestly:
 
-* Both **covered** rows are the covered lane, and the string one wins: 1.10x,
-  a win in every round.
-* The **numeric covered** row is covered too — the lane answers an integer
-  field whose index keyed exactly one numeric type (below) — and it reads
-  **0.96x, marginally behind**, with 0.91x in its worst round. The covered
-  lane trades a record fetch for building each document, and this row is
-  where that trade does not pay; it was 0.59x before this round's changes.
-
-  The cost was measured in process, not guessed: for 100,000 numeric
-  documents the covered lane takes **~79 ms** and the reply's encode of those
-  documents **~16 ms**, where the fetch lane's byte path takes ~63 ms in all
-  (walk ~35 ms, compose ~28 ms). A byte-composed covered reply would save
-  only that ~16 ms — about 4% of the ~439 ms the client sees — so the row
-  stays at parity rather than a new cursor path being built for it.
-* The **uncovered** row is the plain projection over a fetch: 1.29x.
-* The two **bounded `$ne`** rows are 1.16x and 1.10x. See the section below
+* **Both covered rows win**: the string one 1.11x and the numeric one 1.02x.
+  The numeric row was 0.59x before this round's changes and 0.92x-0.96x
+  while the lane still built a `Document` per result; the lane now answers
+  with each result's own BYTES, and the reply carries them without a second
+  encode.
+* The **uncovered** row is the plain projection over a fetch: 1.24x.
+* The two **bounded `$ne`** rows are 1.08x and 1.10x. See the section below
   for the unbounded half.
+
+## Why the covered rows were behind, and what moved them
+
+Three costs, each measured:
+
+1. **Ten round trips instead of one.** The driver asks for the whole
+   remainder on `getMore` (`batchSize: 99899`); mongod honours it and answers
+   99,899 documents in ONE reply, while KryptonDB clamped the request to one
+   10,000-document batch and paid **ten** round trips. The clamp is gone: a
+   requested batch size is honoured up to the reply's byte budget, so every
+   find shape now pays one `getMore` like mongod.
+2. **A `Document` per result, encoded twice.** The lane built a `Document`
+   for every result and the reply encoded it again. It now emits each
+   result's own BSON bytes, with a direct element encoder for the shapes a
+   covered find answers most (an int32, an int64, a string), and the reply
+   composes from those bytes.
+3. **The element encoder's wrapping document.** `encode_element` wraps a
+   value in a one-field document to encode it; the fast path writes an
+   integer or a string element straight out.
+
+The measured effect, on one server against its own fetch lane: the covered
+lane is now **0.87x** the fetch lane's time on strings and **0.95x** on
+numerics — it was 1.09x the fetch lane on numerics before the direct encoder.
 
 In a separate A/B on one server, the covered lane is also the faster of the
 two lanes for the SAME query: `{s:1,_id:0}` read 455.0 ms where `{s:1}` —
@@ -152,9 +166,9 @@ before every shape and before every rep of the two write shapes
 
 | shape | mongod 8.3.9 | KryptonDB 1.1.0 | ratio (median of 5) | worst round |
 |---|---:|---:|---:|---:|
-| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 428.9 ms | 393.3 ms | **1.09x** | 0.92x |
-| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 2896.6 ms | 1529.6 ms | **1.89x** | 1.85x |
-| `deleteMany({i:{$ne:0}})` | 3258.9 ms | 1433.7 ms | **2.27x** | 1.91x |
+| `find({i:{$ne:0}}, {i:1,_id:0})`, no limit | 444.0 ms | 412.4 ms | **1.08x** | 0.92x |
+| `updateMany({i:{$ne:0}}, {$set:{t:1}})` | 3016.6 ms | 1564.8 ms | **1.93x** | 1.89x |
+| `deleteMany({i:{$ne:0}})` | 2965.7 ms | 1569.6 ms | **1.89x** | 1.74x |
 
 **All three shapes win on this measurement.** The unbounded find was a real
 loss when this record was first written: it read **0.75x**, below parity in
@@ -165,10 +179,11 @@ CURSOR: a `getMore` that named no `batchSize` drained 101 documents, the
 mongod answers the same cursor in **one** (probed: mongod's `getMore` with no
 `batchSize` returns 99,898 documents, 1,198,776 bytes, in a single reply).
 
-`getMore` now fills a batch by BYTES, up to mongod's 16 MB reply limit, when
-the command names no `batchSize` — an explicit `batchSize` still drains
-exactly that many. KryptonDB's reply for the probed cursor is now 99,898
-documents and 1,198,776 bytes, the same counts and the same size as mongod's.
+`getMore` now fills a batch by BYTES, up to mongod's 16 MB reply limit, and
+honours a requested `batchSize` the way mongod does instead of clamping it
+to one 10,000-document batch. KryptonDB's reply for the probed cursor is now
+99,898 documents and 1,198,776 bytes in ONE reply, the same counts and the
+same size as mongod's, and every find shape pays one `getMore`.
 
 The unbounded find's own ratio moves with the host's load — an earlier run of
 the same harness on the same code read 1.03x with a 0.98x worst round — so the

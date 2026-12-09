@@ -11,8 +11,11 @@ use crate::cursors::{DEFAULT_BATCH, MAX_BATCH};
 /// 8.3.9: 99,898 documents in one reply).
 pub(crate) fn get_more_batch_size(body: &Document) -> usize {
     match body.get("batchSize").and_then(as_i64) {
-        Some(n) => n.clamp(1, MAX_BATCH as i64) as usize,
-        None => MAX_BATCH,
+        // A requested batch size is honoured the way mongod honours it, up
+        // to the reply budget; the old clamp to one 10,000-document batch
+        // made a 100,000-document find pay ten round trips.
+        Some(n) => n.max(1) as usize,
+        None => crate::cursors::GET_MORE_MAX_DOCS,
     }
 }
 
@@ -210,6 +213,61 @@ fn append_index_name(i: usize, out: &mut Vec<u8>) {
         }
     }
     out.extend_from_slice(&buf[pos..]);
+}
+
+/// The byte-composed cursor reply for documents that are ALREADY encoded:
+/// the covered lane and the parsed cursors hand over their documents' own
+/// bytes, so the reply carries them without a serializer pass.
+pub fn compose_cursor_batch_bytes(docs: &[Vec<u8>], id: i64, ns: &str, field: &str) -> Vec<u8> {
+    let payload: usize = docs.iter().map(|d| d.len()).sum();
+    let mut out: Vec<u8> = Vec::with_capacity(
+        4 + (1 + 6 + 1)
+            + (1 + 3 + 8)
+            + (1 + 3 + 4 + ns.len() + 1)
+            + (1 + field.len() + 1)
+            + 4
+            + payload
+            + docs.len() * 12
+            + (1 + 3 + 8)
+            + 1,
+    );
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    out.push(0x03);
+    out.extend_from_slice(b"cursor\0");
+    let cursor_len_at = out.len();
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    out.push(0x12);
+    out.extend_from_slice(b"id\0");
+    out.extend_from_slice(&id.to_le_bytes());
+    out.push(0x02);
+    out.extend_from_slice(b"ns\0");
+    out.extend_from_slice(&((ns.len() + 1) as i32).to_le_bytes());
+    out.extend_from_slice(ns.as_bytes());
+    out.push(0);
+    out.push(0x04);
+    out.extend_from_slice(field.as_bytes());
+    out.push(0);
+    let batch_len_at = out.len();
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    for (i, doc) in docs.iter().enumerate() {
+        out.push(0x03);
+        append_index_name(i, &mut out);
+        out.push(0);
+        out.extend_from_slice(doc);
+    }
+    out.push(0);
+    let batch_len = out.len() - batch_len_at;
+    out[batch_len_at..batch_len_at + 4].copy_from_slice(&(batch_len as i32).to_le_bytes());
+    out.push(0);
+    let cursor_len = out.len() - cursor_len_at;
+    out[cursor_len_at..cursor_len_at + 4].copy_from_slice(&(cursor_len as i32).to_le_bytes());
+    out.push(0x01);
+    out.extend_from_slice(b"ok\0");
+    out.extend_from_slice(&1.0f64.to_le_bytes());
+    out.push(0);
+    let total = out.len();
+    out[0..4].copy_from_slice(&(total as i32).to_le_bytes());
+    out
 }
 
 /// The reply for a filter or validator parse error. Almost all of these are

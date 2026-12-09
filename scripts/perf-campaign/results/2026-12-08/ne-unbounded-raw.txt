@@ -1,18 +1,18 @@
-find $ne i, no limit | round 1 | kryptondb=415.4 ms mongod=471.8 ms ratio=1.14x
-find $ne i, no limit | round 2 | kryptondb=393.3 ms mongod=698.9 ms ratio=1.78x
-find $ne i, no limit | round 3 | kryptondb=374.8 ms mongod=412.1 ms ratio=1.10x
-find $ne i, no limit | round 4 | kryptondb=443.5 ms mongod=409.9 ms ratio=0.92x
-find $ne i, no limit | round 5 | kryptondb=390.9 ms mongod=428.9 ms ratio=1.10x
-updateMany $ne i | round 1 | kryptondb=1542.1 ms mongod=3694.5 ms ratio=2.40x
-updateMany $ne i | round 2 | kryptondb=1584.1 ms mongod=4795.5 ms ratio=3.03x
-updateMany $ne i | round 3 | kryptondb=1529.6 ms mongod=2835.3 ms ratio=1.85x
-updateMany $ne i | round 4 | kryptondb=1525.2 ms mongod=2871.0 ms ratio=1.88x
-updateMany $ne i | round 5 | kryptondb=1451.0 ms mongod=2896.6 ms ratio=2.00x
-deleteMany $ne i | round 1 | kryptondb=1477.1 ms mongod=9596.5 ms ratio=6.50x
-deleteMany $ne i | round 2 | kryptondb=1433.7 ms mongod=4193.7 ms ratio=2.93x
-deleteMany $ne i | round 3 | kryptondb=1436.0 ms mongod=3258.9 ms ratio=2.27x
-deleteMany $ne i | round 4 | kryptondb=1427.8 ms mongod=2757.0 ms ratio=1.93x
-deleteMany $ne i | round 5 | kryptondb=1386.7 ms mongod=2654.5 ms ratio=1.91x
-find $ne i, no limit :: kryptondb=393.3 ms mongod=428.9 ms ratio=1.09x worst=0.92x
-updateMany $ne i :: kryptondb=1529.6 ms mongod=2896.6 ms ratio=1.89x worst=1.85x
-deleteMany $ne i :: kryptondb=1433.7 ms mongod=3258.9 ms ratio=2.27x worst=1.91x
+find $ne i, no limit | round 1 | kryptondb=412.4 ms mongod=430.3 ms ratio=1.04x
+find $ne i, no limit | round 2 | kryptondb=402.8 ms mongod=447.5 ms ratio=1.11x
+find $ne i, no limit | round 3 | kryptondb=413.2 ms mongod=446.8 ms ratio=1.08x
+find $ne i, no limit | round 4 | kryptondb=470.6 ms mongod=432.1 ms ratio=0.92x
+find $ne i, no limit | round 5 | kryptondb=409.7 ms mongod=444.0 ms ratio=1.08x
+updateMany $ne i | round 1 | kryptondb=1574.2 ms mongod=2982.9 ms ratio=1.89x
+updateMany $ne i | round 2 | kryptondb=1564.8 ms mongod=3016.6 ms ratio=1.93x
+updateMany $ne i | round 3 | kryptondb=1534.3 ms mongod=3008.3 ms ratio=1.96x
+updateMany $ne i | round 4 | kryptondb=1514.3 ms mongod=3024.2 ms ratio=2.00x
+updateMany $ne i | round 5 | kryptondb=1631.9 ms mongod=3451.6 ms ratio=2.12x
+deleteMany $ne i | round 1 | kryptondb=1616.5 ms mongod=2811.4 ms ratio=1.74x
+deleteMany $ne i | round 2 | kryptondb=1671.3 ms mongod=2965.7 ms ratio=1.77x
+deleteMany $ne i | round 3 | kryptondb=1448.9 ms mongod=2942.5 ms ratio=2.03x
+deleteMany $ne i | round 4 | kryptondb=1569.6 ms mongod=3402.7 ms ratio=2.17x
+deleteMany $ne i | round 5 | kryptondb=1472.2 ms mongod=4073.5 ms ratio=2.77x
+find $ne i, no limit :: kryptondb=412.4 ms mongod=444.0 ms ratio=1.08x worst=0.92x
+updateMany $ne i :: kryptondb=1564.8 ms mongod=3016.6 ms ratio=1.93x worst=1.89x
+deleteMany $ne i :: kryptondb=1569.6 ms mongod=2965.7 ms ratio=1.89x worst=1.74x

@@ -23,18 +23,18 @@ reference's own helpers.
 
 ### Performance
 
-- **A `getMore` with no `batchSize` fills its batch, the way mongod does.**
-  The first `find` batch is 101 documents, but a `getMore` that names no
-  `batchSize` kept draining 101 at a time, so an unbounded find paid **990
-  round trips** where mongod answers the same cursor in **one** (probed:
-  mongod's `getMore` returns 99,898 documents, 1,198,776 bytes, in a single
-  reply). The drain now fills a batch by BYTES, up to mongod's 16 MB reply
-  limit, when the command names no `batchSize`; an explicit `batchSize` still
-  drains exactly that many. KryptonDB's reply for the probed cursor is now the
-  same count and the same size as mongod's. An unbounded `$ne` find over 100k
-  documents went from **0.75x to 1.11x mongod** (worst round at parity), with
-  `updateMany` at 1.99x and `deleteMany` at 2.00x
-  (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
+- **A `getMore` fills its batch the way mongod does, and honours a requested
+  `batchSize`.** The first `find` batch is 101 documents, and a `getMore` used
+  to clamp every request to one 10,000-document batch — so a 100,000-document
+  find paid **ten round trips** where mongod answers the same cursor in
+  **one** (probed: the driver asks for `batchSize: 99899`, mongod returns
+  99,899 documents in a single reply, KryptonDB returned ten batches). The
+  drain now fills a batch by BYTES up to mongod's 16 MB reply limit and
+  honours a requested batch size up to that budget, on the records cursor, the
+  bytes cursor and the parsed cursor alike. Every find shape now pays ONE
+  `getMore`, and an unbounded `$ne` find over 100k documents went from
+  **0.75x to 1.08x mongod**, with `updateMany` at 1.93x and `deleteMany` at
+  1.89x (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
 - **A covered / index-only `find` answers from the index's own keys.** A
   projection whose every field is in the index no longer fetches a record:
   the documents are built from the index keys, and `explain` reports
@@ -43,22 +43,24 @@ reference's own helpers.
   document, one entry per document, its keys are the field's own encoded
   values, the bounds answer the whole predicate, the projection keeps one
   field with `_id` out, and every key decodes back to the value it was
-  written from. A NUMERIC field is covered when its index keyed exactly one
-  numeric type and that type is an integer: the numeric index key is
-  type-erased by design (`Int32(5)`, `Int64(5)`, `Double(5.0)` and
-  `Decimal128("5")` share one key) and mongod returns the stored type, so
-  each index carries a sticky mask of the numeric types it has keyed and the
-  lane answers only when that mask names one integer type; a mixed index, a
-  double or a decimal declines and the fetch lane answers. The decode is
-  self-checking: a candidate value is accepted only when re-encoding it
-  reproduces the key byte for byte. Measured 2026-12-09 against mongod 8.3.9
-  on the 500k corpus, raw cursors, median of three alternating rounds: a
-  covered string range **402.3 ms against 441.7 ms (1.10×)**, an uncovered
-  projection **417.2 ms against 536.2 ms (1.29×)**, and the covered numeric
-  range **439.4 ms against 422.8 ms (0.96×, 0.91× in its worst round)** — the
-  lane trades a record fetch for building each document, and on this shape
-  that trade does not pay — where all three shapes were 0.59–0.74× before
-  this round (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
+  written from, and it answers with each result's own BYTES: the reply is
+  composed from them, so a covered result costs one encode instead of two,
+  and an `Int32`, an `Int64` or a string element is written straight out
+  instead of being wrapped in a one-field document. A NUMERIC field is
+  covered when its index keyed exactly one numeric type and that type is an
+  integer: the numeric index key is type-erased by design (`Int32(5)`,
+  `Int64(5)`, `Double(5.0)` and `Decimal128("5")` share one key) and mongod
+  returns the stored type, so each index carries a sticky mask of the numeric
+  types it has keyed and the lane answers only when that mask names one
+  integer type; a mixed index, a double or a decimal declines and the fetch
+  lane answers. The decode is self-checking: a candidate value is accepted
+  only when re-encoding it reproduces the key byte for byte. Measured
+  2026-12-09 against mongod 8.3.9 on the 500k corpus, raw cursors, median of
+  three alternating rounds: a covered string range **392.2 ms against 436.5 ms
+  (1.11×)**, a covered numeric range **422.8 ms against 430.0 ms (1.02×)**,
+  and an uncovered projection **431.3 ms against 536.4 ms (1.24×)** — where
+  all three shapes were 0.59–0.74× before this round
+  (`scripts/perf-campaign/results/2026-12-08/covered-find.md`).
 - **A limit above one batch no longer walks the whole collection.** The
   bounded lane was capped at one batch, so `limit(100000)` over a
   500,000-document collection fetched 500,000 records and truncated

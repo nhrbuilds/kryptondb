@@ -13,6 +13,10 @@ pub type CountedArcs = (
 /// it built from the index's keys, and the keys it read.
 pub type CountedDocs = (Vec<Document>, crate::collection::WalkCounts);
 
+/// The covered lane's answer with its walk counts: the result documents' own
+/// BYTES, and the keys the walk read.
+pub type CountedBytes = (Vec<Vec<u8>>, crate::collection::WalkCounts);
+
 impl Engine {
     pub fn find_documents(
         &self,
@@ -563,6 +567,42 @@ impl Engine {
         Ok(coll.find_arcs_counted(filter, limit, skip, sort, None))
     }
 
+    /// The covered / index-only find, answering with each result document
+    /// own BYTES: the lane builds them once, so the reply carries them
+    /// without a Document per result and without a second encode.
+    pub fn find_covered_bytes_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        projection: &crate::collection::ParsedProjection,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<Option<CountedBytes>, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        validate_filter(filter).map_err(EngineError::InvalidQuery)?;
+        let coll = match snapshot {
+            Some(db) => db.get_collection(coll_name).ok_or_else(|| {
+                EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+            })?,
+            None => {
+                let h = self
+                    .get_handle(db_name)
+                    .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+                let db = h.read();
+                db.get_collection(coll_name).ok_or_else(|| {
+                    EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+                })?
+            }
+        };
+        if coll.options.timeseries.is_some() || coll.default_collation.is_some() {
+            return Ok(None);
+        }
+        Ok(coll.find_covered_bytes(filter, projection, limit, skip, sort))
+    }
     /// The covered / index-only find: the projected documents built from the
     /// index's own keys, with no record fetched (mongod's
     /// `PROJECTION_COVERED`, `totalDocsExamined: 0`). `None` when the query

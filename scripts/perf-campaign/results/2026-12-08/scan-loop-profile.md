@@ -27,22 +27,22 @@ Each stage is the median of five rounds. The three stages that matter:
 
 | stage | baseline | candidate | ratio |
 |---|---:|---:|---:|
-| `engine count`, no filter (the iteration floor) | 13.4 ms (26.8 ns/doc) | 13.4 ms (26.7 ns/doc) | 1.00x |
-| `engine count`, `{pad:{$exists:true}}` (the scan) | 237.1 ms (474.3 ns/doc) | 160.8 ms (321.7 ns/doc) | **1.47x** |
-| `engine count`, `{i:{$ne:0}}` (the index lane) | 106.6 ms (213.1 ns/doc) | 110.7 ms (221.4 ns/doc) | 0.96x |
-| `raw: find_element("pad")` only | 64.0 ms (128.1 ns/doc) | 64.2 ms (128.4 ns/doc) | 1.00x |
-| `raw: the byte matcher`, `{pad:{$exists:true}}` | 159.4 ms (318.8 ns/doc) | 82.4 ms (164.9 ns/doc) | **1.93x** |
-| `raw: the byte matcher`, `{s:"v0"}` | 70.2 ms (140.5 ns/doc) | 67.7 ms (135.5 ns/doc) | 1.04x |
+| `engine count`, no filter (the iteration floor) | 13.6 ms (27.2 ns/doc) | 13.5 ms (27.0 ns/doc) | 1.01x |
+| `engine count`, `{pad:{$exists:true}}` (the scan) | 251.0 ms (502.1 ns/doc) | 169.1 ms (338.2 ns/doc) | **1.48x** |
+| `engine count`, `{i:{$ne:0}}` (the index lane) | 121.4 ms (242.7 ns/doc) | 111.4 ms (222.8 ns/doc) | 1.09x |
+| `raw: find_element("pad")` only | 70.0 ms (140.0 ns/doc) | 68.3 ms (136.6 ns/doc) | 1.02x |
+| `raw: the byte matcher`, `{pad:{$exists:true}}` | 190.3 ms (380.6 ns/doc) | 87.2 ms (174.4 ns/doc) | **2.18x** |
+| `raw: the byte matcher`, `{s:"v0"}` | 86.1 ms (172.3 ns/doc) | 77.2 ms (154.5 ns/doc) | 1.12x |
 
 Read it as three costs, in the order the scan pays them:
 
-1. **The iteration floor is 26.8 ns/doc** -- walking 500,000 stored records
+1. **The iteration floor is 27.2 ns/doc** -- walking 500,000 stored records
    and counting them. It is a sixth of the scan, and it is the part that
    cannot be beaten by any predicate work.
-2. **The field lookup is 128.1 ns/doc** -- finding `pad` in the record's
+2. **The field lookup is 140.0 ns/doc** -- finding `pad` in the record's
    bytes. The walk reads the record's elements until it reaches the name,
    and it reads the names as bytes, decoding only the one it wants.
-3. **The predicate was 190.7 ns/doc** (318.8 less the 128.1 the lookup
+3. **The predicate was 240.6 ns/doc** (380.6 less the 140.0 the lookup
    already cost). That was the whole of the gap, and it was **wasted**:
    `$exists` asks whether the field is there, and the byte matcher
    materialized the field's value -- a 40-byte string, allocated -- and
@@ -57,10 +57,10 @@ nothing is materialized. The fix is in
 `crates/kryptondb-core/src/document.rs` (`raw_exists_match`, and the
 `exists_wants` coercion the parsed matcher and the byte walk now share).
 
-The result is the table above: **the predicate cost fell from 190.7 to
-36.5 ns/doc** (164.9 less the 128.4 the lookup costs), the byte matcher is
-**1.93x** faster, and the engine's scan is **1.47x** faster. Every other
-stage is unchanged within the noise (1.00x, 0.96x, 1.00x, 1.04x) -- the
+The result is the table above: **the predicate cost fell from 240.6 to
+37.8 ns/doc** (174.4 less the 136.6 the lookup costs), the byte matcher is
+**2.18x** faster, and the engine's scan is **1.48x** faster. Every other
+stage is unchanged within the noise (1.01x, 1.09x, 1.02x, 1.12x) -- the
 fix moves the predicate and nothing else.
 
 ## What it did to the answer
@@ -72,7 +72,7 @@ against mongod 8.3.9, reads:
 
 | shape | mongod | KryptonDB | ratio | worst round |
 |---|---:|---:|---:|---:|
-| `count({pad:{$exists:true}})` | 274 ms | **150 ms** | **1.83x** | 1.65x |
+| `count({pad:{$exists:true}})` | 247 ms | **126 ms** | **1.96x** | 1.91x |
 
 It is a win in every round now, and the proposed `count` target -- "never
 slower" -- is met with room to spare. The full table is in

@@ -41,6 +41,10 @@ pub enum Cursor {
         remaining: Vec<Document>,
         ns: String,
     },
+    /// Materialized find batch held as each document's own BYTES: the covered
+    /// lane answers with them, so the reply carries them without a serializer
+    /// pass and without a `Document` per result.
+    Bytes { remaining: Vec<Vec<u8>>, ns: String },
     /// Materialized find batch held as the records themselves: the next
     /// batch is composed from their bytes, the way mongod writes a batch it
     /// already holds. A projection rides along, so each drained batch is
@@ -424,7 +428,7 @@ impl CursorStore {
             Cursor::Tail { await_data, .. } => Some(await_data),
             // Change streams are tailable + awaitData by definition.
             Cursor::Change { .. } => Some(true),
-            Cursor::Docs { .. } | Cursor::Arcs { .. } => Some(false),
+            Cursor::Docs { .. } | Cursor::Arcs { .. } | Cursor::Bytes { .. } => Some(false),
         }
     }
 
@@ -433,8 +437,75 @@ impl CursorStore {
         let map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         Some(match map.get(&id)?.cursor {
             Cursor::Arcs { .. } => true,
-            Cursor::Docs { .. } | Cursor::Tail { .. } | Cursor::Change { .. } => false,
+            Cursor::Bytes { .. }
+            | Cursor::Docs { .. }
+            | Cursor::Tail { .. }
+            | Cursor::Change { .. } => false,
         })
+    }
+
+    /// Whether this cursor holds materialized DOCUMENTS (the parsed lanes),
+    /// which the byte-composed getMore drains by encoding each document once.
+    pub fn holds_docs(&self, id: i64) -> Option<bool> {
+        let map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        Some(matches!(map.get(&id)?.cursor, Cursor::Docs { .. }))
+    }
+
+    /// Whether this cursor holds each remaining document's own BYTES: the
+    /// covered lane's answer, which the reply carries verbatim.
+    pub fn holds_bytes(&self, id: i64) -> Option<bool> {
+        let map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        Some(matches!(map.get(&id)?.cursor, Cursor::Bytes { .. }))
+    }
+
+    /// Store a cursor over already-encoded documents.
+    pub fn store_in_bytes(&self, ns: &str, docs: Vec<Vec<u8>>) -> i64 {
+        self.insert_cursor(Cursor::Bytes {
+            remaining: docs,
+            ns: ns.to_string(),
+        })
+    }
+
+    /// A bytes cursor drained by at most `max_docs` documents and by the
+    /// reply's byte budget: the sizes are already known, so the walk is a
+    /// plain sum.
+    pub fn get_more_bytes_upto(
+        &self,
+        id: i64,
+        max_docs: usize,
+        budget: usize,
+    ) -> Option<(Vec<Vec<u8>>, bool, String)> {
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        let (created, no_timeout) = {
+            let e = map.get(&id)?;
+            (e.created, e.no_timeout)
+        };
+        let now = Instant::now();
+        if !no_timeout && now.duration_since(created) >= self.ttl {
+            map.remove(&id);
+            return None;
+        }
+        let entry = map.get_mut(&id)?;
+        entry.created = now;
+        let Cursor::Bytes { remaining, ns } = &mut entry.cursor else {
+            return None;
+        };
+        let ns = ns.clone();
+        let cap = max_docs.min(GET_MORE_MAX_DOCS).min(remaining.len());
+        let mut bytes = 0usize;
+        let mut take = 0usize;
+        while take < cap {
+            bytes += remaining[take].len() + 12;
+            take += 1;
+            if bytes >= budget {
+                break;
+            }
+        }
+        let batch: Vec<Vec<u8>> = remaining
+            .drain(..take.max(1).min(remaining.len()))
+            .collect();
+        let exhausted = remaining.is_empty();
+        Some((batch, exhausted, ns))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -509,7 +580,10 @@ impl CursorStore {
                 show_raw_update_description: *show_raw_update_description,
                 show_system_events: *show_system_events,
             }),
-            Cursor::Docs { .. } | Cursor::Arcs { .. } | Cursor::Tail { .. } => None,
+            Cursor::Docs { .. }
+            | Cursor::Arcs { .. }
+            | Cursor::Bytes { .. }
+            | Cursor::Tail { .. } => None,
         }
     }
 
@@ -543,6 +617,19 @@ impl CursorStore {
         let entry = map.get_mut(&id)?;
         entry.created = now;
         let (batch, exhausted, ns) = match &mut entry.cursor {
+            // A bytes cursor answers the parsed drain by decoding what it
+            // holds: the wire lane carries the bytes themselves, and this is
+            // the fallback for a caller that wants documents.
+            Cursor::Bytes { remaining, ns } => {
+                let ns = ns.clone();
+                let n = batch_size.min(remaining.len());
+                let batch: Vec<Document> = remaining
+                    .drain(..n)
+                    .filter_map(|b| bson::from_slice::<Document>(&b).ok())
+                    .collect();
+                let exhausted = remaining.is_empty();
+                (batch, exhausted, ns)
+            }
             Cursor::Docs { remaining, ns } => {
                 let ns = ns.clone();
                 let n = batch_size.min(remaining.len());
@@ -587,6 +674,15 @@ impl CursorStore {
     /// [`Self::get_more_arcs`] filling the batch by BYTES instead of by a
     /// document count: the reply a `getMore` with no `batchSize` carries.
     pub fn get_more_arcs_bytes(&self, id: i64, budget: usize) -> Option<ArcsBatch> {
+        self.get_more_arcs_upto(id, GET_MORE_MAX_DOCS, budget)
+    }
+
+    /// [`Self::get_more_arcs`] filling the batch by BYTES and by at most
+    /// `max_docs` documents: a `getMore` that names a `batchSize` asks for
+    /// "up to this many", which mongod honours up to its reply limit. The
+    /// old clamp to one 10,000-document batch made a 100,000-document find
+    /// pay ten round trips where mongod pays one.
+    pub fn get_more_arcs_upto(&self, id: i64, max_docs: usize, budget: usize) -> Option<ArcsBatch> {
         // The count this batch may carry, from the records' own sizes.
         let map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         let count = {
@@ -594,13 +690,17 @@ impl CursorStore {
             let Cursor::Arcs { remaining, .. } = &entry.cursor else {
                 return None;
             };
+            let cap = max_docs.min(GET_MORE_MAX_DOCS);
             let mut bytes = 0usize;
             let mut n = 0usize;
             for doc in remaining.iter() {
+                if n >= cap {
+                    break;
+                }
                 // The record's bytes plus the array element's own overhead.
                 bytes += doc.as_bytes().len() + 12;
                 n += 1;
-                if bytes >= budget || n >= GET_MORE_MAX_DOCS {
+                if bytes >= budget {
                     break;
                 }
             }
@@ -608,6 +708,51 @@ impl CursorStore {
         };
         drop(map);
         self.get_more_arcs(id, count)
+    }
+
+    /// A DOCUMENT-holding cursor drained by bytes and by at most `max_docs`
+    /// documents, each document encoded once: the reply is composed from
+    /// these bytes, so the parsed cursor pays no second encode and no
+    /// ten-batch page.
+    pub fn get_more_docs_bytes(
+        &self,
+        id: i64,
+        max_docs: usize,
+        budget: usize,
+    ) -> Option<(Vec<Vec<u8>>, bool, String)> {
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        let (created, no_timeout) = {
+            let e = map.get(&id)?;
+            (e.created, e.no_timeout)
+        };
+        let now = Instant::now();
+        if !no_timeout && now.duration_since(created) >= self.ttl {
+            map.remove(&id);
+            return None;
+        }
+        let entry = map.get_mut(&id)?;
+        entry.created = now;
+        let Cursor::Docs { remaining, ns } = &mut entry.cursor else {
+            return None;
+        };
+        let ns = ns.clone();
+        let cap = max_docs.min(GET_MORE_MAX_DOCS).min(remaining.len());
+        let mut bytes = 0usize;
+        let mut out: Vec<Vec<u8>> = Vec::with_capacity(cap.min(1024));
+        let mut take = 0usize;
+        while take < cap {
+            let encoded = bson::to_vec(&remaining[take]).unwrap_or_default();
+            bytes += encoded.len() + 12;
+            out.push(encoded);
+            take += 1;
+            if bytes >= budget {
+                break;
+            }
+        }
+        // One range drain: a per-document `remove(0)` would be quadratic.
+        remaining.drain(..take);
+        let exhausted = remaining.is_empty();
+        Some((out, exhausted, ns))
     }
 
     pub fn get_more_arcs(&self, id: i64, batch_size: usize) -> Option<ArcsBatch> {

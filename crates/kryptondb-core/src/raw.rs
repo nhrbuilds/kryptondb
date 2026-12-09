@@ -1163,6 +1163,51 @@ pub fn hoist_id_first(doc: &[u8]) -> Option<Vec<u8>> {
 /// the payload out of it (the encoder refuses a bare value), the same
 /// trick [`prepend_id`] uses.
 pub fn encode_element(name: &str, value: &Bson) -> Option<Vec<u8>> {
+    encode_element_with(name, value, false)
+}
+
+/// [`encode_element`] without the wrapping document for the three shapes a
+/// covered find answers most: an `Int32`, an `Int64` and a string. The
+/// covered lane encodes one element per result, and building a one-field
+/// document to encode a four-byte integer is the whole of its cost.
+pub fn encode_element_fast(name: &str, value: &Bson) -> Option<Vec<u8>> {
+    encode_element_with(name, value, true)
+}
+
+fn encode_element_with(name: &str, value: &Bson, direct: bool) -> Option<Vec<u8>> {
+    if direct {
+        // [type][name NUL][payload], written straight out for the shapes
+        // whose payload is a fixed layout.
+        match value {
+            Bson::Int32(v) => {
+                let mut out = Vec::with_capacity(1 + name.len() + 1 + 4);
+                out.push(0x10);
+                out.extend_from_slice(name.as_bytes());
+                out.push(0);
+                out.extend_from_slice(&v.to_le_bytes());
+                return Some(out);
+            }
+            Bson::Int64(v) => {
+                let mut out = Vec::with_capacity(1 + name.len() + 1 + 8);
+                out.push(0x12);
+                out.extend_from_slice(name.as_bytes());
+                out.push(0);
+                out.extend_from_slice(&v.to_le_bytes());
+                return Some(out);
+            }
+            Bson::String(s) => {
+                let mut out = Vec::with_capacity(1 + name.len() + 1 + 4 + s.len() + 1);
+                out.push(0x02);
+                out.extend_from_slice(name.as_bytes());
+                out.push(0);
+                out.extend_from_slice(&((s.len() + 1) as i32).to_le_bytes());
+                out.extend_from_slice(s.as_bytes());
+                out.push(0);
+                return Some(out);
+            }
+            _ => {}
+        }
+    }
     let mut wrapped = Document::new();
     wrapped.insert("v", value.clone());
     let encoded = bson::to_vec(&wrapped).ok()?;

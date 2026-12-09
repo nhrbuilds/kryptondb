@@ -115,28 +115,27 @@ regression test, record the result. Fourteen items, led by:
   262 of 262 cases);
 - the legacy `$geoNear` distance's last three digits ([`geo-near-legacy.md`](../scripts/perf-campaign/results/2026-12-06/geo-near-legacy.md)).
 
-**Tier 2 — performance.** The `count` byte lanes for `find`, `update` and
-`delete` — **measured, partly closed**: a bounded `$ne` find is **1.14x**
-mongod, `updateMany` **2.03x** and `deleteMany` **1.98x**, none of them
-needing a complement lane; an UNBOUNDED `$ne` find is at **parity** (1.03x
-median, 0.98x worst round) — it was 0.75x until the cursor was fixed (a
-`getMore` with no `batchSize` drained 101 documents where mongod fills the
-reply, so the find paid 990 round trips), and it is no longer a loss but it
-is not a win either. **A covered / index-only `find` — done, including
-integer fields whose index keyed exactly one numeric type**
+**Tier 2 — performance.** **Every measured find shape now wins against
+mongod.** The `count` byte lanes for `find`, `update` and `delete` are
+measured and closed: a bounded `$ne` find is **1.08x** mongod, an unbounded
+one **1.08x**, `updateMany` **1.93x** and `deleteMany` **1.89x**, none of
+them needing a complement lane. An unbounded `$ne` find was 0.75x until the
+cursor was fixed: a `getMore` drained one 10,000-document batch where mongod
+honours the requested size in ONE reply, so the find paid ten round trips.
+**A covered / index-only `find` — done, including integer fields whose index
+keyed exactly one numeric type**
 ([`covered-find.md`](../scripts/perf-campaign/results/2026-12-08/covered-find.md)):
-the projection is answered from the index's own keys, the reply is composed in
-one pass, and a limit above one batch no longer walks the whole collection —
-a covered STRING range went from 0.59× to **1.10×** mongod and an uncovered
-projection from 0.74× to **1.29×**, while the covered NUMERIC range reads
-**0.96×** (0.91× worst) — the lane now answers it, trading a record fetch for
-building each document, and that trade does not pay on this shape; `explain`
-now answers **all 13** probed plan shapes, with no deliberate divergence left.
+the projection is answered from the index's own keys, the lane answers with
+each result's own BYTES, the reply is composed in one pass, and a limit above
+one batch no longer walks the whole collection — a covered STRING range went
+from 0.59× to **1.11×** mongod, a covered NUMERIC range from 0.59× to
+**1.02×**, and an uncovered projection from 0.74× to **1.24×**; `explain`
+answers **all 13** probed plan shapes, with no deliberate divergence left.
 **Profile the scan loop — done**
 ([`scan-loop-profile.md`](../scripts/perf-campaign/results/2026-12-08/scan-loop-profile.md)):
 the profile found the `$exists` predicate materializing a value it never
 read, and the fast path that answers it from the element's presence took the
-predicate from 187.8 to 52.4 ns/doc and the scan **1.51×**. **The `count` and
+predicate from 240.6 to 37.8 ns/doc and the scan **1.48×**. **The `count` and
 `distinct` targets are approved** (2026-12-08): the approved target table
 had none, and the proposal it approved is measured
 ([`count-distinct-targets.md`](../scripts/perf-campaign/results/2026-12-08/count-distinct-targets.md))

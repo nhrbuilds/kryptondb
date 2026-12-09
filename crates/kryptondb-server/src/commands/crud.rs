@@ -477,7 +477,7 @@ pub(crate) fn find_batch(
     // A sort is the sort's business, not the index walk's: a covered lane
     // answers in index order, so a sorted query stays on the fetch lane.
     if let (Some(f), Some(p)) = (filter.as_ref(), projection.as_deref()) {
-        if let Ok(Some((docs, _counts))) = engine.find_covered_in(
+        if let Ok(Some((docs, _counts))) = engine.find_covered_bytes_in(
             &db,
             &coll,
             f,
@@ -497,18 +497,33 @@ pub(crate) fn find_batch(
                 docs.len(),
                 lane_started,
             );
+            // The covered lane answers with each document's own BYTES, so the
+            // reply is composed from them and the rest rides a bytes cursor:
+            // no `Document` per result and no second encode.
             let batch_size = get_batch_size(body);
-            let no_cursor_timeout =
-                matches!(body.get("noCursorTimeout"), Some(Bson::Boolean(true)));
             let covered_ns = format!("{db}.{coll}");
-            return Some(RawFind::Doc(build_find_reply(
-                docs,
-                single_batch,
-                batch_size,
+            let mut docs = docs;
+            if !single_batch && docs.len() > batch_size {
+                let rest = docs.split_off(batch_size);
+                let id = store.store_in_bytes(&covered_ns, rest);
+                if let Some(sid) = session_id(body).as_deref() {
+                    store.tag_lsid(id, sid);
+                }
+                return Some(RawFind::Bytes(super::common::compose_cursor_batch_bytes(
+                    &docs,
+                    id,
+                    &covered_ns,
+                    "firstBatch",
+                )));
+            }
+            if single_batch {
+                docs.truncate(MAX_BATCH);
+            }
+            return Some(RawFind::Bytes(super::common::compose_cursor_batch_bytes(
+                &docs,
+                0,
                 &covered_ns,
-                store,
-                no_cursor_timeout,
-                session_id(body).as_deref(),
+                "firstBatch",
             )));
         }
     }
@@ -1387,26 +1402,57 @@ pub(crate) fn get_more_batch(store: &CursorStore, body: &Document) -> Option<Raw
     if max_time_ms.is_some() && !await_data_cursor {
         return None;
     }
-    // Only a cursor holding records takes this lane; a parsed cursor is
-    // drained by the parsed lane, which owns it.
-    if !store.holds_records(id)? {
-        return None;
+    // A getMore that names a `batchSize` asks for "up to this many", which
+    // mongod honours up to its reply limit; one that names none fills the
+    // reply the way mongod does. The old clamp to one 10,000-document batch
+    // made a 100,000-document find pay ten round trips where mongod pays one.
+    let requested = body
+        .get("batchSize")
+        .and_then(as_i64)
+        .map(|n| n.max(1) as usize)
+        .unwrap_or(crate::cursors::GET_MORE_MAX_DOCS);
+    let budget = crate::cursors::GET_MORE_BYTE_BUDGET;
+
+    // A cursor holding RECORDS drains by the records' own bytes.
+    if store.holds_records(id)? {
+        let (arcs, exhausted, ns, projection) = store.get_more_arcs_upto(id, requested, budget)?;
+        let final_id = if exhausted { 0 } else { id };
+        return Some(RawFind::Bytes(super::common::compose_cursor_batch(
+            &arcs,
+            final_id,
+            &ns,
+            "nextBatch",
+            projection.as_deref(),
+        )));
     }
-    // A getMore that names a `batchSize` drains exactly that many; one that
-    // does not fills the reply the way mongod does, up to its byte limit,
-    // instead of paging at the find's 101-document first batch.
-    let (arcs, exhausted, ns, projection) = match body.get("batchSize").and_then(as_i64) {
-        Some(n) => store.get_more_arcs(id, n.clamp(1, MAX_BATCH as i64) as usize)?,
-        None => store.get_more_arcs_bytes(id, crate::cursors::GET_MORE_BYTE_BUDGET)?,
-    };
-    let final_id = if exhausted { 0 } else { id };
-    Some(RawFind::Bytes(super::common::compose_cursor_batch(
-        &arcs,
-        final_id,
-        &ns,
-        "nextBatch",
-        projection.as_deref(),
-    )))
+
+    // A cursor holding BYTES -- the covered lane's answer -- is drained by
+    // the bytes themselves: no encode at all.
+    if store.holds_bytes(id)? {
+        let (docs, exhausted, ns) = store.get_more_bytes_upto(id, requested, budget)?;
+        let final_id = if exhausted { 0 } else { id };
+        return Some(RawFind::Bytes(super::common::compose_cursor_batch_bytes(
+            &docs,
+            final_id,
+            &ns,
+            "nextBatch",
+        )));
+    }
+
+    // A cursor holding DOCUMENTS drains by encoding each one once and
+    // composing the reply from those bytes, so the parsed cursor pays no
+    // second encode and no ten-batch page either.
+    if store.holds_docs(id)? {
+        let (docs, exhausted, ns) = store.get_more_docs_bytes(id, requested, budget)?;
+        let final_id = if exhausted { 0 } else { id };
+        return Some(RawFind::Bytes(super::common::compose_cursor_batch_bytes(
+            &docs,
+            final_id,
+            &ns,
+            "nextBatch",
+        )));
+    }
+    None
 }
 
 pub fn handle_get_more(engine: &Engine, store: &CursorStore, body: &Document) -> Document {
