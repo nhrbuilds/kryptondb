@@ -112,7 +112,9 @@ and `$lte`/`$gte` boundary. That is fixed and probed.
 
 Same harness, same standard (**two servers refusing with different wording
 agree; the CODE is what they must agree on**), same three seeds, against
-the rebuilt release binary (`md5 21b701aa…`) and mongod 8.3.9:
+the release binary this tree builds (`md5 175405f6…`, built 2026-12-09 07:53)
+and mongod 8.3.9. **Re-run on 2026-12-09**: the table below is that run, and
+it reads the same counts the 2026-12-05 run read on the then-current binary:
 
 | seed | filters | refused by BOTH (agreed) | differ |
 |---:|---:|---:|---:|
@@ -120,7 +122,8 @@ the rebuilt release binary (`md5 21b701aa…`) and mongod 8.3.9:
 | 2 | 600 | 79 | **0** |
 | 3 | 600 | 95 | **0** |
 
-The dedicated probe, against the same two servers:
+The dedicated probe, against the same two servers (also re-run 2026-12-09,
+all six rows agreeing):
 
 | filter | indexed | mongod | kryptondb (after the fix) |
 |---|---|---|---|
