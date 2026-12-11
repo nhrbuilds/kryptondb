@@ -14,11 +14,19 @@ binary, so it cannot drift from Cargo.lock:
 * every licence and notice file is copied verbatim from the upstream crate
   that publishes it -- nothing here is transcribed.
 
-A few upstream crates publish no licence file of their own. For those the
+A few upstream crates publish no licence text of their own. For those the
 matching licence text is taken from another crate in the same graph that
 does publish it, and the manifest records both the covering licence and
-where the text came from. If a package cannot be covered the script fails:
-a release must not ship an incomplete notice set.
+where the text came from.
+
+Only a licence text covers a package. A NOTICE, an AUTHORS or a COPYRIGHT
+file is shipped as the attribution it is, but it is not a licence text.
+Where a crate declares a choice of licences, one alternative that has a
+text is enough, and the manifest records which one was chosen; where the
+expression joins licences with AND, every conjunct must have a text. A
+package that cannot be covered, and a licence id with no text anywhere in
+the graph that no alternative covers, fail the script: a release must not
+ship an incomplete notice set.
 
 The output directory holds:
 
@@ -194,52 +202,221 @@ def run(args, cwd):
     return proc.stdout
 
 
-def _split_top(text, keyword):
-    """Split on a top-level keyword, ignoring parenthesised groups."""
+# A licence expression is read into a tree: an OR node holds its
+# alternatives, an AND node its conjuncts, and a leaf is one licence id.
+#
+#     ("or", [node, ...])
+#     ("and", [node, ...])
+#     ("id", "MIT")
+
+
+def _tokenise(expression):
+    """The tokens of a licence expression, with the grouping made explicit.
+
+    A slash is the older spelling of OR, and the parentheses are usually
+    glued to the words around them.
+    """
+    text = expression.replace("/", " OR ")
+    text = re.sub(r"([()])", r" \1 ", text)
+    return text.split()
+
+
+def _split_top(tokens, keyword):
+    """Split on a keyword that is not inside a parenthesised group."""
     parts = []
     current = []
     depth = 0
-    for token in text.split():
+    for token in tokens:
         if token == "(":
             depth += 1
         elif token == ")":
             depth -= 1
         if depth == 0 and token == keyword:
-            parts.append(" ".join(current))
+            parts.append(current)
             current = []
             continue
         current.append(token)
-    parts.append(" ".join(current))
-    return [part.strip() for part in parts if part.strip()]
+    parts.append(current)
+    return [part for part in parts if part]
 
 
-def _ids_of(group):
-    """The ids named by one group, expanding a parenthesised OR group."""
-    ids = []
-    for part in _split_top(group, "OR"):
-        if part.startswith("(") and part.endswith(")"):
-            ids.extend(_ids_of(part[1:-1]))
-        elif " WITH " in part:
-            # An exception is part of the licence id, not a separate id.
-            ids.append(part)
-        else:
-            ids.append(part.rstrip("+"))
-    return ids
+def parse_expression(expression):
+    """Read an SPDX licence expression into a tree.
+
+    Returns None for an empty expression.
+    """
+    if not expression or not expression.strip():
+        return None
+    return _parse_or(_tokenise(expression))
+
+
+def _parse_or(tokens):
+    alternatives = _split_top(tokens, "OR")
+    if len(alternatives) == 1:
+        return _parse_and(alternatives[0])
+    return ("or", [_parse_and(part) for part in alternatives])
+
+
+def _parse_and(tokens):
+    conjuncts = _split_top(tokens, "AND")
+    if len(conjuncts) == 1:
+        return _parse_atom(conjuncts[0])
+    return ("and", [_parse_atom(part) for part in conjuncts])
+
+
+def _parse_atom(tokens):
+    if len(tokens) == 1:
+        return ("id", tokens[0].rstrip("+"))
+    if tokens[0] == "(" and tokens[-1] == ")":
+        inner = tokens[1:-1]
+        if not inner:
+            raise Failure("a licence expression has an empty group")
+        return _parse_or(inner)
+    if "WITH" in tokens:
+        # An exception is part of the licence id, not a licence of its own.
+        return ("id", " ".join(tokens))
+    raise Failure("cannot read the licence expression: " + " ".join(tokens))
+
+
+def _walk(node, visit):
+    """Call visit with every licence id in a tree."""
+    if node[0] == "id":
+        visit(node[1])
+        return
+    for child in node[1]:
+        _walk(child, visit)
 
 
 def licence_ids(expression):
     """The distinct SPDX ids named by a licence expression."""
-    if not expression:
+    node = parse_expression(expression)
+    if node is None:
         return []
-    text = expression.replace("/", " OR ")
-    # The parentheses are usually glued to the words around them; separate
-    # them so the split below can see the grouping.
-    text = re.sub(r"([()])", r" \1 ", text)
-    ids = set()
-    for alternative in _split_top(text, "OR"):
-        for conjunct in _split_top(alternative, "AND"):
-            ids.update(_ids_of(conjunct))
-    return sorted(ids)
+    found = set()
+    _walk(node, found.add)
+    return sorted(found)
+
+
+def required_ids(node):
+    """The ids a licence expression cannot do without.
+
+    An id is required when every way of satisfying the expression needs its
+    text: a conjunct of an AND, or an id that every alternative of an OR
+    names.  The other ids are alternatives, and one covered alternative is
+    enough.
+    """
+    if node is None:
+        return set()
+    if node[0] == "id":
+        return {node[1]}
+    if node[0] == "and":
+        found = set()
+        for child in node[1]:
+            found |= required_ids(child)
+        return found
+    found = None
+    for child in node[1]:
+        child_ids = required_ids(child)
+        found = child_ids if found is None else (found & child_ids)
+    return found if found is not None else set()
+
+
+def describe_expression(node):
+    """The expression as text, for the messages and the manifest."""
+    if node is None:
+        return ""
+    if node[0] == "id":
+        return node[1]
+    joiner = " OR " if node[0] == "or" else " AND "
+    return joiner.join(describe_expression(child) for child in node[1])
+
+
+def unique(items):
+    """The items, in order, without repeats."""
+    seen = set()
+    result = []
+    for item in items:
+        if item in seen:
+            continue
+        seen.add(item)
+        result.append(item)
+    return result
+
+
+class Coverage:
+    """How one licence expression is covered by the texts in the graph.
+
+    `ids` are the ids whose text covers the expression,
+    `missing` the ids the expression names that no package in the
+    graph publishes, and `own` the ids the package publishes the text
+    of itself.
+    """
+
+    def __init__(self, ok, ids=(), missing=(), reason="", own=()):
+        self.ok = ok
+        self.ids = list(ids)
+        self.missing = list(missing)
+        self.reason = reason
+        self.own = list(own)
+
+    @property
+    def publishes_text(self):
+        """Whether the package publishes the text that covers it."""
+        return bool(set(self.ids) & set(self.own))
+
+
+def cover_expression(node, texts, own=()):
+    """Cover a licence expression with the licence texts in the graph.
+
+    An OR is covered when one of its alternatives is; an AND only when
+    every one of its conjuncts is.  `own` names the ids the package
+    publishes the text of itself, and breaks the tie between alternatives.
+    """
+    if node is None:
+        return Coverage(False, reason="the package declares no licence")
+    if node[0] == "id":
+        licence_id = node[1]
+        if licence_id in texts:
+            return Coverage(True, ids=[licence_id], own=own)
+        return Coverage(
+            False,
+            missing=[licence_id],
+            reason="no text for `{}` in the graph".format(licence_id),
+            own=own,
+        )
+    children = node[1]
+    if node[0] == "and":
+        covered = []
+        missing = []
+        for child in children:
+            result = cover_expression(child, texts, own)
+            missing.extend(result.missing)
+            if not result.ok:
+                return Coverage(
+                    False, missing=missing, reason=result.reason, own=own
+                )
+            covered.extend(result.ids)
+        return Coverage(True, ids=covered, missing=missing, own=own)
+    results = [cover_expression(child, texts, own) for child in children]
+    missing = []
+    for result in results:
+        missing.extend(result.missing)
+    usable = [result for result in results if result.ok]
+    if not usable:
+        return Coverage(
+            False,
+            missing=missing,
+            reason="no alternative of `{}` has a text in the graph".format(
+                describe_expression(node)
+            ),
+            own=own,
+        )
+    chosen = usable[0]
+    for result in usable:
+        if set(result.ids) & set(own):
+            chosen = result
+            break
+    return Coverage(True, ids=chosen.ids, missing=missing, own=own)
 
 
 def linked_packages(repo, package):
@@ -348,6 +525,23 @@ def find_licence_text(candidates, licence_id):
     return None
 
 
+def own_licence_ids(candidates, package_key, ids):
+    """The ids whose text a package publishes itself.
+
+    A file that is not a licence text -- a NOTICE, an AUTHORS or a
+    COPYRIGHT file -- is not one of these: it carries an attribution, not
+    the terms of a licence.
+    """
+    own = [
+        candidate for candidate in candidates if candidate[0] == package_key
+    ]
+    found = []
+    for licence_id in ids:
+        if find_licence_text(own, licence_id) is not None:
+            found.append(licence_id)
+    return found
+
+
 def licence_filename(licence_id):
     """The file name a licence text is stored under."""
     return licence_id.replace(" ", "_")
@@ -379,6 +573,14 @@ from the dependency graph of `{package}` as resolved by `Cargo.lock`
 licence texts, for every target the project releases for. Re-run the
 script after changing a dependency; it reads the lock file, so the set
 cannot drift from what was actually built.
+
+A package is covered by a licence text. A `NOTICE`, an `AUTHORS` or a
+`COPYRIGHT` file is shipped as the attribution it is, but it is not a
+licence text and covers nothing. Where a crate declares a choice of
+licences, one alternative that has a text is enough, and `MANIFEST.md`
+records which alternative was chosen; where the expression joins licences
+with `AND`, every one of them must have a text. A package that cannot be
+covered stops the release rather than shipping a gap.
 
 KryptonDB itself is licensed AGPL-3.0-only. Its `LICENSE` and `NOTICE`
 sit beside this directory in the release archive.
@@ -427,7 +629,7 @@ def write_manifest(
     out_dir,
     package,
     entries,
-    resolved,
+    texts,
     unsourced,
     lock_digest,
     first_party,
@@ -445,8 +647,8 @@ the dependency graph of `{package}` as resolved by `Cargo.lock`
         "| licence | text | copied from |",
         "| --- | --- | --- |",
     ]
-    for licence_id in sorted(resolved):
-        source = resolved[licence_id]
+    for licence_id in sorted(texts):
+        source = texts[licence_id]
         lines.append(
             "| `{0}` | `licenses/{3}.txt` | `packages/{1}/{2}` |".format(
                 licence_id, source[0], source[1], licence_filename(licence_id)
@@ -456,43 +658,76 @@ the dependency graph of `{package}` as resolved by `Cargo.lock`
         "",
         "## Packages",
         "",
-        "| package | version | licence | files shipped |",
-        "| --- | --- | --- | --- |",
+        "The `covered by` column names the licence text that covers the",
+        "package. Where the crate offers a choice of licences, it names the",
+        "alternative that was chosen; where the expression joins licences",
+        "with `AND`, it names every one of them.",
+        "",
+        "| package | version | licence | covered by | files shipped |",
+        "| --- | --- | --- | --- | --- |",
     ]
-    without_file = []
-    for name, version, licence, files, covering in entries:
+    without_text = []
+    for name, version, licence, files, coverage in entries:
         if files:
             shipped = ", ".join(
                 "`packages/{}-{}/{}`".format(name, version, item)
                 for item in files
             )
         else:
-            shipped = (
-                "none published by the upstream crate; covered by"
-                " `licenses/{}.txt`".format(licence_filename(covering))
-            )
-            without_file.append((name, version, licence, covering))
+            shipped = "none published by the upstream crate"
         lines.append(
-            "| `{0}` | `{1}` | `{2}` | {3} |".format(
-                name, version, licence.replace("|", "\\|"), shipped
+            "| `{0}` | `{1}` | `{2}` | {3} | {4} |".format(
+                name,
+                version,
+                licence.replace("|", "\\|"),
+                "`" + "` AND `".join(coverage.ids) + "`",
+                shipped,
             )
         )
-    if without_file:
+        if not coverage.publishes_text:
+            without_text.append((name, version, licence, files, coverage))
+    if without_text:
         lines += [
             "",
-            "## Packages that publish no licence file of their own",
+            "## Packages that publish no licence text of their own",
             "",
-            "Each of these is covered by the licence text named above. Where the",
-            "crate offers a choice of licences, the text shipped is one of the",
-            "choices the crate itself makes.",
+            "Each of these is covered by a licence text this release ships,",
+            "taken from another crate in the same graph. Where the crate",
+            "offers a choice of licences, the text shipped is one of the",
+            "choices the crate itself makes. A `NOTICE`, an `AUTHORS` or a",
+            "`COPYRIGHT` file is shipped as the attribution it is, but it is",
+            "not a licence text and covers nothing.",
             "",
         ]
-        for name, version, licence, covering in without_file:
-            lines.append(
-                "* `{} {}` -- declares `{}`, covered by `{}`".format(
-                    name, version, licence, covering
+        for name, version, licence, files, coverage in without_text:
+            parts = [
+                "`{} {}` -- declares `{}`".format(
+                    name, version, licence
+                ),
+                "covered by `{}`".format(
+                    "` AND `".join(coverage.ids)
+                ),
+            ]
+            missing = unique(coverage.missing)
+            if missing:
+                parts.append(
+                    "{} {} no text in the graph".format(
+                        ", ".join("`{}`".format(item) for item in missing),
+                        "has" if len(missing) == 1 else "have",
+                    )
                 )
-            )
+            if files:
+                parts.append(
+                    "ships {}".format(
+                        ", ".join(
+                            "`packages/{}-{}/{}`".format(
+                                name, version, item
+                            )
+                            for item in files
+                        )
+                    )
+                )
+            lines.append("* " + "; ".join(parts))
     if unsourced:
         lines += [
             "",
@@ -500,11 +735,29 @@ the dependency graph of `{package}` as resolved by `Cargo.lock`
             "",
             "These ids appear in a package's declared licence expression, but",
             "no package in the graph publishes their text, so no text file is",
-            "shipped for them:",
+            "shipped for them. Every package that names one is covered by",
+            "another alternative:",
             "",
         ]
         for licence_id in unsourced:
-            lines.append("* `{}`".format(licence_id))
+            groups = {}
+            for name, version, licence, _, coverage in entries:
+                if licence_id not in licence_ids(licence):
+                    continue
+                key = "`" + "` AND `".join(coverage.ids) + "`"
+                groups.setdefault(key, []).append(
+                    "`{} {}`".format(name, version)
+                )
+            for key, names in sorted(groups.items()):
+                lines.append(
+                    "* `{}` -- named by {} package{} covered by {}:".format(
+                        licence_id,
+                        len(names),
+                        "" if len(names) == 1 else "s",
+                        key,
+                    )
+                )
+                lines.append("  " + ", ".join(names))
     if first_party:
         lines += [
             "",
@@ -588,48 +841,73 @@ def main(argv=None):
                 )
             )
         entries.append(
-            [name, version, package["license"] or "UNKNOWN", files, None]
+            [name, version, package["license"] or "", files, None]
         )
 
     # Every licence id the graph names, and the file that carries its text.
     all_ids = set()
     for _, _, licence, _, _ in entries:
         all_ids.update(licence_ids(licence))
-    resolved = {}
-    unsourced = set()
+    texts = {}
     for licence_id in sorted(all_ids):
         found = find_licence_text(candidates, licence_id)
-        if found is None:
-            unsourced.add(licence_id)
-        else:
-            resolved[licence_id] = found
+        if found is not None:
+            texts[licence_id] = found
 
-    # A package that publishes no licence file of its own must still be
-    # covered by a licence text this release ships.
-    for entry in entries:
-        name, version, licence, files, _ = entry
-        if files:
-            continue
-        choices = [
-            licence_id
-            for licence_id in licence_ids(licence)
-            if licence_id in resolved
-        ]
-        if not choices:
+    # The licence expression of each package, read once.
+    expressions = []
+    for name, version, licence, _, _ in entries:
+        node = parse_expression(licence)
+        if node is None:
             raise Failure(
-                "{} {} publishes no licence file and no licence text for {} is"
-                " available in the graph".format(name, version, licence)
+                "{} {} declares no licence".format(name, version)
             )
-        entry[4] = choices[0]
+        expressions.append((node, licence_ids(licence)))
+
+    # A licence id with no text anywhere in the graph is only allowed where
+    # another alternative covers the package that names it.
+    unsourced = set()
+    for licence_id in sorted(all_ids):
+        if licence_id in texts:
+            continue
+        unsourced.add(licence_id)
+        for (node, ids), entry in zip(expressions, entries):
+            if licence_id not in ids:
+                continue
+            if licence_id in required_ids(node):
+                raise Failure(
+                    "the licence id {} has no text in the graph and no"
+                    " alternative covers it: {} {} requires it".format(
+                        licence_id, entry[0], entry[1]
+                    )
+                )
+
+    # Every package must be covered by a licence text this release ships.
+    # A NOTICE, an AUTHORS or a COPYRIGHT file is shipped as the
+    # attribution it is, but it is not a licence text and covers nothing.
+    for (node, ids), entry in zip(expressions, entries):
+        name, version, licence = entry[0], entry[1], entry[2]
+        own = own_licence_ids(
+            candidates, "{}-{}".format(name, version), ids
+        )
+        result = cover_expression(node, texts, own)
+        if not result.ok:
+            raise Failure(
+                "{} {} declares {} and cannot be covered: {}; a release must"
+                " not ship an incomplete notice set".format(
+                    name, version, licence, result.reason
+                )
+            )
+        entry[4] = result
 
     # The bundled material names licences too; they must be shippable.
     for _, licence_id, _, _ in BUNDLED_MATERIAL:
-        if licence_id not in resolved:
+        if licence_id not in texts:
             raise Failure(
                 "no licence text for the bundled material under " + licence_id
             )
 
-    for licence_id, source in resolved.items():
+    for licence_id, source in texts.items():
         target = out_dir / "licenses" / (licence_filename(licence_id) + ".txt")
         copy_file(source[2], target)
 
@@ -637,19 +915,19 @@ def main(argv=None):
         out_dir,
         args.package,
         entries,
-        resolved,
+        texts,
         sorted(unsourced),
         lock_digest,
         sorted(first_party),
     )
     write_bundled(out_dir)
     write_readme(
-        out_dir, args.package, len(entries), len(resolved), lock_digest
+        out_dir, args.package, len(entries), len(texts), lock_digest
     )
 
     print(
         "third-party notices: {} packages, {} licence texts -> {}".format(
-            len(entries), len(resolved), out_dir
+            len(entries), len(texts), out_dir
         )
     )
     return 0

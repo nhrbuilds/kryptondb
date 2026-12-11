@@ -110,6 +110,25 @@ All notable changes to KryptonDB are documented here.
   the tests rather than a removal, and it is recorded here so that it is
   not read as one.
 
+### Fixed
+
+- **The notice generator could pass with a licence text missing.** A package
+  that published no licence file of its own was covered by any file with a
+  licence-like name, including a `NOTICE`, an `AUTHORS` or a `COPYRIGHT`
+  file, and a licence id with no text anywhere in the graph was only
+  recorded in the manifest. `scripts/release/generate-third-party-licenses.py`
+  now reads the SPDX expression of each package: only a licence text covers
+  a package, one alternative of a choice is enough and the manifest records
+  which one was chosen, every conjunct of an `AND` must have a text, and a
+  package that cannot be covered, or a licence id with no text that no
+  alternative covers, stops the generator with a non-zero exit. The set it
+  ships for this tree is unchanged: 370 packages and 13 licence texts.
+- **The Node installer merged the notices of two versions.** `install.mjs`
+  copied the new `THIRD-PARTY-LICENSES/` into the existing directory, so an
+  upgrade left the licence files of the previous version beside a manifest
+  that describes a different set; `install.sh` and `install.ps1` already
+  replaced the directory. `install.mjs` now replaces it as well.
+
 ## [1.1.0] - 2026-12-08
 The parity and performance round, and the round that closed the repository's
 written backlog. Every item the docs called open is now closed **by

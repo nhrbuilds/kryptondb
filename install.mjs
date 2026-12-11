@@ -126,7 +126,12 @@ for (const notice of ["LICENSE", "NOTICE"]) {
 }
 const thirdParty = path.join(tmp, "THIRD-PARTY-LICENSES");
 if (existsSync(thirdParty)) {
-  await copyDir(thirdParty, path.join(installBin, "THIRD-PARTY-LICENSES"));
+  const thirdPartyDest = path.join(installBin, "THIRD-PARTY-LICENSES");
+  // Replace the directory, as install.sh and install.ps1 do: an upgrade
+  // must not leave the notice files of the previous version beside a
+  // manifest that describes a different set.
+  await fs.rm(thirdPartyDest, { recursive: true, force: true });
+  await copyDir(thirdParty, thirdPartyDest);
 }
 console.log("Run: kryptondb run --port 27017 --socket /tmp/kryptondb.sock");
 console.log("Run: kryptondb run --port 27017 --socket \\\\.\\pipe\\kryptondb  (Windows)");

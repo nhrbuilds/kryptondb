@@ -1,8 +1,12 @@
 # Dependency, bundled-data and generated-file inventory
 
 **Prepared:** 2026-12-11  
-**Scope:** the `main` branch at `eab679e`, which is the tag `v1.1.0`
-(`f38209f`) plus the sixteen provenance-remediation commits that follow it.  
+**Scope:** the `main` branch at `a0de7c6`, which is the tag `v1.1.0`
+(`f38209f`) plus the seventeen remediation and release commits that follow it.  
+**Updated after that scope:** section 1.5 and the figures it gives for
+the generated notice set describe the tree after the commit that makes the
+notice generator's coverage check strict; the rest of the document
+describes `a0de7c6`.  
 **What this is:** a record of what in this repository comes from outside
 it, under what terms, and where the attribution is. It is not a legal
 opinion.
@@ -202,12 +206,24 @@ corresponding notices, and it now does.
   `cargo tree`, the licence metadata from `cargo metadata`, and every
   licence, notice and attribution file copied verbatim from the upstream
   crate that publishes it. Nothing is transcribed.
+* only a licence text covers a package. A `NOTICE`, an `AUTHORS` or a
+  `COPYRIGHT` file is shipped as the attribution it is, but it is not a
+  licence text. Where a crate declares a choice of licences, one
+  alternative that has a text is enough, and `MANIFEST.md` records which
+  alternative was chosen; where the expression joins licences with
+  `AND`, every conjunct must have a text. A package that cannot be
+  covered, or a licence id with no text anywhere in the graph that no
+  alternative covers, stops the generator with a non-zero exit, so the
+  release cannot ship an incomplete notice set.
 * the archive root carries `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES/`.
   `THIRD-PARTY-LICENSES/` holds `README.md`, `MANIFEST.md`,
-  `BUNDLED.md`, `licenses/` -- one text per licence id in the graph -- and
-  `packages/`, the upstream files per package.
+  `BUNDLED.md`, `licenses/` -- one text per licence id in the graph that
+  publishes one -- and `packages/`, the upstream files per package.
 * `install.sh`, `install.ps1` and `install.mjs` place `LICENSE`,
   `NOTICE` and `THIRD-PARTY-LICENSES/` beside the binary they install.
+  Each of them replaces the `THIRD-PARTY-LICENSES/` directory rather than
+  copying into it, so an upgrade does not leave the notice files of the
+  previous version beside a manifest that describes a different set.
 
 This is option 2 above: the notice set is generated from the resolved graph
 at release time, so it cannot drift from `Cargo.lock`. It covers the 370
@@ -218,14 +234,19 @@ nine packages of the 379 in the resolved set that it leaves out are in
 optional features that are switched off.
 
 The generated set carries 13 licence texts, and the upstream licence and
-notice files of 355 of the 370 packages. The other fifteen publish no
-licence file of their own; `MANIFEST.md` records which licence covers each
-of them. Two licence ids in the graph, `Unlicense` and
-`LGPL-2.1-or-later`, are offered as alternatives and published by no
-package in the graph, so no text file is shipped for them. The packages that
-offer `Unlicense` also offer MIT, whose text does ship, and the two that
-offer `LGPL-2.1-or-later` also offer MIT and Apache-2.0, whose texts do
-ship.
+notice files of 355 of the 370 packages. Nineteen of them publish no
+licence text of their own, and `MANIFEST.md` records which licence covers
+each of them: fifteen publish no licence file at all, `r-efi 5.3.0` and
+`r-efi 6.0.0` publish only an `AUTHORS` file, `untrusted 0.9.0` publishes
+a `LICENSE.txt` whose lines carry comment markers, and `libm 0.2.16`
+publishes a `LICENSE.txt` that carries the MIT and the Apache-2.0 texts
+together, so no file of theirs is the text of the licence they declare. The
+other 351 publish a licence text of their own. Two licence ids in the graph,
+`Unlicense` and `LGPL-2.1-or-later`, are offered as alternatives and
+published by no package in the graph, so no text file is shipped for them.
+The packages that offer `Unlicense` also offer MIT, whose text does ship,
+and the two that offer `LGPL-2.1-or-later` also offer MIT and Apache-2.0,
+whose texts do ship.
 
 The published releases `v1.0.0` and `v1.1.0` predate this change: their
 archives carry the binary and nothing else. This section describes the
