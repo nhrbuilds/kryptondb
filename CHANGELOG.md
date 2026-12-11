@@ -123,6 +123,22 @@ All notable changes to KryptonDB are documented here.
   package that cannot be covered, or a licence id with no text that no
   alternative covers, stops the generator with a non-zero exit. The set it
   ships for this tree is unchanged: 370 packages and 13 licence texts.
+- **The notice generator could mistake a short notice for a licence
+  text.** It recognised a licence by a phrase, so a file that quoted one
+  sentence of a licence counted as that licence's text, and a file that
+  repeated the grant of one licence inside the text of another -- the
+  Unicode 3.0 text repeats the MIT grant -- counted as both. A `NOTICE`,
+  an `AUTHORS` or a `COPYRIGHT` file could therefore be shipped as the
+  text of a licence it only mentioned.
+  `scripts/release/generate-third-party-licenses.py` now decides
+  completeness per licence, by a set of clauses that the text has to carry
+  in full, and the rule is written down in the script. A `NOTICE`, an
+  `AUTHORS` or a `COPYRIGHT` file counts as a licence text only when it
+  carries a complete one, so `r-efi 5.3.0` and `r-efi 6.0.0`, whose
+  `AUTHORS` files carry the whole MIT text, publish a licence text of
+  their own now, and so does `libm 0.2.16`, whose `LICENSE.txt` carries
+  the MIT text. The set the release ships is unchanged: 370 packages and 13
+  licence texts, copied from the same upstream files.
 - **The Node installer merged the notices of two versions.** `install.mjs`
   copied the new `THIRD-PARTY-LICENSES/` into the existing directory, so an
   upgrade left the licence files of the previous version beside a manifest

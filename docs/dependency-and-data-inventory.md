@@ -206,15 +206,20 @@ corresponding notices, and it now does.
   `cargo tree`, the licence metadata from `cargo metadata`, and every
   licence, notice and attribution file copied verbatim from the upstream
   crate that publishes it. Nothing is transcribed.
-* only a licence text covers a package. A `NOTICE`, an `AUTHORS` or a
-  `COPYRIGHT` file is shipped as the attribution it is, but it is not a
-  licence text. Where a crate declares a choice of licences, one
-  alternative that has a text is enough, and `MANIFEST.md` records which
-  alternative was chosen; where the expression joins licences with
-  `AND`, every conjunct must have a text. A package that cannot be
-  covered, or a licence id with no text anywhere in the graph that no
-  alternative covers, stops the generator with a non-zero exit, so the
-  release cannot ship an incomplete notice set.
+* only a licence text covers a package, and a licence text is a file that
+  carries the complete text of that licence. What "complete" means is
+  decided per licence, by the clause sets in the generator: every clause of
+  the licence must be present in the file, so a file that quotes one
+  sentence of a licence, or that repeats the grant of one licence inside
+  the text of another, is not that licence's text. A `NOTICE`, an
+  `AUTHORS` or a `COPYRIGHT` file is shipped as the attribution it is; it
+  counts as a licence text only when it carries a complete one. Where a
+  crate declares a choice of licences, one alternative that has a text is
+  enough, and `MANIFEST.md` records which alternative was chosen; where the
+  expression joins licences with `AND`, every conjunct must have a text. A
+  package that cannot be covered, or a licence id with no text anywhere in
+  the graph that no alternative covers, stops the generator with a non-zero
+  exit, so the release cannot ship an incomplete notice set.
 * the archive root carries `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES/`.
   `THIRD-PARTY-LICENSES/` holds `README.md`, `MANIFEST.md`,
   `BUNDLED.md`, `licenses/` -- one text per licence id in the graph that
@@ -234,19 +239,17 @@ nine packages of the 379 in the resolved set that it leaves out are in
 optional features that are switched off.
 
 The generated set carries 13 licence texts, and the upstream licence and
-notice files of 355 of the 370 packages. Nineteen of them publish no
+notice files of 355 of the 370 packages. Sixteen of them publish no
 licence text of their own, and `MANIFEST.md` records which licence covers
-each of them: fifteen publish no licence file at all, `r-efi 5.3.0` and
-`r-efi 6.0.0` publish only an `AUTHORS` file, `untrusted 0.9.0` publishes
-a `LICENSE.txt` whose lines carry comment markers, and `libm 0.2.16`
-publishes a `LICENSE.txt` that carries the MIT and the Apache-2.0 texts
-together, so no file of theirs is the text of the licence they declare. The
-other 351 publish a licence text of their own. Two licence ids in the graph,
-`Unlicense` and `LGPL-2.1-or-later`, are offered as alternatives and
-published by no package in the graph, so no text file is shipped for them.
-The packages that offer `Unlicense` also offer MIT, whose text does ship,
-and the two that offer `LGPL-2.1-or-later` also offer MIT and Apache-2.0,
-whose texts do ship.
+each of them: fifteen publish no licence file at all, and `untrusted 0.9.0`
+publishes a `LICENSE.txt` whose lines carry comment markers, so the ISC
+text it carries is not a contiguous text. The other 354 publish a licence
+text of their own. Two licence ids in the graph, `Unlicense` and
+`LGPL-2.1-or-later`, are offered as alternatives and published by no
+package in the graph, so no text file is shipped for them. The packages
+that offer `Unlicense` also offer MIT, whose text does ship, and the two
+that offer `LGPL-2.1-or-later` also offer MIT and Apache-2.0, whose texts
+do ship.
 
 The published releases `v1.0.0` and `v1.1.0` predate this change: their
 archives carry the binary and nothing else. This section describes the

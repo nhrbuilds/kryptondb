@@ -19,10 +19,16 @@ matching licence text is taken from another crate in the same graph that
 does publish it, and the manifest records both the covering licence and
 where the text came from.
 
-Only a licence text covers a package. A NOTICE, an AUTHORS or a COPYRIGHT
-file is shipped as the attribution it is, but it is not a licence text.
-Where a crate declares a choice of licences, one alternative that has a
-text is enough, and the manifest records which one was chosen; where the
+A package is covered by a licence text, and a licence text is a file that
+carries the COMPLETE text of that licence. What "complete" means is
+decided per licence, by the clause sets below: every clause of the
+licence must be present in the file, so a file that quotes one sentence
+of a licence, or that repeats the grant of one licence inside the text of
+another, is not the licence's text. A NOTICE, an AUTHORS or a COPYRIGHT
+file is shipped as the attribution it is; it counts as a licence text
+only when it carries a complete one, judged by that same rule. Where a
+crate declares a choice of licences, one alternative that has a text is
+enough, and the manifest records which one was chosen; where the
 expression joins licences with AND, every conjunct must have a text. A
 package that cannot be covered, and a licence id with no text anywhere in
 the graph that no alternative covers, fail the script: a release must not
@@ -49,6 +55,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 # Upstream files that carry a licence, a copyright notice or an attribution.
@@ -62,91 +69,343 @@ NOTICE_FILE_PREFIXES = (
     "COPYRIGHT",
 )
 
+# The files that carry an attribution rather than a licence. A file with
+# one of these names is shipped as the attribution it is; it counts as a
+# licence text only when it carries a complete one.
+ATTRIBUTION_FILE_PREFIXES = (
+    "NOTICE",
+    "AUTHORS",
+    "COPYRIGHT",
+)
+
 # How the licence text of one SPDX id is recognised in an upstream file.
-# "filenames" is a preference, used to break ties; "require" and "reject"
-# are the authority, checked against the file's text.
+#
+# A file is the text of a licence only when it carries that licence's
+# COMPLETE text. What "complete" means is decided per licence, here, by
+# a set of clauses: every clause of the licence must be present in the
+# file. A clause is a tuple of accepted wordings, and the clause is
+# present when any one of its wordings is.
+#
+# The clauses are the parts of a licence that an abbreviation cannot keep:
+# the grant, the conditions, the disclaimer of warranty and the
+# limitation of liability. A file that quotes one sentence of a licence,
+# or that reuses the grant of one licence inside the text of another, does
+# not carry the complete text and is not counted.
+#
+# "filenames" is a preference, used to break ties. "exclude" names the
+# phrases that mark a DIFFERENT licence whose terms differ from this
+# one: the ISC text is not the 0BSD text, the BSD-3-Clause text is not
+# the BSD-2-Clause text, and the Apache text with the LLVM exception is
+# not the plain Apache text.
 LICENCE_TEXT_SOURCES = {
+    # The 0BSD text: the ISC grant, the warranty disclaimer and the
+    # limitation of liability, without the clause that keeps the notice.
     "0BSD": {
         "filenames": ("license-0bsd",),
-        "require": (
-            "Permission to use, copy, modify, and/or distribute this software"
-            " for any purpose with or without fee is hereby granted",
+        "clauses": (
+            (
+                "Permission to use, copy, modify, and/or distribute this"
+                " software for any purpose with or without fee is hereby"
+                " granted",
+            ),
+            (
+                'The software is provided "as is" and the author disclaims'
+                " all warranties",
+                'The software is provided "as is" and the authors disclaim'
+                " all warranties",
+            ),
+            (
+                "In no event shall the author be liable",
+                "In no event shall the authors be liable",
+            ),
         ),
         # The ISC text carries an extra "provided that the above copyright
-        # notice" clause; the 0BSD text does not.
-        "reject": ("this permission notice appear in all copies",),
+        # notice" clause; the 0BSD text does not, and a file with that
+        # clause is the ISC text, not the 0BSD text.
+        "exclude": (
+            "provided that the above copyright notice and this permission"
+            " notice appear in all copies",
+        ),
     },
+    # The Apache 2.0 text: the nine numbered sections and the closing
+    # line. A file that names the licence and quotes a paragraph of it
+    # does not carry the text.
     "Apache-2.0": {
         "filenames": ("license-apache", "license.apache", "license.apache-2.0"),
-        "require": ("Apache License", "Version 2.0, January 2004"),
-        "reject": ("LLVM Exceptions",),
+        "clauses": (
+            ("Apache License",),
+            ("Version 2.0, January 2004",),
+            ("1. Definitions.",),
+            ("2. Grant of Copyright License.",),
+            ("3. Grant of Patent License.",),
+            ("4. Redistribution.",),
+            ("5. Submission of Contributions.",),
+            ("6. Trademarks.",),
+            ("7. Disclaimer of Warranty.",),
+            ("8. Limitation of Liability.",),
+            ("9. Accepting Warranty or Additional Liability.",),
+            ("END OF TERMS AND CONDITIONS",),
+        ),
+        # The file with the LLVM exception carries the Apache text and
+        # more; its terms differ, so it is not the plain Apache text.
+        "exclude": ("LLVM Exceptions",),
     },
+    # The Apache 2.0 text with the LLVM exception appended to it.
     "Apache-2.0 WITH LLVM-exception": {
         "filenames": ("license-apache-2.0_with_llvm-exception",),
-        "require": ("Apache License", "LLVM Exceptions"),
+        "clauses": (
+            ("Apache License",),
+            ("Version 2.0, January 2004",),
+            ("1. Definitions.",),
+            ("9. Accepting Warranty or Additional Liability.",),
+            ("END OF TERMS AND CONDITIONS",),
+            ("LLVM Exceptions to the Apache 2.0 License",),
+        ),
     },
+    # The BSD 2-clause text: the redistribution grant, the two notice
+    # conditions and the disclaimer.
     "BSD-2-Clause": {
         "filenames": ("license-bsd",),
-        "require": ("Redistribution and use in source and binary forms",),
-        "reject": ("Neither the name of",),
+        "clauses": (
+            ("Redistribution and use in source and binary forms",),
+            (
+                "Redistributions of source code must retain the above"
+                " copyright notice",
+            ),
+            (
+                "Redistributions in binary form must reproduce the above"
+                " copyright notice",
+            ),
+            (
+                'This software is provided by the copyright holders and'
+                ' contributors "as is"',
+                'This software is provided by the copyright owners and'
+                ' contributors "as is"',
+            ),
+        ),
+        # The third clause. A file that carries it is the BSD-3-Clause
+        # text, whose terms differ.
+        "exclude": ("Neither the name",),
     },
+    # The BSD 3-clause text: the BSD 2-clause text and the endorsement
+    # clause.
     "BSD-3-Clause": {
         "filenames": ("license.bsd-3-clause", "license-bsd", "copying"),
-        "require": (
-            "Redistribution and use in source and binary forms",
-            "Neither the name of",
+        "clauses": (
+            ("Redistribution and use in source and binary forms",),
+            (
+                "Redistributions of source code must retain the above"
+                " copyright notice",
+            ),
+            (
+                "Redistributions in binary form must reproduce the above"
+                " copyright notice",
+            ),
+            # The endorsement clause. Some texts name the holder without
+            # a preposition, so the clause is matched without one.
+            ("Neither the name",),
+            (
+                'This software is provided by the copyright holders and'
+                ' contributors "as is"',
+                'This software is provided by the copyright owners and'
+                ' contributors "as is"',
+            ),
         ),
     },
+    # The Boost 1.0 text: the title, the grant, the notice condition and
+    # the limitation of liability.
     "BSL-1.0": {
         "filenames": ("license-boost",),
-        "require": ("Boost Software License",),
+        "clauses": (
+            ("Boost Software License - Version 1.0 - August 17th, 2003",),
+            (
+                "Permission is hereby granted, free of charge, to any"
+                " person or organization obtaining a copy of the software",
+            ),
+            (
+                "The copyright notices in the software and this entire"
+                " statement",
+            ),
+            (
+                "In no event shall the copyright holders or anyone"
+                " distributing the software be liable",
+            ),
+        ),
     },
+    # The CC0 1.0 text: the legal code, the four numbered sections.
     "CC0-1.0": {
         "filenames": (),
-        "require": ("CC0 1.0 Universal",),
+        "clauses": (
+            ("Creative Commons Legal Code",),
+            ("CC0 1.0 Universal",),
+            ("1. Copyright and Related Rights.",),
+            ("2. Waiver.",),
+            ("3. Public License Fallback.",),
+            ("4. Limitations and Disclaimers.",),
+        ),
     },
+    # The CDLA-Permissive 2.0 text: the title and the five numbered
+    # sections.
     "CDLA-Permissive-2.0": {
         "filenames": (),
-        "require": ("Community Data License Agreement",),
+        "clauses": (
+            (
+                "Community Data License Agreement - Permissive - Version 2.0",
+            ),
+            ("1. Provision of the Data",),
+            ("2. Conditions for Sharing Data",),
+            ("3. No Restrictions on Results",),
+            ("4. No Warranty; Limitation of Liability",),
+            ("5. Definitions",),
+        ),
     },
+    # The ISC text: the grant with its notice condition, the warranty
+    # disclaimer and the limitation of liability.
     "ISC": {
         "filenames": ("license-isc",),
-        "require": (
-            "Permission to use, copy, modify, and/or distribute this software"
-            " for any purpose with or without fee is hereby granted",
-            "this permission notice appear in all copies",
+        "clauses": (
+            (
+                "Permission to use, copy, modify, and/or distribute this"
+                " software for any purpose with or without fee is hereby"
+                " granted",
+            ),
+            (
+                "provided that the above copyright notice and this permission"
+                " notice appear in all copies",
+            ),
+            (
+                'The software is provided "as is" and the author disclaims'
+                " all warranties",
+                'The software is provided "as is" and the authors disclaim'
+                " all warranties",
+            ),
+            (
+                "In no event shall the author be liable",
+                "In no event shall the authors be liable",
+            ),
         ),
     },
+    # The LGPL 2.1 text: the title and the sections that make it the
+    # library licence rather than the GPL.
     "LGPL-2.1-or-later": {
         "filenames": (),
-        "require": ("GNU LESSER GENERAL PUBLIC LICENSE",),
-    },
-    "MIT": {
-        "filenames": ("license-mit",),
-        "require": ("Permission is hereby granted, free of charge",),
-        # The Boost text opens with the same sentence.
-        "reject": ("Apache License", "Boost Software License"),
-    },
-    "MPL-2.0": {
-        "filenames": ("licence.md", "license-mpl"),
-        "require": ("Mozilla Public License Version 2.0",),
-    },
-    "Unicode-3.0": {
-        "filenames": ("license-unicode",),
-        "require": ("UNICODE LICENSE V3",),
-    },
-    "Unlicense": {
-        "filenames": ("copying",),
-        "require": (
-            "This is free and unencumbered software released into the public"
-            " domain",
+        "clauses": (
+            ("GNU Lesser General Public License",),
+            ("Version 2.1, February 1999",),
+            ("0. Additional Definitions.",),
+            ("1. Exception to Section 3.",),
+            ("16. Distribution of the Library.",),
         ),
     },
+    # The MIT text: the grant, the notice condition, the disclaimer of
+    # warranty and the limitation of liability. The grant alone is not
+    # the text: the Unicode 3.0 text and the Boost text both open with a
+    # grant of their own.
+    "MIT": {
+        "filenames": ("license-mit",),
+        "clauses": (
+            (
+                "Permission is hereby granted, free of charge, to any person"
+                " obtaining a copy of this software and associated"
+                " documentation files",
+            ),
+            (
+                "without limitation the rights to use, copy, modify, merge,"
+                " publish, distribute, sublicense, and/or sell copies",
+            ),
+            ("The above copyright notice and this permission notice",),
+            (
+                "shall be included in all copies or substantial portions of"
+                " the software",
+            ),
+            ('The software is provided "as is", without warranty of any kind',),
+            (
+                "In no event shall the authors or copyright holders be liable"
+                " for any claim, damages or other liability",
+            ),
+        ),
+    },
+    # The MPL 2.0 text: the ten numbered sections and the exhibit.
+    "MPL-2.0": {
+        "filenames": ("licence.md", "license-mpl"),
+        "clauses": (
+            ("Mozilla Public License Version 2.0",),
+            ("1. Definitions",),
+            ("2. License Grants and Conditions",),
+            ("3. Responsibilities",),
+            ("4. Inability to Comply Due to Statute or Regulation",),
+            ("5. Termination",),
+            ("6. Disclaimer of Warranty",),
+            ("7. Limitation of Liability",),
+            ("8. Litigation",),
+            ("9. Miscellaneous",),
+            ("10. Versions of the License",),
+            ("Exhibit A - Source Code Form License Notice",),
+        ),
+    },
+    # The Unicode 3.0 text: the grant over data files, the disclaimer of
+    # warranty, the limitation of liability and the advertising clause.
+    "Unicode-3.0": {
+        "filenames": ("license-unicode",),
+        "clauses": (
+            ("UNICODE LICENSE V3",),
+            ("COPYRIGHT AND PERMISSION NOTICE",),
+            (
+                "Permission is hereby granted, free of charge, to any person"
+                " obtaining a copy of data files and any associated"
+                " documentation",
+            ),
+            (
+                'The data files and software are provided "as is", without'
+                " warranty of any kind",
+            ),
+            (
+                "In no event shall the copyright holder or holders included"
+                " in this notice be liable",
+            ),
+            (
+                "Except as contained in this notice, the name of a copyright"
+                " holder shall not be used",
+            ),
+        ),
+    },
+    # The Unlicense text: the dedication, the grant and the pointer to
+    # the licence itself.
+    "Unlicense": {
+        "filenames": ("copying",),
+        "clauses": (
+            (
+                "This is free and unencumbered software released into the"
+                " public domain",
+            ),
+            (
+                "Anyone is free to copy, modify, publish, use, compile, sell,"
+                " or distribute this software",
+            ),
+            ("For more information, please refer to https://unlicense.org/",),
+        ),
+    },
+    # The zlib text: the disclaimer of warranty, the grant and the three
+    # conditions.
     "Zlib": {
         "filenames": ("license-zlib",),
-        "require": (
-            "without any express or implied warranty",
-            "Permission is granted to anyone to use this software",
+        "clauses": (
+            (
+                "This software is provided 'as-is', without any express or"
+                " implied warranty",
+                'This software is provided "as is", without any express or'
+                " implied warranty",
+            ),
+            (
+                "Permission is granted to anyone to use this software for any"
+                " purpose",
+            ),
+            ("The origin of this software must not be misrepresented",),
+            ("Altered source versions must be plainly marked as such",),
+            (
+                "This notice may not be removed or altered from any source"
+                " distribution",
+            ),
         ),
     },
 }
@@ -483,28 +742,96 @@ def read_text(path):
         return handle.read()
 
 
+# The typographic punctuation that upstream licence texts use in place of
+# the ASCII the clauses are written in.
+PUNCTUATION = {
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201a": "'",
+    "\u201b": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u201e": '"',
+    "\u201f": '"',
+    "\u00ab": '"',
+    "\u00bb": '"',
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+}
+
+
 def normalise(text):
-    """Collapse whitespace, so a hard-wrapped licence text still matches."""
-    return " ".join(text.split())
+    """Fold a licence text into the form the clauses are written in.
+
+    Whitespace is collapsed, so a hard-wrapped licence text still
+    matches; the typographic quotes and dashes are folded to their ASCII
+    spelling; and the comparison does not care about case.
+    """
+    folded = "".join(PUNCTUATION.get(char, char) for char in text)
+    return " ".join(unicodedata.normalize("NFKC", folded).split()).casefold()
 
 
-def matches(text, rules):
-    flat = normalise(text)
-    for phrase in rules.get("require", ()):
-        if normalise(phrase) not in flat:
+# The clause wordings and the exclude phrases, folded the same way the
+# text is, so that the completeness test is a plain substring test.
+NORMALISED_SOURCES = {
+    licence_id: {
+        "filenames": rules["filenames"],
+        "clauses": tuple(
+            tuple(normalise(wording) for wording in clause)
+            for clause in rules["clauses"]
+        ),
+        "exclude": tuple(
+            normalise(phrase) for phrase in rules.get("exclude", ())
+        ),
+    }
+    for licence_id, rules in LICENCE_TEXT_SOURCES.items()
+}
+
+
+def has_complete_text(flat, rules):
+    """Whether a normalised file carries the complete text of a licence.
+
+    Every clause of the licence must be present in the file, and none of
+    the phrases that mark a different licence may be. A file that quotes
+    one sentence of a licence does not pass: the clauses are the parts
+    of the licence that an abbreviation cannot keep.
+    """
+    for clause in rules["clauses"]:
+        if not any(wording in flat for wording in clause):
             return False
-    for phrase in rules.get("reject", ()):
-        if normalise(phrase) in flat:
+    for phrase in rules["exclude"]:
+        if phrase in flat:
             return False
     return True
+
+
+def is_attribution_file(filename):
+    """Whether a file is an attribution rather than a licence file."""
+    return filename.upper().startswith(ATTRIBUTION_FILE_PREFIXES)
+
+
+def attribution_order(candidate):
+    """The order candidates are tried in: licence files before attributions."""
+    return (
+        1 if is_attribution_file(candidate[1]) else 0,
+        candidate[0],
+        candidate[1],
+    )
 
 
 def find_licence_text(candidates, licence_id):
     """The upstream file that carries the licence text of one SPDX id.
 
-    Returns None when no file in the graph carries it.
+    Returns None when no file in the graph carries it. A licence file is
+    preferred over an attribution file: a NOTICE, an AUTHORS or a
+    COPYRIGHT file is used only when it carries a complete licence text
+    and no licence file does.
     """
-    rules = LICENCE_TEXT_SOURCES.get(licence_id)
+    rules = NORMALISED_SOURCES.get(licence_id)
     if rules is None:
         raise Failure(
             "no rule for recognising the licence text of " + licence_id
@@ -513,24 +840,27 @@ def find_licence_text(candidates, licence_id):
         candidate
         for candidate in candidates
         if any(hint in candidate[1].lower() for hint in rules["filenames"])
-        and matches(candidate[3], rules)
+        and has_complete_text(candidate[3], rules)
     ]
     if preferred:
-        return preferred[0]
+        return sorted(preferred, key=attribution_order)[0]
     fallback = [
-        candidate for candidate in candidates if matches(candidate[3], rules)
+        candidate
+        for candidate in candidates
+        if has_complete_text(candidate[3], rules)
     ]
     if fallback:
-        return fallback[0]
+        return sorted(fallback, key=attribution_order)[0]
     return None
 
 
 def own_licence_ids(candidates, package_key, ids):
     """The ids whose text a package publishes itself.
 
-    A file that is not a licence text -- a NOTICE, an AUTHORS or a
-    COPYRIGHT file -- is not one of these: it carries an attribution, not
-    the terms of a licence.
+    A file carries the text of a licence when it carries the complete
+    text of it, whichever file it is: a NOTICE, an AUTHORS or a
+    COPYRIGHT file is shipped as the attribution it is, and counts as a
+    licence text only when it carries one.
     """
     own = [
         candidate for candidate in candidates if candidate[0] == package_key
@@ -574,13 +904,17 @@ licence texts, for every target the project releases for. Re-run the
 script after changing a dependency; it reads the lock file, so the set
 cannot drift from what was actually built.
 
-A package is covered by a licence text. A `NOTICE`, an `AUTHORS` or a
-`COPYRIGHT` file is shipped as the attribution it is, but it is not a
-licence text and covers nothing. Where a crate declares a choice of
-licences, one alternative that has a text is enough, and `MANIFEST.md`
-records which alternative was chosen; where the expression joins licences
-with `AND`, every one of them must have a text. A package that cannot be
-covered stops the release rather than shipping a gap.
+A package is covered by a licence text, and a licence text is a file that
+carries the complete text of that licence: every clause of the licence
+must be present, so a file that quotes one sentence of a licence, or that
+repeats the grant of one licence inside the text of another, is not
+counted. A `NOTICE`, an `AUTHORS` or a `COPYRIGHT` file is shipped as
+the attribution it is; it counts as a licence text only when it carries a
+complete one. Where a crate declares a choice of licences, one
+alternative that has a text is enough, and `MANIFEST.md` records which
+alternative was chosen; where the expression joins licences with `AND`,
+every one of them must have a text. A package that cannot be covered
+stops the release rather than shipping a gap.
 
 KryptonDB itself is licensed AGPL-3.0-only. Its `LICENSE` and `NOTICE`
 sit beside this directory in the release archive.
@@ -656,6 +990,29 @@ the dependency graph of `{package}` as resolved by `Cargo.lock`
         )
     lines += [
         "",
+        "## How a licence text is recognised",
+        "",
+        "A file is the text of a licence only when it carries that",
+        "licence's complete text. What complete means is decided per",
+        "licence, by the clause sets in",
+        "`scripts/release/generate-third-party-licenses.py`: every clause of",
+        "the licence must be present in the file, so a file that quotes one",
+        "sentence of a licence, or that repeats the grant of one licence",
+        "inside the text of another, does not count. A `NOTICE`, an",
+        "`AUTHORS` or a `COPYRIGHT` file is shipped as the attribution it is;",
+        "it counts as a licence text only when it carries a complete one.",
+        "",
+        "| licence | clauses |",
+        "| --- | --- |",
+    ]
+    for licence_id in sorted(texts):
+        lines.append(
+            "| `{0}` | {1} |".format(
+                licence_id, len(LICENCE_TEXT_SOURCES[licence_id]["clauses"])
+            )
+        )
+    lines += [
+        "",
         "## Packages",
         "",
         "The `covered by` column names the licence text that covers the",
@@ -695,8 +1052,8 @@ the dependency graph of `{package}` as resolved by `Cargo.lock`
             "taken from another crate in the same graph. Where the crate",
             "offers a choice of licences, the text shipped is one of the",
             "choices the crate itself makes. A `NOTICE`, an `AUTHORS` or a",
-            "`COPYRIGHT` file is shipped as the attribution it is, but it is",
-            "not a licence text and covers nothing.",
+            "`COPYRIGHT` file is shipped as the attribution it is; it counts",
+            "as a licence text only when it carries a complete one.",
             "",
         ]
         for name, version, licence, files, coverage in without_text:
@@ -837,7 +1194,9 @@ def main(argv=None):
                     "{}-{}".format(name, version),
                     filename,
                     str(source),
-                    read_text(source),
+                    # The text is folded once, here, so that the
+                    # completeness test is a plain substring test.
+                    normalise(read_text(source)),
                 )
             )
         entries.append(
@@ -884,7 +1243,8 @@ def main(argv=None):
 
     # Every package must be covered by a licence text this release ships.
     # A NOTICE, an AUTHORS or a COPYRIGHT file is shipped as the
-    # attribution it is, but it is not a licence text and covers nothing.
+    # attribution it is; it counts as a licence text only when it carries
+    # a complete one.
     for (node, ids), entry in zip(expressions, entries):
         name, version, licence = entry[0], entry[1], entry[2]
         own = own_licence_ids(
