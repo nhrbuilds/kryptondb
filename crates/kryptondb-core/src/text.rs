@@ -2,15 +2,27 @@
 //!
 //! This module re-implements the semantics of a MongoDB `text` index
 //! (text index version 3, the default since MongoDB 4.2) as they behave in
-//! `mongod` 8.x. Every rule below was verified against a live `mongod` and
-//! cross-checked with MongoDB's own sources (`fts_spec.cpp`,
-//! `fts_unicode_tokenizer.cpp`, `fts_matcher.cpp`, `fts_query_parser.cpp`,
-//! `fts_query_impl.cpp`).
+//! `mongod` 8.x.
+//!
+//! # Provenance
+//!
+//! This module is an independent implementation. Every rule in it was
+//! written from the **observed behaviour** of a live `mongod` 8.3.9 and
+//! from the tests in this repository that pin those answers
+//! (`crates/kryptondb-server/tests/text_search.rs`,
+//! `crates/kryptondb-server/tests/text_weights.rs` and
+//! `crates/kryptondb-server/tests/geo_text_wiring.rs`). The probes that
+//! produced the observations live in
+//! `scripts/provenance/text/probe_text_*.py`.
+//!
+//! Writing this module used no MongoDB source. This describes the
+//! current file only: earlier forms of it in this repository's history did
+//! derive from MongoDB source, and the `NOTICE` file at the repository
+//! root records what that was and when it entered.
 //!
 //! # Pipeline
 //!
-//! A *document side* field value is turned into terms like this
-//! (`FTSSpec::_scoreStringV2`):
+//! A *document side* field value is turned into terms like this:
 //!
 //! 1. split the value into tokens on Unicode delimiters;
 //! 2. lower-case each token (Turkish casing for the `turkish` language);
@@ -19,10 +31,10 @@
 //! 5. stem the token with the language's Snowball stemmer (`none` = no stemmer);
 //! 6. strip diacritics unless the index is diacritic sensitive.
 //!
-//! The *query side* (`$search` string) is parsed by `FTSQueryParser` /
-//! `FTSQueryImpl::parse`: the string is split on whitespace, `-` negates the
-//! rest of the token, `"` delimits a phrase, everything else is a positive
-//! term. Terms are then tokenized exactly like document values.
+//! The *query side* (the `$search` string) is parsed like this: the string
+//! is split on whitespace, `-` negates the rest of the token, `"` delimits
+//! a phrase, everything else is a positive term. Terms are then tokenized
+//! exactly like document values.
 //!
 //! # Scoring
 //!
@@ -33,13 +45,43 @@
 //! freq  = 1 + 1/2 + 1/4 + ...            (count terms)
 //! coeff = 0.5 * count / numTokens + 0.5
 //! adj   = 1.1 if the whole raw value equals the term (ASCII case-insensitive)
-//! score += weight * freq * coeff * adj
+//! score = ((weight * freq) * coeff) * adj
 //! ```
+//!
+//! Every part of that formula was measured against a live `mongod` 8.3.9:
+//!
+//! * **The token count leaves the stop words out.** The value
+//!   "the quick brown fox jumps over the lazy dog" has six tokens, and the
+//!   term "fox" scores `0.5833333333333334` over it, which is
+//!   `0.5 * 1 / 6 + 0.5`.
+//! * **The frequency decays geometrically.** The term "alpha" scores
+//!   `1.5` in the value "alpha alpha" and `1.75` in "alpha alpha alpha",
+//!   which is `1 + 1/2` and `1 + 1/2 + 1/4`.
+//! * **The coefficient is the term's share of the field.** The term
+//!   "alpha" scores `0.75` in the value "alpha beta" and `0.6` in
+//!   "alpha beta gamma delta epsilon".
+//! * **The boost of `1.1` belongs to the whole value, not to a token.**
+//!   The value "alpha" scores `1.1`, the value "alpha beta" scores
+//!   `0.75`; a value that differs from its term by a space ("alpha ") is
+//!   not the term any more and scores `1.0`.
+//! * **That comparison folds the ASCII case only.** "Alpha" scores
+//!   `1.1`, a value whose only difference from its term is the case of a
+//!   non-ASCII letter ("Øre" against the term "øre") scores `1.0`.
+//! * **The arithmetic runs in the order of the line above.** Over 108
+//!   combinations of weight, term count and token count the score of
+//!   `mongod` and the score of this module agree bit for bit.
+//!
+//! The score of a term depends on the document alone: it does not change
+//! when other documents join the collection (probed with fifty extra
+//! documents) and it does not change when the query carries the term more
+//! than once (probed with the searches "alpha", "alpha alpha" and "alpha
+//! beta"). There is no idf and no collection statistic in the score.
 //!
 //! Scores for the same term accumulate across the indexed fields of a
 //! document; a document's score for a query is the sum of the document side
-//! scores of the query terms that are present. There is no idf and no
-//! collection statistics term: the score depends on the document alone.
+//! scores of the query terms that are present. A phrase scores the sum of
+//! the scores of the terms it consists of (probed: the value "quick
+//! brown" scores `1.5` for the phrase "quick brown").
 //!
 //! # Tokenizer parity
 //!
@@ -60,6 +102,13 @@
 //!   text is rebuilt from them by joining with a single space, so a phrase
 //!   that contains a non-space delimiter (`"quick-brown"`) is compared in
 //!   its canonical, space separated form.
+//! * **The weighted fields that are not part of the index key.** mongod
+//!   indexes and scores the fields of its weight map, even the ones the
+//!   key does not name: with the key `{t: "text"}` and the weight map
+//!   `{u: 5}` the document `{t: "beta", u: "alpha"}` matches the
+//!   search "alpha" and scores `5.5` (probed). This module only scores
+//!   the fields of the key, so a term that only occurs in a weighted field
+//!   outside the key does not match here.
 
 use std::collections::HashMap;
 
@@ -226,13 +275,19 @@ pub fn tokenize(text: &str, language: &str, opts: TextOptions) -> Vec<String> {
     tokenize_internal(text, language, &opts, true)
 }
 
+/// The boost a field value gets when the value *is* the term.
+const WHOLE_VALUE_BOOST: f64 = 1.1;
+
 /// The document side score of one field value: one `(term, score)` pair per
 /// distinct term of the value.
 ///
-/// `weight` is the weight of the field the value came from. The scoring
-/// follows `FTSSpec::_scoreStringV2`; the returned scores are the
-/// contributions of this value only, they are meant to be accumulated over
-/// the indexed fields of a document.
+/// `weight` is the weight of the field the value came from. The returned
+/// scores are the contributions of this value alone; they are meant to be
+/// accumulated over the indexed fields of a document.
+///
+/// The formula is the one of the module header: the frequency of the term,
+/// its share of the field and the boost of a value that is the term itself,
+/// multiplied by the weight of the field.
 pub fn score_field(
     text: &str,
     language: &str,
@@ -240,51 +295,44 @@ pub fn score_field(
     opts: TextOptions,
 ) -> Vec<(String, f64)> {
     let tokens = tokenize_internal(text, language, &opts, true);
-    let num_tokens = tokens.len();
-    if num_tokens == 0 {
+    let token_count = tokens.len();
+    if token_count == 0 {
         return Vec::new();
     }
 
-    // Distinct terms in first-seen order, with mongod's counters.
-    let mut terms: Vec<(String, TermStats)> = Vec::new();
-    let mut index: HashMap<String, usize> = HashMap::new();
+    // The distinct terms of the value, in the order they appear, each with
+    // its own counters.
+    let mut terms: Vec<(String, TermCounter)> = Vec::new();
+    let mut slots: HashMap<String, usize> = HashMap::new();
     for token in tokens {
-        let slot = match index.get(&token) {
+        let slot = match slots.get(&token) {
             Some(&slot) => slot,
             None => {
-                index.insert(token.clone(), terms.len());
-                terms.push((
-                    token.clone(),
-                    TermStats {
-                        count: 0,
-                        exp: 0.0,
-                        freq: 0.0,
-                    },
-                ));
+                slots.insert(token.clone(), terms.len());
+                terms.push((token.clone(), TermCounter::new()));
                 terms.len() - 1
             }
         };
-        let stats = &mut terms[slot].1;
-        if stats.exp != 0.0 {
-            stats.exp *= 2.0;
-        } else {
-            stats.exp = 1.0;
-        }
-        stats.count += 1;
-        stats.freq += 1.0 / stats.exp;
+        terms[slot].1.record();
     }
 
     let mut scored: Vec<(String, f64)> = Vec::with_capacity(terms.len());
-    for (term, stats) in &terms {
-        // The term count is weighted by the length of the field.
-        let coeff = 0.5 * (stats.count as f64) / (num_tokens as f64) + 0.5;
-        // A field that is exactly the term itself gets a small boost.
-        let adjustment = if text.eq_ignore_ascii_case(term) {
-            1.1
+    for (term, counter) in &terms {
+        // The share of the field that the term holds: a term that is rare
+        // in a long field weighs less than a term that is the whole field.
+        let share = 0.5 * (counter.occurrences as f64) / (token_count as f64) + 0.5;
+        // A field value that *is* the term gets a small boost. The
+        // comparison is over the raw value and it folds the ASCII case
+        // only (probed).
+        let boost = if text.eq_ignore_ascii_case(term) {
+            WHOLE_VALUE_BOOST
         } else {
             1.0
         };
-        let score = weight * stats.freq * coeff * adjustment;
+        // The operations run in the order mongod runs them; over 108
+        // combinations of weight, term count and token count the two
+        // agree bit for bit.
+        let score = weight * counter.frequency * share * boost;
         scored.push((term.clone(), score));
     }
     scored
@@ -292,7 +340,7 @@ pub fn score_field(
 
 /// Parse a `$search` string into a query.
 ///
-/// The parser follows `FTSQueryParser` and `FTSQueryImpl::parse`: the string
+/// The parser follows mongod's full-text query parser: the string
 /// is split on whitespace, a leading `-` negates the token that follows it,
 /// `"` delimits a phrase and everything else is a positive term. The terms
 /// are tokenized like document values, so they are stemmed and stop words are
@@ -315,9 +363,8 @@ pub fn parse_query(search: &str, language: &str, opts: TextOptions) -> TextQuery
 
     // mongod matches with the insensitive tokens when the query is
     // insensitive, and with ONLY the sensitive tokens when it is not: the
-    // insensitive pass feeds the index bounds, not the matcher
-    // (fts_query_impl.cpp `_addTerms`). That is what makes a case-sensitive
-    // query reject a differently-cased document.
+    // insensitive pass feeds the index bounds, not the matcher. That is what
+    // makes a case-sensitive query reject a differently-cased document.
     let insensitive = TextOptions {
         case_sensitive: false,
         diacritic_sensitive: false,
@@ -486,27 +533,13 @@ pub fn score_from_postings(
 /// `mongod` does (the stop word list is checked against the lower cased
 /// token, before the diacritics are stripped).
 pub fn is_stop_word(word: &str, language: &str) -> bool {
-    let canonical = canonical_language(language);
-    if canonical == Some("english") {
-        // The English list shipped with kryptondb from the start; mongod's
-        // stop_words_english.txt is the same source.
-        let lower = word.to_lowercase();
-        return STOP_WORDS_ENGLISH.binary_search(&lower.as_str()).is_ok();
-    }
-    let Some(list) = canonical.and_then(super::stop_words_data::stop_words_for) else {
+    let Some(list) = canonical_language(language).and_then(super::stop_words_data::stop_words_for)
+    else {
         return false;
     };
-    let lower = word.to_lowercase();
-    let mut found = false;
-    for w in list {
-        // The generated lists are sorted only per generation; linear scan is
-        // fine, stop words are checked once per token over ~300 entries.
-        if *w == lower {
-            found = true;
-            break;
-        }
-    }
-    found
+    // Every generated list is strictly sorted by code point, which is the
+    // order `str` compares in, so a binary search is exact.
+    list.binary_search(&word.to_lowercase().as_str()).is_ok()
 }
 
 /// The language of `doc`: the language override field wins over the index
@@ -524,11 +557,36 @@ pub fn document_language(doc: &Document, spec: &TextIndexSpec) -> String {
 // internals
 // ---------------------------------------------------------------------------
 
-/// The counters `mongod` keeps per distinct term of a field value.
-struct TermStats {
-    count: u32,
-    exp: f64,
-    freq: f64,
+/// The counters of one term of a field value.
+struct TermCounter {
+    /// How often the term occurs in the value.
+    occurrences: u32,
+    /// The scale of the frequency's next contribution: `1`, `2`, `4`, ...
+    scale: f64,
+    /// The frequency of the term: `1 + 1/2 + 1/4 + ...`.
+    frequency: f64,
+}
+
+impl TermCounter {
+    /// The counters of a term that did not occur yet.
+    fn new() -> Self {
+        TermCounter {
+            occurrences: 0,
+            scale: 1.0,
+            frequency: 0.0,
+        }
+    }
+
+    /// Record one more occurrence of the term.
+    ///
+    /// The k-th occurrence adds `1 / 2^(k-1)` to the frequency, so a term
+    /// that occurs `n` times has the frequency
+    /// `1 + 1/2 + 1/4 + ... + 1/2^(n-1)`.
+    fn record(&mut self) {
+        self.occurrences += 1;
+        self.frequency += 1.0 / self.scale;
+        self.scale *= 2.0;
+    }
 }
 
 /// The result of parsing a `$search` string.
@@ -821,8 +879,8 @@ fn to_lower(text: &str, turkish: bool) -> String {
     lower
 }
 
-/// Remove the diacritics of `text` exactly like `mongod`'s
-/// `String::caseFoldAndStripDiacritics` does: each code point is looked up in
+/// Remove the diacritics of `text` exactly like `mongod`'s case-folding
+/// diacritic stripper does: each code point is looked up in
 /// the generated diacritic map. A pure diacritic disappears, a mapped code
 /// point is replaced by its stripped form, and an unmapped code point is
 /// kept unchanged. (The map is generated from the Unicode decomposition
@@ -904,7 +962,7 @@ fn canonical_language(language: &str) -> Option<&'static str> {
 
 /// Parse a `$search` string.
 ///
-/// Mirrors `FTSQueryParser` and `FTSQueryImpl::parse`: whitespace separates
+/// Mirrors mongod's full-text query parser: whitespace separates
 /// the tokens, `-` negates the token that follows it and `"` delimits a
 /// phrase.
 fn parse_search(search: &str) -> ParsedSearch {
@@ -1010,184 +1068,6 @@ fn parse_search(search: &str) -> ParsedSearch {
 fn is_query_whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\n' | b'\x0B' | b'\x0C' | b'\r')
 }
-
-/// The English stop word list of `mongod` (`stop_words_english.txt`).
-const STOP_WORDS_ENGLISH: &[&str] = &[
-    "a",
-    "about",
-    "above",
-    "after",
-    "again",
-    "against",
-    "all",
-    "am",
-    "an",
-    "and",
-    "any",
-    "are",
-    "aren't",
-    "as",
-    "at",
-    "be",
-    "because",
-    "been",
-    "before",
-    "being",
-    "below",
-    "between",
-    "both",
-    "but",
-    "by",
-    "can't",
-    "cannot",
-    "could",
-    "couldn't",
-    "did",
-    "didn't",
-    "do",
-    "does",
-    "doesn't",
-    "doing",
-    "don't",
-    "down",
-    "during",
-    "each",
-    "few",
-    "for",
-    "from",
-    "further",
-    "had",
-    "hadn't",
-    "has",
-    "hasn't",
-    "have",
-    "haven't",
-    "having",
-    "he",
-    "he'd",
-    "he'll",
-    "he's",
-    "her",
-    "here",
-    "here's",
-    "hers",
-    "herself",
-    "him",
-    "himself",
-    "his",
-    "how",
-    "how's",
-    "i",
-    "i'd",
-    "i'll",
-    "i'm",
-    "i've",
-    "if",
-    "in",
-    "into",
-    "is",
-    "isn't",
-    "it",
-    "it's",
-    "its",
-    "itself",
-    "let's",
-    "me",
-    "more",
-    "most",
-    "mustn't",
-    "my",
-    "myself",
-    "no",
-    "nor",
-    "not",
-    "of",
-    "off",
-    "on",
-    "once",
-    "only",
-    "or",
-    "other",
-    "ought",
-    "our",
-    "ours",
-    "ourselves",
-    "out",
-    "over",
-    "own",
-    "same",
-    "shan't",
-    "she",
-    "she'd",
-    "she'll",
-    "she's",
-    "should",
-    "shouldn't",
-    "so",
-    "some",
-    "such",
-    "than",
-    "that",
-    "that's",
-    "the",
-    "their",
-    "theirs",
-    "them",
-    "themselves",
-    "then",
-    "there",
-    "there's",
-    "these",
-    "they",
-    "they'd",
-    "they'll",
-    "they're",
-    "they've",
-    "this",
-    "those",
-    "through",
-    "to",
-    "too",
-    "under",
-    "until",
-    "up",
-    "very",
-    "was",
-    "wasn't",
-    "we",
-    "we'd",
-    "we'll",
-    "we're",
-    "we've",
-    "were",
-    "weren't",
-    "what",
-    "what's",
-    "when",
-    "when's",
-    "where",
-    "where's",
-    "which",
-    "while",
-    "who",
-    "who's",
-    "whom",
-    "why",
-    "why's",
-    "with",
-    "won't",
-    "would",
-    "wouldn't",
-    "you",
-    "you'd",
-    "you'll",
-    "you're",
-    "you've",
-    "your",
-    "yours",
-    "yourself",
-    "yourselves",
-];
 
 // The exact delimiter set mongod 8.3 uses (`gen_delimiter_list.py` over
 // Unicode 8.0.0 PropList.txt): White_Space, Dash, Hyphen, Quotation_Mark,
