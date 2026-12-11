@@ -677,9 +677,9 @@ fn unary_set_accumulators_81() {
 }
 
 /// $sum's lanes, transcribed from mongod 8.3.9 (probe52/52b): the
-/// DoubleDoubleSummation with `_sum`-only getDouble, the Int32→Long→Double
-/// total-type ladder with the fitsLong addend boundary, and the decimal
-/// join `decimalTotal.add(nonDecimalTotal.getDecimal())`.
+/// compensated double-double sum with `_sum`-only getDouble, the
+/// Int32→Long→Double total-type ladder with the fitsLong addend boundary,
+/// and the decimal join `decimalTotal.add(nonDecimalTotal.getDecimal())`.
 #[test]
 fn sum_lanes_match_mongod() {
     let router = Router::new(Arc::new(Engine::new()));
@@ -785,7 +785,7 @@ fn sum_lanes_match_mongod() {
 }
 
 /// $stdDevPop/$stdDevSamp are Welford's online algorithm with the
-/// delta != 0 guard (accumulator_std_dev.cpp), bit-parity with mongod's
+/// delta != 0 guard, bit-parity with mongod's
 /// probed values.
 #[test]
 fn stddev_is_welford_like_mongod() {

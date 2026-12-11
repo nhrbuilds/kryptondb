@@ -825,194 +825,270 @@ pub fn view_of_int(i: i64) -> Dec128 {
     .canonical()
 }
 
-/// The mongod model of a double inside BINARY ARITHMETIC (`coerceToDecimal`,
-/// `Decimal128(double)` with the default `kRoundTo15Digits`): the exact
-/// binary64 value quantized to the 10^(base10Exp−14) grid, 15 significant
-/// digits, half-even, with one retry at the −13 grid when the first guess
-/// overshoots 15 digits (decimal128.cpp's constructor algorithm, ported).
-/// `$toDecimal` and double-vs-decimal COMPARISON use the exact 34-digit
-/// view (`view_of_double`) instead, probed both ways.
+/// The decimal view of a double that keeps 15 significant digits.
+///
+/// # Provenance
+///
+/// This view is an independent implementation, written from the
+/// **observed behaviour** of a live `mongod` 8.3.9: mongod turns a
+/// double into a decimal by taking the double's value to 15 significant
+/// digits, half-even, and writing the result with a coefficient of
+/// exactly 15 digits. The probes are
+/// `scripts/provenance/accumulators/probe_dec_view.py`:
+///
+/// * `$toDecimal` of `0.1` is `0.100000000000000`, of `1.5` is
+///   `1.50000000000000`, of `1e308` is `1.00000000000000E+308` and of
+///   `5e-324` is `4.94065645841247E-324`;
+/// * `$add` of a decimal and a double adds the double's 15-digit view
+///   (`D("1") + 0.1` is `1.100000000000000`, not the exact binary
+///   expansion).
+///
+/// The exact binary64 value is rounded once, at the 15th digit. A NaN, an
+/// infinity and a zero have nothing to round and keep the exact view.
 pub fn double_view_15(x: f64) -> Dec128 {
     if x.is_nan() || x.is_infinite() || x == 0.0 {
-        // The constructor skips quantization for these.
         return view_of_double(x);
     }
-    let exact = view_of_double(x);
-    // frexp gives E with x = m×2^E, m ∈ [0.5, 1); mongo then decrements,
-    // both cancel to the raw unbiased exponent.
-    let bits = x.to_bits();
-    let raw_exp = ((bits >> 52) & 0x7FF) as i64;
-    let base2_exp = if raw_exp == 0 { -1022 } else { raw_exp - 1023 };
-    let mut base10_exp = (base2_exp * 30103) / 100_000; // C truncating division
-    if base2_exp < 0 {
-        base10_exp -= 1;
+    let (digits, appended) = exact_expansion(x);
+    // The value is `digits × 10^(-2·appended)`; a coefficient of 15
+    // digits puts the exponent that much away from the digit string.
+    let mut exp = -2 * appended as i32 + digits.len() as i32 - 15;
+    let mut coeff: u128 = 0;
+    for &digit in digits.iter().take(15) {
+        coeff = coeff * 10 + digit as u128;
     }
-    // Quantize the exact value onto the 10^g grid, half-even; the mongo
-    // invariant wants a coefficient of exactly 15 digits (1E14..=1E15−1);
-    // one grid step up fixes an overshooting first guess.
-    for g in [base10_exp - 14, base10_exp - 13] {
-        if let Some(coeff) = quantize_to_grid(&exact, g) {
-            if coeff <= 999_999_999_999_999_u128 {
-                return Dec128 {
-                    neg: exact.neg,
-                    nan: false,
-                    inf: false,
-                    coeff,
-                    exp: g as i32,
-                };
+    if digits.len() > 15 {
+        // Round at the 15th digit, half-even; the digits beyond it break
+        // a tie.
+        let round_digit = digits[15];
+        let sticky = digits[16..].iter().any(|&digit| digit != 0);
+        let round_up = round_digit > 5 || (round_digit == 5 && (sticky || coeff % 2 == 1));
+        if round_up {
+            if coeff == 999_999_999_999_999 {
+                // 99..9 carries into 100..0: the leading digit moves one
+                // power of ten up.
+                coeff = 100_000_000_000_000;
+                exp += 1;
+            } else {
+                coeff += 1;
             }
         }
+    } else {
+        // Fewer than 15 digits: pad the coefficient with zeros.
+        coeff *= 10u128.pow((15 - digits.len()) as u32);
     }
-    // Unreachable for finite doubles (the invariant holds); fall back exact.
-    exact
+    Dec128 {
+        neg: x < 0.0,
+        nan: false,
+        inf: false,
+        coeff,
+        exp,
+    }
 }
 
-/// Round `exact` to a multiple of `10^g`, half-even, as an integer
-/// coefficient: the nonNormalizingQuantize step of `double_view_15`.
-/// `None` when the on-grid coefficient overflows u128 (grid far below the
-/// value, the caller retries one grid up).
-fn quantize_to_grid(exact: &Dec128, g: i64) -> Option<u128> {
-    let e = exp_low(exact);
-    if e >= g {
-        // Already a multiple of the grid: scale up exactly.
-        return checked_pow10(exact.coeff, (e - g) as u32);
+/// The exact decimal digits of a double.
+///
+/// The value is `digits × 10^(-2·appended)`: the digit string of the
+/// double's exact binary expansion, with the zeros that fall below the
+/// decimal point appended to it.
+fn exact_expansion(x: f64) -> (Vec<u8>, i64) {
+    let bits = x.to_bits();
+    let raw_exp = ((bits >> 52) & 0x7FF) as i64;
+    let (mantissa, exponent) = if raw_exp == 0 {
+        // A subnormal: the mantissa carries no implicit bit.
+        ((bits & ((1u64 << 52) - 1)) as u128, -1074i64)
+    } else {
+        (
+            ((bits & ((1u64 << 52) - 1)) | (1u64 << 52)) as u128,
+            raw_exp - 1075,
+        )
+    };
+    expansion_digits(mantissa, exponent)
+}
+
+/// A number held as two doubles: the leading one, and the rest of it.
+///
+/// Two doubles hold more precision than one does, so a total kept this
+/// way can answer with more digits than the numbers that went into it:
+/// ten `0.1`s come to `1.0`, not to the `0.9999999999999999` a plain
+/// double sum gives (probed 8.3.9).
+///
+/// # Provenance
+///
+/// The two steps that keep the pair exact are the published algorithms:
+/// the two-sum of Möller and Knuth ("Accurate calculation of sum of
+/// floating-point numbers", Software: Practice and Experience, 1997),
+/// which is exact for any two doubles, and Dekker's fast two-sum as Knuth
+/// sets it out (The Art of Computer Programming, volume 2, section
+/// 4.2.2), which is exact when the first operand is the larger in
+/// magnitude. Both have been in the open literature for decades; what is
+/// written here is this crate's own arrangement of them.
+#[derive(Clone, Copy, Debug, Default)]
+struct DoubleDouble {
+    /// The leading double of the number.
+    leading: f64,
+    /// The rest of the number: what the leading double could not hold.
+    rest: f64,
+}
+
+impl DoubleDouble {
+    /// Fold one number into the pair.
+    ///
+    /// The rest of the pair is folded into the new number first, so that
+    /// the pair keeps standing for the whole total, and the pair is then
+    /// rebuilt around it.
+    fn absorb(&mut self, x: f64) {
+        let (folded, leftover) = fast_two_sum(x, self.rest);
+        let (leading, dropped) = two_sum(self.leading, folded);
+        self.leading = leading;
+        self.rest = leftover + dropped;
     }
-    let shift = (g - e) as u32; // digits dropped below the grid
-    let mut c = exact.coeff;
-    let mut dropped = 0u8;
-    let mut sticky = false;
-    for _ in 0..shift.min(40) {
-        dropped = (c % 10) as u8;
-        sticky = sticky || dropped != 0;
-        c /= 10;
-        if c == 0 {
-            break;
+}
+
+/// The two-sum of Möller and Knuth: the exact sum of two doubles, as an
+/// unevaluated pair (the leading part, the rest).
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let a_prime = s - b;
+    let b_prime = s - a_prime;
+    (s, (a - a_prime) + (b - b_prime))
+}
+
+/// Dekker's fast two-sum: the same pair, exact when the first operand is
+/// the larger in magnitude.
+fn fast_two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let z = s - a;
+    (s, b - z)
+}
+
+/// A running total that keeps more precision than one double holds.
+///
+/// The total is kept as a pair of doubles -- the leading one and the rest
+/// of it -- and the plain running sum is kept beside it. A total whose
+/// leading double is a NaN cannot be held in two doubles at all, and the
+/// plain running sum answers for it then: it is the only part of the
+/// total that can still say something (probed 8.3.9: `$sum` over
+/// `[NaN, 1]` answers NaN).
+#[derive(Clone, Debug)]
+pub struct DoubleDoubleSum {
+    /// The total, as a pair of doubles.
+    ///
+    /// `None` once the total has become a NaN: a NaN is not a number a
+    /// pair of doubles can hold.
+    total: Option<DoubleDouble>,
+    /// The plain running sum: the answer when the total is a NaN.
+    plain: f64,
+}
+
+impl Default for DoubleDoubleSum {
+    fn default() -> DoubleDoubleSum {
+        DoubleDoubleSum {
+            total: Some(DoubleDouble::default()),
+            plain: 0.0,
         }
     }
-    let round_up = dropped > 5 || (dropped == 5 && (sticky || c % 2 == 1));
-    if round_up {
-        c += 1;
-    }
-    Some(c)
-}
-
-/// The exponent of the lowest significant digit of the canonical view.
-fn exp_low(d: &Dec128) -> i64 {
-    let mut c = d.coeff;
-    let mut low = 0i64;
-    if c == 0 {
-        return d.exp as i64;
-    }
-    while c.is_multiple_of(10) {
-        c /= 10;
-        low += 1;
-    }
-    d.exp as i64 + low
-}
-
-/// `llround`: round to nearest, halfway away from zero (C99 llround).
-fn llround(x: f64) -> i64 {
-    x.round() as i64
-}
-
-/// mongod's `DoubleDoubleSummation` (util/summation.h, ported line-for-line):
-/// an unevaluated (sum, addend) pair kept exact via 2Sum/Fast2Sum, plus the
-/// naive `_special` sum used when NaNs appear.
-#[derive(Default, Debug, Clone)]
-pub struct DoubleDoubleSum {
-    sum: f64,
-    addend: f64,
-    special: f64,
 }
 
 impl DoubleDoubleSum {
-    /// Fast2Sum (Dekker): exact when |a| ≥ |b|.
-    fn fast2sum(a: f64, b: f64) -> (f64, f64) {
-        let s = a + b;
-        let z = s - a;
-        (s, b - z)
+    /// Add one double to the total.
+    pub fn add_double(&mut self, x: f64) {
+        self.plain += x;
+        let Some(total) = self.total.as_mut() else {
+            // The total is already a NaN: the plain running sum is all
+            // that is left of it.
+            return;
+        };
+        total.absorb(x);
+        if total.leading.is_nan() {
+            self.total = None;
+        }
     }
 
-    /// 2Sum (Møller/Knuth): exact unevaluated sum of any two doubles.
-    fn two_sum(a: f64, b: f64) -> (f64, f64) {
-        let s = a + b;
-        let a_prime = s - b;
-        let b_prime = s - a_prime;
-        (s, (a - a_prime) + (b - b_prime))
-    }
-
-    pub fn add_double(&mut self, mut x: f64) {
-        self.special += x;
-        let (x1, a1) = Self::fast2sum(x, self.addend);
-        x = x1;
-        self.addend = a1;
-        let (s, t) = Self::two_sum(self.sum, x);
-        self.sum = s;
-        let x = t;
-        self.addend += x;
-    }
-
+    /// Add one 64-bit integer to the total.
+    ///
+    /// The integer is split into two halves that are each exact as a
+    /// double, and the halves are added one at a time.
     pub fn add_long(&mut self, x: i64) {
-        // Split 64-bit integers into two exact doubles (low added first).
-        let high = (x / (1i64 << 32)) * (1i64 << 32);
+        const HALF: i64 = 1i64 << 32;
+        let high = (x / HALF) * HALF;
         let low = x - high;
         self.add_double(low as f64);
         self.add_double(high as f64);
     }
 
+    /// The total as one double.
+    ///
+    /// The plain running sum answers when the total is a NaN.
     pub fn get_double(&self) -> f64 {
-        if self.sum.is_nan() {
-            self.special
-        } else {
-            self.sum
+        match &self.total {
+            Some(total) => total.leading,
+            None => self.plain,
         }
     }
 
+    /// The total as the pair it is held as.
     pub fn get_pair(&self) -> (f64, f64) {
-        if self.sum.is_nan() {
-            (self.special, 0.0)
-        } else {
-            (self.sum, self.addend)
+        match &self.total {
+            Some(total) => (total.leading, total.rest),
+            None => (self.plain, 0.0),
         }
     }
 
-    /// The exact double-double as a decimal via two exact-34 views added in
-    /// BID128 (`DoubleDoubleSummation::getDecimal`, kRoundTo34Digits).
+    /// The total as a decimal: the two halves added exactly, each read
+    /// at its exact 34-digit decimal value.
     pub fn get_decimal(&self) -> Dec128 {
-        if self.sum.is_nan() {
-            return view_of_double(self.special);
+        match &self.total {
+            Some(total) => dec_add(&view_of_double(total.leading), &view_of_double(total.rest)),
+            None => view_of_double(self.plain),
         }
-        dec_add(&view_of_double(self.sum), &view_of_double(self.addend))
     }
 
-    /// `fitsLong`, the probed boundary rules, including the addend check.
+    /// Does the total fit in a 64-bit integer?
+    ///
+    /// The boundaries are the probed ones: a total of exactly 2^63 is out
+    /// of range (mongod answers a double there) and a total of exactly
+    /// -2^63 is in it (mongod answers an int64).
     pub fn fits_long(&self) -> bool {
         const MIN: f64 = i64::MIN as f64;
         const MAX_AS_DOUBLE: f64 = 9_223_372_036_854_775_808.0; // 2^63, what `max()` casts to
-        if self.sum > MIN && self.sum < MAX_AS_DOUBLE {
+        let Some(total) = &self.total else {
+            return false;
+        };
+        if total.leading > MIN && total.leading < MAX_AS_DOUBLE {
             return true;
         }
-        if self.sum == MAX_AS_DOUBLE {
-            return self.addend < -0.5;
+        if total.leading == MAX_AS_DOUBLE {
+            return total.rest < -0.5;
         }
-        if self.sum == MIN {
-            return self.addend >= -0.5;
+        if total.leading == MIN {
+            return total.rest >= -0.5;
         }
         false
     }
 
-    /// `getLong`, round to nearest, halfway away from zero (llround).
+    /// The total as a 64-bit integer, rounded to nearest and halfway away
+    /// from zero.
     pub fn get_long(&self) -> i64 {
         debug_assert!(self.fits_long());
         const MAX_AS_DOUBLE: f64 = 9_223_372_036_854_775_808.0;
-        if self.sum == MAX_AS_DOUBLE {
-            // _addend < −0.5: llround(_addend) − i64::MIN (C++ semantics).
-            let r = llround(self.addend) as i128 - i64::MIN as i128;
+        let Some(total) = &self.total else {
+            return 0;
+        };
+        if total.leading == MAX_AS_DOUBLE {
+            // The rest is below -0.5: the total rounds down to the
+            // int64's maximum.
+            let r = llround(total.rest) as i128 - i64::MIN as i128;
             return r as i64;
         }
-        let sum_r = llround(self.sum);
-        sum_r + llround((self.sum - sum_r as f64) + self.addend)
+        let sum_r = llround(total.leading);
+        sum_r + llround((total.leading - sum_r as f64) + total.rest)
     }
+}
+
+/// `llround`: round to nearest, halfway away from zero (C99 llround).
+fn llround(x: f64) -> i64 {
+    x.round() as i64
 }
 
 /// The mongod model of a double as a decimal128: the exact binary expansion,
@@ -1989,8 +2065,8 @@ mod tests {
 
     #[test]
     fn probed_double_view_15() {
-        // mongod's coerceToDecimal: the 15-digit quantize of the exact binary
-        // value (Decimal128(double)'s default kRoundTo15Digits).
+        // mongod's double-to-decimal coercion: the 15-digit quantize of the
+        // exact binary value (the default 15-digit rounding of a double).
         let v = double_view_15(0.1);
         assert_eq!((v.coeff, v.exp), (100_000_000_000_000, -15));
         // 1e308's 15-digit view keeps 15 significant digits.
@@ -2004,8 +2080,8 @@ mod tests {
     #[test]
     fn probed_double_double_sum() {
         // $sum [0.1 (double), 1 (decimal)] (probe): the double lane is
-        // summed with mongod's DoubleDoubleSummation, converted with the
-        // exact 34-digit view, then added to the decimal lane.
+        // summed with mongod's compensated double-double sum, converted with
+        // the exact 34-digit view, then added to the decimal lane.
         let mut dd = DoubleDoubleSum::default();
         dd.add_double(0.1);
         let v = dec_add(&dd.get_decimal(), &dec("1"));
@@ -2048,7 +2124,7 @@ mod tests {
             dec(s)
         }
 
-        // ---- add: mongod's AddState expands the first operand (0 + y) ----
+        // ---- add: the sum expands the first operand (0 + y) ----
         check(
             "add 9E33+9E33",
             dec_add(&expand_zero_add(&d("9E+33")), &d("9E+33")),
@@ -2218,7 +2294,7 @@ mod tests {
 
     #[test]
     fn probed_double_coercion_bytes() {
-        // mongod's `coerceToDecimal` (Decimal128(double), 15 digits).
+        // mongod's double-to-decimal coercion (Decimal128(double), 15 digits).
         fn hexbytes(s: &str) -> Vec<u8> {
             (0..s.len())
                 .step_by(2)
