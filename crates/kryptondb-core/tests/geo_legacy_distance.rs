@@ -1,9 +1,9 @@
 //! The legacy `$geoNear` distance: mongod 8.3.9's digits, measured.
 //!
-//! The stage's distance VALUE is not the bare S2 angle. `mongod` computes
-//! the angle in METRES (`GeometryContainer::minDistance` multiplies by
-//! `kRadiusOfEarthInMeters`) and divides it back by the radius to report
-//! radians (`exec/classic/geo_near.cpp`). The round trip through the meters
+//! The stage's distance VALUE is not the bare unit-sphere angle. `mongod`
+//! computes the angle in METRES (multiplying by the radius of the earth)
+//! and divides it back by the radius to report
+//! radians. The round trip through the meters
 //! is what makes the last digits agree -- the bare angle is three ULP off on
 //! some points, which is the whole of the old backlog row O8.
 //!

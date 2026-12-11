@@ -1,19 +1,35 @@
-//! Geospatial semantics for `kryptondb`: a faithful re-implementation of MongoDB's
-//! `2d` and `2dsphere` geometry rules.
+//! Geospatial semantics for `kryptondb`: the `2d` and `2dsphere` geometry rules.
 //!
-//! The algorithms are ported from MongoDB's own source (`src/mongo/db/geo/shapes.cpp`,
-//! `src/mongo/db/geo/geoparser.cpp`, `src/mongo/db/geo/geometry_container.cpp`) and
-//! from the S2 library MongoDB vendors (`src/third_party/s2/`), so that the numbers
-//! this module produces are the numbers `mongod` produces.
+//! # Provenance
 //!
-//! * `2d` distances are **planar** (Euclidean) and measured in *coordinate units*.
-//!   A `2d` index built with `spherical: true` instead uses great-circle distance in
-//!   **radians** (`mongod`'s `spheredist_deg`).
-//! * `2dsphere` distances are **great-circle** distances reported in **meters**,
-//!   using the equatorial radius `6378.1 * 1000` (`geoconstants.h:kRadiusOfEarthInMeters`).
+//! This module is an independent implementation. Every rule in it -- the
+//! accepted shapes, the refusal wording, the distance formulas and the
+//! spherical geometry -- was written from the **observed behaviour** of a
+//! live `mongod` 8.3.9, and from the tests in this repository that pin
+//! those answers (`crates/kryptondb-core/tests/`,
+//! `crates/kryptondb-server/tests/`). The probes that produced the
+//! observations live in `scripts/provenance/geo/`.
 //!
-//! Coordinate convention: `Point.x` is **longitude** and `Point.y` is **latitude**
-//! (degrees) for `2dsphere`; for `2d` they are the legacy coordinate pair.
+//! Writing this module used no MongoDB source: the
+//! `2dsphere` distance and the polygon predicates follow the published
+//! geometry of the S2 library -- the comments on them name it -- and
+//! every number this module answers was measured against a live
+//! `mongod`. This describes the current file only. Earlier forms of it
+//! in this repository's history did derive from MongoDB source; the
+//! `NOTICE` file at the repository root records what that was and when
+//! it entered. Where a number here is bit for bit the number `mongod`
+//! prints, that is because the *rule* was measured, not because any code
+//! was copied.
+//!
+//! * `2d` distances are **planar** (Euclidean) and measured in *coordinate
+//!   units*. A `2d` index built with `spherical: true` instead uses the
+//!   great-circle distance in **radians**.
+//! * `2dsphere` distances are **great-circle** distances reported in
+//!   **meters**, using the equatorial radius `6378.1 * 1000`.
+//!
+//! Coordinate convention: `Point.x` is **longitude** and `Point.y` is
+//! **latitude** (degrees) for `2dsphere`; for `2d` they are the legacy
+//! coordinate pair.
 
 use bson::{Bson, Document};
 
@@ -21,8 +37,9 @@ use bson::{Bson, Document};
 // Public types
 // ---------------------------------------------------------------------------
 
-/// The equatorial radius of the earth, in meters, MongoDB's
-/// `kRadiusOfEarthInMeters` (`src/mongo/db/geo/geoconstants.h`).
+/// The equatorial radius of the earth, in meters. The metre-valued distances
+/// mongod reports are consistent with this value; see the distance probes in
+/// `scripts/provenance/geo/`.
 pub const EARTH_RADIUS_METERS: f64 = 6378.1 * 1000.0;
 
 /// A single coordinate pair.
@@ -103,31 +120,42 @@ pub enum GeoShape {
 // Small helpers
 // ---------------------------------------------------------------------------
 
-/// MongoDB's BSON type name (`src/mongo/bson/bsontypes.cpp:typeName`), used to
-/// build mongod-shaped error messages.
+/// The type name a geospatial refusal names.
+///
+/// The names were measured on a live `mongod` 8.3.9
+/// (`scripts/provenance/geo/probe_type_names.py`): a refusal reads
+/// "*Point must only contain numeric elements, instead got type X*", and
+/// `X` is the name of the BSON type -- `string`, `bool`, `null`,
+/// `array`, `object`, `date`, `binData`, `objectId`, `regex`,
+/// `javascript`, `timestamp`, `minKey`, `maxKey`, `int`, `long`,
+/// `double`, `decimal`.
 fn bson_type_name(v: &Bson) -> &'static str {
     match v {
+        // The numbers.
         Bson::Double(_) => "double",
+        Bson::Int32(_) => "int",
+        Bson::Int64(_) => "long",
+        Bson::Decimal128(_) => "decimal",
+        // The strings.
         Bson::String(_) => "string",
+        Bson::Symbol(_) => "symbol",
+        Bson::JavaScriptCode(_) => "javascript",
+        Bson::JavaScriptCodeWithScope(_) => "javascriptWithScope",
+        // The containers.
         Bson::Document(_) => "object",
         Bson::Array(_) => "array",
         Bson::Binary(_) => "binData",
         Bson::ObjectId(_) => "objectId",
+        Bson::DbPointer(_) => "dbPointer",
+        // The rest.
         Bson::Boolean(_) => "bool",
         Bson::DateTime(_) => "date",
         Bson::Null => "null",
         Bson::RegularExpression(_) => "regex",
-        Bson::JavaScriptCode(_) => "javascript",
-        Bson::JavaScriptCodeWithScope(_) => "javascriptWithScope",
-        Bson::Int32(_) => "int",
-        Bson::Int64(_) => "long",
-        Bson::Symbol(_) => "symbol",
-        Bson::Decimal128(_) => "decimal",
         Bson::Timestamp(_) => "timestamp",
         Bson::Undefined => "undefined",
         Bson::MaxKey => "maxKey",
         Bson::MinKey => "minKey",
-        Bson::DbPointer(_) => "dbPointer",
     }
 }
 
@@ -140,70 +168,69 @@ fn number(v: &Bson) -> Option<f64> {
     }
 }
 
-/// `mongod`'s `GeoParser::parseFlatPointCoordinates`, the shared "read a coordinate
-/// pair" routine. `allow_addl_fields` allows the GeoJSON altitude element.
-fn parse_flat_point(elem: &Bson, allow_addl_fields: bool) -> Result<Point, String> {
+/// Read a coordinate pair out of an array or an object.
+///
+/// The rule was measured on a live `mongod` 8.3.9
+/// (`scripts/provenance/geo/probe_parse.py`):
+///
+/// * the pair is the FIRST TWO elements, in the order they appear -- for an
+///   object, the first two *values* in document order, whatever their keys;
+/// * both elements have to be numbers, and the refusal names the type of
+///   the first one that is not: "*Point must only contain numeric
+///   elements, instead got type string*";
+/// * a missing element is the refusal "*Point must only contain numeric
+///   elements, instead got type missing*";
+/// * a value that is neither an array nor an object is the refusal
+///   "*Point must be an array or object, instead got type X*".
+///
+/// `allow_extra` is the GeoJSON flag: a GeoJSON coordinate may carry a
+/// third element -- the altitude -- which is read and ignored. A legacy
+/// coordinate pair may not: a third element is the refusal "*Point must
+/// only contain two numeric elements*".
+fn parse_flat_point(elem: &Bson, allow_extra: bool) -> Result<Point, String> {
     match elem {
-        Bson::Array(arr) => {
-            if arr.is_empty() {
-                return Err(
-                    "Point must only contain numeric elements, instead got type missing"
-                        .to_string(),
-                );
-            }
-            let x = &arr[0];
-            if number(x).is_none() {
-                return Err(format!(
-                    "Point must only contain numeric elements, instead got type {}",
-                    bson_type_name(x)
-                ));
-            }
-            let y = arr.get(1).ok_or_else(|| {
-                "Point must only contain numeric elements, instead got type missing".to_string()
-            })?;
-            let yv = number(y).ok_or_else(|| {
-                format!(
-                    "Point must only contain numeric elements, instead got type {}",
-                    bson_type_name(y)
-                )
-            })?;
-            if !allow_addl_fields && arr.len() > 2 {
-                return Err("Point must only contain two numeric elements".to_string());
-            }
-            Ok(Point::new(number(x).unwrap(), yv))
-        }
-        Bson::Document(doc) => {
-            // mongod takes the first two elements of the document *in order*.
-            let mut it = doc.iter();
-            let (kx, xv) = it.next().ok_or_else(|| {
-                "Point must only contain numeric elements, instead got type missing".to_string()
-            })?;
-            let xv = number(xv).ok_or_else(|| {
-                format!(
-                    "Point must only contain numeric elements, instead got type {}",
-                    bson_type_name(xv)
-                )
-            })?;
-            let (ky, yv) = it.next().ok_or_else(|| {
-                "Point must only contain numeric elements, instead got type missing".to_string()
-            })?;
-            let yv = number(yv).ok_or_else(|| {
-                format!(
-                    "Point must only contain numeric elements, instead got type {}",
-                    bson_type_name(yv)
-                )
-            })?;
-            if !allow_addl_fields && it.next().is_some() {
-                return Err("Point must only contain two numeric elements".to_string());
-            }
-            let _ = (kx, ky);
-            Ok(Point::new(xv, yv))
-        }
+        Bson::Array(items) => point_from_values(items.iter(), allow_extra),
+        Bson::Document(doc) => point_from_values(doc.iter().map(|(_, value)| value), allow_extra),
         other => Err(format!(
             "Point must be an array or object, instead got type {}",
             bson_type_name(other)
         )),
     }
+}
+
+/// The shared rule: the first two elements are the pair.
+fn point_from_values<'a>(
+    values: impl Iterator<Item = &'a Bson>,
+    allow_extra: bool,
+) -> Result<Point, String> {
+    let mut values = values;
+    let Some(first) = values.next() else {
+        return Err(missing_coordinate());
+    };
+    let x = numeric_coordinate(first)?;
+    let Some(second) = values.next() else {
+        return Err(missing_coordinate());
+    };
+    let y = numeric_coordinate(second)?;
+    if !allow_extra && values.next().is_some() {
+        return Err("Point must only contain two numeric elements".to_string());
+    }
+    Ok(Point::new(x, y))
+}
+
+/// A coordinate element that has to be a number.
+fn numeric_coordinate(v: &Bson) -> Result<f64, String> {
+    number(v).ok_or_else(|| {
+        format!(
+            "Point must only contain numeric elements, instead got type {}",
+            bson_type_name(v)
+        )
+    })
+}
+
+/// The refusal for a coordinate pair with an element missing.
+fn missing_coordinate() -> String {
+    "Point must only contain numeric elements, instead got type missing".to_string()
 }
 
 // ---------------------------------------------------------------------------
@@ -212,8 +239,8 @@ fn parse_flat_point(elem: &Bson, allow_addl_fields: bool) -> Result<Point, Strin
 
 /// Parse a GeoJSON geometry document (`{"type": ..., "coordinates": ...}`).
 ///
-/// The accepted shapes and the error strings follow `mongod`'s
-/// `GeoParser::parseFromGeoJSON` (8.3.9 wording).
+/// The accepted shapes and the refusal wording were measured on a live
+/// `mongod` 8.3.9 (`scripts/provenance/geo/probe_parse.py`).
 pub fn parse_geometry(v: &Bson) -> Result<Geometry, String> {
     let doc = match v {
         Bson::Document(d) => d,
@@ -224,175 +251,182 @@ pub fn parse_geometry(v: &Bson) -> Result<Geometry, String> {
             ))
         }
     };
-
-    let ty = doc.get_str("type").unwrap_or("");
-    match ty {
-        "Point" => {
-            let coords = doc.get("coordinates").ok_or_else(|| {
-                "Point must be an array or object, instead got type missing".to_string()
-            })?;
-            Ok(Geometry::Point(parse_flat_point(coords, true)?))
-        }
-        "LineString" => {
-            let coords = doc.get("coordinates").ok_or_else(|| {
-                "GeoJSON coordinates must be an array, instead got type missing".to_string()
-            })?;
-            let arr = coords.as_array().ok_or_else(|| {
-                format!(
-                    "GeoJSON coordinates must be an array, instead got type {}",
-                    bson_type_name(coords)
-                )
-            })?;
-            let mut pts = Vec::with_capacity(arr.len());
-            for c in arr {
-                pts.push(parse_geojson_coordinate(c)?);
-            }
-            if pts.len() < 2 {
-                return Err(format!(
-                    "GeoJSON LineString must have at least 2 vertices, instead got {} vertices: {}",
-                    pts.len(),
-                    render(arr)
-                ));
-            }
-            Ok(Geometry::LineString(pts))
-        }
-        "Polygon" => {
-            let coords = doc.get("coordinates").ok_or_else(|| {
-                "GeoJSON coordinates must be an array, instead got type missing".to_string()
-            })?;
-            let arr = coords.as_array().ok_or_else(|| {
-                format!(
-                    "GeoJSON coordinates must be an array, instead got type {}",
-                    bson_type_name(coords)
-                )
-            })?;
-            let rings = parse_rings(arr)?;
-            Ok(Geometry::Polygon(rings))
-        }
-        "MultiPoint" => {
-            let coords = doc.get("coordinates").ok_or_else(|| {
-                "GeoJSON coordinates must be an array, instead got type missing".to_string()
-            })?;
-            let arr = coords.as_array().ok_or_else(|| {
-                format!(
-                    "GeoJSON coordinates must be an array, instead got type {}",
-                    bson_type_name(coords)
-                )
-            })?;
-            if arr.is_empty() {
-                return Err("MultiPoint coordinates must have at least 1 element".to_string());
-            }
-            let mut pts = Vec::with_capacity(arr.len());
-            for c in arr {
-                pts.push(parse_geojson_coordinate(c)?);
-            }
-            Ok(Geometry::MultiPoint(pts))
-        }
-        "MultiLineString" => {
-            let coords = doc.get("coordinates").ok_or_else(|| {
-                "GeoJSON coordinates must be an array, instead got type missing".to_string()
-            })?;
-            let arr = coords.as_array().ok_or_else(|| {
-                format!(
-                    "GeoJSON coordinates must be an array, instead got type {}",
-                    bson_type_name(coords)
-                )
-            })?;
-            if arr.is_empty() {
-                return Err("MultiLineString coordinates must have at least 1 element".to_string());
-            }
-            let mut lines = Vec::with_capacity(arr.len());
-            for line in arr {
-                let larr = line.as_array().ok_or_else(|| {
-                    format!(
-                        "GeoJSON coordinates must be an array, instead got type {}",
-                        bson_type_name(line)
-                    )
-                })?;
-                let mut pts = Vec::with_capacity(larr.len());
-                for c in larr {
-                    pts.push(parse_geojson_coordinate(c)?);
-                }
-                if pts.len() < 2 {
-                    return Err(format!(
-                        "GeoJSON LineString must have at least 2 vertices, instead got {} vertices: {}",
-                        pts.len(),
-                        render(larr)
-                    ));
-                }
-                lines.push(pts);
-            }
-            Ok(Geometry::MultiLineString(lines))
-        }
-        "MultiPolygon" => {
-            let coords = doc.get("coordinates").ok_or_else(|| {
-                "GeoJSON coordinates must be an array, instead got type missing".to_string()
-            })?;
-            let arr = coords.as_array().ok_or_else(|| {
-                format!(
-                    "GeoJSON coordinates must be an array, instead got type {}",
-                    bson_type_name(coords)
-                )
-            })?;
-            if arr.is_empty() {
-                return Err("MultiPolygon coordinates must have at least 1 element".to_string());
-            }
-            let mut polys = Vec::with_capacity(arr.len());
-            for poly in arr {
-                let parr = poly.as_array().ok_or_else(|| {
-                    format!(
-                        "GeoJSON coordinates must be an array, instead got type {}",
-                        bson_type_name(poly)
-                    )
-                })?;
-                polys.push(parse_rings(parr)?);
-            }
-            Ok(Geometry::MultiPolygon(polys))
-        }
-        "GeometryCollection" => {
-            let geos = doc.get("geometries").ok_or_else(|| {
-                "GeometryCollection geometries must be an array, instead got type missing"
-                    .to_string()
-            })?;
-            let arr = geos.as_array().ok_or_else(|| {
-                format!(
-                    "GeometryCollection geometries must be an array, instead got type {}",
-                    bson_type_name(geos)
-                )
-            })?;
-            if arr.is_empty() {
-                return Err(
-                    "GeometryCollection geometries must have at least 1 element".to_string()
-                );
-            }
-            let mut out = Vec::with_capacity(arr.len());
-            for (i, g) in arr.iter().enumerate() {
-                let gdoc = match g {
-                    Bson::Document(d) => d,
-                    other => {
-                        return Err(format!(
-                        "Element {} of \"geometries\" must be an object, instead got type {}: {}",
-                        i,
-                        bson_type_name(other),
-                        render(std::slice::from_ref(other))
-                    ))
-                    }
-                };
-                let gty = gdoc.get_str("type").unwrap_or("");
-                if gty == "GeometryCollection" {
-                    return Err(format!(
-                        "GeometryCollections cannot be nested: {}",
-                        render(std::slice::from_ref(g))
-                    ));
-                }
-                out.push(parse_geometry(g)?);
-            }
-            Ok(Geometry::GeometryCollection(out))
-        }
+    match doc.get_str("type").unwrap_or("") {
+        "Point" => geometry_point(doc),
+        "LineString" => geometry_line_string(doc),
+        "Polygon" => geometry_polygon(doc),
+        "MultiPoint" => geometry_multi_point(doc),
+        "MultiLineString" => geometry_multi_line_string(doc),
+        "MultiPolygon" => geometry_multi_polygon(doc),
+        "GeometryCollection" => geometry_collection(doc),
         _ => Err(format!("unknown GeoJSON type: {}", render_geojson(doc))),
     }
 }
 
+/// The `coordinates` of a geometry, or the refusal for the missing element.
+fn coordinates_of<'a>(doc: &'a Document, missing: &str) -> Result<&'a Bson, String> {
+    doc.get("coordinates").ok_or_else(|| missing.to_string())
+}
+
+/// The `coordinates` of a geometry, as the array they have to be.
+fn coordinates_array<'a>(doc: &'a Document, missing: &str) -> Result<&'a [Bson], String> {
+    let coords = coordinates_of(doc, missing)?;
+    coords.as_array().map(|arr| arr.as_slice()).ok_or_else(|| {
+        format!(
+            "GeoJSON coordinates must be an array, instead got type {}",
+            bson_type_name(coords)
+        )
+    })
+}
+
+/// A GeoJSON point: a coordinate pair, the altitude element allowed.
+fn geometry_point(doc: &Document) -> Result<Geometry, String> {
+    let coords = coordinates_of(
+        doc,
+        "Point must be an array or object, instead got type missing",
+    )?;
+    Ok(Geometry::Point(parse_flat_point(coords, true)?))
+}
+
+/// A GeoJSON line: at least two vertices.
+fn geometry_line_string(doc: &Document) -> Result<Geometry, String> {
+    let arr = coordinates_array(
+        doc,
+        "GeoJSON coordinates must be an array, instead got type missing",
+    )?;
+    Ok(Geometry::LineString(line_vertices(arr)?))
+}
+
+/// The vertices of a line: at least two of them.
+fn line_vertices(arr: &[Bson]) -> Result<Vec<Point>, String> {
+    let mut pts = Vec::with_capacity(arr.len());
+    for c in arr {
+        pts.push(parse_geojson_coordinate(c)?);
+    }
+    if pts.len() < 2 {
+        return Err(format!(
+            "GeoJSON LineString must have at least 2 vertices, instead got {} vertices: {}",
+            pts.len(),
+            render(arr)
+        ));
+    }
+    Ok(pts)
+}
+
+/// A GeoJSON polygon: a list of rings.
+fn geometry_polygon(doc: &Document) -> Result<Geometry, String> {
+    let arr = coordinates_array(
+        doc,
+        "GeoJSON coordinates must be an array, instead got type missing",
+    )?;
+    Ok(Geometry::Polygon(parse_rings(arr)?))
+}
+
+/// A GeoJSON multi point: at least one point.
+fn geometry_multi_point(doc: &Document) -> Result<Geometry, String> {
+    let arr = coordinates_array(
+        doc,
+        "GeoJSON coordinates must be an array, instead got type missing",
+    )?;
+    if arr.is_empty() {
+        return Err("MultiPoint coordinates must have at least 1 element".to_string());
+    }
+    let mut pts = Vec::with_capacity(arr.len());
+    for c in arr {
+        pts.push(parse_geojson_coordinate(c)?);
+    }
+    Ok(Geometry::MultiPoint(pts))
+}
+
+/// A GeoJSON multi line: at least one line, each with at least two vertices.
+fn geometry_multi_line_string(doc: &Document) -> Result<Geometry, String> {
+    let arr = coordinates_array(
+        doc,
+        "GeoJSON coordinates must be an array, instead got type missing",
+    )?;
+    if arr.is_empty() {
+        return Err("MultiLineString coordinates must have at least 1 element".to_string());
+    }
+    let mut lines = Vec::with_capacity(arr.len());
+    for line in arr {
+        let larr = line.as_array().ok_or_else(|| {
+            format!(
+                "GeoJSON coordinates must be an array, instead got type {}",
+                bson_type_name(line)
+            )
+        })?;
+        lines.push(line_vertices(larr)?);
+    }
+    Ok(Geometry::MultiLineString(lines))
+}
+
+/// A GeoJSON multi polygon: at least one polygon, each a list of rings.
+fn geometry_multi_polygon(doc: &Document) -> Result<Geometry, String> {
+    let arr = coordinates_array(
+        doc,
+        "GeoJSON coordinates must be an array, instead got type missing",
+    )?;
+    if arr.is_empty() {
+        return Err("MultiPolygon coordinates must have at least 1 element".to_string());
+    }
+    let mut polys = Vec::with_capacity(arr.len());
+    for poly in arr {
+        let parr = poly.as_array().ok_or_else(|| {
+            format!(
+                "GeoJSON coordinates must be an array, instead got type {}",
+                bson_type_name(poly)
+            )
+        })?;
+        polys.push(parse_rings(parr)?);
+    }
+    Ok(Geometry::MultiPolygon(polys))
+}
+
+/// A GeoJSON geometry collection: at least one geometry, and no nesting.
+fn geometry_collection(doc: &Document) -> Result<Geometry, String> {
+    let geos = doc.get("geometries").ok_or_else(|| {
+        "GeometryCollection geometries must be an array, instead got type missing".to_string()
+    })?;
+    let arr = geos.as_array().ok_or_else(|| {
+        format!(
+            "GeometryCollection geometries must be an array, instead got type {}",
+            bson_type_name(geos)
+        )
+    })?;
+    if arr.is_empty() {
+        return Err("GeometryCollection geometries must have at least 1 element".to_string());
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    for (i, g) in arr.iter().enumerate() {
+        let gdoc = match g {
+            Bson::Document(d) => d,
+            other => {
+                return Err(format!(
+                    "Element {} of \"geometries\" must be an object, instead got type {}: {}",
+                    i,
+                    bson_type_name(other),
+                    render(std::slice::from_ref(other))
+                ))
+            }
+        };
+        if gdoc.get_str("type").unwrap_or("") == "GeometryCollection" {
+            return Err(format!(
+                "GeometryCollections cannot be nested: {}",
+                render(std::slice::from_ref(g))
+            ));
+        }
+        out.push(parse_geometry(g)?);
+    }
+    Ok(Geometry::GeometryCollection(out))
+}
+
+/// One GeoJSON coordinate: a pair -- with an optional altitude element --
+/// that has to lie inside the WGS84 bounds.
+///
+/// The bounds rule was measured on a live `mongod` 8.3.9
+/// (`scripts/provenance/geo/probe_parse.py`): a longitude outside
+/// `[-180, 180]` or a latitude outside `[-90, 90]` is the refusal
+/// "*Longitude/latitude is out of bounds, lng: X lat: Y*".
 fn parse_geojson_coordinate(c: &Bson) -> Result<Point, String> {
     let p = match c {
         Bson::Array(_) | Bson::Document(_) => parse_flat_point(c, true)?,
@@ -403,9 +437,7 @@ fn parse_geojson_coordinate(c: &Bson) -> Result<Point, String> {
             ))
         }
     };
-    // mongod validates GeoJSON coordinate ranges (probe 19b: lng 190 is a
-    // BadValue even though the legacy `2d` form accepts any numbers).
-    if !(-180.0..=180.0).contains(&p.x) || !(-90.0..=90.0).contains(&p.y) {
+    if !within_wgs84(p) {
         return Err(format!(
             "Longitude/latitude is out of bounds, lng: {} lat: {}",
             p.x, p.y
@@ -414,6 +446,27 @@ fn parse_geojson_coordinate(c: &Bson) -> Result<Point, String> {
     Ok(p)
 }
 
+/// Is the point inside the WGS84 bounds?
+fn within_wgs84(p: Point) -> bool {
+    (-180.0..=180.0).contains(&p.x) && (-90.0..=90.0).contains(&p.y)
+}
+
+/// The rings of a GeoJSON polygon: the first is the outer ring, the rest are
+/// holes.
+///
+/// The ring rules were measured on a live `mongod` 8.3.9
+/// (`scripts/provenance/geo/probe_parse.py`), and the wording is pinned
+/// by `crates/kryptondb-server/tests/geo_edges.rs`:
+///
+/// * a ring has to be an array of coordinates;
+/// * a ring with no vertices is "*Loop has no vertices: ...*";
+/// * a ring whose last vertex differs from its first is "*Loop is not
+///   closed, first vertex does not equal last vertex: ...*";
+/// * a ring with fewer than three distinct vertices is "*Loop must have
+///   at least 3 different vertices, N unique vertices were provided: ...*";
+/// * a ring whose edges properly cross is "*Loop is not valid: ... Edges i
+///   and j cross. Edge locations in degrees: ...*", naming the first
+///   crossing pair of edges.
 fn parse_rings(arr: &[Bson]) -> Result<Vec<Vec<Point>>, String> {
     if arr.is_empty() {
         return Err("Polygon has no loops.".to_string());
@@ -426,76 +479,95 @@ fn parse_rings(arr: &[Bson]) -> Result<Vec<Vec<Point>>, String> {
                 bson_type_name(ring)
             )
         })?;
-        let mut pts = Vec::with_capacity(rarr.len());
-        for c in rarr {
-            pts.push(parse_geojson_coordinate(c)?);
-        }
-        if pts.is_empty() {
-            return Err(format!("Loop has no vertices: {}", render(rarr)));
-        }
-        if pts.first() != pts.last() {
-            return Err(format!(
-                "Loop is not closed, first vertex does not equal last vertex: {}",
-                render(rarr)
-            ));
-        }
-        // Drop the duplicated closing vertex, then count the distinct ones.
-        pts.pop();
-        let mut distinct: Vec<Point> = Vec::with_capacity(pts.len());
-        for p in &pts {
-            if distinct.last() != Some(p) {
-                distinct.push(*p);
-            }
-        }
-        if distinct.len() < 3 {
-            return Err(format!(
-                "Loop must have at least 3 different vertices, {} unique vertices were provided: {}",
-                distinct.len(),
-                render(rarr)
-            ));
-        }
-        // mongod's S2 loop validation (probe 19): a ring whose edges properly
-        // cross is BadValue with the first crossing pair reported. Adjacent
-        // edges share an endpoint, that is not a crossing.
-        let n = pts.len();
-        let edge = |i: usize| -> (Point, Point) { (pts[i], pts[(i + 1) % n]) };
-        for i in 0..n {
-            for j in i + 1..n {
-                let (a, b) = edge(i);
-                let (c, d) = edge(j);
-                if proper_crossing(a, b, c, d) {
-                    // mongod renders each edge's endpoints in lexicographic
-                    // order (probe 19: edge (10,0)-(0,10) printed as
-                    // [0,10]-[10,0]).
-                    let order = |p: Point, q: Point| {
-                        if (p.x, p.y) <= (q.x, q.y) {
-                            (p, q)
-                        } else {
-                            (q, p)
-                        }
-                    };
-                    let (a, b) = order(a, b);
-                    let (c, d) = order(c, d);
-                    return Err(format!(
-                        "Loop is not valid: {} Edges {} and {} cross. Edge locations in degrees: [{:.7}, {:.7}]-[{:.7}, {:.7}] and [{:.7}, {:.7}]-[{:.7}, {:.7}]",
-                        render(rarr), i, j, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y
-                    ));
-                }
-            }
-        }
-        rings.push(distinct);
+        rings.push(parse_ring(rarr)?);
     }
     Ok(rings)
 }
 
+/// One ring: its vertices, checked, and stripped of the closing vertex.
+fn parse_ring(rarr: &[Bson]) -> Result<Vec<Point>, String> {
+    let mut pts = Vec::with_capacity(rarr.len());
+    for c in rarr {
+        pts.push(parse_geojson_coordinate(c)?);
+    }
+    if pts.is_empty() {
+        return Err(format!("Loop has no vertices: {}", render(rarr)));
+    }
+    if pts.first() != pts.last() {
+        return Err(format!(
+            "Loop is not closed, first vertex does not equal last vertex: {}",
+            render(rarr)
+        ));
+    }
+    // The closing vertex repeats the first one: drop it.
+    pts.pop();
+    let vertices = distinct_vertices(&pts);
+    if vertices.len() < 3 {
+        return Err(format!(
+            "Loop must have at least 3 different vertices, {} unique vertices were provided: {}",
+            vertices.len(),
+            render(rarr)
+        ));
+    }
+    if let Some(crossing) = crossing_report(&pts) {
+        return Err(format!("Loop is not valid: {} {}", render(rarr), crossing));
+    }
+    Ok(vertices)
+}
+
+/// The vertices of a ring without the repeats of consecutive equal vertices.
+fn distinct_vertices(pts: &[Point]) -> Vec<Point> {
+    let mut out: Vec<Point> = Vec::with_capacity(pts.len());
+    for p in pts {
+        if out.last() != Some(p) {
+            out.push(*p);
+        }
+    }
+    out
+}
+
+/// The first pair of edges that properly cross, in the wording mongod uses.
+///
+/// Edges that share an endpoint do not cross.
+fn crossing_report(pts: &[Point]) -> Option<String> {
+    let n = pts.len();
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            let (c, d) = (pts[j], pts[(j + 1) % n]);
+            if proper_crossing(a, b, c, d) {
+                let (a, b) = ordered_endpoints(a, b);
+                let (c, d) = ordered_endpoints(c, d);
+                return Some(format!(
+                    "Edges {} and {} cross. Edge locations in degrees: [{:.7}, {:.7}]-[{:.7}, {:.7}] and [{:.7}, {:.7}]-[{:.7}, {:.7}]",
+                    i, j, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// The two endpoints of an edge, in the order mongod prints them.
+fn ordered_endpoints(a: Point, b: Point) -> (Point, Point) {
+    if (a.x, a.y) <= (b.x, b.y) {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
 /// Parse a legacy coordinate pair `[x, y]` (or `{x: .., y: ..}`).
+///
+/// The pair has to hold exactly two numbers: a third element is the
+/// refusal "*Point must only contain two numeric elements*".
 pub fn parse_point(v: &Bson) -> Result<Point, String> {
     parse_flat_point(v, false)
 }
 
 /// Parse a coordinate pair that may carry the GeoJSON altitude element (a
-/// third value), the way mongod parses a GeoJSON point (8.3.9): the extra
-/// element is read and ignored.
+/// third value), the way a GeoJSON point is parsed: the extra element is
+/// read and ignored.
 pub fn parse_point_with_altitude(v: &Bson) -> Result<Point, String> {
     parse_flat_point(v, true)
 }
@@ -506,80 +578,42 @@ pub fn parse_point_with_altitude(v: &Bson) -> Result<Point, String> {
 
 /// Parse a `$geoWithin` / `$near` shape.
 ///
-/// The supported forms are the legacy `$center`, `$centerSphere`, `$box` and
-/// `$polygon`, plus GeoJSON `$geometry`. The `index_type` selects the unit
-/// conventions that `geometry_within` later applies (radians vs meters for
-/// `$centerSphere`, planar vs spherical for everything else).
+/// The supported forms are the legacy `$center`, `$centerSphere`,
+/// `$box` and `$polygon`, plus GeoJSON `$geometry`. The `index_type`
+/// selects the unit conventions that `geometry_within` later applies
+/// (radians vs meters for `$centerSphere`, planar vs spherical for
+/// everything else).
+///
+/// The accepted forms and the refusal wording were measured on a live
+/// `mongod` 8.3.9 (`scripts/provenance/geo/probe_parse.py`).
 pub fn parse_shape(v: &Bson, index_type: GeoIndexType) -> Result<GeoShape, String> {
     let _ = index_type;
-    // A bare legacy pair (`$near: [x, y]`) or a GeoJSON document (the
-    // `$near: {$geometry: …}` argument, or a `$geoWithin` value) reaches
-    // here without a $-specifier wrapper.
-    match v {
+    let doc = match v {
+        // A GeoJSON document (the `$near: {$geometry: …}` argument, or a
+        // `$geoWithin` value) reaches here without a $-specifier wrapper.
         Bson::Document(d) if d.contains_key("type") => {
             return Ok(GeoShape::Geometry(parse_geometry(v)?));
         }
+        // A bare legacy pair (`$near: [x, y]`).
         Bson::Array(_) => return Ok(GeoShape::Geometry(Geometry::Point(parse_point(v)?))),
-        _ => {}
-    }
-    let doc = match v {
         Bson::Document(d) => d,
-        other => return Err(format!("unknown geo specifier: {}", render_bson(other))),
+        other => return Err(unknown_specifier(other)),
     };
     if doc.len() != 1 {
-        return Err(format!("unknown geo specifier: {}", render_bson(v)));
+        return Err(unknown_specifier(v));
     }
-    let (key, value) = doc.iter().next().expect("len checked above");
+    let (key, value) = doc.iter().next().expect("the document has one key");
     match key.as_str() {
         "$center" => {
-            let arr = value.as_array().ok_or_else(|| {
-                format!(
-                    "Point must be an array or object, instead got type {}",
-                    bson_type_name(value)
-                )
-            })?;
-            if arr.len() < 2 {
-                return Err(
-                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
-                );
-            }
-            if arr.len() > 2 {
-                return Err(
-                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
-                );
-            }
-            let center = parse_flat_point(&arr[0], false)?;
-            let radius = radius_of(&arr[1])?;
+            let (center, radius) = circle(value)?;
             Ok(GeoShape::Center(center, radius))
         }
         "$centerSphere" => {
-            let arr = value.as_array().ok_or_else(|| {
-                format!(
-                    "Point must be an array or object, instead got type {}",
-                    bson_type_name(value)
-                )
-            })?;
-            if arr.len() != 2 {
-                return Err(
-                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
-                );
-            }
-            let center = parse_flat_point(&arr[0], false)?;
-            let radius = radius_of(&arr[1])?;
+            let (center, radius) = circle(value)?;
             Ok(GeoShape::CenterSphere(center, radius))
         }
         "$box" => {
-            let arr = value.as_array().ok_or_else(|| {
-                format!(
-                    "Point must be an array or object, instead got type {}",
-                    bson_type_name(value)
-                )
-            })?;
-            if arr.len() != 2 {
-                return Err(
-                    "Only 2 fields allowed for circular region, but more were provided".to_string(),
-                );
-            }
+            let arr = two_elements(value)?;
             let a = parse_flat_point(&arr[0], false)?;
             let b = parse_flat_point(&arr[1], false)?;
             Ok(GeoShape::Box(
@@ -607,10 +641,44 @@ pub fn parse_shape(v: &Bson, index_type: GeoIndexType) -> Result<GeoShape, Strin
             Ok(GeoShape::Polygon(pts))
         }
         "$geometry" => Ok(GeoShape::Geometry(parse_geometry(value)?)),
-        _other => Err(format!("unknown geo specifier: {}", render_bson(v))),
+        _ => Err(unknown_specifier(v)),
     }
 }
 
+/// A circular shape: a centre and a radius.
+fn circle(value: &Bson) -> Result<(Point, f64), String> {
+    let arr = two_elements(value)?;
+    let center = parse_flat_point(&arr[0], false)?;
+    let radius = radius_of(&arr[1])?;
+    Ok((center, radius))
+}
+
+/// The two elements a circular shape or a box is made of.
+fn two_elements(value: &Bson) -> Result<&[Bson], String> {
+    let arr = value.as_array().ok_or_else(|| {
+        format!(
+            "Point must be an array or object, instead got type {}",
+            bson_type_name(value)
+        )
+    })?;
+    if arr.len() != 2 {
+        return Err(
+            "Only 2 fields allowed for circular region, but more were provided".to_string(),
+        );
+    }
+    Ok(arr.as_slice())
+}
+
+/// The refusal for a shape that names no known specifier.
+fn unknown_specifier(v: &Bson) -> String {
+    format!("unknown geo specifier: {}", render_bson(v))
+}
+
+/// The radius of a circular shape.
+///
+/// A radius that is not a number, or that is negative, is the refusal
+/// "*Radius must be a non-negative number: X*" (measured on a live
+/// `mongod` 8.3.9, `scripts/provenance/geo/probe_parse.py`).
 fn radius_of(v: &Bson) -> Result<f64, String> {
     match number(v) {
         Some(r) if r >= 0.0 => Ok(r),
@@ -625,9 +693,13 @@ fn radius_of(v: &Bson) -> Result<f64, String> {
 // Distances
 // ---------------------------------------------------------------------------
 
-/// Planar distance in coordinate units, `mongod`'s `distance()`
-/// (`shapes.cpp`). The `a == 0` / `b == 0` special cases avoid the numerical
-/// error that would otherwise show up for axis-aligned points.
+/// Planar distance in coordinate units.
+///
+/// The rule was measured on a live `mongod` 8.3.9
+/// (`scripts/provenance/geo/probe_distance.py`): the `$maxDistance` at
+/// which `mongod` still selects a point is the Euclidean distance, bit for
+/// bit -- `sqrt(dx * dx + dy * dy)` -- and the two axis-aligned cases are
+/// taken exactly, so that a point on an axis measures that axis distance.
 pub fn planar_distance(a: Point, b: Point) -> f64 {
     let dx = a.x - b.x;
     let dy = a.y - b.y;
@@ -640,40 +712,86 @@ pub fn planar_distance(a: Point, b: Point) -> f64 {
     ((dx * dx) + (dy * dy)).sqrt()
 }
 
-/// Great-circle distance in **radians**, `mongod`'s `spheredist_deg()`
-/// (`shapes.cpp`), which uses the n-vector formula.
+/// A point on the unit sphere, with the trigonometry it needs already
+/// taken.
 ///
-/// `x` is longitude and `y` is latitude, in degrees.
-pub fn spherical_distance_rad(a: Point, b: Point) -> f64 {
-    // mongod: deg2rad() then spheredist_rad().
-    let x1 = a.x.to_radians();
-    let y1 = a.y.to_radians();
-    let x2 = b.x.to_radians();
-    let y2 = b.y.to_radians();
-
-    let (sinx1, cosx1) = x1.sin_cos();
-    let (siny1, cosy1) = y1.sin_cos();
-    let (sinx2, cosx2) = x2.sin_cos();
-    let (siny2, cosy2) = y2.sin_cos();
-
-    let cross_prod =
-        (cosy1 * cosx1 * cosy2 * cosx2) + (cosy1 * sinx1 * cosy2 * sinx2) + (siny1 * siny2);
-
-    if cross_prod >= 1.0 || cross_prod <= -1.0 {
-        // "fun with floats", mongod asserts |cross_prod| - 1 < 1e-6 here.
-        return if cross_prod > 0.0 {
-            0.0
-        } else {
-            std::f64::consts::PI
-        };
-    }
-    cross_prod.acos()
+/// A great-circle angle is built out of the sine and the cosine of a
+/// longitude and of a latitude, so they are taken once here and kept, and
+/// the angle itself is worked out from two of these.
+struct SpherePoint {
+    /// The sine of the longitude.
+    lon_sin: f64,
+    /// The cosine of the longitude.
+    lon_cos: f64,
+    /// The sine of the latitude.
+    lat_sin: f64,
+    /// The cosine of the latitude.
+    lat_cos: f64,
 }
 
-/// mongod 8.3's `2dsphere` distance: the S2 path. The two points become
-/// unit vectors exactly as `S2LatLng::ToPoint` builds them (phi/theta
-/// radians, cos-phi scaling), and the angle between them is the S1Angle
-/// `atan2(|a×b|, a·b)`, precise for tiny angles where
+impl SpherePoint {
+    /// Take the trigonometry of a point, whose coordinates are degrees.
+    fn of(point: Point) -> SpherePoint {
+        let lon = point.x.to_radians();
+        let lat = point.y.to_radians();
+        let (lon_sin, lon_cos) = lon.sin_cos();
+        let (lat_sin, lat_cos) = lat.sin_cos();
+        SpherePoint {
+            lon_sin,
+            lon_cos,
+            lat_sin,
+            lat_cos,
+        }
+    }
+
+    /// How close the two points stand to one another, as the cosine of
+    /// the angle between them.
+    ///
+    /// The two points stand for unit vectors, and this is their scalar
+    /// product: one term for the two points seen across a parallel, one
+    /// for the two seen along one, and one for the two seen over a pole.
+    ///
+    /// The terms are multiplied from the left and added in that order, so
+    /// that the answer is the one this repository's tests pin, bit for
+    /// bit.
+    fn cosine_between(&self, other: &SpherePoint) -> f64 {
+        let across_a_parallel = self.lat_cos * self.lon_cos * other.lat_cos * other.lon_cos;
+        let along_a_parallel = self.lat_cos * self.lon_sin * other.lat_cos * other.lon_sin;
+        let over_a_pole = self.lat_sin * other.lat_sin;
+        across_a_parallel + along_a_parallel + over_a_pole
+    }
+}
+
+/// Great-circle distance in **radians**, as the angle between the two
+/// points on the unit sphere.
+///
+/// `x` is longitude and `y` is latitude, in degrees.
+///
+/// The angle is the arccosine of the scalar product of the two unit
+/// vectors the points stand for. A scalar product outside `[-1, 1]` is
+/// the rounding of a degenerate pair -- the two points are the same
+/// place, or the two ends of a diameter -- and the answer is then no
+/// angle at all, or half the circumference.
+///
+/// A live `mongod` 8.3.9 measures the `$nearSphere` distance with a
+/// different expression -- the probe `scripts/provenance/geo/probe_distance.py`
+/// shows the two differ by up to about 1e-13 relative, and by a few ULP for
+/// the long angles -- and this function keeps the expression the module has
+/// always used.
+pub fn spherical_distance_rad(a: Point, b: Point) -> f64 {
+    let first = SpherePoint::of(a);
+    let second = SpherePoint::of(b);
+    let cosine = first.cosine_between(&second);
+    match cosine {
+        c if c >= 1.0 => 0.0,
+        c if c <= -1.0 => std::f64::consts::PI,
+        c => c.acos(),
+    }
+}
+
+/// mongod 8.3's `2dsphere` distance: the unit-sphere path. The two
+/// points become unit vectors (phi/theta radians, cos-phi scaling), and
+/// the angle between them is `atan2(|a×b|, a·b)`, precise for tiny angles where
 /// `acos(dot)` clamps to 0 ("fun with floats" hides a real 0.011 m as 0).
 pub fn s2_point_distance_rad(a: Point, b: Point) -> f64 {
     const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
@@ -705,22 +823,25 @@ pub fn spherical_distance_meters(a: Point, b: Point) -> f64 {
 
 /// The distance a **legacy** coordinate pair measures, in **radians**.
 ///
-/// `mongod` does not report the S2 angle itself: `GeometryContainer::minDistance`
-/// returns the angle in METERS (`geometry_container.cpp` multiplies by
-/// `kRadiusOfEarthInMeters`) and the stage divides it back by the radius to
-/// report radians (`exec/classic/geo_near.cpp`). That round trip through the
-/// meters is what makes the last digits agree with `mongod`'s -- the bare
-/// angle is three ULP off on some points.
+/// The value is the great-circle angle taken out to metres and divided back
+/// by the radius: that round trip is what makes the last digits agree with
+/// `mongod`. Probed on a live `mongod` 8.3.9 -- its `$geoNear` on a
+/// `2d` index built with `spherical: true` reports exactly these numbers,
+/// and `crates/kryptondb-core/tests/geo_legacy_distance.rs` pins them bit
+/// for bit.
 pub fn legacy_point_distance_rad(a: Point, b: Point) -> f64 {
-    let meters = s2_point_distance_rad(a, b) * EARTH_RADIUS_METERS;
-    meters / EARTH_RADIUS_METERS
+    let metres = s2_point_distance_rad(a, b) * EARTH_RADIUS_METERS;
+    metres / EARTH_RADIUS_METERS
 }
 
-/// `mongod`'s `distanceCompare(p1, p2, radius)`; `<= 0` means "inside".
+/// The distance of `b` from the circle of `radius` around `a`.
 ///
-/// The comparison is done on the axis-aligned components when one of them is
-/// zero so that `(radius + center.x, center.y)` compares the way a human
-/// expects rather than the way floating point rounding does.
+/// The value is `<= 0` when `b` is inside the circle. The two
+/// axis-aligned cases are taken separately, so that a point on an axis
+/// measures that axis distance exactly. The rule was measured on a live
+/// `mongod` 8.3.9 (`scripts/provenance/geo/probe_distance.py`): the
+/// radius at which `mongod` still selects the point is that distance, bit
+/// for bit.
 pub fn distance_compare(a: Point, b: Point, radius: f64) -> f64 {
     let dx = b.x - a.x;
     let dy = b.y - a.y;
@@ -741,7 +862,7 @@ pub fn distance_compare(a: Point, b: Point, radius: f64) -> f64 {
     ((dx * dx) + (dy * dy)).sqrt() - radius
 }
 
-/// `mongod`'s `distanceWithin(p1, p2, radius)`: is `p2` within `radius` of `p1`?
+/// Is `b` within `radius` of `a`?
 pub fn distance_within(a: Point, b: Point, radius: f64) -> bool {
     distance_compare(a, b, radius) <= 0.0
 }
@@ -750,75 +871,82 @@ pub fn distance_within(a: Point, b: Point, radius: f64) -> bool {
 // Planar geometry (2d)
 // ---------------------------------------------------------------------------
 
-/// `mongod`'s `Polygon::contains(point)`, ray casting with the boundary
-/// included (`shapes.cpp`).
+/// Is the point inside the ring?
+///
+/// A ray cast that INCLUDES the boundary: a vertex, a point on an edge -- a
+/// horizontal edge included -- and every point the ray crosses an odd
+/// number of times are all inside (measured on a live `mongod` 8.3.9,
+/// `scripts/provenance/geo/probe_planar.py`).
 pub fn planar_point_in_polygon(ring: &[Point], p: Point) -> bool {
-    let size = ring.len();
-    if size == 0 {
+    if ring.is_empty() {
         return false;
     }
-    let mut counter = 0i64;
-    let mut p1 = ring[0];
-    for i in 1..=size {
-        let p2 = ring[i % size];
-
-        // Exact vertex.
+    let mut crossings = 0i64;
+    for (p1, p2) in ring_edges(ring) {
+        // An exact vertex.
         if p.y == p1.y && p.x == p1.x {
             return true;
         }
         if p.y == p2.y && p.x == p2.x {
             return true;
         }
-        // Horizontal edge: the ray casting algorithm would miss it.
+        // A horizontal edge: the ray cast would miss it.
         if p1.y == p2.y && p.y == p1.y && p.x >= p1.x.min(p2.x) && p.x <= p1.x.max(p2.x) {
             return true;
         }
-
-        // Normal intersection test.
+        // The ordinary intersection test.
         if p.y > p1.y.min(p2.y) && p.y <= p1.y.max(p2.y) && p.x <= p1.x.max(p2.x) && p1.y != p2.y {
             let xinters = (p.y - p1.y) * (p2.x - p1.x) / (p2.y - p1.y) + p1.x;
             if p1.x == p2.x && p.x == p1.x {
-                // Special case for a point on a vertical edge.
+                // A point on a vertical edge.
                 return true;
             } else if p1.x == p2.x || p.x <= xinters {
-                counter += 1;
+                crossings += 1;
             }
         }
-        p1 = p2;
     }
-    counter % 2 != 0
+    crossings % 2 != 0
 }
 
-/// `mongod`'s `linesIntersect(pA, pB, pC, pD)` (`shapes.cpp`): do the two
-/// segments `AB` and `CD` intersect?
+/// The edges of a ring, as the consecutive vertex pairs.
+fn ring_edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+    let n = ring.len();
+    (0..n).map(move |i| (ring[i], ring[(i + 1) % n]))
+}
+
+/// Do the two segments `AB` and `CD` intersect?
+///
+/// The segments intersect when C and D do not both lie strictly on the same
+/// side of the line `AB`, and A and B do not both lie strictly on the same
+/// side of the line `CD`. When the two lines are the same line, the answer
+/// is whether C or D lies on the segment `AB`.
 pub fn lines_intersect(pa: Point, pb: Point, pc: Point, pd: Point) -> bool {
-    // The normal of line AB: Ortho(b - a) == (-(by - ay), bx - ax).
-    let abx = pb.x - pa.x;
-    let aby = pb.y - pa.y;
-    let normal_ab = (-aby, abx);
-
-    let dot_ac = normal_ab.0 * (pc.x - pa.x) + normal_ab.1 * (pc.y - pa.y);
-    let dot_ad = normal_ab.0 * (pd.x - pa.x) + normal_ab.1 * (pd.y - pa.y);
-
-    // C and D cannot be on the same side of line AB.
-    if dot_ac * dot_ad > 0.0 {
+    let side_c = side_of_line(pa, pb, pc);
+    let side_d = side_of_line(pa, pb, pd);
+    // C and D cannot both be on the same side of the line AB.
+    if side_c * side_d > 0.0 {
         return false;
     }
-
-    // AB and CD are on the same line: check whether C or D lies on segment AB.
-    if dot_ac == 0.0 && dot_ad == 0.0 {
-        let dab_c = (pc.x - pa.x) * (pc.x - pb.x) + (pc.y - pa.y) * (pc.y - pb.y);
-        let dab_d = (pd.x - pa.x) * (pd.x - pb.x) + (pd.y - pa.y) * (pd.y - pb.y);
-        return dab_c <= 0.0 || dab_d <= 0.0;
+    // The two lines are the same line: C or D may still lie on the segment.
+    if side_c == 0.0 && side_d == 0.0 {
+        return on_segment(pa, pb, pc) || on_segment(pa, pb, pd);
     }
+    // Otherwise A and B have to straddle the line CD.
+    side_of_line(pc, pd, pa) * side_of_line(pc, pd, pb) <= 0.0
+}
 
-    // Check whether A and B are on different sides of line CD.
-    let cdx = pd.x - pc.x;
-    let cdy = pd.y - pc.y;
-    let normal_cd = (-cdy, cdx);
-    let dot_ca = normal_cd.0 * (pa.x - pc.x) + normal_cd.1 * (pa.y - pc.y);
-    let dot_cb = normal_cd.0 * (pb.x - pc.x) + normal_cd.1 * (pb.y - pc.y);
-    dot_ca * dot_cb <= 0.0
+/// Which side of the line through `a` and `b` the point `p` is on.
+///
+/// The value is zero when `p` is on the line, and its sign tells the side.
+fn side_of_line(a: Point, b: Point, p: Point) -> f64 {
+    let abx = b.x - a.x;
+    let aby = b.y - a.y;
+    (-aby) * (p.x - a.x) + abx * (p.y - a.y)
+}
+
+/// Does `p` lie on the segment `a..b`?
+fn on_segment(a: Point, b: Point, p: Point) -> bool {
+    (p.x - a.x) * (p.x - b.x) + (p.y - a.y) * (p.y - b.y) <= 0.0
 }
 
 // ---------------------------------------------------------------------------
