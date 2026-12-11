@@ -85,10 +85,10 @@ Completion checks:
 
 ### 1.1.0: correctness
 
-**This release is prepared and not yet published.** The parity backlog the
-repository carried is **closed by measurement**: every row the docs called
-open was probed against a live mongod, fixed, pinned by a regression test, and
-recorded under
+**This release is published** (the `v1.1.0` tag, 2026-12-09). The parity
+backlog the repository carried is **closed by measurement**: every row the
+tracked backlog listed was probed against a live mongod, fixed, pinned by a
+regression test, and recorded under
 [`scripts/perf-campaign/results/2026-12-06/`](../scripts/perf-campaign/results/2026-12-06/),
 and the re-measurement finds **no open rows**
 ([`backlog-matrix.md`](../scripts/perf-campaign/results/2026-12-06/backlog-matrix.md)).
@@ -112,7 +112,8 @@ regression test, record the result. Fourteen items, led by:
 - the operators' own failure wording — all 94 now say what mongod says, the
   last two (`$toDate`, `$dateFromString`) with the date parser's own position
   and character ([`date-formats.md`](../scripts/perf-campaign/results/2026-12-06/date-formats.md),
-  262 of 262 cases);
+  256 of 262 cases against mongod 8.3.9, the six differences being
+  whitespace-only strings);
 - the legacy `$geoNear` distance's last three digits ([`geo-near-legacy.md`](../scripts/perf-campaign/results/2026-12-06/geo-near-legacy.md)).
 
 **Tier 2 — performance.** **Every measured find shape now wins against
@@ -160,12 +161,18 @@ Completion checks:
 - No documented limit regresses, and every public performance claim carries
   its command, workload and raw result.
 
-**What still gates the release.** The release itself is deferred: the hosted
-CI run of the documented workflow, the static ARM64, macOS and Windows
-artifacts, and two items that need the owner's sudo (`docs/readiness.md`
-carries the full list). Nothing is pushed until those are done.
+**What still gates the next steps.** The release is published (the `v1.1.0`
+tag, 2026-12-09); what remains is a representative-workload fixture, team fit,
+and two items that need the owner's sudo (`docs/readiness.md` carries the full
+list).
 
-### 1.2.0: the agent surface
+### 1.2.0: the agent surface — shipped in 1.1.0
+
+**Every item below landed in 1.1.0**, ahead of this plan's version: the
+`kryptondb agent` command family, per-agent identity, environment injection,
+the Skill, the hook installers, killed-agent safety and git-branch mapping
+(`CHANGELOG.md`, `docs/agent-surface.md`). The text below is the plan as it
+was written, before it shipped.
 
 Make a branch arrive in an agent's environment by itself. The engine is not
 the gap — KryptonDB's copy-on-write fork beats the reference's block-clone

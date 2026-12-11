@@ -10,7 +10,7 @@
 
 KryptonDB runs on your computer and accepts MongoDB-compatible clients. Start with one database, create isolated branches when you need them, and remove them when the work is done.
 
-[Install](#install) · [Try it](#try-it) · [User guide](docs/using-kryptondb.md) · [What to know](#what-to-know-before-you-use-it)
+[Install](#install) · [Try it](#try-it) · [How it compares](#how-it-compares-with-mongodb) · [User guide](docs/using-kryptondb.md) · [What to know](#what-to-know-before-you-use-it)
 
 <p><sub>Open source · v1.1.0 · For disposable development data</sub></p>
 
@@ -30,6 +30,43 @@ template database
 ```
 
 You use KryptonDB from a terminal. You do not need Rust to install it. The quickstart uses `mongosh`; your app can connect with its existing MongoDB driver. There is no desktop application.
+
+## How it compares with MongoDB
+
+KryptonDB implements a subset of MongoDB's surface. For the operations it does implement, this is how the two compare on the same machine, on a 500,000-document collection: KryptonDB 1.1.0 against mongod 8.3.9.
+
+| Operation | KryptonDB 1.1.0 | mongod 8.3.9 | KryptonDB is |
+|---|---:|---:|---:|
+| **Reads** | | | |
+| `find_one` by an indexed field (p50) | 134 µs | 262 µs | 1.94× faster |
+| `find_one` by an indexed field (p95) | 276 µs | 554 µs | 2.01× faster |
+| Range find, sorted, `limit 100` | 721 µs | 945 µs | 1.31× faster |
+| Sorted find on an index, `limit 100` | 618 µs | 780 µs | 1.29× faster |
+| Sorted find on a string field, `limit 100` | 225.9 ms | 289.0 ms | 1.28× faster |
+| Full sort of a string field, no limit | 2.33 s | 3.10 s | 1.33× faster |
+| Projection over a range, `limit 10000` | 25.7 ms | 32.3 ms | 1.26× faster |
+| **Counts and aggregation** | | | |
+| `count` over an indexed range | 10.1 ms | 79.2 ms | 7.81× faster |
+| `$match` + `$count` over a scan | 10.8 ms | 79.6 ms | 7.42× faster |
+| `distinct` on a field | 113.6 ms | 370.1 ms | 3.26× faster |
+| `$group` into 100 buckets | 213.6 ms | 444.8 ms | 2.08× faster |
+| `$lookup` + `$count` across two collections | 424.6 ms | 1.18 s | 2.79× faster |
+| **Writes** | | | |
+| `insert_one` (p50) | 149 µs | 166 µs | 1.12× faster |
+| Bulk insert | 138k docs/s | 117k docs/s | 1.19× faster |
+| `update_one` by `_id` (p50) | 137 µs | 179 µs | 1.30× faster |
+| `update_many`, 10% of the documents | 294.3 ms | 976.9 ms | 3.37× faster |
+| `delete_one` by `_id` (p50) | 120 µs | 170 µs | 1.40× faster |
+| `delete_many`, 10% of the documents | 462.5 ms | 828.2 ms | 1.87× faster |
+| **Indexes and databases** | | | |
+| Create an index on `{i: 1}` | 690.5 ms | 1.14 s | 1.71× faster |
+| Create an index on `{g: 1}` | 667.0 ms | 1.26 s | 1.90× faster |
+| `dropDatabase` | 109 µs | 826 µs | 7.53× faster |
+| Branch a database (`forkDatabase` vs mongod's `$out` copy) | 113 µs | 1.73 s | 15,403× faster |
+
+**How this was measured.** 2026-12-09, on the 1.1.0 release binary against mongod 8.3.9 on the same 8-core Linux host: the median of three runs, with every workload measured in both orders so neither server holds the warm host. A ratio above 1 means KryptonDB is faster (latency rows are mongod ÷ KryptonDB; the bulk-insert row is KryptonDB ÷ mongod). The same 22 workloads were measured at 1,000 and 50,000 documents too: **all 64 rows are at or above 1.00×**, and the lowest single measurement in the three runs is 1.08×. Full table, method and raw output: [`per-op-matrix.md`](scripts/perf-campaign/results/2026-12-09/per-op-matrix.md).
+
+**Read the caveats.** One host and one mongod version — a different machine or mongod release can move these numbers. `forkDatabase` is a KryptonDB extension with no mongod equivalent, so its row compares against mongod's closest operation, an `$out` copy of the collection into a new database. KryptonDB is not a replacement for MongoDB: see [what is not included](docs/using-kryptondb.md#what-is-not-included).
 
 ## Install
 
@@ -114,6 +151,8 @@ If you want to change KryptonDB, start with [`CONTRIBUTING.md`](CONTRIBUTING.md)
 ## License and name
 
 KryptonDB is licensed under AGPL-3.0-only. See [`LICENSE`](LICENSE).
+
+Third-party work is credited in [`NOTICE`](NOTICE): the `2dsphere` geometry in `crates/kryptondb-core/src/geo.rs` follows the published algorithms of Google's S2 library (Apache-2.0). The current tree carries no MongoDB source code; the `NOTICE` also records this repository's provenance history -- the MongoDB-derived material that earlier versions of the tree contained, and the commits that replaced it.
 
 MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
 

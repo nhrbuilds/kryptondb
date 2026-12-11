@@ -1,0 +1,145 @@
+KryptonDB -- third-party notices
+================================
+
+This file records the third-party work KryptonDB builds on, and the
+history of the material it was derived from. KryptonDB itself is licensed
+under AGPL-3.0-only; see LICENSE.
+
+
+S2 Geometry Library
+-------------------
+
+The 2dsphere distance calculations and the spherical polygon and
+containment predicates in crates/kryptondb-core/src/geo.rs implement
+algorithms published by the S2 Geometry Library:
+
+    https://github.com/google/s2geometry
+
+    Copyright 2005 Google Inc. All Rights Reserved.
+
+    Licensed under the Apache License, Version 2.0 (the "License"); you may
+    not use these files except in compliance with the License. You may
+    obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+    License for the specific language governing permissions and limitations
+    under the License.
+
+
+MongoDB
+-------
+
+This section records what this repository was derived from and when. It is
+written from the repository's own commit history, which is the evidence
+for it; each commit named below says in its own message what it replaced
+and what it was measured against.
+
+### What was derived from MongoDB source code, and when
+
+Two commits in this repository's history introduced material that came
+from MongoDB's source code.
+
+* **The first commit, `27d9c38`** ("release: prepare mgx 0.1.0-beta.1"),
+  already carried MongoDB-derived material. That commit's own file
+  headers say so. `crates/mgx-core/src/stop_words_data.rs` was
+  "transcribed verbatim from `src/mongo/db/fts/stop_words_<lang>.txt`
+  (mongo 8.3.9 source tree)". `crates/mgx-core/src/diacritic_map.rs` was
+  a copy of MongoDB's generated `codepoints_diacritic_map.cpp`.
+  `crates/mgx-core/src/geo.rs` was "ported from MongoDB's own source
+  (`src/mongo/db/geo/shapes.cpp`, `src/mongo/db/geo/geoparser.cpp`,
+  `src/mongo/db/geo/geometry_container.cpp`)".
+* **`165e3f0`** ("fix(core): $toDate and $dateFromString read a date string
+  the way mongod does") added `crates/kryptondb-core/src/dateparse.rs` and
+  `crates/kryptondb-core/src/zone_abbreviations.rs`. The date parser was a
+  port of the date grammar MongoDB vendors, reached through MongoDB's own
+  source tree. The zone-abbreviation table was a transcription of
+  MongoDB's `timezonemap.h` with the offsets truncated to whole minutes.
+
+MongoDB's server source is distributed under the Server Side Public
+License 1.0, which is not compatible with this repository's AGPL-3.0-only
+licence. That is why the material was replaced rather than kept.
+
+### What replaced it
+
+Every component above was rewritten from the **observed behaviour** of a
+running MongoDB server rather than from its source. The commits that did
+the work are in this repository's history, and each says what it measured
+and against which server:
+
+| component | commit |
+| --- | --- |
+| the `$text` stop-word lists | `414be67` |
+| the diacritic map | `b184801` |
+| the date parser | `6542f30`, then `125283a` for the relative units |
+| the zone-abbreviation table | `a7ce7ab` |
+| the geospatial parsing, predicates and distances | `6b1432d`, then `09d8fa6` |
+| the decimal128 views, the `$sum` accumulator, `$percentile`/`$median`, the hashed-index key and type table, the text scoring, the explain filter's child order | `940d142` |
+| the expression folds and the aggregation accumulators | `09d8fa6` |
+| the remaining upstream class names and source citations in comments | `cb6b5b5`, `835b379` |
+
+The measurements were taken against **mongod 8.3.9**. The probes and the
+checkers that make those measurements reproducible are committed under
+`scripts/provenance/`; their README says what each one measures and how to
+run it.
+
+### The published references still contain the older forms
+
+The published references `v1.0.0`, `v1.1.0` and `origin/main` all predate
+every commit in the table above -- none of those commits is an ancestor of
+any of the three references -- so all three still contain the older,
+MongoDB-derived forms of the components that existed when they were cut.
+The date parser and the zone table are the one exception, and only for
+`v1.0.0`: it predates `165e3f0` and so does not contain them at all,
+while `v1.1.0` and `origin/main` do.
+
+The current tree does not contain those older forms. What it contains is
+listed under "Third-party material in the current tree" below.
+
+### Non-affiliation
+
+MongoDB is a registered trademark of MongoDB, Inc. KryptonDB is an
+independent project and is not affiliated with, endorsed by, or sponsored
+by MongoDB, Inc. KryptonDB reimplements a subset of MongoDB's
+document-database behaviour, measured from a running server; that work is
+not a statement of compatibility with MongoDB's products, of MongoDB's
+licence, or of any claim MongoDB makes.
+
+
+Third-party material in the current tree
+-----------------------------------------
+
+Besides this repository's own code, the current tree carries three things
+from outside it.
+
+* **The S2 Geometry Library** (Apache-2.0), whose published algorithms the
+  `2dsphere` distance and the polygon predicates follow. The attribution
+  is at the top of this file.
+* **The bundled stop-word candidate lists** (Apache-2.0), in
+  `scripts/provenance/candidates/*.json`. They are copied unchanged from
+  <https://github.com/6/stopwords-json>. They are *inputs* to the
+  stop-word probe: they decide which words are asked about, never which
+  words ship. The shipped lists are decided by what a running server
+  answers.
+* **The Unicode Character Database property list** (the Unicode licence),
+  in `scripts/provenance/candidates/PropList-16.0.0.txt`, from
+  <https://www.unicode.org/Public/16.0.0/ucd/PropList.txt>. It is used to
+  know which code points carry the `Diacritic` property.
+
+The generated tables -- the stop-word lists, the diacritic map, the
+zone-abbreviation table -- are first-party Rust files in
+`crates/kryptondb-core/src/`. They are built from the server's answers,
+not copied from anyone's tables. The dependency inventory is in
+`docs/dependency-and-data-inventory.md`.
+
+
+## What this notice does not say
+
+This notice records provenance. It is not a legal opinion, and it does
+not say that the repository is free of legal risk, that any particular
+third party has or has not asserted a claim, or that any use of the
+material described here is or is not authorised. Questions about those
+are for a qualified adviser in the relevant jurisdiction.

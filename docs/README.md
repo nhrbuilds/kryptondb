@@ -20,3 +20,13 @@ These pages are for people evaluating, maintaining, or contributing to KryptonDB
 - [Performance methods and results](perf-campaign.md)
 - [MongoDB compatibility research](mongodb-parity-research.md)
 - [Agent database positioning research](agent-db-positioning.md)
+
+## Provenance and intellectual property
+
+These pages record where the material in this repository came from, and
+what was checked. They are records, not legal advice.
+
+- [Dependency, bundled-data and generated-file inventory](dependency-and-data-inventory.md): the resolved dependency licences, the bundled data files, the generated files, and where the attribution is.
+- [Branding and compatibility-language review](branding-and-compatibility-review.md): every compatibility statement in the user-facing wording, and what was changed.
+- [Patent-lead table](patent-leads.md): the identifiable patent leads, their claim text, and the evidence-based mapping to this repository's code.
+- [History and release recommendation](history-and-release-recommendation.md): what to do about the published releases and the public history. A recommendation only; nothing was carried out.

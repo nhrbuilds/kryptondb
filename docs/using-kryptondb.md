@@ -4,6 +4,8 @@ This guide shows how to start KryptonDB, prepare a database, and give a test or 
 
 KryptonDB is a command-line tool for local development. You need a terminal to run it and a MongoDB-compatible client or driver to use the database. You do not need Rust unless you are building KryptonDB from source.
 
+MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc. "MongoDB-compatible" here means that the server speaks the wire protocol MongoDB drivers use and answers a tested subset of MongoDB's commands and behaviour; [what is not included](#what-is-not-included) lists the limits.
+
 ## The basic idea
 
 - A **template** is the starting database, with the data your work needs.
