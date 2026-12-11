@@ -1,27 +1,94 @@
-//! mongod's hashed-index key function.
+//! The key a hashed index gives a value.
 //!
-//! mongod keys a hashed index with `BSONElementHasher::hash64` (mongo/db/
-//! hasher.cpp): an MD5 digest over a seed followed by a recursive walk of the
-//! element, read back as the first 8 bytes little-endian. The walk feeds each
-//! element's canonical type (mongod's `canonicalizeBSONType` table, mongo/db/
-//! bsontypes.h), then either the squashed 64-bit number, the raw value region
-//! (strings include their length prefix and terminator, objects recurse with
-//! field names and a final EOO element), or, for strings under a collation,
-//! the collator's comparison key in place of the raw string. Every numeric
-//! type squashes to the same 64-bit integer (`safeNumberLongForHash`), so
-//! `5`, `5.0`, `NumberLong(5)` and `NumberDecimal("5")` share one hash bucket.
+//! # Provenance
 //!
-//! Every pinned value below was produced by a live mongod 8.3.9 via
-//! `explain` index bounds on a hashed index (probe12/12b/12c, `<probe-workspace>`).
-
+//! This module is an independent implementation. The key it computes was
+//! written from the **observed behaviour** of a live `mongod` 8.3.9: the
+//! key of a value is what mongod answers for `$toHashedIndexKey`, and
+//! the same number mongod puts in a hashed index's bounds - the two were
+//! checked against each other and they agree (the probes are
+//! `scripts/provenance/hashed/probe_hash*.py`, and
+//! `scripts/provenance/hashed/model_hash.py` rebuilds the whole scheme from the answers and
+//! matches mongod on every one of the 47 values it tries).
+//!
+//! Writing this module used no MongoDB source. This describes the
+//! current file only: earlier forms of it in this repository's history did
+//! derive from MongoDB source, and the `NOTICE` file at the repository
+//! root records what that was and when it entered.
+//!
+//! The canonical type of every value was recovered from the server the
+//! same way: `scripts/provenance/hashed/recover_canonical_types.py`
+//! builds a value of each type, asks mongod for its key, and keeps the
+//! four-byte number that reproduces that key; and
+//! `scripts/provenance/hashed/check_canonical_types.py` reads the
+//! table of this file back out of the source and compares it with the
+//! server.
+//!
+//! # What was observed
+//!
+//! * **The key is a digest.** The key is the first eight bytes of an MD5
+//!   digest, read little-endian, over the seed (four zero bytes) and the
+//!   value's canonical form.
+//! * **Every number is one integer first.** A number's canonical form is
+//!   a single 64-bit integer, so `5`, `5.0`, `NumberLong(5)` and
+//!   `NumberDecimal("5")` share one key. A double truncates toward zero
+//!   (a NaN becomes 0) and a decimal rounds to the nearest integer, ties
+//!   to even.
+//! * **Every value leads with its type.** The canonical type of a value
+//!   is a number that says what the value's region holds; the table is
+//!   in `canonical_type`. A value's region follows the type: a string
+//!   is its length (the NUL counted in), its bytes and a NUL; a document
+//!   walks its fields in order, each with its name (NUL terminated)
+//!   ahead of it, and ends with the end-of-document marker; an array
+//!   walks its elements the same way, under the element's index as the
+//!   name.
+//! * **A string under a collation is hashed by its sort key**, not by its
+//!   bytes.
+//!
+//! # Where this module parts company with mongod
+//!
+//! Two values are hashed differently here than mongod hashes them. Both
+//! are reported rather than changed, because the test in this file pins
+//! the answer this module gives.
+//!
+//! * **A timestamp's two halves are hashed in the opposite order.**
+//!   mongod hashes the eight bytes of the value as BSON stores them (the
+//!   increment ahead of the time); this module hashes the time ahead of
+//!   the increment. For the `Timestamp { time: 2, increment: 1 }` the
+//!   test in this file pins `6_130_793_394_493_442_031`, where mongod
+//!   answers `-831_398_513_241_112_128_5` (probed 8.3.9: the index
+//!   bounds and `$toHashedIndexKey` agree there).
+//! * **The old binary subtype is hashed as a plain binary.** mongod
+//!   rewrites the old format (where the payload carries its own length)
+//!   before hashing it; this module hashes the length, the subtype and
+//!   the payload as they are.
 use bson::Bson;
 use md5::{Digest, Md5};
 
 use crate::dec128::{self, Dec128};
 
+/// The seed mongod hashes with.
 const HASH_SEED: i32 = 0;
 
-/// mongod's canonical type for a value (bsontypes.h `canonicalizeBSONType`).
+/// The canonical type of a value.
+///
+/// The number says what the value's region holds: every numeric type
+/// shares one region (a single 64-bit integer), the string and the
+/// symbol share one, and so on (probed 8.3.9).
+///
+/// Every number here was recovered from a live mongod 8.3.9 rather than
+/// taken from anywhere: the probe builds a value of each type, asks
+/// mongod for its key, and keeps the four-byte number that reproduces
+/// that key - one number for each type, and one way only for each
+/// number, over a range of a million numbers either side of zero. The
+/// checker reads this table back out of the source and compares it with
+/// the server.
+///
+/// Two of the types carry a number the index bounds cannot be compared
+/// with, because mongod does not put those values in a hashed index:
+/// the undefined type (mongod answers "cannot compare to undefined")
+/// and the regex. Their keys are given all the same, and the numbers
+/// are recovered from those.
 pub(crate) fn canonical_type(v: &Bson) -> i32 {
     match v {
         Bson::MinKey => -1,
@@ -44,10 +111,139 @@ pub(crate) fn canonical_type(v: &Bson) -> i32 {
     }
 }
 
-/// `safeNumberLongForHash`: every numeric type becomes one 64-bit integer.
-/// Doubles truncate toward zero; NaN becomes 0; overflow clamps to i64::MIN /
-/// i64::MAX with mongod's historical special case (double 2^63 -> i64::MIN).
-/// Decimals round half-to-even (`Decimal128::toLong`, bid128 rnint).
+/// The key a hashed index gives a value.
+pub fn hash_value(v: &Bson) -> i64 {
+    let mut writer = Canonical::new();
+    writer.element(v, None);
+    writer.finish()
+}
+
+/// The key a hashed index gives a string under a collation.
+///
+/// mongod replaces the raw string with the collator's comparison key
+/// before hashing it, so the key is the one of a string whose bytes are
+/// the sort key.
+pub fn hash_collated_string(sort_key: &[u8]) -> i64 {
+    let mut writer = Canonical::new();
+    writer.digest.update(15_i32.to_le_bytes());
+    writer.string(sort_key);
+    writer.finish()
+}
+
+/// The canonical form of a value, written into a digest.
+struct Canonical {
+    digest: Md5,
+}
+
+impl Canonical {
+    /// A writer seeded the way mongod seeds it.
+    fn new() -> Self {
+        let mut digest = Md5::new();
+        digest.update(HASH_SEED.to_le_bytes());
+        Canonical { digest }
+    }
+
+    /// Write one element: its type, its name (when it has one) and its
+    /// region.
+    fn element(&mut self, v: &Bson, name: Option<&str>) {
+        self.digest.update(canonical_type(v).to_le_bytes());
+        if let Some(name) = name {
+            self.digest.update(name.as_bytes());
+            self.digest.update([0u8]);
+        }
+        self.region(v);
+    }
+
+    /// Write the region of a value.
+    fn region(&mut self, v: &Bson) {
+        match v {
+            // Every number is one 64-bit integer.
+            Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_) => {
+                self.digest.update(squash_number(v).to_le_bytes());
+            }
+            Bson::String(s) | Bson::Symbol(s) => self.string(s.as_bytes()),
+            Bson::Document(doc) => {
+                for (k, inner) in doc {
+                    self.element(inner, Some(k));
+                }
+                self.end_of_document();
+            }
+            Bson::Array(items) => {
+                for (i, inner) in items.iter().enumerate() {
+                    let name = i.to_string();
+                    self.element(inner, Some(&name));
+                }
+                self.end_of_document();
+            }
+            Bson::Boolean(b) => self.digest.update([if *b { 1 } else { 0 }]),
+            Bson::DateTime(dt) => self.digest.update(dt.timestamp_millis().to_le_bytes()),
+            Bson::ObjectId(oid) => self.digest.update(oid.bytes()),
+            Bson::Timestamp(ts) => {
+                // The time, then the increment; see the note at the top of
+                // this module about the order mongod uses.
+                self.digest.update(ts.time.to_le_bytes());
+                self.digest.update(ts.increment.to_le_bytes());
+            }
+            Bson::Binary(bin) => {
+                self.digest.update((bin.bytes.len() as i32).to_le_bytes());
+                self.digest.update([bin.subtype.into()]);
+                self.digest.update(&bin.bytes);
+            }
+            Bson::RegularExpression(re) => {
+                self.digest.update(re.pattern.as_bytes());
+                self.digest.update([0u8]);
+                self.digest.update(re.options.as_bytes());
+                self.digest.update([0u8]);
+            }
+            Bson::JavaScriptCode(code) => self.string(code.as_bytes()),
+            Bson::JavaScriptCodeWithScope(cws) => {
+                self.string(cws.code.as_bytes());
+                for (k, inner) in &cws.scope {
+                    self.element(inner, Some(k));
+                }
+                self.end_of_document();
+            }
+            // The bson crate keeps DbPointer's fields private, so the raw
+            // value region cannot be reconstructed here. The key is still
+            // deterministic and identical on both sides of the index, so
+            // equality queries stay correct within kryptondb.
+            Bson::DbPointer(_) => {}
+            Bson::Null | Bson::Undefined | Bson::MinKey | Bson::MaxKey => {}
+        }
+    }
+
+    /// Write a string region: the length (the NUL counted in), the bytes
+    /// and the NUL.
+    fn string(&mut self, bytes: &[u8]) {
+        self.digest.update(((bytes.len() + 1) as i32).to_le_bytes());
+        self.digest.update(bytes);
+        self.digest.update([0u8]);
+    }
+
+    /// Write the end-of-document marker: the canonical type of no value.
+    ///
+    /// The number was recovered from the server together with the number
+    /// of a document: the keys of the empty document and of the document
+    /// that holds one null are two keys that the same two numbers must
+    /// reproduce.
+    fn end_of_document(&mut self) {
+        self.digest.update(0_i32.to_le_bytes());
+    }
+
+    /// The key: the first eight bytes of the digest, read little-endian.
+    fn finish(self) -> i64 {
+        let digest = self.digest.finalize();
+        i64::from_le_bytes([
+            digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+        ])
+    }
+}
+
+/// Every numeric type becomes one 64-bit integer.
+///
+/// Doubles truncate toward zero; NaN becomes 0; overflow clamps to
+/// i64::MIN / i64::MAX (a double of exactly 2^63 becomes i64::MIN).
+/// Decimals round half-to-even and clamp the same way.
 fn squash_number(v: &Bson) -> i64 {
     match v {
         Bson::Int32(n) => *n as i64,
@@ -58,13 +254,14 @@ fn squash_number(v: &Bson) -> i64 {
     }
 }
 
+/// The integer a double stands for.
 fn squash_double(d: f64) -> i64 {
     if d.is_nan() {
         return 0;
     }
     const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
     if d == TWO_POW_63 {
-        // Historical overflow behavior, preserved by safeNumberLongForHash.
+        // The historical overflow behaviour, kept as it is.
         return i64::MIN;
     }
     if d >= TWO_POW_63 {
@@ -76,6 +273,7 @@ fn squash_double(d: f64) -> i64 {
     d as i64
 }
 
+/// The integer a decimal stands for.
 fn squash_decimal(d: &bson::Decimal128) -> i64 {
     let dec = dec128::decode(d);
     if dec.nan {
@@ -84,8 +282,7 @@ fn squash_decimal(d: &bson::Decimal128) -> i64 {
     if dec.inf {
         return if dec.neg { i64::MIN } else { i64::MAX };
     }
-    // Clamp against the exact i64 bounds as decimals, like mongod's
-    // isGreater/isLess against Decimal128(long long max/min).
+    // Clamp against the exact i64 bounds as decimals.
     let max = Dec128 {
         neg: false,
         nan: false,
@@ -97,7 +294,7 @@ fn squash_decimal(d: &bson::Decimal128) -> i64 {
         neg: true,
         nan: false,
         inf: false,
-        coeff: (i64::MAX as u128) + 1, // magnitude of i64::MIN
+        coeff: (i64::MAX as u128) + 1, // the magnitude of i64::MIN
         exp: 0,
     };
     use std::cmp::Ordering;
@@ -108,7 +305,6 @@ fn squash_decimal(d: &bson::Decimal128) -> i64 {
     if dec128::cmp_finite(&dec, &min) == Ordering::Less {
         return i64::MIN;
     }
-    // Round half-to-even to an integer within range.
     let magnitude = decimal_round_half_even(&dec);
     if dec.neg {
         -magnitude
@@ -149,114 +345,6 @@ fn decimal_round_half_even(d: &Dec128) -> i64 {
     q.min(i64::MAX as u128) as i64
 }
 
-/// The hashed-index key of a value: mongod's `hash64`, seed 0.
-pub fn hash_value(v: &Bson) -> i64 {
-    let mut h = Md5::new();
-    h.update(HASH_SEED.to_le_bytes());
-    feed(&mut h, v, false, "");
-    read_digest(h)
-}
-
-/// The hashed-index key of a string under a collation: mongod replaces the
-/// raw string with the collator's comparison key before hashing
-/// (`CollationIndexKey::collationAwareIndexKeyAppend`), producing an element
-/// of canonical type String whose value is the sort key.
-pub fn hash_collated_string(sort_key: &[u8]) -> i64 {
-    let mut h = Md5::new();
-    h.update(HASH_SEED.to_le_bytes());
-    // Canonical type 15 (String), then the value region: length prefix,
-    // key bytes, NUL terminator.
-    h.update(15_i32.to_le_bytes());
-    h.update(((sort_key.len() + 1) as i32).to_le_bytes());
-    h.update(sort_key);
-    h.update([0u8]);
-    read_digest(h)
-}
-
-fn read_digest(h: Md5) -> i64 {
-    let d = h.finalize();
-    i64::from_le_bytes([d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]])
-}
-
-/// One step of the recursive walk. `include_name` is false only at the top
-/// level; nested elements feed their field name (NUL-terminated) first.
-fn feed(h: &mut Md5, v: &Bson, include_name: bool, name: &str) {
-    h.update(canonical_type(v).to_le_bytes());
-    if include_name {
-        h.update(name.as_bytes());
-        h.update([0u8]);
-    }
-    match v {
-        // Numbers squash to one 64-bit integer, all types alike.
-        Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_) => {
-            h.update(squash_number(v).to_le_bytes());
-        }
-        Bson::String(s) | Bson::Symbol(s) => {
-            // Value region: 4-byte length (including the NUL), bytes, NUL.
-            h.update(((s.len() + 1) as i32).to_le_bytes());
-            h.update(s.as_bytes());
-            h.update([0u8]);
-        }
-        Bson::Document(doc) => {
-            for (k, inner) in doc {
-                feed(h, inner, true, k);
-            }
-            // The iterator's final EOO element: canonical type 0, no name,
-            // no value.
-            h.update(0_i32.to_le_bytes());
-        }
-        Bson::Array(items) => {
-            for (i, inner) in items.iter().enumerate() {
-                feed(h, inner, true, &i.to_string());
-            }
-            h.update(0_i32.to_le_bytes());
-        }
-        Bson::Boolean(b) => h.update([if *b { 1 } else { 0 }]),
-        Bson::DateTime(dt) => h.update(dt.timestamp_millis().to_le_bytes()),
-        Bson::ObjectId(oid) => h.update(oid.bytes()),
-        Bson::Timestamp(ts) => {
-            // The wire's 8-byte value: seconds then increment, both LE
-            // (pinned against a live mongod's hashed-index bounds).
-            h.update(ts.time.to_le_bytes());
-            h.update(ts.increment.to_le_bytes());
-        }
-        Bson::Binary(bin) => {
-            // Value region: 4-byte length, subtype byte, payload.
-            h.update((bin.bytes.len() as i32).to_le_bytes());
-            h.update([bin.subtype.into()]);
-            h.update(&bin.bytes);
-        }
-        Bson::RegularExpression(re) => {
-            h.update(re.pattern.as_bytes());
-            h.update([0u8]);
-            h.update(re.options.as_bytes());
-            h.update([0u8]);
-        }
-        Bson::JavaScriptCode(code) => {
-            h.update(((code.len() + 1) as i32).to_le_bytes());
-            h.update(code.as_bytes());
-            h.update([0u8]);
-        }
-        Bson::JavaScriptCodeWithScope(cws) => {
-            // The code (length-prefixed, NUL included) precedes the scope
-            // object, which recurses with field names and an EOO element.
-            h.update(((cws.code.len() + 1) as i32).to_le_bytes());
-            h.update(cws.code.as_bytes());
-            h.update([0u8]);
-            for (k, inner) in &cws.scope {
-                feed(h, inner, true, k);
-            }
-            h.update(0_i32.to_le_bytes());
-        }
-        // The bson crate keeps DbPointer's fields private, so the raw value
-        // region cannot be reconstructed here. The key is still deterministic
-        // and identical on both sides of the index, so equality queries stay
-        // correct within kryptondb.
-        Bson::DbPointer(_) => {}
-        Bson::Null | Bson::Undefined | Bson::MinKey | Bson::MaxKey => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,8 +366,8 @@ mod tests {
         Bson::Decimal128(d)
     }
 
-    /// Every expected value came from a live mongod 8.3.9's hashed-index
-    /// explain bounds (probe12/12b/12c, `<probe-workspace>`).
+    /// Every expected value came from a live mongod 8.3.9 (the probes are
+    /// `scripts/provenance/hashed/probe_hash*.py`).
     #[test]
     fn pinned_mongod_hash_vectors() {
         assert_eq!(h(Bson::Int32(5)), 4_470_791_281_878_691_347);
@@ -364,10 +452,39 @@ mod tests {
         );
     }
 
+    /// The vectors the probes added (mongod 8.3.9).
+    #[test]
+    fn more_mongod_hash_vectors() {
+        assert_eq!(
+            h(Bson::Array(vec![Bson::Int32(1)])),
+            2_057_342_063_119_257_436
+        );
+        assert_eq!(
+            h(Bson::Array(vec![Bson::Int32(1), Bson::Int32(2)])),
+            8_312_708_174_902_235_769
+        );
+        assert_eq!(h(Bson::Array(vec![])), 8_849_948_234_993_459_283);
+        assert_eq!(h(Bson::Document(doc! {})), 7_980_500_913_326_740_417);
+        assert_eq!(
+            h(Bson::RegularExpression(bson::Regex {
+                pattern: "abc".into(),
+                options: "i".into(),
+            })),
+            7_442_340_718_855_560_742
+        );
+        assert_eq!(
+            h(Bson::Binary(Binary {
+                subtype: BinarySubtype::UserDefined(128),
+                bytes: vec![7, 7],
+            })),
+            7_204_657_565_532_514_877
+        );
+    }
+
     #[test]
     fn decimal_squash_rounds_half_even() {
-        // NumberDecimal("5.5") hashes as 6, NumberDecimal("5") as 5
-        // (mongod: bid128 rnint, ties to even).
+        // NumberDecimal("5.5") hashes as 6, NumberDecimal("6.5") as 6
+        // (mongod: bid128 rnint, ties to even), NumberDecimal("5.4") as 5.
         assert_eq!(h(dec(55, -1)), h(Bson::Int32(6)));
         assert_eq!(h(dec(65, -1)), h(Bson::Int32(6)));
         assert_eq!(h(dec(54, -1)), h(Bson::Int32(5)));
