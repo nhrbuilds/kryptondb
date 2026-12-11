@@ -953,11 +953,10 @@ fn round_family_matches_mongod() {
 /// The arithmetic family's exact type ladder and overflow rules, transcribed
 /// from live mongod 8.3.9 probes (probe55):
 ///
-///  - `$add` is mongod's `AddState`: one long lane that decides its type at
-///    the end (Int32 while it fits, then Long, then Double),
-///  - `$multiply` is mongod's `MultiplyState`: the exact product while it
-///    fits a long long, a parallel double product that takes over on
-///    overflow,
+///  - `$add` keeps one long lane that decides its type at the end (Int32
+///    while it fits, then Long, then Double),
+///  - `$multiply` keeps the exact product while it fits a long long, with a
+///    parallel double product that takes over on overflow,
 ///  - `$divide` is ALWAYS a double (except a decimal division),
 ///  - `$mod` keeps the int/long/double lane of its operands.
 #[test]

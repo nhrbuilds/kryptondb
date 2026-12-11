@@ -1208,8 +1208,8 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
             }
         }
         "$sum" => {
-            // mongod's expression $sum is AccumulatorSum over the elements:
-            // the DoubleDoubleSummation lanes with the total-type ladder.
+            // The $sum of the elements: the same two-lane total a $group
+            // $sum uses, with the type ladder.
             let mut total = crate::mongo_sum::MongoSum::default();
             for v in flatten_numeric_input(&args) {
                 total.add(&v);
@@ -1217,10 +1217,9 @@ fn apply_operator(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, S
             Ok(total.get_value())
         }
         "$avg" => {
-            // mongod's expression $avg is `AccumulatorAvg`: the
-            // DoubleDoubleSummation lanes of `AccumulatorSum`, divided by
-            // the count of numeric inputs, a Decimal128 when a decimal was
-            // seen, else a Double (accumulator_avg.cpp).
+            // The $avg of the elements: the two-lane total of a $group
+            // $sum, divided by the count of the numeric inputs, a
+            // Decimal128 when a decimal was seen, else a Double.
             let mut total = crate::mongo_sum::MongoSum::default();
             let mut count = 0u64;
             for v in flatten_numeric_input(&args) {
@@ -1465,7 +1464,7 @@ fn eval_current_date(arg: &Bson) -> Result<Bson, String> {
 }
 
 /// `$function`: a JavaScript function body called with arguments. mongod's
-/// parse order (expression_function.cpp, probed 8.3.9): the object check,
+/// parse order (probed 8.3.9): the object check,
 /// then `body`, then its constness and type, then `args`, then `lang` and
 /// its value; the args ARRAY itself is required only at evaluation time.
 fn eval_function(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
@@ -1994,8 +1993,8 @@ fn apply_special(ctx: &EvalContext<'_>, op: &str, arg: &Bson) -> Result<Bson, St
 }
 
 /// The decimal128 operand view of any numeric BSON value: integers and
-/// doubles take mongod's `coerceToDecimal` view (doubles are quantized to 15
-/// digits, `Decimal128(double)`'s default), decimals decode directly.
+/// decimals are exact, and a double is quantized to 15 digits (the way a
+/// double is read as a decimal).
 fn dec_view(v: &Bson) -> crate::dec128::Dec128 {
     match v {
         Bson::Int32(i) => crate::dec128::view_of_int(*i as i64),
@@ -2006,8 +2005,7 @@ fn dec_view(v: &Bson) -> crate::dec128::Dec128 {
     }
 }
 
-/// mongod's numeric ladder (`Value::getWidestNumeric`): Int < Long < Double
-/// < Decimal.
+/// The numeric ladder: Int < Long < Double < Decimal.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum NumKind {
     Int,
@@ -2026,8 +2024,7 @@ fn num_kind(v: &Bson) -> Option<NumKind> {
     }
 }
 
-/// mongod's `Value::createIntOrLong`: an Int32 while the value still fits
-/// one, a Long otherwise.
+/// An Int32 while the value still fits one, a Long otherwise.
 fn create_int_or_long(v: i64) -> Bson {
     match i32::try_from(v) {
         Ok(i) => Bson::Int32(i),
@@ -2035,18 +2032,185 @@ fn create_int_or_long(v: i64) -> Bson {
     }
 }
 
-/// mongod's `AddState` (db/pipeline/expression.cpp:345), the model behind
-/// `$add`.
+/// How a run of leading integer operands ended.
 ///
-/// A `long long` total accumulates the integral operands and promotes to a
-/// double total exactly when the long long arithmetic would overflow; the
-/// result type is decided at the very end (an Int32 while the total still
-/// fits one). Probed 8.3.9: `$add [IntMax, IntMax, IntMax]` is the Long
-/// 6442450941, `$add [LongMax, LongMax, LongMax]` is the double
-/// 27670116110564327000.
+/// The run is the operands at the front of a list that are all integers;
+/// they are added (or multiplied) exactly, for as long as they fit an
+/// i64.
+enum IntegerRun {
+    /// The run covered every operand and its result fits an i64.
+    Whole(i64),
+    /// The run stopped at an operand that is not an integer; the result of
+    /// the run is exact.
+    Stopped {
+        /// The exact result of the run.
+        result: i64,
+        /// Where the run stopped.
+        at: usize,
+    },
+    /// The run stopped at an integer that does not fit an i64 any more;
+    /// the result before it is exact.
+    Overflowed {
+        /// The exact result of the run before the operand that did not fit.
+        result: i64,
+        /// Where the run stopped.
+        at: usize,
+    },
+}
+
+/// The run of leading integer operands of a list, and its exact result.
+///
+/// The run stops at the first operand that is not an integer, or at the
+/// first integer whose addition or multiplication does not fit an i64.
+fn integer_run(args: &[Bson], product: bool) -> IntegerRun {
+    let mut result: i64 = if product { 1 } else { 0 };
+    for (at, a) in args.iter().enumerate() {
+        let v = match a {
+            Bson::Int32(i) => *i as i64,
+            Bson::Int64(i) => *i,
+            _ => {
+                return IntegerRun::Stopped { result, at };
+            }
+        };
+        let next = if product {
+            result.checked_mul(v)
+        } else {
+            result.checked_add(v)
+        };
+        match next {
+            Some(r) => result = r,
+            None => {
+                return IntegerRun::Overflowed { result, at };
+            }
+        }
+    }
+    IntegerRun::Whole(result)
+}
+
+/// The first decimal operand at or after `from`, if there is one.
+fn decimal_at(args: &[Bson], from: usize) -> Option<usize> {
+    args[from..]
+        .iter()
+        .position(|a| matches!(a, Bson::Decimal128(_)))
+        .map(|at| at + from)
+}
+
+/// Did the list hold an int64 operand?
+///
+/// A list of integers that held an int64 answers an int64, and a list of
+/// int32s answers an int32 while the result still fits one.
+fn held_an_int64(args: &[Bson]) -> bool {
+    args.iter().any(|a| matches!(a, Bson::Int64(_)))
+}
+
+/// The sum of `$add`'s operands, in the shape the operands call for.
+///
+/// The operands are read left to right and the sum changes shape only when
+/// it has to:
+///
+/// * a run of integer operands is added exactly, for as long as it fits an
+///   i64;
+/// * the first operand that is not an integer, or the first integer that
+///   does not fit an i64 any more, moves the sum into a shape that can
+///   hold it -- a double for a floating-point operand, a decimal128 for a
+///   decimal one;
+/// * a sum that saw a decimal answers a decimal128, and a sum that stayed
+///   an integer answers an int32 while it fits one and an int64
+///   otherwise.
+///
+/// A decimal operand takes the sum over from the point it appears: the
+/// sum it takes over is the exact one the integer run had reached, or the
+/// floating-point sum when the run had already been given up on.
+///
+/// Probed 8.3.9: `$add [IntMax, IntMax, IntMax]` is the Long 6442450941,
+/// `$add [LongMax, LongMax, LongMax]` is the double
+/// 27670116110564327000. The rule a decimal operand follows shows in
+/// `$add [1.5, D("1.5")]`: the sum is the decimal 3.0.
+enum AddSum {
+    /// The operands were all integers and their sum fits an i64.
+    Integer {
+        /// The exact sum.
+        sum: i64,
+        /// Whether an int64 operand was among them.
+        wide: bool,
+    },
+    /// The sum is a floating-point one.
+    Floating(f64),
+    /// The sum is an exact decimal128.
+    Decimal(crate::dec128::Dec128),
+}
+
+/// The sum of the operands of an `$add`.
+fn add_sum(args: &[Bson]) -> AddSum {
+    match integer_run(args, false) {
+        // Every operand was an integer and the sum fits an i64.
+        IntegerRun::Whole(sum) => AddSum::Integer {
+            sum,
+            wide: held_an_int64(args),
+        },
+        // The sum outgrew an i64: it becomes a floating-point one, and it
+        // starts from the exact sum it had reached.
+        IntegerRun::Overflowed { result, at } => {
+            let mut total = result as f64 + as_f64(&args[at]).unwrap_or(0.0);
+            match decimal_at(args, at + 1) {
+                Some(k) => {
+                    for a in &args[at + 1..k] {
+                        total += as_f64(a).unwrap_or(0.0);
+                    }
+                    let mut exact = crate::dec128::double_view_15(total);
+                    for a in &args[k..] {
+                        exact = crate::dec128::dec_add(&exact, &dec_view(a));
+                    }
+                    AddSum::Decimal(exact)
+                }
+                None => {
+                    for a in &args[at + 1..] {
+                        total += as_f64(a).unwrap_or(0.0);
+                    }
+                    AddSum::Floating(total)
+                }
+            }
+        }
+        // The run stopped at an operand that is not an integer.
+        IntegerRun::Stopped { result, at } => {
+            if matches!(args[at], Bson::Decimal128(_)) {
+                // A decimal takes the sum over at the exact value the
+                // integer run had reached.
+                let mut exact = crate::dec128::view_of_int(result);
+                for a in &args[at..] {
+                    exact = crate::dec128::dec_add(&exact, &dec_view(a));
+                }
+                AddSum::Decimal(exact)
+            } else {
+                let mut total = result as f64;
+                match decimal_at(args, at + 1) {
+                    Some(k) => {
+                        for a in &args[at..k] {
+                            total += as_f64(a).unwrap_or(0.0);
+                        }
+                        let mut exact = crate::dec128::double_view_15(total);
+                        for a in &args[k..] {
+                            exact = crate::dec128::dec_add(&exact, &dec_view(a));
+                        }
+                        AddSum::Decimal(exact)
+                    }
+                    None => {
+                        for a in &args[at..] {
+                            total += as_f64(a).unwrap_or(0.0);
+                        }
+                        AddSum::Floating(total)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The sum of the operands of an `$add`, as a value.
+///
+/// The operands are read left to right: a null operand makes the whole
+/// expression null, a non-numeric one is a type error.
 fn mongod_add_fold(args: &[Bson]) -> Result<Bson, String> {
-    // mongod evaluates the operands left to right: a null operand makes the
-    // whole expression null, a non-numeric one is a type error.
     for a in args {
         if matches!(a, Bson::Null) {
             return Ok(Bson::Null);
@@ -2058,70 +2222,100 @@ fn mongod_add_fold(args: &[Bson]) -> Result<Bson, String> {
             ));
         }
     }
-    let mut kind = NumKind::Int;
-    let mut long_total: i64 = 0;
-    let mut double_total: f64 = 0.0;
-    let mut decimal_total: Option<crate::dec128::Dec128> = None;
 
-    for a in args {
-        let Some(ak) = num_kind(a) else { continue };
-        let old = kind;
-        kind = kind.max(ak);
-        if kind != old {
-            // The widening converts the accumulated total into the new lane
-            // BEFORE this operand joins it.
-            match kind {
-                NumKind::Double => double_total = long_total as f64,
-                NumKind::Decimal => {
-                    decimal_total = Some(match old {
-                        NumKind::Double => crate::dec128::double_view_15(double_total),
-                        _ => crate::dec128::view_of_int(long_total),
-                    });
-                }
-                _ => {}
+    Ok(match add_sum(args) {
+        AddSum::Integer { sum, wide } => {
+            if wide {
+                Bson::Int64(sum)
+            } else {
+                create_int_or_long(sum)
             }
         }
-        match kind {
-            NumKind::Decimal => {
-                let cur = decimal_total.take().expect("decimal lane");
-                decimal_total = Some(crate::dec128::dec_add(&cur, &dec_view(a)));
-            }
-            NumKind::Double => double_total += as_f64(a).unwrap_or(0.0),
-            _ => {
-                let v = as_i64_exact(a).unwrap_or(0);
-                match long_total.checked_add(v) {
-                    Some(r) => long_total = r,
-                    None => {
-                        // mongod promotes to the double lane on overflow and
-                        // continues there.
-                        kind = NumKind::Double;
-                        double_total = long_total as f64 + as_f64(a).unwrap_or(0.0);
-                    }
-                }
-            }
-        }
-    }
-
-    Ok(match kind {
-        NumKind::Int => create_int_or_long(long_total),
-        NumKind::Long => Bson::Int64(long_total),
-        NumKind::Double => Bson::Double(double_total),
-        NumKind::Decimal => {
-            let total = decimal_total.unwrap_or_else(|| crate::dec128::view_of_int(0));
-            crate::dec128::encode(&total)
-                .map(Bson::Decimal128)
-                .ok_or_else(|| "decimal arithmetic overflowed".to_string())?
-        }
+        AddSum::Floating(total) => Bson::Double(total),
+        AddSum::Decimal(exact) => crate::dec128::encode(&exact)
+            .map(Bson::Decimal128)
+            .ok_or_else(|| "decimal arithmetic overflowed".to_string())?,
     })
 }
 
-/// mongod's `MultiplyState` (db/pipeline/expression.cpp:3380), the model
-/// behind `$multiply`.
+/// The product of `$multiply`'s operands, in the shape the operands call
+/// for.
 ///
-/// The exact product lives in a `long long` while it fits; a double product
-/// runs in parallel and takes over when the long one overflows. Probed 8.3.9:
-/// `$multiply [LongMax, LongMax]` is the double 8.507059173023462e+37 and
-/// `$multiply [IntMax, IntMax]` is the Long 4611686014132420609.
+/// The operands are read left to right and the product changes shape only
+/// when it has to:
+///
+/// * a run of integer operands is multiplied exactly, for as long as it
+///   fits an i64;
+/// * a decimal operand takes the product over: the operands before it are
+///   the seed it starts from, and every operand from it on is multiplied
+///   in as a decimal;
+/// * a product that could not be held exactly -- because an operand was a
+///   double, or because the exact product outgrew an i64 -- is a
+///   floating-point one.
+///
+/// The floating-point product is the product of the operands taken from
+/// the left, so it starts at one and takes every operand in turn.
+///
+/// Probed 8.3.9: `$multiply [LongMax, LongMax]` is the double
+/// 8.507059173023462e+37 and `$multiply [IntMax, IntMax]` is the Long
+/// 4611686014132420609.
+enum MulProduct {
+    /// The operands were all integers and their product fits an i64.
+    Integer {
+        /// The exact product.
+        product: i64,
+        /// Whether an int64 operand was among them.
+        wide: bool,
+    },
+    /// The product is a floating-point one.
+    Floating(f64),
+    /// The product is an exact decimal128.
+    Decimal(crate::dec128::Dec128),
+}
+
+/// The product of the operands of a `$multiply`.
+fn mul_product(args: &[Bson]) -> MulProduct {
+    // A decimal operand takes the product over: the operands before it are
+    // the seed, and every operand from it on is multiplied in as a
+    // decimal.
+    if let Some(at) = decimal_at(args, 0) {
+        let prefix = &args[..at];
+        let mut product = match integer_run(prefix, true) {
+            // The seed is the exact product of the operands before the
+            // decimal, when they were all integers and it still fit.
+            IntegerRun::Whole(exact) => crate::dec128::view_of_int(exact),
+            // Otherwise the seed is the floating-point product of them.
+            _ => crate::dec128::double_view_15(float_product(prefix)),
+        };
+        for a in &args[at..] {
+            product = crate::dec128::dec_mul(&product, &dec_view(a));
+        }
+        return MulProduct::Decimal(product);
+    }
+
+    // Without a decimal, the product is exact while it fits an i64.
+    match integer_run(args, true) {
+        IntegerRun::Whole(product) => MulProduct::Integer {
+            product,
+            wide: held_an_int64(args),
+        },
+        _ => MulProduct::Floating(float_product(args)),
+    }
+}
+
+/// The floating-point product of the operands, taken from the left.
+fn float_product(args: &[Bson]) -> f64 {
+    let mut product = 1.0f64;
+    for a in args {
+        product *= as_f64(a).unwrap_or(0.0);
+    }
+    product
+}
+
+/// The product of the operands of a `$multiply`, as a value.
+///
+/// The operands are read left to right: a null operand makes the whole
+/// expression null, a non-numeric one is a type error.
 fn mongod_mul_fold(args: &[Bson]) -> Result<Bson, String> {
     for a in args {
         if matches!(a, Bson::Null) {
@@ -2134,56 +2328,24 @@ fn mongod_mul_fold(args: &[Bson]) -> Result<Bson, String> {
             ));
         }
     }
-    let mut kind = NumKind::Int;
-    let mut long_product: i64 = 1;
-    let mut double_product: f64 = 1.0;
-    let mut decimal_product: Option<crate::dec128::Dec128> = None;
 
-    for a in args {
-        let Some(ak) = num_kind(a) else { continue };
-        let old = kind;
-        kind = kind.max(ak);
-        if kind == NumKind::Decimal {
-            if old != NumKind::Decimal {
-                // The first decimal converts the partial product.
-                decimal_product = Some(match old {
-                    NumKind::Double => crate::dec128::double_view_15(double_product),
-                    _ => crate::dec128::view_of_int(long_product),
-                });
-            }
-            let cur = decimal_product.take().expect("decimal lane");
-            decimal_product = Some(crate::dec128::dec_mul(&cur, &dec_view(a)));
-            continue;
-        }
-        // mongod keeps the double product in parallel with the long one.
-        double_product *= as_f64(a).unwrap_or(0.0);
-        if kind != NumKind::Double {
-            if !as_f64(a).unwrap_or(0.0).is_finite() {
-                kind = NumKind::Double;
+    Ok(match mul_product(args) {
+        MulProduct::Integer { product, wide } => {
+            if wide {
+                Bson::Int64(product)
             } else {
-                let v = as_i64_exact(a).unwrap_or(0);
-                match long_product.checked_mul(v) {
-                    Some(p) => long_product = p,
-                    None => kind = NumKind::Double,
-                }
+                create_int_or_long(product)
             }
         }
-    }
-
-    Ok(match kind {
-        NumKind::Int => create_int_or_long(long_product),
-        NumKind::Long => Bson::Int64(long_product),
-        NumKind::Double => Bson::Double(double_product),
-        NumKind::Decimal => {
-            let total = decimal_product.unwrap_or_else(|| crate::dec128::view_of_int(1));
-            crate::dec128::encode(&total)
-                .map(Bson::Decimal128)
-                .ok_or_else(|| "decimal arithmetic overflowed".to_string())?
-        }
+        MulProduct::Floating(product) => Bson::Double(product),
+        MulProduct::Decimal(product) => crate::dec128::encode(&product)
+            .map(Bson::Decimal128)
+            .ok_or_else(|| "decimal arithmetic overflowed".to_string())?,
     })
 }
 
-/// mongod's `ExpressionSubtract` (db/pipeline/expression.cpp:5760).
+/// The numeric $subtract: null poisons, a decimal operand promotes,
+/// everything else is a double.
 fn mongod_subtract(a: &Bson, b: &Bson) -> Result<Bson, String> {
     if matches!(a, Bson::Null) || matches!(b, Bson::Null) {
         return Ok(Bson::Null);
@@ -2227,8 +2389,8 @@ fn mongod_subtract(a: &Bson, b: &Bson) -> Result<Bson, String> {
     })
 }
 
-/// mongod's `ExpressionDivide` (db/pipeline/expression.cpp:2280): a
-/// non-decimal division is ALWAYS a double, even when it is exact.
+/// The numeric $divide: a non-decimal division is ALWAYS a double, even
+/// when it is exact.
 fn mongod_divide(a: &Bson, b: &Bson) -> Result<Bson, String> {
     if matches!(a, Bson::Null) || matches!(b, Bson::Null) {
         return Ok(Bson::Null);
@@ -2257,7 +2419,7 @@ fn mongod_divide(a: &Bson, b: &Bson) -> Result<Bson, String> {
     Ok(Bson::Double(x / y))
 }
 
-/// mongod's `ExpressionMod` (db/pipeline/expression.cpp:3316).
+/// The numeric $mod.
 fn mongod_mod(a: &Bson, b: &Bson) -> Result<Bson, String> {
     if matches!(a, Bson::Null) || matches!(b, Bson::Null) {
         return Ok(Bson::Null);
@@ -2327,8 +2489,9 @@ pub enum ArithOp {
     Mod,
 }
 
-/// Numeric fold ($add / $multiply) with mongod's exact promotion rules:
-/// `AddState` for the sum, `MultiplyState` for the product.
+/// Numeric fold ($add / $multiply) with the exact promotion rules
+/// measured on a live mongod: the sum for `$add`, the product for
+/// `$multiply`.
 pub fn arith_fold(args: &[Bson], op: ArithOp) -> Result<Bson, String> {
     match op {
         ArithOp::Add => mongod_add_fold(args),
@@ -2388,10 +2551,10 @@ pub(crate) fn apply_arith(op: &str, args: &[Bson]) -> Result<Bson, String> {
                 }
                 Ok(Bson::DateTime(bson::DateTime::from_millis(millis)))
             } else {
-                // mongod's `AddState`: one long lane that decides its type at
-                // the end. A null operand makes the whole expression null and
-                // a non-numeric operand is an error (mongod evaluates the
-                // operands left to right).
+                // One long lane that decides its type at the end. A null
+                // operand makes the whole expression null and a non-numeric
+                // operand is an error (the operands are read left to
+                // right).
                 for v in args {
                     if matches!(v, Bson::Null) {
                         return Ok(Bson::Null);

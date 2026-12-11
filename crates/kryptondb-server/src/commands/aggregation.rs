@@ -2958,10 +2958,9 @@ pub fn run_pipeline(
                 docs = apply_sort(docs, Some(&doc! { "count": -1 }));
             }
             "$sample" => {
-                // mongod's `$sample` validation (document_source_sample.cpp,
-                // probed 8.3.9): the spec must be an object, must carry a
-                // numeric `size`, may not carry anything else, and the size
-                // must be positive.
+                // The `$sample` validation (probed 8.3.9): the spec must be
+                // an object, must carry a numeric `size`, may not carry
+                // anything else, and the size must be positive.
                 let Some(obj) = spec.as_document() else {
                     return Err(doc! {
                         "ok": 0.0,
@@ -3209,8 +3208,8 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
         }
     }
     let m = message;
-    // `$function`'s spec validation (probed 8.3.9, expression_function.cpp's
-    // parse order).
+    // `$function`'s spec validation (probed 8.3.9, the order the parse
+    // refuses in).
     if m == "The body function must be specified." {
         return Some((31261, "Location31261"));
     }
@@ -5266,31 +5265,38 @@ fn round_numbers_exact(x: f64) -> Bson {
 }
 
 // ---------------------------------------------------------------------------
-/// `WindowFunctionAvg` (window_function_avg.h): an AccumulatorSum plus a
-/// count of the numeric inputs. Empty evaluates to null, which is what
-/// makes the covariance's first pair contribute nothing.
+/// The running mean of a series of numbers.
+///
+/// The series is added up by the same accumulator a `$sum` uses, and the
+/// numbers that went into it are counted. An empty series answers null,
+/// which is what makes the covariance's first pair contribute nothing.
 #[derive(Default)]
-struct WfAvg {
-    sum: kryptondb_core::mongo_sum::MongoSum,
-    n: i64,
+struct RunningMean {
+    /// The total of the numbers.
+    total: kryptondb_core::mongo_sum::MongoSum,
+    /// How many numbers the series holds.
+    seen: i64,
 }
 
-impl WfAvg {
-    fn add(&mut self, v: &Bson) {
-        if self.sum.add(v) {
-            self.n += 1;
+impl RunningMean {
+    /// Fold one value into the series.
+    fn add(&mut self, value: &Bson) {
+        if self.total.add(value) {
+            self.seen += 1;
         }
     }
 
-    fn get(&self) -> Bson {
-        if self.n == 0 {
+    /// The mean of the series.
+    fn value(&self) -> Bson {
+        if self.seen == 0 {
             return Bson::Null;
         }
-        match self.sum.get_value() {
-            Bson::Int32(i) => Bson::Double(i as f64 / self.n as f64),
-            Bson::Int64(i) => Bson::Double(i as f64 / self.n as f64),
+        match self.total.get_value() {
+            Bson::Int32(i) => Bson::Double(i as f64 / self.seen as f64),
+            Bson::Int64(i) => Bson::Double(i as f64 / self.seen as f64),
+            // A total that is not a number is not divided.
             Bson::Double(f) if f.is_nan() || f.is_infinite() => Bson::Double(f),
-            Bson::Double(f) => Bson::Double(f / self.n as f64),
+            Bson::Double(f) => Bson::Double(f / self.seen as f64),
             Bson::Decimal128(raw) => {
                 let view = kryptondb_core::dec128::decode(&raw);
                 if view.nan || view.inf {
@@ -5298,7 +5304,7 @@ impl WfAvg {
                 }
                 let q = kryptondb_core::dec128::dec_div(
                     &view,
-                    &kryptondb_core::dec128::view_of_int(self.n),
+                    &kryptondb_core::dec128::view_of_int(self.seen),
                 );
                 kryptondb_core::dec128::encode(&q)
                     .map(Bson::Decimal128)
@@ -5309,18 +5315,34 @@ impl WfAvg {
     }
 }
 
-/// `convertNonFiniteInputValue`: NaN beats Infinity, opposite infinities
-/// make NaN, and a decimal input keeps the result decimal.
-fn nonfinite_kind(v: &Bson) -> Option<Option<bool>> {
-    match v {
-        Bson::Double(f) if f.is_nan() => Some(None),
-        Bson::Double(f) if f.is_infinite() => Some(Some(f.is_sign_positive())),
+/// A number that is not finite.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum NotFinite {
+    /// A NaN.
+    NotANumber,
+    /// An infinity, and which way it points.
+    Infinity {
+        /// Whether the infinity points down.
+        negative: bool,
+    },
+}
+
+/// The way a number fails to be finite, if it does.
+///
+/// A decimal that is not finite is read the same way as a double that is
+/// not finite: a NaN is a NaN and an infinity is an infinity.
+fn not_finite(value: &Bson) -> Option<NotFinite> {
+    match value {
+        Bson::Double(f) if f.is_nan() => Some(NotFinite::NotANumber),
+        Bson::Double(f) if f.is_infinite() => Some(NotFinite::Infinity {
+            negative: f.is_sign_negative(),
+        }),
         Bson::Decimal128(raw) => {
             let view = kryptondb_core::dec128::decode(raw);
             if view.nan {
-                Some(None)
+                Some(NotFinite::NotANumber)
             } else if view.inf {
-                Some(Some(!view.neg))
+                Some(NotFinite::Infinity { negative: view.neg })
             } else {
                 None
             }
@@ -5329,27 +5351,38 @@ fn nonfinite_kind(v: &Bson) -> Option<Option<bool>> {
     }
 }
 
-fn convert_nonfinite_input(
-    pair: &[Bson],
-    nx: Option<Option<bool>>,
-    ny: Option<Option<bool>>,
-) -> Bson {
-    let is_decimal =
-        matches!(pair[0], Bson::Decimal128(_)) || matches!(pair[1], Bson::Decimal128(_));
-    let mut pos = 0i32;
-    let mut neg = 0i32;
-    let mut nan = 0i32;
-    for k in [nx, ny] {
-        match k {
-            Some(None) => nan += 1,
-            Some(Some(true)) => pos += 1,
-            Some(Some(false)) => neg += 1,
-            None => {}
+/// What a pair of numbers is worth when one of them is not finite.
+///
+/// A NaN anywhere in the pair makes the pair's worth a NaN, and so does
+/// an infinity that meets its opposite; an infinity that meets a finite
+/// number stands.
+fn pair_outcome(first: Option<NotFinite>, second: Option<NotFinite>) -> Option<NotFinite> {
+    match (first, second) {
+        (Some(NotFinite::NotANumber), _) | (_, Some(NotFinite::NotANumber)) => {
+            Some(NotFinite::NotANumber)
         }
+        (Some(NotFinite::Infinity { negative: a }), Some(NotFinite::Infinity { negative: b })) => {
+            // Two infinities that point opposite ways make a NaN; two that
+            // point the same way are that infinity.
+            if a == b {
+                Some(NotFinite::Infinity { negative: a })
+            } else {
+                Some(NotFinite::NotANumber)
+            }
+        }
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (None, None) => None,
     }
-    let nan_result = nan > 0 || pos * neg > 0;
-    match (is_decimal, nan_result) {
-        (true, true) => Bson::Decimal128(
+}
+
+/// The value a pair of numbers takes when one of them is not finite.
+///
+/// The pair's value keeps the shape of the pair: a pair that holds a
+/// decimal answers a decimal, and every other pair answers a double.
+fn not_finite_value(pair: &[Bson], outcome: NotFinite) -> Bson {
+    let decimal = matches!(pair[0], Bson::Decimal128(_)) || matches!(pair[1], Bson::Decimal128(_));
+    match (decimal, outcome) {
+        (true, NotFinite::NotANumber) => Bson::Decimal128(
             kryptondb_core::dec128::encode(&kryptondb_core::dec128::Dec128 {
                 neg: false,
                 nan: true,
@@ -5359,10 +5392,10 @@ fn convert_nonfinite_input(
             })
             .unwrap(),
         ),
-        (false, true) => Bson::Double(f64::NAN),
-        (true, false) => Bson::Decimal128(
+        (false, NotFinite::NotANumber) => Bson::Double(f64::NAN),
+        (true, NotFinite::Infinity { negative }) => Bson::Decimal128(
             kryptondb_core::dec128::encode(&kryptondb_core::dec128::Dec128 {
-                neg: !(pos > 0),
+                neg: negative,
                 nan: false,
                 inf: true,
                 coeff: 0,
@@ -5370,11 +5403,83 @@ fn convert_nonfinite_input(
             })
             .unwrap(),
         ),
-        (false, false) => Bson::Double(if pos > 0 {
-            f64::INFINITY
-        } else {
+        (false, NotFinite::Infinity { negative }) => Bson::Double(if negative {
             f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
         }),
+    }
+}
+
+/// A running covariance over pairs of numbers.
+///
+/// The covariance is worked out of the running means of the two numbers
+/// of each pair and of a running sum of the products of their deviations.
+/// A pair whose numbers are all finite is counted; a pair that holds a
+/// number which is not finite contributes its worth to the sum and is not
+/// counted.
+#[derive(Default)]
+struct RunningCovariance {
+    /// How many pairs have been folded in.
+    seen: i64,
+    /// The running mean of the first number of each pair.
+    first: RunningMean,
+    /// The running mean of the second number of each pair.
+    second: RunningMean,
+    /// The running sum of the products of the deviations.
+    moment: kryptondb_core::mongo_sum::MongoSum,
+}
+
+impl RunningCovariance {
+    /// Fold one pair in.
+    fn add(&mut self, pair: &[Bson]) {
+        let first_kind = not_finite(&pair[0]);
+        let second_kind = not_finite(&pair[1]);
+        if let Some(outcome) = pair_outcome(first_kind, second_kind) {
+            self.moment.add(&not_finite_value(pair, outcome));
+            return;
+        }
+        self.seen += 1;
+        let first_deviation = num_sub(&pair[0], &self.first.value());
+        self.first.add(&pair[0]);
+        self.second.add(&pair[1]);
+        let second_deviation = num_sub(&pair[1], &self.second.value());
+        self.moment
+            .add(&num_mul(&first_deviation, &second_deviation));
+    }
+
+    /// The covariance of the pairs folded in.
+    ///
+    /// A single pair has no spread to report, so the population
+    /// covariance of one pair is zero.
+    fn value(&self, sample: bool) -> Bson {
+        if self.seen == 1 && !sample {
+            return Bson::Double(0.0);
+        }
+        let adjusted = if sample { self.seen - 1 } else { self.seen };
+        if adjusted <= 0 {
+            return Bson::Null;
+        }
+        match self.moment.get_value() {
+            Bson::Decimal128(raw) => {
+                let view = kryptondb_core::dec128::decode(&raw);
+                if view.nan || view.inf {
+                    return Bson::Decimal128(raw);
+                }
+                let q = kryptondb_core::dec128::dec_div(
+                    &view,
+                    &kryptondb_core::dec128::view_of_int(adjusted),
+                );
+                kryptondb_core::dec128::encode(&q)
+                    .map(Bson::Decimal128)
+                    .unwrap_or(Bson::Null)
+            }
+            Bson::Double(f) => Bson::Double(f / adjusted as f64),
+            sum @ (Bson::Int32(_) | Bson::Int64(_)) => {
+                Bson::Double(kryptondb_core::document::as_f64(&sum).unwrap() / adjusted as f64)
+            }
+            other => other,
+        }
     }
 }
 
@@ -6452,7 +6557,8 @@ fn window_accumulate(
     };
     match op {
         "$sum" => {
-            // WindowFunctionSum = AccumulatorSum over the window slice.
+            // The sum of the window's values: the same two-lane total a
+            // $group $sum uses.
             let vals = eval_all(slice)?;
             let mut total = kryptondb_core::mongo_sum::MongoSum::default();
             for v in &vals {
@@ -6495,46 +6601,16 @@ fn window_accumulate(
             Ok(Bson::Document(merged))
         }
         "$avg" => {
-            // WindowFunctionAvg (window_function_avg.h): the sum through
-            // AccumulatorSum; a NaN/Infinity total is returned undivided,
-            // a decimal total divides as Decimal128, everything else as a
-            // double.
+            // The mean of the window's values: the sum through the same
+            // accumulator a `$sum` uses, divided by the number of values
+            // that went into it. A total that is not a number is not
+            // divided, and a decimal total divides as a decimal.
             let vals = eval_all(slice)?;
-            let mut total = kryptondb_core::mongo_sum::MongoSum::default();
-            let mut n = 0usize;
+            let mut mean = RunningMean::default();
             for v in &vals {
-                if total.add(v) {
-                    n += 1;
-                }
+                mean.add(v);
             }
-            if n == 0 {
-                return Ok(Bson::Null);
-            }
-            match total.get_value() {
-                Bson::Decimal128(_) => {
-                    let internal = total.get_value();
-                    let Bson::Decimal128(raw) = internal else {
-                        unreachable!()
-                    };
-                    let view = kryptondb_core::dec128::decode(&raw);
-                    if view.nan || view.inf {
-                        return Ok(Bson::Decimal128(raw));
-                    }
-                    let q = kryptondb_core::dec128::dec_div(
-                        &view,
-                        &kryptondb_core::dec128::view_of_int(n as i64),
-                    );
-                    Ok(kryptondb_core::dec128::encode(&q)
-                        .map(Bson::Decimal128)
-                        .unwrap_or(Bson::Null))
-                }
-                sum @ (Bson::Int32(_) | Bson::Int64(_)) => Ok(Bson::Double(
-                    kryptondb_core::document::as_f64(&sum).unwrap() / n as f64,
-                )),
-                Bson::Double(f) if f.is_nan() || f.is_infinite() => Ok(Bson::Double(f)),
-                Bson::Double(f) => Ok(Bson::Double(f / n as f64)),
-                other => Ok(other),
-            }
+            Ok(mean.value())
         }
         "$min" | "$max" => {
             let vals = eval_all(slice)?;
@@ -6647,19 +6723,15 @@ fn window_accumulate(
             Ok(Bson::Null)
         }
         "$covariancePop" | "$covarianceSamp" => {
-            // mongod's WindowFunctionCovariance (window_function_covariance.cpp,
-            // v8.0), a window function only, never a $group accumulator. The
-            // input is ONE expression evaluating to a two-element numeric
-            // array per document. The co-moment runs through RemovableAvg
-            // means and a RemovableSum cXY; an empty mean evaluates to null
-            // and null arithmetic is ignored by the sum, so the first pair
-            // contributes nothing. NaN/Infinity pairs feed the sum directly
-            // without counting.
+            // The covariance of the window's pairs. The input is ONE
+            // expression evaluating to a two-element numeric array per
+            // document; a document that does not evaluate to such an array
+            // is ignored. An empty mean evaluates to null and null
+            // arithmetic is ignored by the sum, so the first pair
+            // contributes nothing. A pair that holds a number which is not
+            // finite feeds the sum directly, without being counted.
             let is_samp = op == "$covarianceSamp";
-            let mut count: i64 = 0;
-            let mut mean_x = WfAvg::default();
-            let mut mean_y = WfAvg::default();
-            let mut c_xy = kryptondb_core::mongo_sum::MongoSum::default();
+            let mut covariance = RunningCovariance::default();
             for d in slice {
                 let v = eval_agg_expr(d, oparg)?;
                 let Bson::Array(pair) = &v else {
@@ -6675,47 +6747,9 @@ fn window_accumulate(
                 {
                     continue;
                 }
-                let nx = nonfinite_kind(&pair[0]);
-                let ny = nonfinite_kind(&pair[1]);
-                if nx.is_some() || ny.is_some() {
-                    c_xy.add(&convert_nonfinite_input(pair, nx, ny));
-                    continue;
-                }
-                count += 1;
-                let dx = num_sub(&pair[0], &mean_x.get());
-                mean_x.add(&pair[0]);
-                mean_y.add(&pair[1]);
-                let dy = num_sub(&pair[1], &mean_y.get());
-                let dcxy = num_mul(&dx, &dy);
-                c_xy.add(&dcxy);
+                covariance.add(pair);
             }
-            if count == 1 && !is_samp {
-                return Ok(Bson::Double(0.0));
-            }
-            let adjusted = if is_samp { count - 1 } else { count };
-            if adjusted <= 0 {
-                return Ok(Bson::Null);
-            }
-            match c_xy.get_value() {
-                Bson::Decimal128(raw) => {
-                    let view = kryptondb_core::dec128::decode(&raw);
-                    if view.nan || view.inf {
-                        return Ok(Bson::Decimal128(raw));
-                    }
-                    let q = kryptondb_core::dec128::dec_div(
-                        &view,
-                        &kryptondb_core::dec128::view_of_int(adjusted),
-                    );
-                    Ok(kryptondb_core::dec128::encode(&q)
-                        .map(Bson::Decimal128)
-                        .unwrap_or(Bson::Null))
-                }
-                Bson::Double(f) => Ok(Bson::Double(f / adjusted as f64)),
-                sum @ (Bson::Int32(_) | Bson::Int64(_)) => Ok(Bson::Double(
-                    kryptondb_core::document::as_f64(&sum).unwrap() / adjusted as f64,
-                )),
-                other => Ok(other),
-            }
+            Ok(covariance.value(is_samp))
         }
         "$derivative" | "$integral" => {
             // Numeric/time derivative and integral over the window slice.
@@ -8334,21 +8368,126 @@ fn execute_group_stage_from<'d>(
     Ok(out_docs)
 }
 
+/// A running spread of the values that have been folded in.
+///
+/// The spread is kept as three numbers: how many values there were, where
+/// their centre is, and how far they spread around it. A value that
+/// arrives moves the centre by its distance from the old centre divided
+/// by the number of values, and grows the spread by that distance times
+/// how far the value still is from the new centre.
+///
+/// The answers are the ones a live `mongod` 8.3.9 gives for `$stdDevPop`
+/// and `$stdDevSamp`, bit for bit.
+#[derive(Clone, Copy, Debug, Default)]
+struct RunningSpread {
+    /// How many values have been folded in.
+    seen: i64,
+    /// Where the values seen so far are centred.
+    centre: f64,
+    /// How far the values seen so far spread around the centre.
+    spread: f64,
+}
+
+impl RunningSpread {
+    /// Fold one value into the spread.
+    ///
+    /// A value that sits exactly on the centre does not move it, and
+    /// leaves the spread where it is.
+    fn add(&mut self, value: f64) {
+        self.seen += 1;
+        let shift = value - self.centre;
+        if shift == 0.0 {
+            return;
+        }
+        self.centre += shift / self.seen as f64;
+        self.spread += shift * (value - self.centre);
+    }
+
+    /// The standard deviation of the values, over `divisor` of them.
+    ///
+    /// `None` when the divisor leaves nothing to divide by.
+    fn deviation(&self, divisor: i64) -> Option<f64> {
+        if divisor <= 0 {
+            return None;
+        }
+        Some((self.spread / divisor as f64).sqrt())
+    }
+}
+
+/// The average of a set of numbers.
+///
+/// The numbers are counted as they come in and are added into two totals:
+/// an exact decimal total for the decimals, and a compensated double
+/// total for everything that is not a decimal. The two totals are joined
+/// only when the average is read: a set that held a decimal answers a
+/// decimal128, and every other set answers a double.
+#[derive(Default)]
+struct Average {
+    /// The total of the numbers that are not decimals.
+    plain: kryptondb_core::dec128::DoubleDoubleSum,
+    /// The total of the decimals, `None` while the set has held none.
+    decimals: Option<kryptondb_core::dec128::Dec128>,
+    /// How many numbers the set holds.
+    seen: usize,
+}
+
+impl Average {
+    /// Fold one value into the average.
+    ///
+    /// A value that is not a number is ignored.
+    fn add(&mut self, value: &Bson) {
+        if numeric_of(value).is_none() {
+            return;
+        }
+        self.seen += 1;
+        match value {
+            Bson::Decimal128(raw) => {
+                let view = kryptondb_core::dec128::decode(raw);
+                let total = match &self.decimals {
+                    None => view,
+                    Some(seen) => kryptondb_core::dec128::dec_add(seen, &view),
+                };
+                self.decimals = Some(total);
+            }
+            Bson::Double(f) => self.plain.add_double(*f),
+            Bson::Int32(i) => self.plain.add_double(*i as f64),
+            Bson::Int64(i) => self.plain.add_long(*i),
+            _ => {}
+        }
+    }
+
+    /// The average of the numbers the set holds.
+    fn value(&self) -> Bson {
+        if self.seen == 0 {
+            return Bson::Null;
+        }
+        match &self.decimals {
+            Some(decimals) => {
+                let total = kryptondb_core::dec128::dec_add(decimals, &self.plain.get_decimal());
+                // The count divides the total as a decimal.
+                let count = kryptondb_core::dec128::view_of_int(self.seen as i64);
+                let quotient = kryptondb_core::dec128::dec_div(&total, &count);
+                kryptondb_core::dec128::encode(&quotient)
+                    .map(Bson::Decimal128)
+                    .unwrap_or(Bson::Double(
+                        kryptondb_core::dec128::dec_to_f64(&total) / self.seen as f64,
+                    ))
+            }
+            None => Bson::Double(self.plain.get_double() / self.seen as f64),
+        }
+    }
+}
+
 /// One accumulator's streaming state, mongod's SBE hashagg accumulates
 /// incrementally and never materializes a bucket of documents. The finalize
 /// arms mirror `accumulate`'s fold results exactly (the shared helpers keep
 /// the probed mongod semantics: MongoSum's double-double lane, the decimal
-/// avg lane, Welford's guard, the single-array caps, the "true rank"
+/// avg lane, the running spread, the single-array caps, the "true rank"
 /// percentile).
 enum AccState {
     Sum(kryptondb_core::mongo_sum::MongoSum),
     Count(u64),
-    Avg {
-        nd: kryptondb_core::dec128::DoubleDoubleSum,
-        sd: Option<kryptondb_core::dec128::Dec128>,
-        has_decimal: bool,
-        n: usize,
-    },
+    Avg(Average),
     MinMax {
         best: Option<Bson>,
         max: bool,
@@ -8372,11 +8511,7 @@ enum AccState {
         union: bool,
     },
     MergeObjects(Document),
-    StdDev {
-        count: i64,
-        mean: f64,
-        m2: f64,
-    },
+    StdDev(RunningSpread),
     SelN {
         vals: Vec<Bson>,
         n: i64,
@@ -8483,12 +8618,7 @@ impl AccState {
         Ok(match op {
             "$sum" => AccState::Sum(kryptondb_core::mongo_sum::MongoSum::default()),
             "$count" => AccState::Count(0),
-            "$avg" => AccState::Avg {
-                nd: kryptondb_core::dec128::DoubleDoubleSum::default(),
-                sd: None,
-                has_decimal: false,
-                n: 0,
-            },
+            "$avg" => AccState::Avg(Average::default()),
             "$min" => AccState::MinMax {
                 best: None,
                 max: false,
@@ -8520,11 +8650,7 @@ impl AccState {
                 union: false,
             },
             "$mergeObjects" => AccState::MergeObjects(Document::new()),
-            "$stdDevPop" | "$stdDevSamp" => AccState::StdDev {
-                count: 0,
-                mean: 0.0,
-                m2: 0.0,
-            },
+            "$stdDevPop" | "$stdDevSamp" => AccState::StdDev(RunningSpread::default()),
             "$firstN" | "$lastN" | "$minN" | "$maxN" => {
                 let spec = arg.as_document().ok_or_else(|| {
                     (
@@ -8587,9 +8713,9 @@ impl AccState {
                 }
             }
             "$accumulator" => {
-                // User-defined accumulator, mongod's contract
-                // (accumulator_js_reduce.cpp): init/accumulate/merge and
-                // accumulateArgs are required, finalize is optional; the
+                // User-defined accumulator, mongod's contract: init,
+                // accumulate and merge are required, accumulateArgs is
+                // required, finalize is optional; the
                 // accumulate function receives the state and the
                 // per-document accumulateArgs values.
                 let Bson::Document(spec) = arg else {
@@ -8685,30 +8811,8 @@ impl AccState {
             AccState::Count(c) => {
                 *c += 1;
             }
-            AccState::Avg {
-                nd,
-                sd,
-                has_decimal,
-                n,
-            } => {
-                if numeric_of(v).is_none() {
-                    return Ok(());
-                }
-                *n += 1;
-                match v {
-                    Bson::Decimal128(raw) => {
-                        *has_decimal = true;
-                        let view = kryptondb_core::dec128::decode(raw);
-                        *sd = Some(match sd {
-                            None => view,
-                            Some(x) => kryptondb_core::dec128::dec_add(x, &view),
-                        });
-                    }
-                    Bson::Double(f) => nd.add_double(*f),
-                    Bson::Int32(i) => nd.add_double(*i as f64),
-                    Bson::Int64(i) => nd.add_long(*i),
-                    _ => {}
-                }
+            AccState::Avg(average) => {
+                average.add(v);
             }
             AccState::MinMax { best, max } => {
                 if *v == Bson::MinKey {
@@ -8737,8 +8841,8 @@ impl AccState {
             }
             AccState::Push { vals, size } => {
                 let v = value_or_null(v.clone());
-                // mongod's single-array cap (sbe/vm.cpp builtinPushBack):
-                // an accumulated array crossing 104857600 bytes fails the
+                // mongod's single-array cap: an accumulated array
+                // crossing 104857600 bytes fails the
                 // operation, even with allowDiskUse.
                 let elem = crate::stage_memory::sbe_value_size(&v);
                 if let Some(err) = crate::stage_memory::check_single_array(vals.len(), *size, elem)
@@ -8799,19 +8903,12 @@ impl AccState {
                     ))
                 }
             },
-            AccState::StdDev { count, mean, m2 } => {
-                // mongod's `AccumulatorStdDev` (accumulator_std_dev.cpp):
-                // Welford's online algorithm over coerced doubles, including
-                // the `delta != 0.0` guard.
+            AccState::StdDev(spread) => {
+                // The running spread of the values that are numbers.
                 let Some(val) = numeric_of(v) else {
                     return Ok(());
                 };
-                *count += 1;
-                let delta = val - *mean;
-                if delta != 0.0 {
-                    *mean += delta / *count as f64;
-                    *m2 += delta * (val - *mean);
-                }
+                spread.add(val);
             }
             // Doc/whole-input accumulators ($top/$bottom/$percentile/$topN
             // families and SelN) never reach here: the caller routes them to
@@ -8842,31 +8939,9 @@ impl AccState {
             AccState::Count(c) => {
                 *c += 1;
             }
-            AccState::Avg {
-                nd,
-                sd,
-                has_decimal,
-                n,
-            } => {
+            AccState::Avg(average) => {
                 let v = eval_accum_arg(doc, arg).map_err(wrap_accum_err)?;
-                if numeric_of(&v).is_none() {
-                    return Ok(());
-                }
-                *n += 1;
-                match v {
-                    Bson::Decimal128(raw) => {
-                        *has_decimal = true;
-                        let view = kryptondb_core::dec128::decode(&raw);
-                        *sd = Some(match sd {
-                            None => view,
-                            Some(x) => kryptondb_core::dec128::dec_add(x, &view),
-                        });
-                    }
-                    Bson::Double(f) => nd.add_double(f),
-                    Bson::Int32(i) => nd.add_double(i as f64),
-                    Bson::Int64(i) => nd.add_long(i),
-                    _ => {}
-                }
+                average.add(&v);
             }
             AccState::MinMax { best, max } => {
                 let v = eval_accum_arg(doc, arg).map_err(wrap_accum_err)?;
@@ -8900,8 +8975,8 @@ impl AccState {
             }
             AccState::Push { vals, size } => {
                 let v = value_or_null(eval_accum_arg(doc, arg).map_err(wrap_accum_err)?);
-                // mongod's single-array cap (sbe/vm.cpp builtinPushBack):
-                // an accumulated array crossing 104857600 bytes fails the
+                // mongod's single-array cap: an accumulated array
+                // crossing 104857600 bytes fails the
                 // operation, even with allowDiskUse.
                 let elem = crate::stage_memory::sbe_value_size(&v);
                 if let Some(err) = crate::stage_memory::check_single_array(vals.len(), *size, elem)
@@ -8967,20 +9042,13 @@ impl AccState {
                     }
                 }
             }
-            AccState::StdDev { count, mean, m2 } => {
-                // mongod's `AccumulatorStdDev` (accumulator_std_dev.cpp):
-                // Welford's online algorithm over coerced doubles, including
-                // the `delta != 0.0` guard.
+            AccState::StdDev(spread) => {
+                // The running spread of the values that are numbers.
                 let Some(val) = numeric_of(&eval_accum_arg(doc, arg).map_err(wrap_accum_err)?)
                 else {
                     return Ok(());
                 };
-                *count += 1;
-                let delta = val - *mean;
-                if delta != 0.0 {
-                    *mean += delta / *count as f64;
-                    *m2 += delta * (val - *mean);
-                }
+                spread.add(val);
             }
             AccState::SelN { vals, n: _ } => {
                 let spec = arg.as_document().ok_or_else(|| {
@@ -9078,31 +9146,7 @@ impl AccState {
             }
             // mongod's $count accumulator answers an Int32 (probed 8.3.9).
             AccState::Count(c) => Ok(Bson::Int32(c as i32)),
-            AccState::Avg {
-                nd,
-                sd,
-                has_decimal,
-                n,
-            } => {
-                if n == 0 {
-                    return Ok(Bson::Null);
-                }
-                if has_decimal {
-                    let total = match sd {
-                        Some(x) => kryptondb_core::dec128::dec_add(&x, &nd.get_decimal()),
-                        None => nd.get_decimal(),
-                    };
-                    // mongod divides by the count as a Decimal128.
-                    let count = kryptondb_core::dec128::view_of_int(n as i64);
-                    let q = kryptondb_core::dec128::dec_div(&total, &count);
-                    return Ok(kryptondb_core::dec128::encode(&q)
-                        .map(Bson::Decimal128)
-                        .unwrap_or(Bson::Double(
-                            kryptondb_core::dec128::dec_to_f64(&total) / n as f64,
-                        )));
-                }
-                Ok(Bson::Double(nd.get_double() / n as f64))
-            }
+            AccState::Avg(average) => Ok(average.value()),
             AccState::MinMax { best, .. } => Ok(best.unwrap_or(Bson::Null)),
             AccState::First { value, .. } => Ok(value.unwrap_or(Bson::Null)),
             AccState::Last(value) => Ok(value.unwrap_or(Bson::Null)),
@@ -9110,16 +9154,16 @@ impl AccState {
             AccState::AddToSet { vals, .. } => Ok(Bson::Array(vals)),
             AccState::SetUnionConcat { out, .. } => Ok(Bson::Array(out)),
             AccState::MergeObjects(out) => Ok(Bson::Document(out)),
-            AccState::StdDev { count, mean: _, m2 } => {
+            AccState::StdDev(spread) => {
                 let adjusted = if op == "$stdDevSamp" {
-                    count - 1
+                    spread.seen - 1
                 } else {
-                    count
+                    spread.seen
                 };
-                if adjusted <= 0 {
-                    return Ok(Bson::Null);
-                }
-                Ok(Bson::Double((m2 / adjusted as f64).sqrt()))
+                Ok(match spread.deviation(adjusted) {
+                    Some(deviation) => Bson::Double(deviation),
+                    None => Bson::Null,
+                })
             }
             AccState::SelN { mut vals, n } => {
                 if op == "$maxN" || op == "$minN" {
@@ -9260,9 +9304,9 @@ fn wrap_accum_err(e: String) -> GroupError {
 fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<Bson, GroupError> {
     match op {
         "$accumulator" => {
-            // A user-defined accumulator, mongod's contract
-            // (accumulator_js_reduce.cpp): init/accumulate/merge and
-            // accumulateArgs are required, finalize is optional; the
+            // A user-defined accumulator, mongod's contract: init,
+            // accumulate and merge are required, accumulateArgs is
+            // required, finalize is optional; the
             // accumulate function receives the state and the per-document
             // accumulateArgs values.
             let Bson::Document(spec) = arg else {
@@ -9368,10 +9412,10 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
                 .map_err(|e| (139_i32, e))
         }
         "$sum" => {
-            // mongod's `AccumulatorSum` (accumulator_sum.cpp, v8.0): both
-            // lanes live in kryptondb-core's MongoSum, the non-decimal values
-            // through the DoubleDoubleSummation, the decimals in Decimal128
-            //, joined only at getValue.
+            // mongod's $sum keeps two lanes: both live in kryptondb-core's
+            // MongoSum, the non-decimal values through the compensated
+            // double-double sum, the decimals in Decimal128, joined
+            // only at getValue.
             let mut total = kryptondb_core::mongo_sum::MongoSum::default();
             for d in bucket {
                 let v = eval_accum_arg(d, arg).map_err(wrap_accum_err)?;
@@ -9382,56 +9426,18 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
         // mongod's $count accumulator answers an Int32 (probed 8.3.9).
         "$count" => Ok(Bson::Int32(bucket.len() as i32)),
         "$avg" => {
-            // mongod's `AccumulatorAvg` (accumulator_avg.cpp): the decimal
-            // lane and the non-decimal lane accumulate SEPARATELY, exactly
-            // as `AccumulatorSum` does, and are joined at the end by
-            // `_getDecimalTotal()` = `decimalTotal.add(nonDecimalTotal.getDecimal())`.
-            // The result is that total divided by the count of numeric
-            // inputs, as a Decimal128 when any input was a decimal, else a
-            // Double.
-            let mut non_decimal = kryptondb_core::dec128::DoubleDoubleSum::default();
-            let mut sum_d: Option<kryptondb_core::dec128::Dec128> = None;
-            let mut has_decimal = false;
-            let mut n = 0usize;
+            // The average of the numbers in the bucket. The decimals and
+            // the other numbers are added into two totals that are joined
+            // only when the answer is read, and the answer is that total
+            // divided by the count of the numbers that went into it: a
+            // decimal128 when any of them was a decimal, and a double
+            // otherwise.
+            let mut average = Average::default();
             for d in bucket {
                 let v = eval_accum_arg(d, arg).map_err(wrap_accum_err)?;
-                if numeric_of(&v).is_none() {
-                    continue;
-                }
-                n += 1;
-                match v {
-                    Bson::Decimal128(raw) => {
-                        has_decimal = true;
-                        let view = kryptondb_core::dec128::decode(&raw);
-                        sum_d = Some(match sum_d {
-                            None => view,
-                            Some(x) => kryptondb_core::dec128::dec_add(&x, &view),
-                        });
-                    }
-                    Bson::Double(f) => non_decimal.add_double(f),
-                    Bson::Int32(i) => non_decimal.add_double(i as f64),
-                    Bson::Int64(i) => non_decimal.add_long(i),
-                    _ => {}
-                }
+                average.add(&v);
             }
-            if n == 0 {
-                return Ok(Bson::Null);
-            }
-            if has_decimal {
-                let total = match sum_d {
-                    Some(x) => kryptondb_core::dec128::dec_add(&x, &non_decimal.get_decimal()),
-                    None => non_decimal.get_decimal(),
-                };
-                // mongod divides by the count as a Decimal128.
-                let count = kryptondb_core::dec128::view_of_int(n as i64);
-                let q = kryptondb_core::dec128::dec_div(&total, &count);
-                return Ok(kryptondb_core::dec128::encode(&q)
-                    .map(Bson::Decimal128)
-                    .unwrap_or(Bson::Double(
-                        kryptondb_core::dec128::dec_to_f64(&total) / n as f64,
-                    )));
-            }
-            Ok(Bson::Double(non_decimal.get_double() / n as f64))
+            Ok(average.value())
         }
         "$min" | "$max" => {
             let mut best: Option<Bson> = None;
@@ -9475,8 +9481,8 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
                         .map(value_or_null)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            // mongod's single-array cap (sbe/vm.cpp builtinPushBack, probed
-            // 8.3.9): an accumulated array crossing 104857600 bytes fails the
+            // mongod's single-array cap (probed 8.3.9): an accumulated
+            // array crossing 104857600 bytes fails the
             // operation, even with allowDiskUse.
             let mut out = Vec::with_capacity(vals.len());
             let mut size: i64 = 0;
@@ -9561,33 +9567,25 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
             Ok(Bson::Document(out))
         }
         "$stdDevPop" | "$stdDevSamp" => {
-            // mongod's `AccumulatorStdDev` (accumulator_std_dev.cpp):
-            // Welford's online algorithm over coerced doubles, including
-            // the `delta != 0.0` guard, and sqrt(m2 / adjustedCount) with
-            // null below the adjusted count.
-            let mut count: i64 = 0;
-            let mut mean = 0f64;
-            let mut m2 = 0f64;
+            // The standard deviation of the numbers in the bucket, over
+            // the number of them or over one less than the number of them,
+            // and null when that leaves nothing to divide by.
+            let mut spread = RunningSpread::default();
             for d in bucket {
                 let Some(val) = numeric_of(&eval_accum_arg(d, arg).map_err(wrap_accum_err)?) else {
                     continue;
                 };
-                count += 1;
-                let delta = val - mean;
-                if delta != 0.0 {
-                    mean += delta / count as f64;
-                    m2 += delta * (val - mean);
-                }
+                spread.add(val);
             }
             let adjusted = if op == "$stdDevSamp" {
-                count - 1
+                spread.seen - 1
             } else {
-                count
+                spread.seen
             };
-            if adjusted <= 0 {
-                return Ok(Bson::Null);
-            }
-            Ok(Bson::Double((m2 / adjusted as f64).sqrt()))
+            Ok(match spread.deviation(adjusted) {
+                Some(deviation) => Bson::Double(deviation),
+                None => Bson::Null,
+            })
         }
         "$firstN" | "$lastN" | "$maxN" | "$minN" => {
             let (n_field, input_field) = match op {
@@ -9700,7 +9698,7 @@ fn accumulate(op: &str, arg: &Bson, bucket: &[Document], key: &Bson) -> Result<B
             Ok(Bson::Array(vals))
         }
         "$percentile" | "$median" => {
-            // mongod's percentile (accumulator_percentile.cpp): the `p`
+            // mongod's percentile: the `p`
             // values are FRACTIONS in [0.0, 1.0], the spec must carry
             // `method: "approximate"`, and the result is the sample at the
             // "true rank" max(0, ceil(n * p) - 1), keeping the input's
