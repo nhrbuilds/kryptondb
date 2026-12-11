@@ -81,7 +81,7 @@ KryptonDB treats `p` as a **percent** in `[0,100]` and makes `method` optional w
 | `method` omitted | error 40414 "BSON field '$percentile.method' is missing but a required field" | accepted, returns a value |
 | `method:"exact"` | error 2 "Currently only 'approximate' can be used as a percentile 'method'" | error 9900100 "unrecognized method 'exact'" |
 
-The `p:[0.5]` case is the sharp one: mongod returns the **median (5)**, KryptonDB returns **1**, a silently wrong number for the most common percentile query. Confirmed against mongod itself (`p` outside [0, 1] → 7750303; the `method` operand is required). **Superseded (2026-12-11):** `percentile.rs` was rewritten from probed behaviour in `940d142` and now answers 5, matching mongod; the citation above is historical.
+The `p:[0.5]` case is the sharp one: mongod returns the **median (5)**, KryptonDB returns **1**, a silently wrong number for the most common percentile query. Confirmed against mongod itself (`p` outside [0, 1] → 7750303; the `method` operand is required). **Superseded (2026-12-11):** `percentile.rs` was rewritten from probed behaviour in `f2c07fe` on `main` (the pre-reset commit is `940d142`) and now answers 5, matching mongod; the citation above is historical.
 
 The docs agree with the server: *"$percentile … p … must be numeric values in the range 0.0 to 1.0, inclusive"* and *"The method must be 'approximate'"*.
 

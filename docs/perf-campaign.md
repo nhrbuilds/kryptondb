@@ -1,6 +1,12 @@
 # KryptonDB vs mongod 8.3.9: historical performance campaign
 
-Updated: 2026-12-04. Historical parity runs used the standalone mongod 8.3.9 at
+> **Historical performance record, superseded.** The latest measurement record
+> it cites is `scripts/perf-campaign/results/2026-12-08/`; the numbers are the
+> `v1.1.0` tree's, and they have not been re-measured since the provenance
+> remediation. For the current scope and status, use [readiness](readiness.md)
+> and [roadmap](roadmap.md).
+
+Historical parity runs used the standalone mongod 8.3.9 at
 `127.0.0.1:27099`; the latest certification used an isolated mongod on
 `127.0.0.1:27117` and KryptonDB on `127.0.0.1:28117`. Every semantic came from a
 live probe first, never from docs or guesses.

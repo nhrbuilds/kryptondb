@@ -1,6 +1,7 @@
 # KryptonDB non-functional parity audit: performance, formulas, accuracy, reliability, fail-safety
 
-> **Historical audit snapshot (2026-11-12), not a current status or compatibility list.**
+> **Historical audit snapshot (2026-11-12), superseded.** Not a current status
+> or compatibility list.
 > Findings below describe the tree and benchmark environment at that time; fixes,
 > later changes, and current launch boundaries may supersede them. For current
 > scope and status, use [readiness](readiness.md), [roadmap](roadmap.md), and

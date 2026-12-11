@@ -1,8 +1,8 @@
 # Dependency, bundled-data and generated-file inventory
 
 **Prepared:** 2026-12-11  
-**Scope:** the `main` branch at `f38209f` (tag `v1.1.0`) plus the changes
-staged on top of it.  
+**Scope:** the `main` branch at `1950e99`, which is the tag `v1.1.0`
+(`f38209f`) plus the fifteen provenance-remediation commits that follow it.  
 **What this is:** a record of what in this repository comes from outside
 it, under what terms, and where the attribution is. It is not a legal
 opinion.
@@ -236,9 +236,20 @@ records the decision and says how to re-download it.
 | `crates/kryptondb-core/src/zone_abbreviations.rs` | `scripts/provenance/zone/emit_table.py` | the time-zone abbreviations and their offsets, measured to the second |
 | `crates/kryptondb-server/src/idl_fields.rs` | `scripts/perf-campaign/gen_idl_fields.py` | the command field table the router refuses on, derived from the measured strictness matrix |
 
-All four carry a `GENERATED FILE` header naming their generator, and each
-has a checker that re-derives the table and compares it with the committed
-file, so the code and the measurement cannot drift apart.
+Three of the four carry a `GENERATED FILE` header naming their generator.
+The fourth, `crates/kryptondb-core/src/zone_abbreviations.rs`, carries a
+`# Provenance` header instead: it names the generator
+(`scripts/provenance/zone/emit_table.py`), the server the table was
+measured against, and the fact that the table it replaces was a
+transcription of MongoDB's `timezonemap.h`. It is generated in the same
+sense; the marker is worded differently.
+
+Each of the four has a checker that compares the shipped table with the
+server it was derived from, so the code and the measurement cannot drift
+apart: `scripts/provenance/check_stop_words.js`,
+`scripts/provenance/check_diacritic_map.py`,
+`scripts/provenance/zone/differential.py` and
+`scripts/perf-campaign/check_idl_fields.py`.
 
 These are first-party files. The tables in them were **measured**, not
 copied; the `NOTICE` file records the history of the ones that were

@@ -152,7 +152,7 @@ If you want to change KryptonDB, start with [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 KryptonDB is licensed under AGPL-3.0-only. See [`LICENSE`](LICENSE).
 
-Third-party work is credited in [`NOTICE`](NOTICE): the `2dsphere` geometry in `crates/kryptondb-core/src/geo.rs` follows the published algorithms of Google's S2 library (Apache-2.0). The current tree carries no MongoDB source code; the `NOTICE` also records this repository's provenance history -- the MongoDB-derived material that earlier versions of the tree contained, and the commits that replaced it.
+Third-party work is credited in [`NOTICE`](NOTICE): the `2dsphere` geometry in `crates/kryptondb-core/src/geo.rs` follows the published algorithms of Google's S2 library (Apache-2.0). The current tree carries no MongoDB source code; the `NOTICE` also records this repository's provenance history -- the MongoDB-derived material that earlier versions of the tree contained, and the commits that replaced it. The published references `v1.0.0`, `v1.1.0` and `origin/main` still contain the older implementations; the `NOTICE` says which components, and in which release.
 
 MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
 

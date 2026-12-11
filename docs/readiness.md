@@ -1,10 +1,19 @@
 # KryptonDB readiness
 
-Reviewed 2026-12-09 against the current workspace and local verification record.
+Measured 2026-12-09 against the `v1.1.0` tree (`f38209f`) and its local
+verification record. The branch has moved on since; **What changed after this
+review** records what changed and what it means for the claims below.
+
+MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent
+project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
+"MongoDB-compatible" here means that the server speaks the wire protocol
+MongoDB drivers use and answers a tested subset of MongoDB's commands and
+behaviour; [what is not included](using-kryptondb.md#what-is-not-included)
+lists the limits.
 
 ## State of this release, as measured
 
-**The records describe the binary this tree builds.** The release binary was
+**The records describe the binary that tree builds.** The release binary was
 rebuilt at 2026-12-09 10:37 from the tree that carries the shared index scan,
 and every record was measured against it: the 2026-12-06 records by
 `scripts/perf-campaign/re-measure-all.sh` (31 probes and 33 checkers, every one
@@ -81,6 +90,31 @@ other two closed on 2026-12-09 -- the hosted CI run (gate 1) and the release
 artifacts (gate 2, published with the `v1.1.0` tag). This release is published;
 what is still unverified is the representative-workload claim, team fit, and a
 driver connection against the packaged archives.
+
+## What changed after this review
+
+This document describes the `v1.1.0` tree (`f38209f`). The branch has since
+moved on by fifteen provenance-remediation commits, ending at `1950e99`:
+
+* the geospatial module, the date parser, the zone-abbreviation table, the
+  diacritic map, the `$text` stop-word lists, the hashed-index key, the
+  aggregation accumulators and the expression folds were rewritten from the
+  observed behaviour of a running server, and the upstream class names in the
+  comments were replaced by descriptions of the behaviour;
+* **no public API item was removed.** Each rewritten module keeps the types
+  and the functions it had, with the same signatures, so nothing above them
+  moves.
+
+What this means for the claims in this document:
+
+* the **provenance** of the rewritten components is recorded in
+  [`NOTICE`](../NOTICE), and the measurements behind each rewrite are in
+  `scripts/provenance/`;
+* the **performance records have not been re-measured** since the rewrite.
+  Every measurement here was taken on 2026-12-09, on the binary the
+  `v1.1.0` tree builds, and they are the numbers of that tree. Running
+  `scripts/perf-campaign/re-measure-all.sh` is what would make them the
+  numbers of this one.
 
 ## Intended use
 

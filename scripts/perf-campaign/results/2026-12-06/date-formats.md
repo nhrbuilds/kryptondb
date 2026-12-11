@@ -1,6 +1,6 @@
 # The date strings mongod reads — mongod 8.3.9, mongod 9.0.8, KryptonDB 1.1.0
 
-> **Superseded (2026-12-11).** The date parser this record describes was rewritten from scratch against a live mongod's answers (commit `6542f30`); it is no longer a port of the grammar mongod vendors. The measurements below stand; the prose describing the implementation is historical. One number below needs reading carefully: "262 of 262" counts agreement with mongod 9.0.8 wherever the two mongods disagree, because the checker substitutes the 9.0.8 answer. Against mongod 8.3.9 it is 256 of 262; the six differences are whitespace-only strings, where 8.3.9 words the refusal as an incomplete date and this tree follows the pinned acceptance test.
+> **Superseded (2026-12-11).** The date parser this record describes was rewritten from scratch against a live mongod's answers (commit `10ce497` on `main`; the pre-reset commit is `6542f30`); it is no longer a port of the grammar mongod vendors. The measurements below stand; the prose describing the implementation is historical. One number below needs reading carefully: "262 of 262" counts agreement with mongod 9.0.8 wherever the two mongods disagree, because the checker substitutes the 9.0.8 answer. Against mongod 8.3.9 it is 256 of 262; the six differences are whitespace-only strings, where 8.3.9 words the refusal as an incomplete date and this tree follows the pinned acceptance test.
 
 **What this measures.** `$toDate` and `$dateFromString` read a date string,
 and mongod reads one with a wide set of shapes and a refusal that names

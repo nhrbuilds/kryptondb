@@ -1,8 +1,9 @@
 # Patent-lead table
 
 **Prepared:** 2026-12-11  
-**Scope:** the `main` branch at `f38209f` (tag `v1.1.0`) plus the changes
-staged on top of it.
+**Scope:** the `main` branch at `1950e99`, which is the tag `v1.1.0`
+(`f38209f`) plus the fifteen provenance-remediation commits that follow it.
+Every code path below was read in that tree.
 
 ## What this document is, and what it is not
 
@@ -94,14 +95,15 @@ corresponding foreign right.
 **Owner.** All six record MongoDB, Inc. as both the original and the
 current assignee.
 
-**How the leads were found.** US 10,866,868, US 10,740,353 and US
-10,713,280 were not asserted in the FerretDB case and had no mapping in
-this repository. They are leads because they share an owner and a subject
-matter with the asserted ones: the two "managing distributed database
-deployments" patents are the MongoDB Atlas deployment patents, and
-10,866,868 is the write-retry patent that the FerretDB complaint also
-asserts. **Their presence in this table is a lead, not a finding.** The
-element-by-element comparison below is what separates them from noise.
+**How the leads were found.** US 10,740,353 and US 10,713,280 were not
+asserted in the FerretDB case and had no mapping in this repository. They
+are leads because they share an owner and a subject matter with the asserted
+ones: the two "managing distributed database deployments" patents are the
+MongoDB Atlas deployment patents. US 10,866,868 is different: the FerretDB
+complaint asserts it (Count 4), and the comparison below found no mapping
+for it here either. **The presence of a lead in this table is a lead, not a
+finding.** The element-by-element comparison below is what separates them
+from noise.
 
 ---
 
@@ -226,8 +228,8 @@ repository before this document. The complaint quotes claim 12 as:
 
 | # | claim element | KryptonDB code path and evidence | correspondence |
 | --- | --- | --- | --- |
-| 1 | "storing data in a distributed database ... storing a replica set hosting a respective shard of data" | No replica set and no sharding. The `Engine` holds one map of databases (`crates/kryptondb-core/src/lib.rs:21` describes it as "per-DB sharded `RwLock<HashMap<DB, Arc<RwLock<DatabaseState>>>>`" -- the word "sharded" there means the map is internally sharded, not that the database is sharded across nodes). A repository-wide search for replica-set, replication or shard behaviour returns only comments and an echoed IDL field name. | **No corresponding code found.** |
-| 2 | "performing, by a primary node of the replica set, write operations ... wherein the primary node includes an operational log" | There are no node roles. The only durable log is a local write-ahead file: `FileLog` at `crates/kryptondb-storage/src/log.rs:35`, opened per `--data-dir` and replayed by `recover_into` (`crates/kryptondb-storage/src/recovery.rs:53`). It is not replicated and is not an operational log in the sense the claim uses. The two `oplog` mentions in the tree are the *shape of a change-stream event document* (`crates/kryptondb-core/src/watch.rs:11`) and an echoed IDL field name (`crates/kryptondb-server/src/idl_fields.rs:54`). | **No corresponding code found.** |
+| 1 | "storing data in a distributed database ... storing a replica set hosting a respective shard of data" | No replica set and no sharding. The `Engine` holds one map of databases (`crates/kryptondb-core/src/lib.rs:21` describes it as "per-DB sharded `RwLock<HashMap<DB, Arc<RwLock<DatabaseState>>>>`" -- the word "sharded" there means the map is internally sharded, not that the database is sharded across nodes). A repository-wide search for replica-set, replication or shard behaviour returns only comments, refusal messages (mongod's own wording, for commands a standalone refuses, such as `"Sharding is not enabled"` and `"setQuerySettings can only run on replica sets or sharded clusters"`) and the echoed IDL field name `oplogReplay` -- no replication, no shard routing, no second node. | **No corresponding code found.** |
+| 2 | "performing, by a primary node of the replica set, write operations ... wherein the primary node includes an operational log" | There are no node roles. The only durable log is a local write-ahead file: `FileLog` at `crates/kryptondb-storage/src/log.rs:35`, opened per `--data-dir` and replayed by `recover_into` (`crates/kryptondb-storage/src/recovery.rs:53`). It is not replicated and is not an operational log in the sense the claim uses. The word `oplog` occurs 29 times in `crates/`, in five files, and none of them is a replication log: two are comments about the *shape of a change-stream event document* (`crates/kryptondb-core/src/watch.rs:11` and `:56`), four are comments about mongod's oplog entries in the session, insert and admin paths, and the remaining 23 are the echoed IDL field name `oplogReplay` (`crates/kryptondb-server/src/idl_fields.rs:54` and its siblings). | **No corresponding code found.** |
 | 3 | "replicating, by at least one secondary node ... retrieving the operational log and replicating write operations" | No replication of any kind exists. | **No corresponding code found.** |
 | 4 | "receiving, by at least one processor from a client system, a submission of a write operation" | The router receives write commands over the one listener and dispatches them (`crates/kryptondb-server/src/router.rs`). | **Corresponds.** |
 | 5 | "executing ... at least in part by transmitting a command to the primary node to perform the write operation" | The write is executed in-process by the engine; there is no primary node to transmit to. | **No corresponding code found.** |

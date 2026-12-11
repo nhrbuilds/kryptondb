@@ -4,6 +4,13 @@ Research checked 2026-11-27 against MongoDB's current documentation. Product fac
 documentation and announcements; KryptonDB facts refer to this repository and its
 local benchmark runs.
 
+MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent
+project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
+"MongoDB-compatible" here means that the server speaks the wire protocol
+MongoDB drivers use and answers a tested subset of MongoDB's commands and
+behaviour; [what is not included](using-kryptondb.md#what-is-not-included)
+lists the limits.
+
 ## What Atlas now offers
 
 Atlas Ephemeral Clusters are a direct alternative for an agent that needs a

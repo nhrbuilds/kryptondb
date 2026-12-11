@@ -75,14 +75,29 @@ All notable changes to KryptonDB are documented here.
   observed behaviour instead.** The audit trail in `docs/`, the module
   headers and the test comments no longer cite an upstream class or function
   name for code that does not have that shape; they say what the code does.
-  The MongoDB-derived material that had been copied into
-  `target/probe-scratch/` -- a port of the vendored date grammar, copies
-  of the geospatial module, a listing of MongoDB's repository tree and the
-  GitHub pages of that tree -- has been removed from disk.
+  The copies of upstream material that had been made under
+  `target/probe-scratch/` are gone: the old/new `geo.rs` pair that the
+  differential harness compiled (`geo_old.rs` and `geo_new.rs`) has been
+  deleted, and no copy of MongoDB's source remains in that directory. What
+  is still there is this repository's own earlier code, kept as the audit
+  record -- the pre-rewrite geospatial module, the pre-rewrite decimal128
+  views, and the pre-rewrite `zone_abbreviations.rs`, the transcription of
+  MongoDB's `timezonemap.h` -- together with Google's Apache-2.0 S2
+  sources. That directory is gitignored scratch space and is not part of
+  the repository; the durable copy of the pre-remediation history is the
+  archive bundle that the [`NOTICE`](NOTICE) file points at.
 - **A `NOTICE` file** records the third-party work KryptonDB builds on -- the
   S2 geometry (Apache-2.0) that the `2dsphere` code follows -- and this
   repository's provenance history: the MongoDB-derived material that earlier
   versions of the tree contained, and the commits that replaced it.
+- **The public API did not change.** Every rewritten module keeps the
+  types and the functions it had, with the same signatures, so nothing
+  above them moves. `kryptondb_core::geo::lines_intersect` is still
+  public, still takes four `Point`s and still answers whether two
+  segments cross; what changed is how the rule is written, not whether the
+  item exists. It has no caller and no test in the tree, which is a gap in
+  the tests rather than a removal, and it is recorded here so that it is
+  not read as one.
 
 ## [1.1.0] - 2026-12-08
 The parity and performance round, and the round that closed the repository's
@@ -893,7 +908,7 @@ so they were optimized, not trimmed. **Nothing has been removed.**
   unguarded `$literal` in `apply_let_variables`. `$graphLookup`'s null/missing
   behaviour is still unprobed, and **B14** — an overwrite does not grow the
   branch's counted size — is an internal memory-accounting property that was
-  **not probed** (`results/2026-12-06/backlog-matrix.md:123`). The two gaps this
+  **not probed** (`scripts/perf-campaign/results/2026-12-06/backlog-matrix.md:123`). The two gaps this
   list used to carry are closed: the expression path resolver's array descent
   (B1/O1, 2026-12-07), and the covered `find` and the scan-loop profile, both in
   this release.

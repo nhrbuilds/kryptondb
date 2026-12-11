@@ -1,10 +1,17 @@
 # KryptonDB roadmap
 
-Last reviewed 2026-12-04.
+Last reviewed 2026-12-11.
 
 ## Product goal
 
 Make KryptonDB the fastest MongoDB-compatible database for agents: fastest forking, isolated per-agent databases, and materially faster than MongoDB on the operations agents actually run.
+
+MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent
+project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
+"MongoDB-compatible" here means that the server speaks the wire protocol
+MongoDB drivers use and answers a tested subset of MongoDB's commands and
+behaviour; [what is not included](using-kryptondb.md#what-is-not-included)
+lists the limits.
 
 The workflow it serves is unchanged. Developers who use MongoDB create many disposable, writable database copies from one local fixture, so tests, CI jobs, and coding agents use a branch without sharing writes. KryptonDB should make that workflow fast to start, cheap to keep, cheap to clean up, and useful on a developer's own machine.
 

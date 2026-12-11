@@ -38,10 +38,13 @@ weaken any compatibility reference.
 | file | present? |
 | --- | --- |
 | `README.md` | **Yes**, in the "License and name" section. |
-| `NOTICE` | **No** before this work. |
-| `docs/using-kryptondb.md` (the user guide) | **No**. |
-| `BRAND.md` | **No**. |
-| `docs/readiness.md`, `docs/roadmap.md`, `CHANGELOG.md` | **No**. |
+| `NOTICE` | **No** before this work; **yes** now. |
+| `docs/using-kryptondb.md` (the user guide) | **No** before this work; **yes** now. |
+| `BRAND.md` | **No** before this work; **yes** now. |
+| `docs/readiness.md` | **No** before this work; **yes** now. |
+| `docs/agent-db-positioning.md` | **No** before this work; **yes** now. |
+| `docs/roadmap.md` | **No** before this work; **yes** now. |
+| `CHANGELOG.md` | **No**, and still **no**. |
 | `drafts/medium-first-post.md` | Yes, but that file is untracked and out of scope for this change. |
 
 ### What was changed, and why
@@ -56,18 +59,19 @@ weaken any compatibility reference.
   most likely to read alone; until now a reader of that guide alone
   would meet "MongoDB-compatible client or driver" with nothing
   following it.
+* **`BRAND.md`, `docs/readiness.md`, `docs/roadmap.md` and
+  `docs/agent-db-positioning.md`** carry it too, in the same short form as
+  the user guide, and each of them also says what "MongoDB-compatible" means
+  here and points at the same measured list of limits. `BRAND.md` is an
+  internal guide for the people producing the assets, so the statement is
+  there for them. The other three are linked from the README as project
+  references, and all three name MongoDB in a product-facing way -- the
+  roadmap's product goal, the readiness notes' account of the
+  MongoDB-facing surface, and the positioning notes' comparison with Atlas
+  -- so a reader who follows the README's links meets the name there.
 
 ### What was deliberately not changed
 
-* `BRAND.md` is an internal brand guide for people producing the
-  project's own assets. It already says "Do not claim full MongoDB
-  compatibility", which is the instruction that matters there. Adding a
-  disclaimer to an internal style guide is not what a reader of the
-  product sees.
-* `docs/readiness.md` and `docs/roadmap.md` are maintainer documents. Their
-  compatibility statements are scoped ("Supported behavior is a subset
-  of MongoDB", `docs/readiness.md:101`) and they link to the user guide
-  and to this repository's measurement records.
 * `CHANGELOG.md` records what changed. It is not a place where a standing
   disclaimer belongs.
 
@@ -91,9 +95,9 @@ is:
 | "No MongoDB source code is included in this repository." | `README.md` | **Changed.** See §3. |
 | "a MongoDB-compatible client or driver" (three places) | `docs/using-kryptondb.md` | **Accurate.** |
 | "KryptonDB implements a subset of MongoDB commands and behavior. It does not promise full MongoDB compatibility." | `docs/using-kryptondb.md`, *What is not included* | **Accurate** -- and it links to the measured compatibility-surface record. |
-| "A single-process MongoDB-compatible server ... Supported behavior is a subset of MongoDB" | `docs/readiness.md:101` | **Accurate.** |
-| "KryptonDB is not a drop-in substitute for MongoDB or a production system of record" | `docs/agent-db-positioning.md:66` | **Accurate.** |
-| "Make KryptonDB the fastest MongoDB-compatible database for agents" | `docs/roadmap.md:7`, `docs/phase-1-plan.md:15`, `docs/perf-campaign.md:9` | **Accurate** -- a stated product goal, in the past or subjunctive mood, not a claim about present behaviour. |
+| "A single-process MongoDB-compatible server ... Supported behavior is a subset of MongoDB" | `docs/readiness.md:135` | **Accurate.** |
+| "KryptonDB is not a drop-in substitute for MongoDB or a production system of record" | `docs/agent-db-positioning.md:73` | **Accurate.** |
+| "Make KryptonDB the fastest MongoDB-compatible database for agents" | `docs/roadmap.md:7`, `docs/phase-1-plan.md:15`, `docs/perf-campaign.md:14` | **Accurate** -- a stated product goal, in the past or subjunctive mood, not a claim about present behaviour. |
 | "Within its purpose, KryptonDB's data plane is at parity with mongod 8.3.9." | `scripts/perf-campaign/results/2026-12-06/compat-surface.md:56` | **Accurate, scoped** -- it is qualified by "Within its purpose", and the paragraph that follows says which subset the question is about. |
 | "Decimal128 arithmetic, native BID128 semantics, byte-parity with mongod." | `docs/mongodb-parity-research-9.0.md:343` | **Accurate, scoped** -- a claim about one component's arithmetic, in a document whose header marks it as a superseded historical snapshot. |
 | "what stands between KryptonDB and 100% mongod query-language parity" | `docs/mongodb-parity-research.md:225` | **Accurate** -- it is the heading of a gap list in a superseded historical snapshot, and it describes work remaining rather than work done. |
@@ -193,3 +197,35 @@ In particular:
   defensible as a description. Whether the term itself is the right one
   for this product in its markets is a question for the owner and, if
   needed, for a adviser in the relevant jurisdiction.
+
+## 7. Corrections after this review
+
+The four provenance records were checked against the tree after this review
+was written, and several things in them did not hold. They have been
+corrected; the corrections are documentation changes only, and no code and
+no test was touched.
+
+| record | what was wrong | what it says now |
+| --- | --- | --- |
+| `docs/history-and-release-recommendation.md` | the release asset counts (24 and 14) did not match the release page | 22 and 12, and the files are named |
+| `docs/history-and-release-recommendation.md` | "origin/main is three commits ahead of main" described one side of a divergence | both sides: `main` is fifteen ahead and three behind |
+| `docs/history-and-release-recommendation.md` | the `NOTICE` pointers were treated as reachable from `main` | they sit on `archive/pre-reset-2026-12-11` and in the bundle; the `main`-side commits are named as well |
+| `docs/patent-leads.md` | it said the tree had two `oplog` mentions | 29, in five files, none of them a replication log |
+| `docs/patent-leads.md` | it listed US 10,866,868 among the patents "not asserted in the FerretDB case", contradicting its own Count 4 section | it is asserted; the two Atlas deployment patents are the ones that are not |
+| `docs/patent-leads.md` | a shard search "returns only comments and an echoed IDL field name" | comments, refusal messages, and the echoed field name |
+| `docs/dependency-and-data-inventory.md` | it said all four generated files carry a `GENERATED FILE` header | three do; `zone_abbreviations.rs` carries a `# Provenance` header, and the four checkers are named |
+
+Three corrections were outside those four records:
+
+* the `CHANGELOG.md` said the MongoDB-derived material under
+  `target/probe-scratch/` "has been removed from disk". The copies of
+  upstream material are gone, but the directory still holds this
+  repository's own earlier implementations as the audit record. The
+  changelog now says exactly that.
+* the `NOTICE` named only the pre-reset commits, which a reader of
+  `main` cannot resolve. It now names the commits on `main` as well and
+  says where the pre-reset ones live.
+* `docs/readiness.md` and `docs/roadmap.md` described the `v1.1.0` tree
+  as the current one. Each now says which tree it describes, and the
+  readiness notes say that the performance records have not been
+  re-measured since the remediation.

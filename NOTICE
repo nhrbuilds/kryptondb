@@ -67,24 +67,39 @@ licence. That is why the material was replaced rather than kept.
 
 Every component above was rewritten from the **observed behaviour** of a
 running MongoDB server rather than from its source. The commits that did
-the work are in this repository's history, and each says what it measured
-and against which server:
+the work each say what they measured and against which server.
 
-| component | commit |
-| --- | --- |
-| the `$text` stop-word lists | `414be67` |
-| the diacritic map | `b184801` |
-| the date parser | `6542f30`, then `125283a` for the relative units |
-| the zone-abbreviation table | `a7ce7ab` |
-| the geospatial parsing, predicates and distances | `6b1432d`, then `09d8fa6` |
-| the decimal128 views, the `$sum` accumulator, `$percentile`/`$median`, the hashed-index key and type table, the text scoring, the explain filter's child order | `940d142` |
-| the expression folds and the aggregation accumulators | `09d8fa6` |
-| the remaining upstream class names and source citations in comments | `cb6b5b5`, `835b379` |
+Two sets of hashes are given, because the work was done once and then
+re-committed on top of `v1.1.0`. The **pre-reset** commits sit on the
+local branch `archive/pre-reset-2026-12-11` and in the archive bundle,
+and **none of them is an ancestor of `main`**; the commits on `main` are
+the ones a reader of this branch can check out.
+
+| component | pre-reset commit | commit on `main` |
+| --- | --- | --- |
+| the `$text` stop-word lists | `414be67` | `15ed7b8` |
+| the diacritic map | `b184801` | `582ff9f` |
+| the date parser | `6542f30`, then `125283a` for the relative units | `10ce497` |
+| the zone-abbreviation table | `a7ce7ab` | `64b1622` |
+| the geospatial parsing, predicates and distances | `6b1432d`, then `09d8fa6` | `62ba338` |
+| the decimal128 views, the `$sum` accumulator, `$percentile`/`$median`, the hashed-index key and type table, the text scoring, the explain filter's child order | `940d142` | `f2c07fe`, `d2253cb`, `061123a`, `9e527b5` |
+| the expression folds and the aggregation accumulators | `09d8fa6` | `fe6809c`, `f2c07fe` |
+| the remaining upstream class names and source citations in comments | `cb6b5b5`, `835b379` | `6e7e22d` |
+| the S2 notice and the attributions | `27aa792` | `ef9bba3` |
 
 The measurements were taken against **mongod 8.3.9**. The probes and the
 checkers that make those measurements reproducible are committed under
 `scripts/provenance/`; their README says what each one measures and how to
 run it.
+
+**The archive.** The pre-remediation history -- every ref and every
+commit, including the pre-reset commits named above -- is preserved in
+`target/archive/pre-reset-2026-12-11.bundle`, which `git bundle verify`
+reports as recording a complete history. That directory is gitignored, so
+the bundle is a file on one machine and not part of the repository; a
+durable copy belongs somewhere a build clean-up cannot sweep it away. The
+history and release recommendation is in
+[`docs/history-and-release-recommendation.md`](docs/history-and-release-recommendation.md).
 
 ### The published references still contain the older forms
 

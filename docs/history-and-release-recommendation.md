@@ -12,12 +12,22 @@ page.
 
 | ref | points at | published | assets |
 | --- | --- | --- | --- |
-| `v1.0.0` | annotated tag → commit `70c760d` ("fix: isolate cross builds and update docs") | 2026-12-01 11:22 | 24 |
-| `v1.1.0` | lightweight tag → commit `f38209f` ("fix(tests): the exec directory assertion is portable") | 2026-12-09 13:53 | 14 |
+| `v1.0.0` | annotated tag → commit `70c760d` ("fix: isolate cross builds and update docs") | 2026-12-01 11:22 | 22 |
+| `v1.1.0` | lightweight tag → commit `f38209f` ("fix(tests): the exec directory assertion is portable") | 2026-12-09 13:53 | 12 |
 | `origin/main` | commit `ecd0ff4` ("docs(readme): put the KryptonDB vs MongoDB speed table in the README") | — | — |
 
-`origin/main` is **three commits ahead of** `main`: `dac392d`, `e04b855`
-and `ecd0ff4`. Those three are documentation commits.
+The asset counts are the release page's own, read from the GitHub releases
+API: `v1.0.0` carries twelve `kryptondb-1.0.0-*` files and ten
+`mgx-1.0.0-*` files -- the archives and their `.sha256` sidecars -- and
+`v1.1.0` carries twelve `kryptondb-1.1.0-*` files. Neither release has any
+release-note text: both release bodies are empty.
+
+`origin/main` and `main` have **diverged**. `main` is **15 commits ahead**
+of `origin/main` and **3 commits behind** it. The three commits
+`origin/main` holds and `main` does not are `dac392d`, `e04b855` and
+`ecd0ff4`; all three are documentation commits. The fifteen the other way
+are the provenance-remediation commits the [`NOTICE`](../NOTICE) file
+records.
 
 ### Which of the remediation commits are in the published refs
 
@@ -35,9 +45,34 @@ tag:
 | `a7ce7ab` | the zone-abbreviation table | no | no | no |
 | `09d8fa6` | the expression folds and the aggregation accumulators | no | no | no |
 | `125283a` | the date parser's relative-unit table | no | no | no |
-| `5db1c6b` | the hashed-index type table's provenance | no | no | no | |
+| `5db1c6b` | the hashed-index type table's provenance | no | no | no |
 | `cb6b5b5`, `835b379` | the upstream class names and source citations in comments | no | no | no |
 | `27aa792` | the S2 notice and the attributions | no | no | no |
+
+**Where those commits live.** The hashes in that table are the *pre-reset*
+commits. They sit on the local branch `archive/pre-reset-2026-12-11` and in
+the archive bundle, and **none of them is an ancestor of `main`**. The
+fifteen commits on `main` carry the same work under different hashes,
+because the remediation was re-committed on top of `v1.1.0`:
+
+| component | pre-reset commit | the commit on `main` |
+| --- | --- | --- |
+| the `$text` stop-word lists | `414be67` | `15ed7b8` |
+| the diacritic map | `b184801` | `582ff9f` |
+| the date parser | `6542f30` | `10ce497` |
+| the date parser's relative-unit table | `125283a` | `10ce497` |
+| the zone-abbreviation table | `a7ce7ab` | `64b1622` |
+| the geospatial parsing, predicates and distances | `6b1432d` | `62ba338` |
+| the expression folds | `09d8fa6` | `fe6809c` |
+| the `$sum`, `$avg`, `$percentile` and `$median` accumulators, and the decimal128 views | `940d142`, `09d8fa6` | `f2c07fe` |
+| the hashed-index key and its type table | `940d142`, `5db1c6b` | `d2253cb` |
+| the `$text` scoring | `940d142` | `061123a` |
+| the explain filter's child order | `940d142` | `9e527b5` |
+| the upstream class names and source citations in comments | `cb6b5b5`, `835b379` | `6e7e22d` |
+| the S2 notice and the attributions | `27aa792` | `ef9bba3` |
+| the third-party probe inputs and their licences | — | `a8694b9` |
+| the index of the probes and the checkers | — | `331be64` |
+| the four provenance records themselves | — | `1950e99` |
 
 **So:** every published ref still carries the older, MongoDB-derived forms
 of the components that existed when it was cut. `v1.0.0` is the exception
@@ -83,7 +118,12 @@ would change what the history says without changing what the tree
 contains, and it would cost the thing that makes the record useful: that
 the repository shows what was derived from where, when, and how it was
 replaced. The `NOTICE` file points at the commits by hash. If those
-commits were rewritten, the pointers would dangle.
+commits were rewritten, the pointers would dangle. They are worth keeping
+resolvable: they are the only record of what the older implementations
+were. Note that they are not reachable from `main` today -- the pre-reset
+hashes live on `archive/pre-reset-2026-12-11` and in the archive bundle --
+and the `NOTICE` file names the `main`-side commits as well, so either
+set of pointers can be followed.
 
 Rewriting also does not achieve what people usually hope it will. It
 does not un-publish a release, un-download an archive, or un-clone a
@@ -123,10 +163,10 @@ not:
    summary the `NOTICE` does, so that someone who downloads only the
    binary still learns where the material came from.
 
-**Before publishing, settle the divergence.** `origin/main` is three
-commits ahead of `main`. Whatever is published should be built from a tree
-that contains both sides. Which way to reconcile is the owner's call;
-this document does not assume it.
+**Before publishing, settle the divergence.** `main` and `origin/main` have
+diverged: `main` is fifteen commits ahead and three behind. Whatever is
+published should be built from a tree that contains both sides. Which way
+to reconcile is the owner's call; this document does not assume it.
 
 ### One thing to do first, whatever else is decided
 

@@ -8,6 +8,8 @@ Write the product name as `KryptonDB` in prose, headings, and the wordmark. Use 
 
 KryptonDB is a local MongoDB-driver-compatible document database for disposable, isolated branches used by tests, CI, and coding agents. The visual identity uses krypton's periodic-table tile: atomic number 36 above the `Kr` symbol. This points to the element behind the name without suggesting a hosted database or a full MongoDB replacement.
 
+MongoDB is a registered trademark of MongoDB Inc. KryptonDB is an independent project. It is not affiliated with, endorsed by, or sponsored by MongoDB Inc.
+
 ## Mark and lockup
 
 The icon is a charcoal rounded square with an orange atomic number and rule, and a large white `Kr` symbol. Keep the tile shape and proportions. The horizontal lockup places the full-size icon beside a `KryptonDB` wordmark. Keep `Krypton` charcoal and color `DB` orange. Do not shrink the icon into a small badge.
