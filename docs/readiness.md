@@ -94,7 +94,7 @@ driver connection against the packaged archives.
 ## What changed after this review
 
 This document describes the `v1.1.0` tree (`f38209f`). The branch has since
-moved on by fifteen provenance-remediation commits, ending at `1950e99`:
+moved on by sixteen provenance-remediation commits, ending at `eab679e`:
 
 * the geospatial module, the date parser, the zone-abbreviation table, the
   diacritic map, the `$text` stop-word lists, the hashed-index key, the

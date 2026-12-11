@@ -65,9 +65,19 @@ licence. That is why the material was replaced rather than kept.
 
 ### What replaced it
 
-Every component above was rewritten from the **observed behaviour** of a
-running MongoDB server rather than from its source. The commits that did
-the work each say what they measured and against which server.
+Every component above was replaced by a version written from the
+**observed behaviour** of a running MongoDB server rather than by copying
+MongoDB's source. The commits that did the work each say what they measured
+and against which server.
+
+That was not a clean-room reimplementation, and this notice does not
+describe it as one. The same author wrote both sides of the change: the
+earlier forms listed above had been derived from MongoDB's source, and the
+replacements were not written by someone who had never seen that source.
+What the replacements do is implement the behaviour the probes measured, in
+this repository's own form, and the probes and the checkers that reproduce
+those measurements are committed under `scripts/provenance/`, so every
+answer can be re-measured against a running server.
 
 Two sets of hashes are given, because the work was done once and then
 re-committed on top of `v1.1.0`. The **pre-reset** commits sit on the

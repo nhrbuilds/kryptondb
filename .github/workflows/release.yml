@@ -104,14 +104,31 @@ jobs:
             echo "unexpected dynamic library dependency in static Linux binary" >&2
             exit 1
           fi
+      - name: Generate third-party licence notices
+        run: |
+          set -euo pipefail
+          PY=""
+          for candidate in python3 python; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version 2>&1 | grep -q '^Python 3'; then
+              PY="$candidate"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "python 3 not found on this runner" >&2
+            exit 1
+          fi
+          "$PY" scripts/release/generate-third-party-licenses.py --output dist/THIRD-PARTY-LICENSES
+        shell: bash
       - name: Package
         if: matrix.ext == 'tar.gz'
         run: |
           mkdir -p dist
           cp ${{ matrix.binary_dir }}/kryptondb dist/
+          cp LICENSE NOTICE dist/
           VER="${GITHUB_REF_NAME#v}"
           ASSET="kryptondb-${VER}-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.tar.gz"
-          tar -czf "$ASSET" -C dist kryptondb
+          tar -czf "$ASSET" -C dist kryptondb LICENSE NOTICE THIRD-PARTY-LICENSES
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "$ASSET" > "$ASSET.sha256"
           else
@@ -123,9 +140,10 @@ jobs:
         run: |
           mkdir -p dist
           cp ${{ matrix.binary_dir }}/kryptondb.exe dist/
+          Copy-Item LICENSE, NOTICE -Destination dist
           $ver = $env:GITHUB_REF_NAME.TrimStart('v')
           $asset = "kryptondb-$ver-${{ matrix.asset_os }}-${{ matrix.asset_arch }}.zip"
-          Compress-Archive -Path dist/kryptondb.exe -DestinationPath $asset
+          Compress-Archive -Path dist/kryptondb.exe, dist/LICENSE, dist/NOTICE, dist/THIRD-PARTY-LICENSES -DestinationPath $asset
           $hash = (Get-FileHash -Algorithm SHA256 -Path $asset).Hash.ToLower()
           "$hash  $asset" | Out-File -Encoding ascii "$asset.sha256"
         shell: pwsh
@@ -142,6 +160,12 @@ jobs:
           mkdir -p smoke
           tar -xzf "$ASSET" -C smoke
           test -x smoke/kryptondb
+          test -f smoke/LICENSE
+          test -f smoke/NOTICE
+          test -f smoke/THIRD-PARTY-LICENSES/MANIFEST.md
+          test -f smoke/THIRD-PARTY-LICENSES/BUNDLED.md
+          test -f smoke/THIRD-PARTY-LICENSES/licenses/Apache-2.0.txt
+          test -f smoke/THIRD-PARTY-LICENSES/licenses/Unicode-3.0.txt
         shell: bash
       - name: Verify Linux archive architecture
         if: contains(matrix.target, 'unknown-linux-musl')
@@ -199,6 +223,12 @@ jobs:
           if ($actual -ne $expected) { throw "Checksum mismatch for $asset" }
           Expand-Archive -Path $asset -DestinationPath smoke
           if (-not (Test-Path ".\smoke\kryptondb.exe")) { throw "kryptondb.exe not found in archive" }
+          if (-not (Test-Path ".\smoke\LICENSE")) { throw "LICENSE not found in archive" }
+          if (-not (Test-Path ".\smoke\NOTICE")) { throw "NOTICE not found in archive" }
+          if (-not (Test-Path ".\smoke\THIRD-PARTY-LICENSES\MANIFEST.md")) { throw "third-party notices not found in archive" }
+          if (-not (Test-Path ".\smoke\THIRD-PARTY-LICENSES\BUNDLED.md")) { throw "third-party notices not found in archive" }
+          if (-not (Test-Path ".\smoke\THIRD-PARTY-LICENSES\licenses\Apache-2.0.txt")) { throw "Apache-2.0 licence text not found in archive" }
+          if (-not (Test-Path ".\smoke\THIRD-PARTY-LICENSES\licenses\Unicode-3.0.txt")) { throw "Unicode-3.0 licence text not found in archive" }
         shell: pwsh
       - name: Verify Windows binary version
         if: matrix.ext == 'zip' && matrix.target_arch == runner.arch

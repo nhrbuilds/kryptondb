@@ -1,8 +1,8 @@
 # Dependency, bundled-data and generated-file inventory
 
 **Prepared:** 2026-12-11  
-**Scope:** the `main` branch at `1950e99`, which is the tag `v1.1.0`
-(`f38209f`) plus the fifteen provenance-remediation commits that follow it.  
+**Scope:** the `main` branch at `eab679e`, which is the tag `v1.1.0`
+(`f38209f`) plus the sixteen provenance-remediation commits that follow it.  
 **What this is:** a record of what in this repository comes from outside
 it, under what terms, and where the attribution is. It is not a legal
 opinion.
@@ -188,27 +188,48 @@ and `mongodb` (Apache-2.0) in `kryptondb-server`.
 | what | required by | present? |
 | --- | --- | --- |
 | the resolved dependency licences | the licences themselves | **Yes**, as a machine-checked allow-list in `deny.toml`, enforced by `cargo deny check` in CI. The allow-list is the project's own record of the decision. |
-| the copyright notices of the permissive dependencies | MIT, BSD-2/3, ISC, Zlib, 0BSD, Apache-2.0 | **No.** The `NOTICE` file credits the S2 library, the stop-word candidate lists and the Unicode property list. It does not credit the 379 Rust dependencies, and no third-party licence texts are shipped with the release artifacts. |
-| the Unicode notice for the ICU crates | the Unicode licence | **No**, for the same reason. |
+| the copyright notices of the permissive dependencies | MIT, BSD-2/3, ISC, Zlib, 0BSD, Apache-2.0 | **Yes, in the release artifacts.** The `NOTICE` file credits the S2 library, the stop-word candidate lists and the Unicode property list. The per-crate notices ship in `THIRD-PARTY-LICENSES/packages/`, and the licence texts ship in `THIRD-PARTY-LICENSES/licenses/`. |
+| the Unicode notice for the ICU crates | the Unicode licence | **Yes**, in the release artifacts. The `Unicode-3.0` text ships as `THIRD-PARTY-LICENSES/licenses/Unicode-3.0.txt`. |
 
-**The gap, concretely.** `.github/workflows/release.yml` packages only the
-binary: the `Package` step copies `kryptondb` into `dist/` and tars or zips
-that one file, and neither `LICENSE`, nor `NOTICE`, nor any third-party
-licence text is added to the archive. The install scripts download and
-install that binary and carry no licence file either. A binary distribution
-under Apache-2.0, MIT, BSD, ISC, Zlib, the Unicode licence and CDLA
-normally has to travel with the corresponding notices.
+**How it is closed now.** The release archive and the install path carry
+the notice files. A binary distribution under Apache-2.0, MIT, BSD, ISC,
+Zlib, the Unicode licence and CDLA normally has to travel with the
+corresponding notices, and it now does.
 
-This is recorded here as a finding, not fixed in this change. Two ways to
-close it, for the owner to choose between:
+* `scripts/release/generate-third-party-licenses.py` runs in the release
+  workflow and builds `THIRD-PARTY-LICENSES/` from the dependency graph of
+  `kryptondb-cli` as resolved by `Cargo.lock`: the package list from
+  `cargo tree`, the licence metadata from `cargo metadata`, and every
+  licence, notice and attribution file copied verbatim from the upstream
+  crate that publishes it. Nothing is transcribed.
+* the archive root carries `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES/`.
+  `THIRD-PARTY-LICENSES/` holds `README.md`, `MANIFEST.md`,
+  `BUNDLED.md`, `licenses/` -- one text per licence id in the graph -- and
+  `packages/`, the upstream files per package.
+* `install.sh`, `install.ps1` and `install.mjs` place `LICENSE`,
+  `NOTICE` and `THIRD-PARTY-LICENSES/` beside the binary they install.
 
-1. Add `LICENSE`, `NOTICE` and a `THIRD-PARTY-LICENSES/` directory to the
-   release archive, and have the install scripts place them beside the
-   binary.
-2. Generate the third-party notice set from the resolved graph at release
-   time, so it cannot drift from `Cargo.lock`.
+This is option 2 above: the notice set is generated from the resolved graph
+at release time, so it cannot drift from `Cargo.lock`. It covers the 370
+packages in the `kryptondb-cli` binary's graph, taken with `cargo tree
+--target all` so that it covers every target the project releases for. The
+nine packages of the 379 in the resolved set that it leaves out are in
+`Cargo.lock` but are not linked into the released binary: they sit behind
+optional features that are switched off.
 
-Option 2 is the one that stays true as the dependency set changes.
+The generated set carries 13 licence texts, and the upstream licence and
+notice files of 355 of the 370 packages. The other fifteen publish no
+licence file of their own; `MANIFEST.md` records which licence covers each
+of them. Two licence ids in the graph, `Unlicense` and
+`LGPL-2.1-or-later`, are offered as alternatives and published by no
+package in the graph, so no text file is shipped for them. The packages that
+offer `Unlicense` also offer MIT, whose text does ship, and the two that
+offer `LGPL-2.1-or-later` also offer MIT and Apache-2.0, whose texts do
+ship.
+
+The published releases `v1.0.0` and `v1.1.0` predate this change: their
+archives carry the binary and nothing else. This section describes the
+current tree and the workflow that packages it.
 
 ## 2. Bundled data files
 

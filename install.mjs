@@ -2,7 +2,7 @@
 // Run with any runtime: node install.mjs | bun install.mjs | yarn node install.mjs
 // Usage: node install.mjs [--version v1.1.0] [--dir ~/.local/bin]
 // The version defaults to this package's own version; "latest" is explicit.
-import { promises as fs, readFileSync } from "node:fs";
+import { promises as fs, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFile } from "node:child_process";
@@ -106,5 +106,27 @@ const dest = path.join(installBin, plat === "win32" ? "kryptondb.exe" : "krypton
 await fs.copyFile(found[0], dest);
 await fs.chmod(dest, 0o755);
 console.log(`installed ${dest}`);
+
+// The licence and notice files travel with the binary: the release archive
+// carries them, and they are installed beside it.
+async function copyDir(from, to) {
+  await fs.mkdir(to, { recursive: true });
+  for (const entry of await fs.readdir(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) await copyDir(source, target);
+    else await fs.copyFile(source, target);
+  }
+}
+for (const notice of ["LICENSE", "NOTICE"]) {
+  const source = path.join(tmp, notice);
+  if (existsSync(source)) {
+    await fs.copyFile(source, path.join(installBin, notice));
+  }
+}
+const thirdParty = path.join(tmp, "THIRD-PARTY-LICENSES");
+if (existsSync(thirdParty)) {
+  await copyDir(thirdParty, path.join(installBin, "THIRD-PARTY-LICENSES"));
+}
 console.log("Run: kryptondb run --port 27017 --socket /tmp/kryptondb.sock");
 console.log("Run: kryptondb run --port 27017 --socket \\\\.\\pipe\\kryptondb  (Windows)");

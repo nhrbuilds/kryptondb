@@ -71,6 +71,17 @@ All notable changes to KryptonDB are documented here.
 
 ### Changed
 
+- **The release archives and the installers now carry the licence and notice
+  files.** The tarball and the zip hold `LICENSE`, `NOTICE` and a
+  `THIRD-PARTY-LICENSES/` directory beside the binary, and `install.sh`,
+  `install.ps1` and `install.mjs` place them beside the binary they
+  install. `THIRD-PARTY-LICENSES/` is generated at release time by
+  `scripts/release/generate-third-party-licenses.py` from the dependency
+  graph as resolved by `Cargo.lock`: the upstream licence and notice file
+  of every package the binary links, one copy of each licence text in the
+  graph, and a manifest that says which package each file came from. The
+  published releases `v1.0.0` and `v1.1.0` predate this and still carry
+  the binary alone.
 - **The comments that named MongoDB's internal C++ classes now describe the
   observed behaviour instead.** The audit trail in `docs/`, the module
   headers and the test comments no longer cite an upstream class or function

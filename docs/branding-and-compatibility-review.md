@@ -208,7 +208,7 @@ no test was touched.
 | record | what was wrong | what it says now |
 | --- | --- | --- |
 | `docs/history-and-release-recommendation.md` | the release asset counts (24 and 14) did not match the release page | 22 and 12, and the files are named |
-| `docs/history-and-release-recommendation.md` | "origin/main is three commits ahead of main" described one side of a divergence | both sides: `main` is fifteen ahead and three behind |
+| `docs/history-and-release-recommendation.md` | "origin/main is three commits ahead of main" described one side of a divergence | both sides: `main` is sixteen ahead and three behind, measured at `eab679e` |
 | `docs/history-and-release-recommendation.md` | the `NOTICE` pointers were treated as reachable from `main` | they sit on `archive/pre-reset-2026-12-11` and in the bundle; the `main`-side commits are named as well |
 | `docs/patent-leads.md` | it said the tree had two `oplog` mentions | 29, in five files, none of them a replication log |
 | `docs/patent-leads.md` | it listed US 10,866,868 among the patents "not asserted in the FerretDB case", contradicting its own Count 4 section | it is asserted; the two Atlas deployment patents are the ones that are not |

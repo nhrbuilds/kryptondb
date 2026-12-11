@@ -1,8 +1,8 @@
 # Patent-lead table
 
 **Prepared:** 2026-12-11  
-**Scope:** the `main` branch at `1950e99`, which is the tag `v1.1.0`
-(`f38209f`) plus the fifteen provenance-remediation commits that follow it.
+**Scope:** the `main` branch at `eab679e`, which is the tag `v1.1.0`
+(`f38209f`) plus the sixteen provenance-remediation commits that follow it.
 Every code path below was read in that tree.
 
 ## What this document is, and what it is not

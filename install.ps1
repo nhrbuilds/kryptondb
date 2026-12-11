@@ -56,6 +56,21 @@ try {
     if (-not $Bin) { throw "kryptondb.exe not found in archive" }
     New-Item -ItemType Directory -Force -Path $InstallBin | Out-Null
     Copy-Item $Bin.FullName (Join-Path $InstallBin "kryptondb.exe") -Force
+
+    # The licence and notice files travel with the binary: the release
+    # archive carries them, and they are installed beside it.
+    foreach ($NoticeFile in @("LICENSE", "NOTICE")) {
+        $NoticeSource = Join-Path $Tmp $NoticeFile
+        if (Test-Path $NoticeSource) {
+            Copy-Item $NoticeSource (Join-Path $InstallBin $NoticeFile) -Force
+        }
+    }
+    $ThirdParty = Join-Path $Tmp "THIRD-PARTY-LICENSES"
+    if (Test-Path $ThirdParty) {
+        $ThirdPartyDest = Join-Path $InstallBin "THIRD-PARTY-LICENSES"
+        if (Test-Path $ThirdPartyDest) { Remove-Item -Recurse -Force $ThirdPartyDest }
+        Copy-Item $ThirdParty $ThirdPartyDest -Recurse -Force
+    }
 } finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 }

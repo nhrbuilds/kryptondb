@@ -3,7 +3,7 @@
 **Prepared:** 2026-12-11  
 **Status: a recommendation only. Nothing in this document has been carried
 out.** No tag was moved, no release was cut, no branch was deleted, no
-history was rewritten, and nothing was pushed.
+published history was rewritten, and nothing was pushed.
 
 ## The published state, as it actually is
 
@@ -22,12 +22,21 @@ API: `v1.0.0` carries twelve `kryptondb-1.0.0-*` files and ten
 `v1.1.0` carries twelve `kryptondb-1.1.0-*` files. Neither release has any
 release-note text: both release bodies are empty.
 
-`origin/main` and `main` have **diverged**. `main` is **15 commits ahead**
-of `origin/main` and **3 commits behind** it. The three commits
+`origin/main` and `main` have **diverged**. Measured at `eab679e` -- the
+branch tip this document was checked against -- `main` is **16 commits
+ahead** of `origin/main` and **3 commits behind** it. The three commits
 `origin/main` holds and `main` does not are `dac392d`, `e04b855` and
-`ecd0ff4`; all three are documentation commits. The fifteen the other way
+`ecd0ff4`; all three are documentation commits. The sixteen the other way
 are the provenance-remediation commits the [`NOTICE`](../NOTICE) file
 records.
+
+**The public history is unchanged.** No published ref was moved, no tag was
+rewritten, no branch was deleted and nothing has been pushed: `origin/main`
+is still `ecd0ff4`, and `v1.0.0` and `v1.1.0` still point where they
+did. What was rebuilt is the **local** `main` branch: the remediation work
+was re-committed on top of `v1.1.0` under new hashes, so the pre-reset
+commits are no longer ancestors of `main`. The commits themselves, and the
+published refs that still contain them, are exactly as they were.
 
 ### Which of the remediation commits are in the published refs
 
@@ -52,7 +61,7 @@ tag:
 **Where those commits live.** The hashes in that table are the *pre-reset*
 commits. They sit on the local branch `archive/pre-reset-2026-12-11` and in
 the archive bundle, and **none of them is an ancestor of `main`**. The
-fifteen commits on `main` carry the same work under different hashes,
+sixteen commits on `main` carry the same work under different hashes,
 because the remediation was re-committed on top of `v1.1.0`:
 
 | component | pre-reset commit | the commit on `main` |
@@ -111,9 +120,16 @@ it does not contain them at all.
 recommendation.**
 
 The provenance work in this repository was done by **replacing** the
-MongoDB-derived implementations with independently written ones, not by
-erasing them. The current tree genuinely does not contain that material,
-and the current tree is what the `NOTICE` describes. Rewriting history
+MongoDB-derived implementations, not by erasing them. Each replacement was
+written from the **observed behaviour** of a running MongoDB server rather
+than by copying MongoDB's source, and the commits that did the work each
+say what they measured and against which server. The same author wrote
+both sides of the change, though: the earlier forms had been derived from
+MongoDB's source, and the replacements were not written by someone who had
+never seen it. That is a rewrite of earlier work by the same author, not a
+clean-room reimplementation, and it is not offered as one. The current tree
+genuinely does not contain the MongoDB-derived material, and the current
+tree is what the `NOTICE` describes. Rewriting history
 would change what the history says without changing what the tree
 contains, and it would cost the thing that makes the record useful: that
 the repository shows what was derived from where, when, and how it was
@@ -164,9 +180,10 @@ not:
    binary still learns where the material came from.
 
 **Before publishing, settle the divergence.** `main` and `origin/main` have
-diverged: `main` is fifteen commits ahead and three behind. Whatever is
-published should be built from a tree that contains both sides. Which way
-to reconcile is the owner's call; this document does not assume it.
+diverged: `main` is sixteen commits ahead and three behind, measured at
+`eab679e`. Whatever is published should be built from a tree that contains
+both sides. Which way to reconcile is the owner's call; this document does
+not assume it.
 
 ### One thing to do first, whatever else is decided
 

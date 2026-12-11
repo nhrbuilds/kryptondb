@@ -64,6 +64,20 @@ tar -xzf "${TMP}/${ASSET}" -C "$TMP"
 BIN="$(find "$TMP" -maxdepth 2 -name kryptondb -type f | head -1)"
 if [ -z "$BIN" ]; then echo "binary not found in archive" >&2; exit 1; fi
 install -m 0755 "$BIN" "${INSTALL_BIN}/kryptondb"
+
+# The licence and notice files travel with the binary: the release archive
+# carries them, and they are installed beside it.
+for NOTICE_FILE in LICENSE NOTICE; do
+  if [ -f "${TMP}/${NOTICE_FILE}" ]; then
+    install -m 0644 "${TMP}/${NOTICE_FILE}" "${INSTALL_BIN}/${NOTICE_FILE}"
+  fi
+done
+if [ -d "${TMP}/THIRD-PARTY-LICENSES" ]; then
+  rm -rf "${INSTALL_BIN}/THIRD-PARTY-LICENSES"
+  cp -R "${TMP}/THIRD-PARTY-LICENSES" "${INSTALL_BIN}/THIRD-PARTY-LICENSES"
+  chmod -R u=rwX,go=rX "${INSTALL_BIN}/THIRD-PARTY-LICENSES"
+fi
+
 echo "Installed. Add ${INSTALL_BIN} to PATH if needed:"
 echo "  export PATH=\"${INSTALL_BIN}:\$PATH\""
 "${INSTALL_BIN}/kryptondb" --version || "${INSTALL_BIN}/kryptondb" --help | head -3
