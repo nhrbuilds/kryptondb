@@ -1,10 +1,30 @@
-//! `mongod`'s generated diacritic map (`codepoints_diacritic_map.cpp`,
-//! MongoDB 8.3). Every code point whose value changes when diacritics are
-//! removed maps to its stripped form; a pure diacritic maps to `0`.
+//! The code points a `$text` index folds when it strips diacritics.
 //!
-//! Generated from the Unicode decomposition data with the same rule as
-//! `gen_diacritic_map.py`; the table is sorted by input code point.
-
+//! GENERATED FILE, do not edit by hand. Regenerate with:
+//!
+//! ```text
+//! python3 scripts/provenance/probe_diacritic_map.py target/probe-scratch/diacritics/derived.json
+//! python3 scripts/provenance/gen_diacritic_map.py target/probe-scratch/diacritics/derived.json
+//! ```
+//!
+//! # Provenance
+//!
+//! Every entry was decided by a running mongod, not copied from MongoDB's
+//! generated table. This describes the current file only: the table it
+//! replaces was a copy of MongoDB's generated file, and the `NOTICE` file
+//! at the repository root records that and the commit that replaced it.
+//! The candidate targets come from the rule the pipeline
+//! already documents (NFD, drop every code point carrying the `Diacritic`
+//! property, NFC, keep the result only when it is exactly one code point),
+//! and the server confirms each one: a candidate is kept only when mongod
+//! indexes the source and the target as the same term, and a candidate that
+//! maps to 0 is kept only when `a` + c + `b` really collapses to `ab`.
+//!
+//! The index lower-cases before it folds, so a pairing whose source is
+//! upper case cannot be observed from outside; those entries come from the
+//! rule alone and are reported by the probe as unobservable.
+//!
+//! Verify the shipped table with `scripts/provenance/check_diacritic_map.py`.
 /// Look `c` up in the map.
 ///
 /// `None` means the code point is not in the map and is unchanged. `Some(0)`
@@ -17,11 +37,8 @@ pub fn lookup(c: char) -> Option<u32> {
         .ok()
         .map(|i| DIACRITIC_MAP[i].1)
 }
-
 #[rustfmt::skip]
 static DIACRITIC_MAP: &[(u32, u32)] = &[
-    (0x005e, 0x0000),
-    (0x0060, 0x0000),
     (0x00a8, 0x0000),
     (0x00af, 0x0000),
     (0x00b4, 0x0000),
@@ -428,7 +445,6 @@ static DIACRITIC_MAP: &[(u32, u32)] = &[
     (0x0342, 0x0000),
     (0x0343, 0x0000),
     (0x0344, 0x0000),
-    (0x0345, 0x0000),
     (0x0346, 0x0000),
     (0x0347, 0x0000),
     (0x0348, 0x0000),
@@ -1465,7 +1481,6 @@ static DIACRITIC_MAP: &[(u32, u32)] = &[
     (0x2cef, 0x0000),
     (0x2cf0, 0x0000),
     (0x2cf1, 0x0000),
-    (0x2e2f, 0x0000),
     (0x302a, 0x0000),
     (0x302b, 0x0000),
     (0x302c, 0x0000),
