@@ -20,7 +20,7 @@ import os
 import re
 import sys
 
-# mongod's equatorial radius, `geoconstants.h:kRadiusOfEarthInMeters`.
+# mongod's equatorial radius.
 RADIUS = 6378.1 * 1000.0
 
 # The points the probe measures, and the distance mongod answers for the one
@@ -60,7 +60,7 @@ DIAGONAL_45 = 1.0471975511965976
 
 
 def s2_point(lon, lat):
-    """The unit vector `S2LatLng::ToPoint` builds (`s2latlng.cc`)."""
+    """The unit vector a point becomes on the unit sphere."""
     phi = lat * (math.pi / 180.0)
     theta = lon * (math.pi / 180.0)
     cosphi = math.cos(phi)
@@ -72,7 +72,7 @@ def s2_point(lon, lat):
 
 
 def s2_angle_rad(lon1, lat1, lon2, lat2):
-    """The angle between two points: `Vector3::Angle` (`vector3-inl.h`)."""
+    """The angle between two points on the unit sphere."""
     x1, y1, z1 = s2_point(lon1, lat1)
     x2, y2, z2 = s2_point(lon2, lat2)
     cx = y1 * z2 - z1 * y2
@@ -86,10 +86,9 @@ def s2_angle_rad(lon1, lat1, lon2, lat2):
 def radians_distance(lon, lat, near_lon=0.0, near_lat=0.0):
     """The radians value mongod reports for a legacy pair.
 
-    `GeometryContainer::minDistance` returns the angle in METRES
-    (`geometry_container.cpp` multiplies by `kRadiusOfEarthInMeters`) and
-    the stage divides it back by the radius to report radians
-    (`exec/classic/geo_near.cpp`). The double rounding is the point: it is
+    The distance mongod reports is the angle in METRES (the angle is
+    multiplied by the radius of the earth) and the stage divides it back by
+    the radius to report radians. The double rounding is the point: it is
     what makes the last digits agree with mongod's.
     """
     meters = s2_angle_rad(near_lon, near_lat, lon, lat) * RADIUS

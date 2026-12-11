@@ -1,8 +1,9 @@
 # The date strings mongod reads — mongod 8.3.9, mongod 9.0.8, KryptonDB 1.1.0
 
+> **Superseded (2026-12-11).** The date parser this record describes was rewritten from scratch against a live mongod's answers (commit `6542f30`); it is no longer a port of the grammar mongod vendors. The measurements below stand; the prose describing the implementation is historical. One number below needs reading carefully: "262 of 262" counts agreement with mongod 9.0.8 wherever the two mongods disagree, because the checker substitutes the 9.0.8 answer. Against mongod 8.3.9 it is 256 of 262; the six differences are whitespace-only strings, where 8.3.9 words the refusal as an incomplete date and this tree follows the pinned acceptance test.
+
 **What this measures.** `$toDate` and `$dateFromString` read a date string,
-and mongod reads it with the vendored PHP `timelib` date parser (MongoDB's
-`src/third_party/timelib`): a wide set of shapes, and a refusal that names
+and mongod reads one with a wide set of shapes and a refusal that names
 the position and the character of the problem. KryptonDB read RFC 3339
 strings only, and refused every other string with one word (*"$toDate could
 not parse the date string"*), so a client could not tell a shape mongod
@@ -69,9 +70,8 @@ Every refusal carries the code 241 (`ConversionFailure`).
 
 ## What is covered
 
-The parser is a port of the grammar mongod uses (the vendored `timelib`'s
-re2c grammar, with its actions), so the shapes it accepts and the wording it
-refuses with are the grammar's, not a table of answers:
+The parser follows the grammar mongod uses, so the shapes it accepts and
+the wording it refuses with are the grammar's, not a table of answers:
 
 * the ISO family, with and without a zone, with and without a fraction
   (a fraction is cut to milliseconds);

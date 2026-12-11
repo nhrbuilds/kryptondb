@@ -40,12 +40,30 @@ Docs pin: <https://www.mongodb.com/docs/manual/reference/operator/aggregation/ro
 
 ### 1.2 `$sum` accumulates naively: `aggregation.rs:4903`: **FIXED (d6b499a)**
 
-The `$group` `$sum` arm carries the `DoubleDoubleSummation` comment but sums with `sum_f += f`:
+> **The line numbers in this section are the ones the 2026-11-12 audit
+> recorded, and they do not resolve in the current tree.** The code they
+> name has since been rewritten. In the current tree the pieces this
+> section is about are:
+>
+> * `DoubleDoubleSum` — `crates/kryptondb-core/src/dec128.rs:974`
+> * the `$sum` accumulator arm — `crates/kryptondb-server/src/commands/aggregation.rs:8619`
+> * the `$avg` accumulator arm — `crates/kryptondb-server/src/commands/aggregation.rs:8621`
+> * the `$stdDevPop`/`$stdDevSamp` arm — `…/aggregation.rs:8653`
+> * the `$covariancePop`/`$covarianceSamp` arm — `…/aggregation.rs:8787`
+> * the `$sum` expression form — `crates/kryptondb-core/src/expression.rs:1210`
+>
+> The phrase "the ported `DoubleDoubleSum`" below describes the file as
+> it stood at the time of this audit. The `DoubleDoubleSum` in the current
+> tree is not a port: it was rewritten from the observed behaviour of a
+> running server, and the history of that is in the `NOTICE` file at the
+> repository root.
+
+The `$group` `$sum` arm carries the double-double summation comment but sums with `sum_f += f`:
 
 - `$sum` of ten `0.1` → mongod `1`, KryptonDB `0.9999999999999999`.
 - The Int64 lane uses `saturating_add` (silently saturates where mongod's DD summation is exact then converts).
 
-`$avg` (`aggregation.rs:4987`) **does** use the ported `DoubleDoubleSum` (`dec128.rs:775`) and matches. The same port should feed `$sum` (group + expression forms at `aggregation.rs:3805`) and the statistics accumulators:
+`$avg` (`aggregation.rs:4987`) **does** use the `DoubleDoubleSum` that `dec128.rs:775` then held, and matches. The same accumulator should feed `$sum` (group + expression forms at `aggregation.rs:3805`) and the statistics accumulators:
 
 - `$stdDevPop` on `[1e12+0..5, -1e12+0..3]` → mongod `979795897113.7611`, KryptonDB `…7612` (naive two-pass, `aggregation.rs:5392`).
 - `$covariancePop` window on alternating ±1e15 → mongod `500000000000833.2`, KryptonDB `…833.5`.
@@ -58,8 +76,8 @@ The `$group` `$sum` arm carries the `DoubleDoubleSummation` comment but sums wit
 KryptonDB has mongod's two behaviors exchanged: the expression lane should promote, the update lane should fail.
 
 **Fixed (commit `fix: $add/$inc overflow semantics`)**, the expression lane is now
-mongod's `AddState` / `MultiplyState` / `ExpressionSubtract` / `ExpressionDivide` /
-`ExpressionMod` (one long lane that decides its type at the end, a parallel double
+mongod's `$add` / `$multiply` / `$subtract` / `$divide` /
+`$mod` (one long lane that decides its type at the end, a parallel double
 product, `$divide` always a double, `$mod` keeping its operand lane); the update
 lane fails loudly with mongod's code-2 writeError ("Failed to apply $inc operations
 to current value ((NumberLong)…)") and code-14 writeError ("Cannot apply $inc to a

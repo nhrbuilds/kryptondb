@@ -178,7 +178,7 @@ def distance_of(index_type, operator, operand, point):
     import math
     if operand in ("geometry", "geometry_bare") or operator == "$nearSphere":
         # The great-circle angle between the point and the origin, in
-        # radians (the n-vector formula mongod's shapes.cpp uses).
+        # radians (the n-vector formula mongod measures).
         lat, lng = math.radians(point[1]), math.radians(point[0])
         x = math.cos(lat) * math.cos(lng)
         y = math.cos(lat) * math.sin(lng)

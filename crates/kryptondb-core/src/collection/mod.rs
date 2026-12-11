@@ -1640,7 +1640,7 @@ fn hashed_query_key(v: &Bson, coll: Option<&MongodCollator>) -> Vec<u8> {
 /// (mongod's own bounds are hash(null) only, which would silently drop an
 /// explicit `undefined` value, so the index must surface both buckets).
 /// The two index keys a nullish predicate admits: undefined sorts below
-/// null (mongod's KeyString kUndefined < kNullish). The matcher then
+/// null (mongod's index key encoding puts undefined below nullish). The matcher then
 /// re-checks the candidates, so `{a: null}` keeps the null and the missing
 /// document and drops the explicit `undefined` — mongod's answer.
 fn null_undef_keys() -> (Vec<u8>, Vec<u8>) {
@@ -1876,7 +1876,7 @@ fn count_entries_flat(
 /// Canonical (BSON sort-order) ordering over encoded index keys.
 ///
 /// The type tag byte IS the type's place in the canonical order (mongod's
-/// KeyString type bytes), so the byte order of the keys IS the canonical
+/// index key type bytes), so the byte order of the keys IS the canonical
 /// order of the values: a plain byte comparison is the canonical
 /// comparison.
 fn encoded_canonical_cmp(a: &Vec<u8>, b: &Vec<u8>) -> std::cmp::Ordering {
@@ -2064,7 +2064,7 @@ fn walk_flat_level_canonical<'a>(
         false
     }
     // The key's type tag IS its place in the canonical order (mongod's
-    // KeyString type bytes), so the map's own byte order IS the canonical
+    // index key type bytes), so the map's own byte order IS the canonical
     // order, no type-group probing, no second sort.
     if ascending {
         for (key, leaf) in map.iter() {
@@ -2240,7 +2240,7 @@ fn walk_level_canonical<'a>(
     ascending: bool,
 ) -> WalkEnd {
     // The key's type tag IS its place in the canonical order (mongod's
-    // KeyString type bytes), so the children map's own byte order IS the
+    // index key type bytes), so the children map's own byte order IS the
     // canonical order: the walk reads it in order and stops at the cap,
     // instead of sorting the level (which made every unconstrained sorted
     // top-N O(n) at each index level, 10 ms per descending top-100 at 50k

@@ -2268,8 +2268,8 @@ fn pull_matches(element: &Bson, cond: &Bson) -> bool {
     }
 }
 
-/// mongod's update-modifier numeric ladder (`Value::getWidestNumeric`):
-/// Int32 < Int64 < Double < Decimal128.
+/// mongod's update-modifier numeric ladder (the widest numeric type of the
+/// two operands wins): Int32 < Int64 < Double < Decimal128.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum UpdateNum {
     Int,
@@ -2429,7 +2429,7 @@ fn update_arg_err(op: &str, spec: &Document) -> UpdateRefusal {
     }
 }
 
-/// mongod's `$inc` (MutableVector::inc):
+/// mongod's `$inc` (the in-place add on the stored element):
 ///  - a missing field takes the delta's own type and value,
 ///  - Int32 + Int32 stays an Int32 while it fits and becomes a Long,
 ///  - a Long that would overflow fails the write loudly (code 2),

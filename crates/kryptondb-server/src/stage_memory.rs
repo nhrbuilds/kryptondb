@@ -3,14 +3,12 @@
 //! where mongod 8.3 spills and succeeds, kryptondb fails loudly with mongod's own
 //! error shapes. Documented in the README truth table.
 //!
-//! Two limits (probed 8.3.9 / mongod source):
+//! Two limits (probed 8.3.9):
 //!  - the single-array cap on `$push`/`$addToSet` (146 ExceededMemoryLimit):
-//!    mongod fails this one even with `allowDiskUse: true` (sbe/vm.cpp's
-//!    builtinPushBack);
+//!    mongod fails this one even with `allowDiskUse: true`;
 //!  - the per-operation budget (ServerOptions, default 100 MiB) on the
-//!    materializing stages: `$group` (292, document_source_group_base.cpp),
-//!    `$sort`/`$bucketAuto` (292, db/sorter/sorter.cpp), `$setWindowFields`
-//!    (5414201, document_source_set_window_fields.cpp).
+//!    materializing stages: `$group` (292), `$sort`/`$bucketAuto` (292) and
+//!    `$setWindowFields` (5414201).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -31,8 +29,8 @@ pub fn limit() -> u64 {
     STAGE_LIMIT.load(Ordering::Relaxed)
 }
 
-/// mongod's SBE `getApproximateSize` (sbe/values/row.cpp): the memory a
-/// Value costs. Scalars and short strings are shallow (9 bytes: the 8-byte
+/// The memory a value costs in mongod's execution engine. Scalars and
+/// short strings are shallow (9 bytes: the 8-byte
 /// value cell plus the 1-byte type tag); long strings carry their payload;
 /// containers recurse. Exact for the scalar/string cases the probes pin,
 /// container costs are SBE-shaped approximations, which the cap only needs

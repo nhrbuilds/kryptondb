@@ -1,5 +1,7 @@
 # The shape of an expression failure — mongod 8.3.9, mongod 9.0.8, KryptonDB 1.1.0
 
+> **Superseded (2026-12-11).** The date parser this record describes was rewritten from scratch against a live mongod's answers (commit `6542f30`); it is no longer a port of the grammar mongod vendors. The measurements below stand; the prose describing the implementation is historical. One number below needs reading carefully: "262 of 262" counts agreement with mongod 9.0.8 wherever the two mongods disagree, because the checker substitutes the 9.0.8 answer. Against mongod 8.3.9 it is 256 of 262; the six differences are whitespace-only strings, where 8.3.9 words the refusal as an incomplete date and this tree follows the pinned acceptance test.
+
 **What this measures.** A failure inside an expression is reported in one of
 four shapes, and mongod chooses between them by *when* it raised the failure.
 KryptonDB answered every expression failure in one shape (the executor's),
@@ -79,9 +81,8 @@ detail* of a date string -- `$toDate` says *"an incomplete date/time string
 has been found, with elements missing: \"x\""* and `$dateFromString` says
 *"Error parsing date string 'abc'; 0: passing a time zone identifier as part
 of the string is not allowed 'a'"* -- and KryptonDB did not reproduce a
-date parser's position. It does now: the date-string parser is mongod's own
-vendored `timelib` grammar, ported rule for rule, with its own measured
-zone-abbreviation table. That mechanism is measured on its own in
+date parser's position. It does now: the date-string parser follows
+mongod's own date grammar, with its own measured zone-abbreviation table. That mechanism is measured on its own in
 `date-formats.md` (131 date strings, two operators, 262 cases against
 mongod 8.3.9 and mongod 9.0.8: **262 of 262 agree**), and the backlog row
 **O36** is closed with it.

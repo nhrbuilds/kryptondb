@@ -369,7 +369,7 @@ fn replace_one_matches_probed_values() {
         Bson::Null
     );
     // A regex `find` replaces the first match only. mongod's
-    // `ExpressionReplaceOne::_doEval` uses `input.find(find)`, a LITERAL
+    // `$replaceOne` evaluation uses `input.find(find)`, a LITERAL
     // substring search, so a regex `find` is matched as a regex and only
     // the first match is replaced. Probed: /./ on "a.c" => "-.c" (the "a" is
     // replaced), while the *string* "." on "a.c" => "a-c" (the "." is).

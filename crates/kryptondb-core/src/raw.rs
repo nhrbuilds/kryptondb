@@ -176,7 +176,7 @@ impl StoredDoc {
 
     /// Look a top-level field up. Like `Document::get` (which an insert's
     /// duplicate field collapses in place), this returns the last match for
-    /// a name; like `BSONObj::getField` it never allocates.
+    /// a name; it never allocates.
     pub fn get(&self, name: &str) -> Option<Element<'_>> {
         find_element(&self.bytes, name)
     }

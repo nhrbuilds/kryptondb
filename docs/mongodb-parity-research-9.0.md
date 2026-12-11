@@ -49,7 +49,7 @@ Note the fast path only fires for the *count* shape, `{$group:{_id:null,s:{$sum:
 
 ### 1.2 2dsphere distance uses the wrong great-circle formula: **CONFIRMED, both servers**
 
-`geo.rs:640-669` implements `spherical_distance_rad` with the **n-vector / cross-product** form (`acos(cross_prod)`), matching mongod's legacy `spheredist_rad` (`shapes.cpp:618`). But mongod's *2dsphere index* path uses **S2's `S1Angle`** (`S2Distance::distanceRad`, `shapes.cpp:540`), i.e. `atan2(|cross|, dot)` on unit vectors, a numerically different formula.
+`geo.rs:640-669` implements `spherical_distance_rad` with the **n-vector / cross-product** form (`acos(cross_prod)`), matching the legacy great-circle distance mongod measures. But mongod's *2dsphere index* path uses the **unit-sphere** angle, i.e. `atan2(|cross|, dot)` on unit vectors, a numerically different formula.
 
 The difference is small but observable, and it breaks **exact-match** queries:
 
@@ -65,7 +65,7 @@ A `$near`/`$nearSphere` query with `maxDistance: 0` against an exactly-coinciden
 
 Fitting the formula against 144 probed (point, point) pairs: the S2 `atan2` formulation reproduces mongod's values **bit-for-bit in 144/144 cases** (max relative error 0), while KryptonDB's current form is off by ~1e-13 relative on ordinary pairs and grossly wrong at zero separation.
 
-**Fix:** implement the S2 `S1Angle` formulation (`atan2` of the cross-product magnitude over the dot product, on the unit-sphere vectors) for the 2dsphere distance, and keep the existing n-vector form only where mongod itself still uses it (`spheredist_rad`, "still needed for non-wrapping `$nearSphere`").
+**Fix:** implement the unit-sphere formulation (`atan2` of the cross-product magnitude over the dot product, on the unit-sphere vectors) for the 2dsphere distance, and keep the existing n-vector form only where mongod itself still uses it ("still needed for non-wrapping `$nearSphere`").
 
 Affected call sites: `crates/kryptondb-core/src/geo.rs:640-669`, `crates/kryptondb-core/src/collection.rs:3287,3325` (`geo_distance`, `$near`/`$nearSphere` bounds), `crates/kryptondb-server/src/commands/aggregation.rs:858,861` (`$geoNear` distanceField).
 
@@ -81,7 +81,7 @@ KryptonDB treats `p` as a **percent** in `[0,100]` and makes `method` optional w
 | `method` omitted | error 40414 "BSON field '$percentile.method' is missing but a required field" | accepted, returns a value |
 | `method:"exact"` | error 2 "Currently only 'approximate' can be used as a percentile 'method'" | error 9900100 "unrecognized method 'exact'" |
 
-The `p:[0.5]` case is the sharp one: mongod returns the **median (5)**, KryptonDB returns **1**, a silently wrong number for the most common percentile query. Confirmed against the mongod source (`accumulator_percentile.cpp:88-120`, `parseP`: `p < 0 || p > 1` → 7750303; `accumulator_percentile.idl`: `method` is `optional: false`).
+The `p:[0.5]` case is the sharp one: mongod returns the **median (5)**, KryptonDB returns **1**, a silently wrong number for the most common percentile query. Confirmed against mongod itself (`p` outside [0, 1] → 7750303; the `method` operand is required). **Superseded (2026-12-11):** `percentile.rs` was rewritten from probed behaviour in `940d142` and now answers 5, matching mongod; the citation above is historical.
 
 The docs agree with the server: *"$percentile … p … must be numeric values in the range 0.0 to 1.0, inclusive"* and *"The method must be 'approximate'"*.
 
@@ -310,7 +310,7 @@ From the 9.0 release notes and the current docs, these post-date the reference m
 - **`querySettings` as a command field** on `find` / `distinct` / `aggregate` (9.0). KryptonDB rejects it (mongod 8.3.9 also rejects it as an unknown field, it's genuinely 9.0-only).
 - **`queryKnobs`** query setting (9.0, requires FCV 9.0).
 - **Per-shape `maxTimeMS`** via `setQuerySettings` (9.0, requires FCV 9.0).
-- **`$queryStats` output** gains `metrics.cursor`, `metrics.queryExec`, `metrics.queryPlanner`, `metrics.writes`; `$queryStats` now covers `update`/`insert`/`delete`; 1% default sampling (9.0). **The stage's own rules are closed** -- it takes no options and an unknown field is refused with mongod's code 40415 -- but the ANALYZER is not implemented: KryptonDB keeps no per-shape counters, so the stage answers with no documents. The whole shape is measured in the [query-stats record](../scripts/perf-campaign/results/2026-12-06/query-stats.md). **The stage's own rules are closed** -- it takes no options and an unknown field is refused with mongod's code 40415 -- and the ANALYZER is implemented too: KryptonDB keeps the query shapes it served and the counters it computed for them, with the same sampling (one query in a hundred) and the same shape. The whole surface is measured in the [query-stats record](../scripts/perf-campaign/results/2026-12-06/query-stats.md).
+- **`$queryStats` output** gains `metrics.cursor`, `metrics.queryExec`, `metrics.queryPlanner`, `metrics.writes`; `$queryStats` now covers `update`/`insert`/`delete`; 1% default sampling (9.0). **The stage's own rules are closed** -- it takes no options and an unknown field is refused with mongod's code 40415 -- and the ANALYZER is implemented too: KryptonDB keeps the query shapes it served and the counters it computed for them, with the same sampling (one query in a hundred) and the same shape. The whole surface is measured in the [query-stats record](../scripts/perf-campaign/results/2026-12-06/query-stats.md).
 - **`validationLevel: "constraint"`**, applying rules to *all* inserts and updates with a guarantee every document satisfies them (9.0). **Implemented** against the 9.0.8 reference: the level is stored as a level of its own (mongod's own catalog tells an absent level from an explicit `strict`), every write is validated, the validator is frozen while the level is `constraint`, and the refusals carry mongod's own code and words. The upgrade itself is mongod's two-step protocol (`prepareConstraintValidationLevel` first), and KryptonDB speaks it: the flag is accepted and typed, the validator is frozen while it is set, the level it needs is materialised, the upgrade reaches the level and drops the flag, and a collection that does not satisfy the validator is refused with mongod's own 12370902 and its own `$nor` hint.
 - **Multi-document transaction limit**, 10000 concurrent, `TooManyOpenTransactions` (9.0).
 - **Per-operation memory limit**, 1 GB / 20% of process memory; `ExceededMemoryLimit` / `QueryExceededMemoryLimitNoDiskUseAllowed` (9.0).

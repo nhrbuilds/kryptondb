@@ -133,7 +133,7 @@ fn sort_stage_over_budget_fails_loudly() {
     );
 }
 
-/// mongod's SBE accounting (sbe/values/row.cpp getApproximateSize): scalars
+/// mongod's accounting of the memory a value costs: scalars
 /// are the 9-byte cell; a StringBig carries 9 + 4 + len + 1; decimals +16;
 /// object ids +12.
 #[test]

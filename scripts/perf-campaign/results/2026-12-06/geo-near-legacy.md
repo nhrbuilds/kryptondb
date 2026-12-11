@@ -27,13 +27,12 @@ The measurement says:
   * a legacy pair on a `2d` index WITH `spherical: true` measures in
     **radians** too -- the pair is projected onto the sphere first;
   * a GeoJSON point on a `2dsphere` index measures in **metres**.
-* **The radius is the equatorial one**: `6378.1 * 1000` = 6378100 m
-  (`geoconstants.h:kRadiusOfEarthInMeters`). One degree from the origin is
+* **The radius is the equatorial one**: `6378.1 * 1000` = 6378100 m.
+  One degree from the origin is
   `0.017453292519943295` radians, and `111318.84502145034` metres.
-* **The radians value is not the S2 angle.** `mongod` computes the angle in
-  METRES -- `GeometryContainer::minDistance` multiplies by the radius
-  (`geometry_container.cpp`) -- and the stage divides it back by the radius to
-  report radians (`exec/classic/geo_near.cpp`, `setGeoNearDistance`). That
+* **The radians value is not the bare angle.** `mongod` computes the angle in
+  METRES -- the angle multiplied by the radius -- and the stage divides it
+  back by the radius to report radians. That
   round trip through the metres is the whole of the old backlog row **O8**:
   the bare angle is **three ULP off** on some points, and the round trip is
   what makes the last digits agree.
@@ -47,9 +46,9 @@ The two mongods agree with each other on every case and every point.
 
 ```
 s2_point(lon, lat) = (cos(lng)cos(lat), sin(lng)cos(lat), sin(lat))
-angle              = atan2(|a x b|, a . b)          -- Vector3::Angle
-metres             = angle * 6378100                -- GeometryContainer::minDistance
-radians            = metres / 6378100               -- exec/classic/geo_near.cpp
+angle              = atan2(|a x b|, a . b)
+metres             = angle * 6378100
+radians            = metres / 6378100
 ```
 
 ## The numbers
@@ -70,18 +69,16 @@ measures `0.3886629117282934`.
 Before this record, KryptonDB answered `0.024682056391766436` for the
 one-degree pair: the same distance, **three digits off in the last place**.
 
-## Where the source lives
+## Where each part of the value comes from
 
-* the angle: `src/third_party/s2/util/math/vector3-inl.h`,
-  `Vector3::Angle` = `atan2(this->CrossProd(va).Norm(), this->DotProd(va))`,
-  with `Norm()` = `sqrt(Norm2())`;
-* the unit vector: `src/third_party/s2/s2latlng.cc`, `S2LatLng::ToPoint`;
-* the metres: `src/mongo/db/geo/geometry_container.cpp`,
-  `GeometryContainer::minDistance` returns `minDistance * kRadiusOfEarthInMeters`;
-* the radians: `src/mongo/db/exec/classic/geo_near.cpp`,
-  `setGeoNearDistance(minDistance / kRadiusOfEarthInMeters)`;
-* the multiplier: `src/mongo/db/exec/agg/geo_near_cursor_stage.cpp`,
-  `getGeoNearDistance() * _distanceMultiplier`.
+* the angle: `atan2(|a x b|, a . b)`, where `|a x b|` is the norm of the
+  cross product of the two unit vectors (the square root of the sum of the
+  squares of its parts) and `a . b` their dot product;
+* the unit vector: `(cos(lng)cos(lat), sin(lng)cos(lat), sin(lat))`;
+* the metres: the angle multiplied by the equatorial radius, 6378100 m;
+* the radians: the metres divided by the same radius;
+* the multiplier: the value the stage reports multiplied by
+  `distanceMultiplier`, after the unit conversion.
 
 KryptonDB's implementation is `crates/kryptondb-core/src/geo.rs`:
 `legacy_point_distance_rad` (the radians) and `planar_distance` (the

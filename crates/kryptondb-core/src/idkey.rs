@@ -1,8 +1,8 @@
 //! The `_id` index key.
 //!
-//! mongod's `_id` index is keyed by a `KeyString`: a fixed inline buffer
-//! with a heap spill for the values that do not fit, so an index insert
-//! allocates only for the values that need it. kryptondb's key BYTES cannot
+//! mongod's `_id` index is keyed by a fixed inline buffer with a heap spill
+//! for the values that do not fit, so an index insert allocates only for the
+//! values that need it. kryptondb's key BYTES cannot
 //! change, the tagged encoding is what gives kryptondb mongod's cross-type
 //! numeric equality (`_id: 1` and `_id: 1.0` are one key), and the log
 //! and the checkpoint store those bytes, so kryptondb adopts mongod's
@@ -12,7 +12,7 @@
 //! is the longest fixed-size key kryptondb encodes. An ObjectId (13), a date (9), a
 //! timestamp (13) and a boolean (2) all fit, and so does any string up to
 //! 44 characters. A longer value spills to the heap, the way mongod's
-//! `KeyString` spills to its `StringBuffer`.
+//! inline key buffer spills to a heap string.
 //!
 //! The win is the copy-on-write path. `im`'s B-tree clones the key at
 //! every level it descends, so a `Vec<u8>` key pays a heap allocation per

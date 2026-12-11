@@ -40,7 +40,7 @@ pub fn is_buckets_coll(name: &str) -> bool {
 
 /// `(bucketRoundingSeconds, bucketMaxSpanSeconds)` for a granularity.
 ///
-/// mongod 8.3.9 (`timeseries_options.cpp`): seconds 60/3600, minutes
+/// mongod 8.3.9: seconds 60/3600, minutes
 /// 3600/86400, hours 86400/2592000.
 pub fn granularity_seconds(granularity: &str) -> (i64, i64) {
     match granularity {

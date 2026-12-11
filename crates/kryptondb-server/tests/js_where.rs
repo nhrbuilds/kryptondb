@@ -1,8 +1,7 @@
 //! Server-side JavaScript: `$where`, `$function` and `$accumulator`.
 //!
 //! Every expected value and error code was produced by a real `mongod`
-//! (probe9 against 8.3.9) or read from mongod v7.0's source
-//! (`accumulator_js_reduce.cpp`), not invented here.
+//! (probe9 against 8.3.9), not invented here.
 
 use bson::{doc, Bson, Document};
 use kryptondb_core::Engine;
@@ -506,7 +505,7 @@ fn accumulator_without_finalize() {
     assert_eq!(sum, 17, "3 + 9 + 5");
 }
 
-/// mongod's required-argument errors (accumulator_js_reduce.cpp:310-320).
+/// mongod's required-argument errors.
 #[test]
 fn accumulator_required_argument_errors() {
     let router = router_with_seed();

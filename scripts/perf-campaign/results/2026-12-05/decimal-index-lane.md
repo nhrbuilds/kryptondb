@@ -48,7 +48,7 @@ wrong side of zero's key. The value is negative, so it belongs below
 zero; the key puts it above.
 
 mongod does not have this problem because it gives a decimal128 **its own
-key encoding** (KeyString), so a decimal's key never passes through a
+key encoding** (its own index key tag), so a decimal's key never passes through a
 double.
 
 ## IT WAS PRE-EXISTING, AND IT WAS NOT A REGRESSION

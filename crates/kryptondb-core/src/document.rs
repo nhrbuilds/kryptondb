@@ -2364,7 +2364,7 @@ fn numeric_view(v: &Bson) -> crate::dec128::Dec128 {
     }
 }
 
-/// Index key type tags, mongod's KeyString type bytes.
+/// Index key type tags, mongod's index key type bytes.
 ///
 /// The tag byte IS the type's place in the canonical BSON order, so the byte
 /// order of two encoded keys IS the canonical order of the values they
@@ -2375,7 +2375,7 @@ fn numeric_view(v: &Bson) -> crate::dec128::Dec128 {
 ///         < ObjectId < Boolean < Date < Timestamp < Regex < MaxKey
 /// ```
 ///
-/// That is mongod's `canonicalizeBSONType` order (probed 8.3.9), and it is
+/// That is the order mongod puts the types in (probed 8.3.9), and it is
 /// what lets an index walk return mongod's order by reading the keys in
 /// byte order, no per-type ranking pass, and no key that can fall outside
 /// the type groups (the previous scheme encoded documents, arrays, binary
@@ -2637,7 +2637,7 @@ impl KeySink for Vec<u8> {
     }
 }
 
-/// The canonical encoded key of a value, mongod's KeyString shape, in
+/// The canonical encoded key of a value, mongod's index key shape, in
 /// kryptondb's own bytes.
 pub fn encoded_key(v: &Bson) -> Vec<u8> {
     let mut k = Vec::new();
@@ -2800,8 +2800,8 @@ pub(crate) fn write_key(v: &Bson, out: &mut impl KeySink) {
             out.push(&[TAG_STRING]);
             out.push(s.as_bytes());
         }
-        // The undefined key sits below the null key (mongod's KeyString:
-        // kUndefined < kNullish), each in a direct tag of its own.
+        // The undefined key sits below the null key (mongod's index key
+        // encoding puts undefined below nullish), each in a direct tag of its own.
         Bson::Undefined => {
             out.reserve(1);
             out.push(&[TAG_UNDEFINED]);

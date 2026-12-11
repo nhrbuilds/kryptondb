@@ -7,7 +7,7 @@ whose magnitude is far below 2^-1022 (about 2.2e-308) underflows that f64
 to zero, so without a rule for it its key collides with the key of zero
 and the index places it on the wrong side of zero. The SCAN lane compares
 the exact value, so the two lanes disagree -- and mongod, which gives a
-decimal128 its own key encoding (KeyString), agrees with the scan lane.
+decimal128 its own key encoding (its own index key tag), agrees with the scan lane.
 
 The rule (fixed in 1.1.0) keeps the value's sign through the smallest
 subnormal, so a tiny negative sorts just below zero and a tiny positive

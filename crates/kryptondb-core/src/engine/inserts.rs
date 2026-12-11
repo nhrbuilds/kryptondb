@@ -446,7 +446,7 @@ impl Engine {
         if bytes > MAX_DOCUMENT_BYTES as u64 {
             return Err(EngineError::DocTooLargeInsert { size: bytes });
         }
-        // mongod's FTSSpec reads a text index's language override on EVERY
+        // mongod's text search spec reads a text index's language override on EVERY
         // document (probed 15c), the same check, off the bytes. The
         // overrides are the same for every document of the batch, so the
         // fields are read off the specifications once, not once per

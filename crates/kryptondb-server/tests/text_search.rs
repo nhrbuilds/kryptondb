@@ -4,8 +4,8 @@
 //! Every expectation in this file is a value that a real `mongod` 8.3.9
 //! produced (the scores were taken from `$meta: "textScore"` of a live
 //! server); the scores of the generated corpus are recomputed here from the
-//! formula of `FTSSpec::_scoreStringV2`, without using the module under
-//! test.
+//! formula of mongod's string-scoring v2 spec, without using the module
+//! under test.
 
 use std::collections::HashMap;
 
@@ -459,7 +459,7 @@ impl Lcg {
 }
 
 /// The document side score of one field value, written from the formula of
-/// `FTSSpec::_scoreStringV2` without using the module under test.
+/// mongod's string-scoring v2 spec without using the module under test.
 fn independent_value_score(value: &str, weight: f64) -> Vec<(String, f64)> {
     let tokens: Vec<String> = value
         .split_whitespace()

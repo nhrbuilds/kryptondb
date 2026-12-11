@@ -1271,7 +1271,7 @@ ledgers, so the ratios are what the ledger holds: the huge `$group` row
 
 ### The `_id` index key is an inline buffer (`be7158b`)
 
-mongod's `_id` index is keyed by a `KeyString`: a fixed inline buffer
+mongod's `_id` index is keyed by a fixed inline buffer
 with a heap spill for the values that do not fit. KryptonDB's key BYTES
 cannot change, the tagged encoding is what gives KryptonDB mongod's
 cross-type numeric equality (`_id: 1` and `_id: 1.0` are one key), and
@@ -1280,7 +1280,7 @@ CONTAINER and keeps its own bytes. The new `IdKey` (`kryptondb-core/src/idkey.rs
 holds 45 bytes inline, the numeric key's exact length (1 type tag +
 8-byte ordered f64 window + 2-byte biased exponent + 34 ASCII digits),
 the longest fixed-size key KryptonDB encodes, and spills to the heap past
-that, the way mongod's `KeyString` spills to its `StringBuffer`.
+that, the way mongod's inline key buffer spills to a heap string.
 
 The win is the copy-on-write path: `im`'s B-tree clones the key at
 every level it descends (`nodes/btree.rs:593`), so a `Vec<u8>` key pays
