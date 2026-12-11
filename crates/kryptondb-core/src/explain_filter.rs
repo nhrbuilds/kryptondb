@@ -1,7 +1,7 @@
 //! mongod's normalized explain filter.
 //!
 //! `explain` does not echo the query's filter document: it serializes the
-//! parsed `MatchExpression`, which normalizes shorthand equality to `$eq`,
+//! parsed filter, which normalizes shorthand equality to `$eq`,
 //! rewrites `$ne`/`$nin`/`$exists: false` as negations, sorts an `$and`'s
 //! children by path and operator, expands `$all`, and so on. The FETCH stage
 //! carries the part the index does not answer; a COLLSCAN carries the whole
@@ -12,34 +12,61 @@ use std::cmp::Ordering;
 
 use bson::{doc, Bson, Document};
 
-// `MatchExpression::MatchType` from mongod's expression.h, in enum order.
-const AND: u8 = 0;
-const OR: u8 = 1;
-const ELEM_MATCH_OBJECT: u8 = 2;
-const ELEM_MATCH_VALUE: u8 = 3;
-const SIZE: u8 = 4;
-const EQ: u8 = 5;
-const LTE: u8 = 6;
-const LT: u8 = 7;
-const GT: u8 = 8;
-const GTE: u8 = 9;
-const REGEX: u8 = 10;
-const MOD: u8 = 11;
-const EXISTS: u8 = 12;
-const MATCH_IN: u8 = 13;
-const BITS_ALL_SET: u8 = 14;
-const BITS_ALL_CLEAR: u8 = 15;
-const BITS_ANY_SET: u8 = 16;
-const BITS_ANY_CLEAR: u8 = 17;
-const NOT: u8 = 19;
-const NOR: u8 = 20;
-const TYPE_OPERATOR: u8 = 21;
-const WHERE: u8 = 23;
-const EXPRESSION: u8 = 24;
-/// Operators this module keeps verbatim (`$text`, `$jsonSchema`, geo, …).
-const OTHER: u8 = 100;
+/// The kind of match a node of a normalized filter stands for, in the order
+/// a normalized `$and` lists its children.
+///
+/// # Provenance
+///
+/// The order is **measured**, not copied. It was read off the filter a live
+/// mongod 8.3.9 prints for a COLLSCAN `explain`: one operator per path,
+/// so the only thing that can decide the order of the `$and` children is
+/// the kind of match each child is (the probes are
+/// `scripts/provenance/filter/probe_match_order*.py`).
+///
+/// What mongod prints was compared for every pair that can be put side by
+/// side; the order it prints is the order below. Two pairs cannot be put
+/// side by side at all and were settled by the pairs around them: an
+/// `$and` node and an `$or` node are compared inside a `$nor`'s branches
+/// (the `$and` comes first), and a `$nor` node beside an `$or` node
+/// puts the `$or` first.
+///
+/// Only the *relative* order is observable. The numbers below are this
+/// crate's own, and the two gaps carry no meaning at all.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[repr(u8)]
+enum MatchKind {
+    And = 0,
+    Or = 1,
+    ElemMatchObject = 2,
+    ElemMatchValue = 3,
+    Size = 4,
+    Eq = 5,
+    Lte = 6,
+    Lt = 7,
+    Gt = 8,
+    Gte = 9,
+    Regex = 10,
+    Mod = 11,
+    Exists = 12,
+    In = 13,
+    BitsAllSet = 14,
+    BitsAllClear = 15,
+    BitsAnySet = 16,
+    BitsAnyClear = 17,
+    Not = 19,
+    Nor = 20,
+    Type = 21,
+    Where = 23,
+    Expr = 24,
+    /// An operator this module keeps verbatim (`$text`, `$jsonSchema`, geo, …).
+    ///
+    /// mongod answers `$text` from a text index, so that operator never
+    /// reaches a COLLSCAN filter and where it sorts cannot be observed at
+    /// all: this rank is this crate's own.
+    Other = 100,
+}
 
-/// One child of a normalized MatchExpression tree.
+/// One child of a normalized filter tree.
 #[derive(Clone, Debug)]
 enum Node {
     /// `{path: {op: value}}`, a path-bearing leaf. `$elemMatch` and
@@ -51,7 +78,7 @@ enum Node {
         sort_path: String,
         path: String,
         ops: Document,
-        rank: u8,
+        rank: MatchKind,
     },
     /// `{path: {$not: {...}}}`, `$ne`, `$nin`, `$exists: false`, and `$not`.
     NotField {
@@ -100,16 +127,16 @@ impl Node {
         }
     }
 
-    fn rank(&self) -> u8 {
+    fn rank(&self) -> MatchKind {
         match self {
             Node::Field { rank, .. } => *rank,
-            Node::NotField { .. } => NOT,
-            Node::And(_) => AND,
-            Node::Or(_) => OR,
-            Node::Nor(_) => NOR,
-            Node::Expr(_) => EXPRESSION,
-            Node::Where(_) => WHERE,
-            Node::Other(_) => OTHER,
+            Node::NotField { .. } => MatchKind::Not,
+            Node::And(_) => MatchKind::And,
+            Node::Or(_) => MatchKind::Or,
+            Node::Nor(_) => MatchKind::Nor,
+            Node::Expr(_) => MatchKind::Expr,
+            Node::Where(_) => MatchKind::Where,
+            Node::Other(_) => MatchKind::Other,
         }
     }
 }
@@ -161,9 +188,15 @@ fn build(mut nodes: Vec<Node>, expand_nor: bool, pinned: Option<&str>) -> Option
         // for that observed pair, not a change to the general comparator.
         if nodes.len() == 2 {
             let expr = nodes.iter().position(|n| matches!(n, Node::Expr(_)));
-            let equality = nodes
-                .iter()
-                .position(|n| matches!(n, Node::Field { rank: EQ, .. }));
+            let equality = nodes.iter().position(|n| {
+                matches!(
+                    n,
+                    Node::Field {
+                        rank: MatchKind::Eq,
+                        ..
+                    }
+                )
+            });
             if let (Some(expr), Some(equality)) = (expr, equality) {
                 if expr > equality {
                     nodes.swap(expr, equality);
@@ -430,7 +463,7 @@ fn op_doc_nodes(field: &str, ops: &Document, out: &mut Vec<Node>) {
                 sort_path: field.to_string(),
                 path: field.to_string(),
                 ops: doc! { "$type": type_codes(value) },
-                rank: TYPE_OPERATOR,
+                rank: MatchKind::Type,
             }),
             _ if is_bits(op) => out.push(Node::Field {
                 sort_path: field.to_string(),
@@ -440,18 +473,19 @@ fn op_doc_nodes(field: &str, ops: &Document, out: &mut Vec<Node>) {
             }),
             "$elemMatch" => {
                 let (inner, rank) = match value {
-                    Bson::Document(d) if d.keys().any(|k| k.starts_with('$')) => {
-                        (Bson::Document(normalized_op_doc(d)), ELEM_MATCH_VALUE)
-                    }
+                    Bson::Document(d) if d.keys().any(|k| k.starts_with('$')) => (
+                        Bson::Document(normalized_op_doc(d)),
+                        MatchKind::ElemMatchValue,
+                    ),
                     // Field conditions are the object form, which sorts first.
                     Bson::Document(d) => {
                         let mut out_doc = Document::new();
                         for (k, v) in d {
                             out_doc.insert(k.clone(), v.clone());
                         }
-                        (Bson::Document(out_doc), ELEM_MATCH_OBJECT)
+                        (Bson::Document(out_doc), MatchKind::ElemMatchObject)
                     }
-                    other => (other.clone(), ELEM_MATCH_VALUE),
+                    other => (other.clone(), MatchKind::ElemMatchValue),
                 };
                 out.push(Node::Field {
                     sort_path: field.to_string(),
@@ -475,7 +509,7 @@ fn eq_node(field: &str, value: Bson) -> Node {
         sort_path: field.to_string(),
         path: field.to_string(),
         ops: doc! { "$eq": value },
-        rank: EQ,
+        rank: MatchKind::Eq,
     }
 }
 
@@ -488,7 +522,7 @@ fn regex_node(field: &str, pattern: String, options: String) -> Node {
         sort_path: field.to_string(),
         path: field.to_string(),
         ops,
-        rank: REGEX,
+        rank: MatchKind::Regex,
     }
 }
 
@@ -532,7 +566,7 @@ fn in_nodes(field: &str, value: &Bson, out: &mut Vec<Node>) {
             sort_path: field.to_string(),
             path: field.to_string(),
             ops: doc! { "$in": values },
-            rank: MATCH_IN,
+            rank: MatchKind::In,
         }),
     }
 }
@@ -591,9 +625,9 @@ fn negate(node: Node) -> Node {
 }
 
 /// The normalized operator document for a `$not`/`$elemMatch`'s inner
-/// predicate: one entry per operator, sorted by MatchType.
+/// predicate: one entry per operator, sorted by the kind of match it is.
 fn normalized_op_doc(ops: &Document) -> Document {
-    let mut entries: Vec<(u8, String, Bson)> = ops
+    let mut entries: Vec<(MatchKind, String, Bson)> = ops
         .iter()
         .map(|(op, value)| (op_rank(op), op.clone(), value.clone()))
         .collect();
@@ -668,30 +702,33 @@ fn sort_nodes(nodes: &mut [Node]) {
     nodes.sort_by(cmp_nodes);
 }
 
-fn op_rank(op: &str) -> u8 {
+fn op_rank(op: &str) -> MatchKind {
     match op {
-        "$eq" => EQ,
-        "$lte" => LTE,
-        "$lt" => LT,
-        "$gt" => GT,
-        "$gte" => GTE,
-        "$regex" => REGEX,
-        "$mod" => MOD,
-        "$exists" => EXISTS,
-        "$in" => MATCH_IN,
-        "$bitsAllSet" => BITS_ALL_SET,
-        "$bitsAllClear" => BITS_ALL_CLEAR,
-        "$bitsAnySet" => BITS_ANY_SET,
-        "$bitsAnyClear" => BITS_ANY_CLEAR,
-        "$elemMatch" => ELEM_MATCH_VALUE,
-        "$size" => SIZE,
-        "$type" => TYPE_OPERATOR,
-        _ => OTHER,
+        "$eq" => MatchKind::Eq,
+        "$lte" => MatchKind::Lte,
+        "$lt" => MatchKind::Lt,
+        "$gt" => MatchKind::Gt,
+        "$gte" => MatchKind::Gte,
+        "$regex" => MatchKind::Regex,
+        "$mod" => MatchKind::Mod,
+        "$exists" => MatchKind::Exists,
+        "$in" => MatchKind::In,
+        "$bitsAllSet" => MatchKind::BitsAllSet,
+        "$bitsAllClear" => MatchKind::BitsAllClear,
+        "$bitsAnySet" => MatchKind::BitsAnySet,
+        "$bitsAnyClear" => MatchKind::BitsAnyClear,
+        "$elemMatch" => MatchKind::ElemMatchValue,
+        "$size" => MatchKind::Size,
+        "$type" => MatchKind::Type,
+        _ => MatchKind::Other,
     }
 }
 
-fn ops_rank(ops: &Document) -> u8 {
-    ops.keys().map(|op| op_rank(op)).min().unwrap_or(OTHER)
+fn ops_rank(ops: &Document) -> MatchKind {
+    ops.keys()
+        .map(|op| op_rank(op))
+        .min()
+        .unwrap_or(MatchKind::Other)
 }
 
 /// MongoDB's canonical value order, used to sort `$in` (and to dedupe it:
@@ -1193,7 +1230,7 @@ mod tests {
             })
         );
 
-        // The same pair under a COLLSCAN keeps MatchType order; mongod's
+        // The same pair under a COLLSCAN keeps the match-kind order; mongod's
         // special ordering applies to the two-child FETCH residual.
         assert_eq!(
             normalize_filter(&doc! {
