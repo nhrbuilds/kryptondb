@@ -1,32 +1,244 @@
-//! mongod's per-language $text stop-word lists, transcribed verbatim from
-//! `src/mongo/db/fts/stop_words_<lang>.txt` (mongo 8.3.9 source tree).
+//! The `$text` stop words of every language mongod 8.3 registers.
+//!
+//! GENERATED FILE, do not edit by hand. Regenerate with:
+//!
+//! ```text
+//! mongosh --quiet --port 27017 scripts/provenance/probe_stop_words.js
+//! python3 scripts/provenance/gen_stop_words.py target/probe-scratch/stopwords/derived.json
+//! ```
+//!
+//! # Provenance
+//!
+//! Every word below was DERIVED BY OBSERVATION, not copied: a word is in a
+//! list exactly when a live mongod does not index it, which
+//! `scripts/provenance/probe_stop_words.js` establishes by inserting the word
+//! beside a control word and searching for it. No MongoDB source file or
+//! documentation page is read to build these lists. This describes the
+//! current file only: the lists it replaces were transcribed verbatim from
+//! MongoDB's source tree, and the `NOTICE` file at the repository root
+//! records that and the commit that replaced them.
+//!
+//! The probe asks about a candidate universe; membership is decided only by
+//! the server's answers. That universe is described in
+//! `scripts/provenance/candidates/README.md` and includes the words an earlier
+//! build shipped, so a regeneration never loses one. Entries that can never
+//! match a token are absent by construction: the tokenizer splits on ASCII
+//! punctuation, so an entry such as `ill.` or `sa-mi` can never be compared
+//! against a token, and the tokens it contains are listed on their own.
+//!
+//! Verify the shipped data against a running server with
+//! `scripts/provenance/check_stop_words.js`.
 
-/// mongod's danish stop words (94 entries).
+/// The danish stop words of mongod 8.3.9, as observed by the probe
+/// (94 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_DANISH: &[&str] = &[
-    "ad", "af", "alle", "alt", "anden", "at", "blev", "blive", "bliver", "da", "de", "dem", "den",
-    "denne", "der", "deres", "det", "dette", "dig", "din", "disse", "dog", "du", "efter", "eller",
-    "en", "end", "er", "et", "for", "fra", "ham", "han", "hans", "har", "havde", "have", "hende",
-    "hendes", "her", "hos", "hun", "hvad", "hvis", "hvor", "i", "ikke", "ind", "jeg", "jer", "jo",
-    "kunne", "man", "mange", "med", "meget", "men", "mig", "min", "mine", "mit", "mod", "ned",
-    "noget", "nogle", "nu", "når", "og", "også", "om", "op", "os", "over", "på", "selv", "sig",
-    "sin", "sine", "sit", "skal", "skulle", "som", "sådan", "thi", "til", "ud", "under", "var",
-    "vi", "vil", "ville", "vor", "være", "været",
+    "ad",
+    "af",
+    "alle",
+    "alt",
+    "anden",
+    "at",
+    "blev",
+    "blive",
+    "bliver",
+    "da",
+    "de",
+    "dem",
+    "den",
+    "denne",
+    "der",
+    "deres",
+    "det",
+    "dette",
+    "dig",
+    "din",
+    "disse",
+    "dog",
+    "du",
+    "efter",
+    "eller",
+    "en",
+    "end",
+    "er",
+    "et",
+    "for",
+    "fra",
+    "ham",
+    "han",
+    "hans",
+    "har",
+    "havde",
+    "have",
+    "hende",
+    "hendes",
+    "her",
+    "hos",
+    "hun",
+    "hvad",
+    "hvis",
+    "hvor",
+    "i",
+    "ikke",
+    "ind",
+    "jeg",
+    "jer",
+    "jo",
+    "kunne",
+    "man",
+    "mange",
+    "med",
+    "meget",
+    "men",
+    "mig",
+    "min",
+    "mine",
+    "mit",
+    "mod",
+    "ned",
+    "noget",
+    "nogle",
+    "nu",
+    "når",
+    "og",
+    "også",
+    "om",
+    "op",
+    "os",
+    "over",
+    "på",
+    "selv",
+    "sig",
+    "sin",
+    "sine",
+    "sit",
+    "skal",
+    "skulle",
+    "som",
+    "sådan",
+    "thi",
+    "til",
+    "ud",
+    "under",
+    "var",
+    "vi",
+    "vil",
+    "ville",
+    "vor",
+    "være",
+    "været",
 ];
 
-/// mongod's dutch stop words (101 entries).
+/// The dutch stop words of mongod 8.3.9, as observed by the probe
+/// (101 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_DUTCH: &[&str] = &[
-    "aan", "al", "alles", "als", "altijd", "andere", "ben", "bij", "daar", "dan", "dat", "de",
-    "der", "deze", "die", "dit", "doch", "doen", "door", "dus", "een", "eens", "en", "er", "ge",
-    "geen", "geweest", "haar", "had", "heb", "hebben", "heeft", "hem", "het", "hier", "hij", "hoe",
-    "hun", "iemand", "iets", "ik", "in", "is", "ja", "je", "kan", "kon", "kunnen", "maar", "me",
-    "meer", "men", "met", "mij", "mijn", "moet", "na", "naar", "niet", "niets", "nog", "nu", "of",
-    "om", "omdat", "onder", "ons", "ook", "op", "over", "reeds", "te", "tegen", "toch", "toen",
-    "tot", "u", "uit", "uw", "van", "veel", "voor", "want", "waren", "was", "wat", "werd", "wezen",
-    "wie", "wil", "worden", "wordt", "zal", "ze", "zelf", "zich", "zij", "zijn", "zo", "zonder",
+    "aan",
+    "al",
+    "alles",
+    "als",
+    "altijd",
+    "andere",
+    "ben",
+    "bij",
+    "daar",
+    "dan",
+    "dat",
+    "de",
+    "der",
+    "deze",
+    "die",
+    "dit",
+    "doch",
+    "doen",
+    "door",
+    "dus",
+    "een",
+    "eens",
+    "en",
+    "er",
+    "ge",
+    "geen",
+    "geweest",
+    "haar",
+    "had",
+    "heb",
+    "hebben",
+    "heeft",
+    "hem",
+    "het",
+    "hier",
+    "hij",
+    "hoe",
+    "hun",
+    "iemand",
+    "iets",
+    "ik",
+    "in",
+    "is",
+    "ja",
+    "je",
+    "kan",
+    "kon",
+    "kunnen",
+    "maar",
+    "me",
+    "meer",
+    "men",
+    "met",
+    "mij",
+    "mijn",
+    "moet",
+    "na",
+    "naar",
+    "niet",
+    "niets",
+    "nog",
+    "nu",
+    "of",
+    "om",
+    "omdat",
+    "onder",
+    "ons",
+    "ook",
+    "op",
+    "over",
+    "reeds",
+    "te",
+    "tegen",
+    "toch",
+    "toen",
+    "tot",
+    "u",
+    "uit",
+    "uw",
+    "van",
+    "veel",
+    "voor",
+    "want",
+    "waren",
+    "was",
+    "wat",
+    "werd",
+    "wezen",
+    "wie",
+    "wil",
+    "worden",
+    "wordt",
+    "zal",
+    "ze",
+    "zelf",
+    "zich",
+    "zij",
+    "zijn",
+    "zo",
+    "zonder",
     "zou",
 ];
 
-/// mongod's english stop words (174 entries).
+/// The english stop words of mongod 8.3.9, as observed by the probe
+/// (174 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_ENGLISH: &[&str] = &[
     "a",
     "about",
@@ -204,7 +416,9 @@ pub(crate) static STOP_WORDS_ENGLISH: &[&str] = &[
     "yourselves",
 ];
 
-/// mongod's finnish stop words (229 entries).
+/// The finnish stop words of mongod 8.3.9, as observed by the probe
+/// (229 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_FINNISH: &[&str] = &[
     "ei",
     "eivät",
@@ -437,7 +651,9 @@ pub(crate) static STOP_WORDS_FINNISH: &[&str] = &[
     "yli",
 ];
 
-/// mongod's french stop words (247 entries).
+/// The french stop words of mongod 8.3.9, as observed by the probe
+/// (247 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_FRENCH: &[&str] = &[
     "a",
     "ai",
@@ -688,7 +904,9 @@ pub(crate) static STOP_WORDS_FRENCH: &[&str] = &[
     "être",
 ];
 
-/// mongod's german stop words (231 entries).
+/// The german stop words of mongod 8.3.9, as observed by the probe
+/// (231 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_GERMAN: &[&str] = &[
     "aber",
     "alle",
@@ -923,7 +1141,9 @@ pub(crate) static STOP_WORDS_GERMAN: &[&str] = &[
     "über",
 ];
 
-/// mongod's hungarian stop words (198 entries).
+/// The hungarian stop words of mongod 8.3.9, as observed by the probe
+/// (197 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_HUNGARIAN: &[&str] = &[
     "a",
     "abban",
@@ -1002,7 +1222,6 @@ pub(crate) static STOP_WORDS_HUNGARIAN: &[&str] = &[
     "hogyan",
     "igen",
     "ill",
-    "ill.",
     "illetve",
     "ilyen",
     "ilyenkor",
@@ -1125,7 +1344,9 @@ pub(crate) static STOP_WORDS_HUNGARIAN: &[&str] = &[
     "újra",
 ];
 
-/// mongod's italian stop words (308 entries).
+/// The italian stop words of mongod 8.3.9, as observed by the probe
+/// (308 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_ITALIAN: &[&str] = &[
     "a",
     "abbia",
@@ -1437,7 +1658,9 @@ pub(crate) static STOP_WORDS_ITALIAN: &[&str] = &[
     "è",
 ];
 
-/// mongod's norwegian stop words (172 entries).
+/// The norwegian stop words of mongod 8.3.9, as observed by the probe
+/// (172 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_NORWEGIAN: &[&str] = &[
     "alle",
     "at",
@@ -1613,7 +1836,9 @@ pub(crate) static STOP_WORDS_NORWEGIAN: &[&str] = &[
     "å",
 ];
 
-/// mongod's portuguese stop words (203 entries).
+/// The portuguese stop words of mongod 8.3.9, as observed by the probe
+/// (203 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_PORTUGUESE: &[&str] = &[
     "a",
     "ao",
@@ -1820,7 +2045,9 @@ pub(crate) static STOP_WORDS_PORTUGUESE: &[&str] = &[
     "éramos",
 ];
 
-/// mongod's romanian stop words (258 entries).
+/// The romanian stop words of mongod 8.3.9, as observed by the probe
+/// (256 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_ROMANIAN: &[&str] = &[
     "a",
     "abia",
@@ -2032,8 +2259,6 @@ pub(crate) static STOP_WORDS_ROMANIAN: &[&str] = &[
     "r",
     "s",
     "sa",
-    "sa-mi",
-    "sa-ti",
     "sai",
     "sale",
     "sau",
@@ -2082,7 +2307,9 @@ pub(crate) static STOP_WORDS_ROMANIAN: &[&str] = &[
     "z",
 ];
 
-/// mongod's russian stop words (155 entries).
+/// The russian stop words of mongod 8.3.9, as observed by the probe
+/// (155 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_RUSSIAN: &[&str] = &[
     "а",
     "без",
@@ -2241,7 +2468,9 @@ pub(crate) static STOP_WORDS_RUSSIAN: &[&str] = &[
     "я",
 ];
 
-/// mongod's spanish stop words (308 entries).
+/// The spanish stop words of mongod 8.3.9, as observed by the probe
+/// (308 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_SPANISH: &[&str] = &[
     "a",
     "al",
@@ -2553,21 +2782,129 @@ pub(crate) static STOP_WORDS_SPANISH: &[&str] = &[
     "éramos",
 ];
 
-/// mongod's swedish stop words (114 entries).
+/// The swedish stop words of mongod 8.3.9, as observed by the probe
+/// (114 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_SWEDISH: &[&str] = &[
-    "alla", "allt", "att", "av", "blev", "bli", "blir", "blivit", "de", "dem", "den", "denna",
-    "deras", "dess", "dessa", "det", "detta", "dig", "din", "dina", "ditt", "du", "där", "då",
-    "efter", "ej", "eller", "en", "er", "era", "ert", "ett", "från", "för", "ha", "hade", "han",
-    "hans", "har", "henne", "hennes", "hon", "honom", "hur", "här", "i", "icke", "ingen", "inom",
-    "inte", "jag", "ju", "kan", "kunde", "man", "med", "mellan", "men", "mig", "min", "mina",
-    "mitt", "mot", "mycket", "ni", "nu", "när", "någon", "något", "några", "och", "om", "oss",
-    "på", "samma", "sedan", "sig", "sin", "sina", "sitta", "själv", "skulle", "som", "så", "sådan",
-    "sådana", "sådant", "till", "under", "upp", "ut", "utan", "vad", "var", "vara", "varför",
-    "varit", "varje", "vars", "vart", "vem", "vi", "vid", "vilka", "vilkas", "vilken", "vilket",
-    "vår", "våra", "vårt", "än", "är", "åt", "över",
+    "alla",
+    "allt",
+    "att",
+    "av",
+    "blev",
+    "bli",
+    "blir",
+    "blivit",
+    "de",
+    "dem",
+    "den",
+    "denna",
+    "deras",
+    "dess",
+    "dessa",
+    "det",
+    "detta",
+    "dig",
+    "din",
+    "dina",
+    "ditt",
+    "du",
+    "där",
+    "då",
+    "efter",
+    "ej",
+    "eller",
+    "en",
+    "er",
+    "era",
+    "ert",
+    "ett",
+    "från",
+    "för",
+    "ha",
+    "hade",
+    "han",
+    "hans",
+    "har",
+    "henne",
+    "hennes",
+    "hon",
+    "honom",
+    "hur",
+    "här",
+    "i",
+    "icke",
+    "ingen",
+    "inom",
+    "inte",
+    "jag",
+    "ju",
+    "kan",
+    "kunde",
+    "man",
+    "med",
+    "mellan",
+    "men",
+    "mig",
+    "min",
+    "mina",
+    "mitt",
+    "mot",
+    "mycket",
+    "ni",
+    "nu",
+    "när",
+    "någon",
+    "något",
+    "några",
+    "och",
+    "om",
+    "oss",
+    "på",
+    "samma",
+    "sedan",
+    "sig",
+    "sin",
+    "sina",
+    "sitta",
+    "själv",
+    "skulle",
+    "som",
+    "så",
+    "sådan",
+    "sådana",
+    "sådant",
+    "till",
+    "under",
+    "upp",
+    "ut",
+    "utan",
+    "vad",
+    "var",
+    "vara",
+    "varför",
+    "varit",
+    "varje",
+    "vars",
+    "vart",
+    "vem",
+    "vi",
+    "vid",
+    "vilka",
+    "vilkas",
+    "vilken",
+    "vilket",
+    "vår",
+    "våra",
+    "vårt",
+    "än",
+    "är",
+    "åt",
+    "över",
 ];
 
-/// mongod's turkish stop words (113 entries).
+/// The turkish stop words of mongod 8.3.9, as observed by the probe
+/// (113 entries).
+#[rustfmt::skip]
 pub(crate) static STOP_WORDS_TURKISH: &[&str] = &[
     "acaba",
     "altmýþ",
@@ -2704,4 +3041,41 @@ pub(crate) fn stop_words_for(canonical: &str) -> Option<&'static [&'static str]>
         "turkish" => STOP_WORDS_TURKISH,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `is_stop_word` binary-searches every list, so each one must be
+    /// strictly sorted by code point, which is the order `str` compares in.
+    #[test]
+    fn every_list_is_strictly_sorted() {
+        for (lang, list) in [
+            ("danish", STOP_WORDS_DANISH),
+            ("dutch", STOP_WORDS_DUTCH),
+            ("english", STOP_WORDS_ENGLISH),
+            ("finnish", STOP_WORDS_FINNISH),
+            ("french", STOP_WORDS_FRENCH),
+            ("german", STOP_WORDS_GERMAN),
+            ("hungarian", STOP_WORDS_HUNGARIAN),
+            ("italian", STOP_WORDS_ITALIAN),
+            ("norwegian", STOP_WORDS_NORWEGIAN),
+            ("portuguese", STOP_WORDS_PORTUGUESE),
+            ("romanian", STOP_WORDS_ROMANIAN),
+            ("russian", STOP_WORDS_RUSSIAN),
+            ("spanish", STOP_WORDS_SPANISH),
+            ("swedish", STOP_WORDS_SWEDISH),
+            ("turkish", STOP_WORDS_TURKISH),
+        ] {
+            for pair in list.windows(2) {
+                assert!(
+                    pair[0] < pair[1],
+                    "{lang}: {:?} must sort before {:?}",
+                    pair[0],
+                    pair[1]
+                );
+            }
+        }
+    }
 }
