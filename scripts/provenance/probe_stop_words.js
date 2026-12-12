@@ -81,17 +81,36 @@ const STARTS_WITH_LETTER = /^\p{L}/u;
 
 const db_ = db.getSiblingDB("kryptondb_stopword_probe");
 
-function shippedWords(lang) {
-  if (!SHIPPED || !fs.existsSync(SHIPPED)) return [];
+// The shipped file stores one row per distinct word with a mask of the
+// languages that drop it, so the reader has to expand the same table the
+// generated `stop_words_for` expands.
+function shippedTables() {
+  if (!SHIPPED || !fs.existsSync(SHIPPED)) return null;
   const src = fs.readFileSync(SHIPPED, "utf8");
-  const name = "STOP_WORDS_" + lang.toUpperCase();
-  const block = src.match(new RegExp("static " + name + ": &\\[&str\\] = &\\[([\\s\\S]*?)\\];"));
-  if (!block) return [];
-  const out = [];
-  const re = /"((?:[^"\\]|\\.)*)"/g;
+  const langs = src.match(/static LANGS: &\[&str\] = &\[([\s\S]*?)\];/);
+  const table = src.match(/static STOP_WORDS: &\[\(&str, u16\)\] = &\[([\s\S]*?)\];/);
+  if (!langs || !table) throw new Error("cannot read the shipped table in " + SHIPPED);
+  const names = [];
+  const name = /"((?:[^"\\]|\\.)*)"/g;
   let m;
-  while ((m = re.exec(block[1])) !== null) out.push(JSON.parse('"' + m[1] + '"'));
+  while ((m = name.exec(langs[1])) !== null) names.push(JSON.parse('"' + m[1] + '"'));
+  const rows = [];
+  const row = /\("((?:[^"\\]|\\.)*)",\s*0b([01_]+)\)/g;
+  while ((m = row.exec(table[1])) !== null) {
+    rows.push([JSON.parse('"' + m[1] + '"'), parseInt(m[2].replace(/_/g, ""), 2)]);
+  }
+  const out = {};
+  names.forEach((language, bit) => {
+    out[language] = rows.filter((r) => r[1] & (1 << bit)).map((r) => r[0]);
+  });
   return out;
+}
+
+function shippedWords(lang) {
+  const tables = shippedTables();
+  if (!tables) return [];
+  if (!tables[lang]) throw new Error("the shipped table has no list for " + lang);
+  return tables[lang];
 }
 
 function rawCandidates(iso, lang) {

@@ -48,16 +48,35 @@ const WORD_CHAR = /[\p{L}\p{M}']/u;
 const HAS_LETTER = /\p{L}/u;
 const STARTS_WITH_LETTER = /^\p{L}/u;
 
-function shippedWords(lang) {
+// The shipped file holds one row per distinct word with a mask of the
+// languages that drop it; expand it here into the lists the crate builds, so
+// the check is a check of the shipped answers and not of a re-derivation.
+function shippedTables() {
   const src = fs.readFileSync(DATA, "utf8");
-  const name = "STOP_WORDS_" + lang.toUpperCase();
-  const block = src.match(new RegExp("static " + name + ": &\\[&str\\] = &\\[([\\s\\S]*?)\\];"));
-  if (!block) throw new Error("no shipped list for " + lang);
-  const out = [];
-  const re = /"((?:[^"\\]|\\.)*)"/g;
+  const langs = src.match(/static LANGS: &\[&str\] = &\[([\s\S]*?)\];/);
+  const table = src.match(/static STOP_WORDS: &\[\(&str, u16\)\] = &\[([\s\S]*?)\];/);
+  if (!langs || !table) throw new Error("no shipped table in " + DATA);
+  const names = [];
+  const name = /"((?:[^"\\]|\\.)*)"/g;
   let m;
-  while ((m = re.exec(block[1])) !== null) out.push(JSON.parse('"' + m[1] + '"'));
+  while ((m = name.exec(langs[1])) !== null) names.push(JSON.parse('"' + m[1] + '"'));
+  const rows = [];
+  const row = /\("((?:[^"\\]|\\.)*)",\s*0b([01_]+)\)/g;
+  while ((m = row.exec(table[1])) !== null) {
+    rows.push([JSON.parse('"' + m[1] + '"'), parseInt(m[2].replace(/_/g, ""), 2)]);
+  }
+  const out = {};
+  names.forEach((language, bit) => {
+    out[language] = rows.filter((r) => r[1] & (1 << bit)).map((r) => r[0]);
+  });
   return out;
+}
+
+const SHIPPED = shippedTables();
+
+function shippedWords(lang) {
+  if (!SHIPPED[lang]) throw new Error("no shipped list for " + lang);
+  return SHIPPED[lang];
 }
 
 function tokens(entries, english) {

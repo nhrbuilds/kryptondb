@@ -25,9 +25,26 @@ URI = "mongodb://127.0.0.1:27017"
 DB = "kryptondb_diacritic_check"
 
 
+def shipped_entries(src: str):
+    """Decode the paged table the crate ships back into (source, replacement)."""
+    pages = re.search(r"static PAGES: &\[\(u16, u32, u16\)\] = &\[([\s\S]*?)\];", src)
+    flat = re.search(r"static ENTRIES: &\[\(u8, u32\)\] = &\[([\s\S]*?)\];", src)
+    if not pages or not flat:
+        raise SystemExit("the shipped file has no page directory")
+    slots = [(int(a, 16), int(b, 16)) for a, b in re.findall(r"\(0x([0-9a-f]+), 0x([0-9a-f]+)\)", flat.group(1))]
+    out = []
+    for high, first, count in re.findall(r"\(0x([0-9a-f]+), (\d+), (\d+)\)", pages.group(1)):
+        high, first, count = int(high, 16), int(first), int(count)
+        for low, dst in slots[first : first + count]:
+            out.append(((high << 8) | low, dst))
+    if len(out) != len(slots):
+        raise SystemExit("the page directory does not cover every entry")
+    return out
+
+
 def main() -> int:
     src = open(DATA, encoding="utf-8").read()
-    entries = [(int(a, 16), int(b, 16)) for a, b in re.findall(r"\(0x([0-9a-f]+), 0x([0-9a-f]+)\)", src)]
+    entries = shipped_entries(src)
     mapped = [(c, v) for c, v in entries if v != 0]
     drops = [c for c, v in entries if v == 0]
 
