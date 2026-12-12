@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="3100" height="700" viewBox="0 0 3100 700" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">KryptonDB</title>
+  <desc id="logo-desc">The KryptonDB wordmark beside a large krypton element tile.</desc>
+  <g transform="translate(96 88) scale(0.51)">
+    <rect x="24" y="24" width="976" height="976" rx="232" fill="#0A0B0E"/>
+    <text x="202" y="294" font-family="Inter, Arial, sans-serif" font-size="116" font-weight="700" letter-spacing="1" fill="#FF5A1F">36</text>
+    <text x="512" y="696" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="450" font-weight="700" letter-spacing="-22" fill="#F1F2F4">Kr</text>
+    <path d="M202 354H822" stroke="#FF5A1F" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <text x="740" y="503" font-family="Inter, Arial, sans-serif" font-size="420" font-weight="800" letter-spacing="-13"><tspan fill="#0A0B0E">Krypton</tspan><tspan fill="#FF5A1F">DB</tspan></text>
+</svg>

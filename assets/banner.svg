@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640" role="img" aria-labelledby="banner-title banner-desc">
+  <title id="banner-title">KryptonDB, local disposable database branches</title>
+  <desc id="banner-desc">KryptonDB creates thousands of isolated, disposable document databases in one local process. It supports MongoDB drivers and copy-on-write branching.</desc>
+  <path d="M 150 8 H 1450 C 1530 8 1592 70 1592 150 V 490 C 1592 570 1530 632 1450 632 H 150 C 70 632 8 570 8 490 V 150 C 8 70 70 8 150 8 Z" fill="#0A0B0E" opacity="0.055" transform="translate(0 5)"/>
+  <path d="M 150 8 H 1450 C 1530 8 1592 70 1592 150 V 490 C 1592 570 1530 632 1450 632 H 150 C 70 632 8 570 8 490 V 150 C 8 70 70 8 150 8 Z" fill="#FFFFFF" stroke="#E7E9EC" stroke-width="2"/>
+  <text x="800" y="89" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="1.7" fill="#52565E">
+    <tspan>LOCAL</tspan><tspan fill="#FF5A1F" dx="8">·</tspan><tspan dx="8">DISPOSABLE</tspan><tspan fill="#FF5A1F" dx="8">·</tspan><tspan dx="8">COPY-ON-WRITE</tspan><tspan fill="#FF5A1F" dx="8">·</tspan><tspan dx="8">ISOLATED BRANCHES</tspan><tspan fill="#FF5A1F" dx="8">·</tspan><tspan dx="8">MONGODB DRIVER COMPATIBLE</tspan>
+  </text>
+  <path d="M220 118H1380" stroke="#E7E9EC" stroke-width="2" stroke-linecap="round"/>
+  <svg x="220" y="129" width="1160" height="257" viewBox="0 0 3100 700"><g transform="translate(96 88) scale(0.51)">
+    <rect x="24" y="24" width="976" height="976" rx="232" fill="#0A0B0E"/>
+    <text x="202" y="294" font-family="Inter, Arial, sans-serif" font-size="116" font-weight="700" letter-spacing="1" fill="#FF5A1F">36</text>
+    <text x="512" y="696" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="450" font-weight="700" letter-spacing="-22" fill="#F1F2F4">Kr</text>
+    <path d="M202 354H822" stroke="#FF5A1F" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <text x="740" y="503" font-family="Inter, Arial, sans-serif" font-size="420" font-weight="800" letter-spacing="-13"><tspan fill="#0A0B0E">Krypton</tspan><tspan fill="#FF5A1F">DB</tspan></text></svg>
+  <text x="800" y="430" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="28" font-weight="500" fill="#373B42">Fork thousands of isolated document databases from one process.</text>
+  <g font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="1.8" fill="#555A63">
+    <rect x="529" y="490" width="150" height="48" rx="24" fill="#F4F5F6" stroke="#E8EAED" stroke-width="1"/>
+    <text x="604" y="514" text-anchor="middle" dominant-baseline="middle">TESTS</text>
+    <rect x="695" y="490" width="110" height="48" rx="24" fill="#F4F5F6" stroke="#E8EAED" stroke-width="1"/>
+    <text x="750" y="514" text-anchor="middle" dominant-baseline="middle">CI</text>
+    <rect x="821" y="490" width="250" height="48" rx="24" fill="#F4F5F6" stroke="#E8EAED" stroke-width="1"/>
+    <text x="946" y="514" text-anchor="middle" dominant-baseline="middle">CODING AGENTS</text>
+  </g>
+</svg>
