@@ -1,0 +1,10 @@
+# Default owner for everything in the repository.
+* @nowshad-hossain-rahat
+
+# Release and CI configuration needs maintainer review.
+/.github/ @nowshad-hossain-rahat
+/Cargo.toml @nowshad-hossain-rahat
+/package.json @nowshad-hossain-rahat
+/install.sh @nowshad-hossain-rahat
+/install.mjs @nowshad-hossain-rahat
+/install.ps1 @nowshad-hossain-rahat
