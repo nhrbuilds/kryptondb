@@ -183,6 +183,7 @@ rustc --edition 2021 -O scripts/provenance/accumulators/harness_acc.rs \
 | file | what it does |
 | --- | --- |
 | `filter/probe_match_order*.py` | The order the server prints the children of a normalized `$and` in, measured pair by pair. |
+| `filter/check_filter_order.py` | Replays what the probes pinned on a live server and asks whether KryptonDB prints the same filter, compared as **BSON bytes** so a child in the wrong place fails. Its header lists the two shapes that are known not to agree, and why. |
 
 ## What these probes do not do
 
