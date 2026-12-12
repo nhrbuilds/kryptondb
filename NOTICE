@@ -1,0 +1,86 @@
+KryptonDB -- third-party notices
+================================
+
+This file records the third-party work KryptonDB builds on. KryptonDB
+itself is licensed under the Apache License, Version 2.0; see LICENSE.
+
+The Rust dependencies of the workspace are inventoried, with their
+licences, in docs/dependency-and-data-inventory.md. The release archives
+carry the upstream licence and notice file of every package the binary
+links; see THIRD-PARTY-LICENSES/ in the archive.
+
+
+S2 Geometry Library
+-------------------
+
+The 2dsphere distance calculations and the spherical polygon and
+containment predicates in crates/kryptondb-core/src/geo.rs implement
+algorithms published by the S2 Geometry Library:
+
+    https://github.com/google/s2geometry
+
+    Copyright 2005 Google Inc. All Rights Reserved.
+
+    Licensed under the Apache License, Version 2.0 (the "License"); you may
+    not use these files except in compliance with the License. You may
+    obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+    License for the specific language governing permissions and limitations
+    under the License.
+
+
+Bundled data files
+------------------
+
+Besides this repository's own code, the tree carries two data files from
+outside it. Both are inputs to the scripts that build and check the text
+module's tables.
+
+* **The bundled stop-word candidate lists** (Apache-2.0), in
+  `scripts/probes/candidates/*.json`. They are copied unchanged from
+  <https://github.com/6/stopwords-json>. They are *inputs* to the
+  stop-word probe: they decide which words are asked about, never which
+  words ship. The shipped lists are decided by what a running server
+  answers.
+* **The Unicode Character Database property lists** (the Unicode licence),
+  in `scripts/probes/candidates/PropList-16.0.0.txt`, from
+  <https://www.unicode.org/Public/16.0.0/ucd/PropList.txt>, and
+  `scripts/probes/candidates/PropList-8.0.0.txt`, from
+  <https://www.unicode.org/Public/8.0.0/ucd/PropList.txt>. The first is used
+  to know which code points carry the `Diacritic` property; the second is the
+  edition the `$text` tokenizer's delimiter table follows.
+
+Both files are attributed again, with their terms, in
+`scripts/probes/candidates/README.md`.
+
+The generated tables -- the stop-word lists, the diacritic map and the
+zone-abbreviation table -- are first-party Rust files in
+`crates/kryptondb-core/src/`. Each is rebuilt by a script in
+`scripts/probes/` and checked against a running server by the checker
+beside it, so the shipped table and its measurement cannot drift apart.
+
+
+Non-affiliation
+---------------
+
+MongoDB is a registered trademark of MongoDB, Inc. KryptonDB is an
+independent project and is not affiliated with, endorsed by, or sponsored
+by MongoDB, Inc. KryptonDB implements a subset of MongoDB's
+document-database behaviour, measured from a running server; that work is
+not a statement of compatibility with MongoDB's products, of MongoDB's
+licence, or of any claim MongoDB makes.
+
+
+What this notice does not say
+-----------------------------
+
+This notice records third-party attribution. It is not a legal opinion,
+and it does not say that any particular third party has or has not
+asserted a claim, or that any use of the material described here is or is
+not authorised. Questions about those are for a qualified adviser in the
+relevant jurisdiction.
