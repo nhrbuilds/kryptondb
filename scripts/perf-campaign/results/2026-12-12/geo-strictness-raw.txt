@@ -1,0 +1,148 @@
+# reference: mongod 9.0.9, featureCompatibilityVersion 9.0
+# kryptondb: port 27199
+# cases: 24
+# agree: 24
+=== CASE standalone_min_distance
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$minDistance': 1}}}
+    mongod : err 2 unknown operator: $minDistance
+    kryptondb: err 2 unknown operator: $minDistance
+
+=== CASE standalone_max_distance
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$maxDistance': 1}}}
+    mongod : err 2 unknown operator: $maxDistance
+    kryptondb: err 2 unknown operator: $maxDistance
+
+=== CASE geo_within_sibling_max_distance
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$maxDistance': 200000}}}
+    mongod : err 2 can't parse extra field: $maxDistance: 200000
+    kryptondb: err 2 can't parse extra field: $maxDistance: 200000
+
+=== CASE geo_within_sibling_min_distance
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$minDistance': 200000}}}
+    mongod : err 2 can't parse extra field: $minDistance: 200000
+    kryptondb: err 2 can't parse extra field: $minDistance: 200000
+
+=== CASE geo_intersects_sibling_max_distance
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$geoIntersects': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$maxDistance': 200000}}}
+    mongod : err 2 can't parse extra field: $maxDistance: 200000
+    kryptondb: err 2 can't parse extra field: $maxDistance: 200000
+
+=== CASE misspelled_operand_option
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Point', 'coordinates': [0.0, 0.0]}, 'maxDistance': 1}}}}
+    mongod : err 2 invalid argument in geo near query: maxDistance
+    kryptondb: err 2 invalid argument in geo near query: maxDistance
+
+=== CASE geo_shape_extra_field_find
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$bogus': 1}}}
+    mongod : err 2 can't parse extra field: $bogus: 1
+    kryptondb: err 2 can't parse extra field: $bogus: 1
+
+=== CASE geo_shape_extra_field_elem_match
+    verdict: agree
+    command: {'find': 'c', 'filter': {'arr': {'$elemMatch': {'loc': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$bogus': 1}}}}}}
+    mongod : ok []
+    kryptondb: ok []
+
+=== CASE geo_shape_extra_field_not
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$not': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$bogus': 1}}}}}
+    mongod : err 2 unknown operator: loc
+    kryptondb: err 2 unknown operator: loc
+
+=== CASE geo_shape_extra_field_and
+    verdict: agree
+    command: {'find': 'c', 'filter': {'$and': [{'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$bogus': 1}}]}}
+    mongod : err 2 can't parse extra field: $bogus: 1
+    kryptondb: err 2 can't parse extra field: $bogus: 1
+
+=== CASE geo_shape_extra_field_count
+    verdict: agree
+    command: {'count': 'c', 'query': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$bogus': 1}}}
+    mongod : err 2 can't parse extra field: $bogus: 1
+    kryptondb: err 2 can't parse extra field: $bogus: 1
+
+=== CASE geo_shape_extra_field_distinct
+    verdict: agree
+    command: {'distinct': 'c', 'key': 'loc', 'query': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$bogus': 1}}}
+    mongod : err 2 can't parse extra field: $bogus: 1
+    kryptondb: err 2 can't parse extra field: $bogus: 1
+
+=== CASE geo_shape_extra_field_aggregate
+    verdict: agree
+    command: {'aggregate': 'c', 'pipeline': [{'$match': {'loc': {'$geoWithin': {'type': 'Polygon', 'coordinates': [[[-1, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]]}, '$bogus': 1}}}], 'cursor': {}}
+    mongod : err 2 can't parse extra field: $bogus: 1
+    kryptondb: err 2 can't parse extra field: $bogus: 1
+
+=== CASE bound_rendered_as_int
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Point', 'coordinates': [0.0, 0.0]}}, '$maxDistance': 1000}}}
+    mongod : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 1000
+    kryptondb: err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 1000
+
+=== CASE bound_rendered_as_double
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Point', 'coordinates': [0.0, 0.0]}}, '$maxDistance': 1.0}}}
+    mongod : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 1.0
+    kryptondb: err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 1.0
+
+=== CASE bound_rendered_as_exponent
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': {'$geometry': {'type': 'Point', 'coordinates': [0.0, 0.0]}}, '$maxDistance': 1e+20}}}
+    mongod : err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 1e+20
+    kryptondb: err 2 geo near accepts just one argument when querying for a GeoJSON point. Extra field found: $maxDistance: 1e+20
+
+=== CASE operand_a_number
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': 5}}}
+    mongod : err 2 near must be first in: { $near: 5 }
+    kryptondb: err 2 near must be first in: { $near: 5 }
+
+=== CASE operand_a_one_element_array
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': [1.0]}}}
+    mongod : err 2 invalid point provided to geo near query: { 0: 1.0 }
+    kryptondb: err 2 invalid point provided to geo near query: { 0: 1.0 }
+
+=== CASE operand_a_three_element_array
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': [1.0, 2.0, 3.0]}}}
+    mongod : ok [2, 1]
+    kryptondb: ok [2, 1]
+
+=== CASE operand_an_empty_document
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': {}}}}
+    mongod : err 2 invalid point provided to geo near query: {}
+    kryptondb: err 2 invalid point provided to geo near query: {}
+
+=== CASE operand_a_document_of_foo
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': {'foo': 1}}}}
+    mongod : err 2 invalid point provided to geo near query: { foo: 1 }
+    kryptondb: err 2 invalid point provided to geo near query: { foo: 1 }
+
+=== CASE natural_sort_with_near
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$near': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
+    mongod : err 2 geoNear expression not allowed with $natural sort order
+    kryptondb: err 2 geoNear expression not allowed with $natural sort order
+
+=== CASE natural_sort_with_near_sphere
+    verdict: agree
+    command: {'find': 'c', 'filter': {'loc': {'$nearSphere': [0.0, 0.0]}}, 'sort': {'$natural': 1}}
+    mongod : err 2 geoNear expression not allowed with $natural sort order
+    kryptondb: err 2 geoNear expression not allowed with $natural sort order
+
+=== CASE near_in_an_aggregation_match
+    verdict: agree
+    command: {'aggregate': 'c', 'pipeline': [{'$match': {'loc': {'$near': [0.0, 0.0]}}}], 'cursor': {}}
+    mongod : err 5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+    kryptondb: err 5626500 $geoNear, $near, and $nearSphere are not allowed in this context, as these operators require sorting geospatial data. If you do not need sort, consider using $geoWithin instead. Check out https://dochub.mongodb.org/core/near-sort-operation and https://dochub.mongodb.org/core/nearSphere-sort-operationfor more details.
+

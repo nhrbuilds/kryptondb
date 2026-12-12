@@ -1,0 +1,1116 @@
+{
+ "cases": [
+  "push_type_int",
+  "addtoset_type_int",
+  "inc_type_int",
+  "push_type_long",
+  "addtoset_type_long",
+  "inc_type_long",
+  "push_type_double",
+  "addtoset_type_double",
+  "inc_type_double",
+  "push_type_decimal",
+  "addtoset_type_decimal",
+  "inc_type_decimal",
+  "push_type_string",
+  "addtoset_type_string",
+  "inc_type_string",
+  "push_type_bool",
+  "addtoset_type_bool",
+  "inc_type_bool",
+  "push_type_null",
+  "addtoset_type_null",
+  "inc_type_null",
+  "push_type_object",
+  "addtoset_type_object",
+  "inc_type_object",
+  "push_type_array",
+  "addtoset_type_array",
+  "inc_type_array",
+  "push_type_date",
+  "addtoset_type_date",
+  "inc_type_date",
+  "push_type_objectId",
+  "addtoset_type_objectId",
+  "inc_type_objectId",
+  "push_type_binData",
+  "addtoset_type_binData",
+  "inc_type_binData",
+  "push_type_regex",
+  "addtoset_type_regex",
+  "inc_type_regex",
+  "push_type_timestamp",
+  "addtoset_type_timestamp",
+  "inc_type_timestamp",
+  "push_type_minKey",
+  "addtoset_type_minKey",
+  "inc_type_minKey",
+  "push_type_maxKey",
+  "addtoset_type_maxKey",
+  "inc_type_maxKey",
+  "push_type_symbol",
+  "addtoset_type_symbol",
+  "inc_type_symbol",
+  "push_type_javascript",
+  "addtoset_type_javascript",
+  "inc_type_javascript",
+  "push_nested_path",
+  "addtoset_nested_path",
+  "push_id",
+  "addtoset_id",
+  "push_doc_id",
+  "fam_push_type",
+  "bulkwrite_push_type",
+  "push_each_not_an_array",
+  "addtoset_each_not_an_array",
+  "pullall_argument_not_an_array",
+  "pop_not_one_or_minus_one",
+  "pop_value_not_a_number",
+  "bit_value_not_a_document",
+  "bit_argument_not_an_integer",
+  "currentdate_value_not_a_boolean",
+  "rename_target_not_a_string",
+  "unknown_modifier",
+  "set_into_a_scalar",
+  "inc_into_a_scalar",
+  "pull_with_an_unknown_condition"
+ ],
+ "rows": [
+  {
+   "case": "push_type_int",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_int",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_int",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type int",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_int",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_int",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_int",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_long",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type long in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_long",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type long in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_long",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type long",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_long",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type long",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_long",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_long",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_double",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type double in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_double",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type double in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_double",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type double",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_double",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type double",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_double",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_double",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_decimal",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type decimal in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_decimal",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type decimal in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_decimal",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type decimal",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_decimal",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type decimal",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_decimal",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_decimal",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_string",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type string in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_string",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type string in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_string",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type string",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_string",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type string",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_string",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type string",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_string",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type string",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_bool",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type bool in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_bool",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type bool in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_bool",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type bool",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_bool",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type bool",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_bool",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type bool",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_bool",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type bool",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_null",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type null in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_null",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type null in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_null",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type null",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_null",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type null",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_null",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type null",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_null",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type null",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_object",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type object in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_object",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type object in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_object",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type object",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_object",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type object",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_object",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type object",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_object",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type object",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_array",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_array",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_array",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_array",
+   "code": null,
+   "errmsg": null,
+   "kind": "ok",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_array",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type array",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_array",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type array",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_date",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type date in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_date",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type date in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_date",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type date",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_date",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type date",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_date",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type date",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_date",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type date",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_objectId",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type objectId in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_objectId",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type objectId in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_objectId",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type objectId",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_objectId",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type objectId",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_objectId",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type objectId",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_objectId",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type objectId",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_binData",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type binData in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_binData",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type binData in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_binData",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type binData",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_binData",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type binData",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_binData",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type binData",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_binData",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type binData",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_regex",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type regex in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_regex",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type regex in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_regex",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type regex",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_regex",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type regex",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_regex",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type regex",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_regex",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type regex",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_timestamp",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type timestamp in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_timestamp",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type timestamp in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_timestamp",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type timestamp",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_timestamp",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type timestamp",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_timestamp",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type timestamp",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_timestamp",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type timestamp",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_minKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type minKey in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_minKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type minKey in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_minKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type minKey",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_minKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type minKey",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_minKey",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type minKey",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_minKey",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type minKey",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_maxKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type maxKey in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_maxKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type maxKey in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_maxKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type maxKey",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_maxKey",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type maxKey",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_maxKey",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type maxKey",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_maxKey",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type maxKey",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_symbol",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type binData in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_symbol",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type binData in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_symbol",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type binData",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_symbol",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type binData",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_symbol",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type binData",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_symbol",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type binData",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_type_javascript",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type javascript in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_type_javascript",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type javascript in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_type_javascript",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type javascript",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_type_javascript",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'f' has non-array type javascript",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_type_javascript",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type javascript",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_type_javascript",
+   "code": 14,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $inc to a value of non-numeric type. {_id: 1} has the field 'f' of non-numeric type javascript",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_nested_path",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'a.b' must be an array but is of type int in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_nested_path",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'a.b' must be an array but is of type int in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_nested_path",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'b' has non-array type int",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_nested_path",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named 'b' has non-array type int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_id",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type int in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_id",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type int in document {_id: 1}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_id",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_id",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_doc_id",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type object in document {_id: { a: 1 }}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_doc_id",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type object in document {_id: { a: 1 }}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "fam_push_type",
+   "code": 2,
+   "errmsg": "Plan executor error during findAndModify :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}",
+   "kind": "cmderr",
+   "server": "mongod"
+  },
+  {
+   "case": "fam_push_type",
+   "code": 2,
+   "errmsg": "Plan executor error during findAndModify :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}",
+   "kind": "cmderr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "bulkwrite_push_type",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}",
+   "kind": "bulkwrite",
+   "server": "mongod"
+  },
+  {
+   "case": "bulkwrite_push_type",
+   "code": 2,
+   "errmsg": "Plan executor error during update :: caused by :: The field 'f' must be an array but is of type int in document {_id: 1}",
+   "kind": "bulkwrite",
+   "server": "kryptondb"
+  },
+  {
+   "case": "push_each_not_an_array",
+   "code": 2,
+   "errmsg": "The argument to $each in $push must be an array but it was of type: int",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "push_each_not_an_array",
+   "code": 2,
+   "errmsg": "The argument to $each in $push must be an array but it was of type: int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "addtoset_each_not_an_array",
+   "code": 14,
+   "errmsg": "The argument to $each in $addToSet must be an array but it was of type int",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "addtoset_each_not_an_array",
+   "code": 14,
+   "errmsg": "The argument to $each in $addToSet must be an array but it was of type int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pullall_argument_not_an_array",
+   "code": 2,
+   "errmsg": "$pullAll requires an array argument but was given a int",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "pullall_argument_not_an_array",
+   "code": 2,
+   "errmsg": "$pullAll requires an array argument but was given a int",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pop_not_one_or_minus_one",
+   "code": 9,
+   "errmsg": "$pop expects 1 or -1, found: 2",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "pop_not_one_or_minus_one",
+   "code": 9,
+   "errmsg": "$pop expects 1 or -1, found: 2",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pop_value_not_a_number",
+   "code": 9,
+   "errmsg": "Expected a number in: f: \"x\"",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "pop_value_not_a_number",
+   "code": 9,
+   "errmsg": "Expected a number in: f: \"x\"",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "bit_value_not_a_document",
+   "code": 2,
+   "errmsg": "The $bit modifier is not compatible with a int. You must pass in an embedded document: {$bit: {field: {and/or/xor: #}}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "bit_value_not_a_document",
+   "code": 2,
+   "errmsg": "The $bit modifier is not compatible with a int. You must pass in an embedded document: {$bit: {field: {and/or/xor: #}}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "bit_argument_not_an_integer",
+   "code": 2,
+   "errmsg": "The $bit modifier field must be an Integer(32/64 bit); a 'string' is not supported here: {and: \"x\"}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "bit_argument_not_an_integer",
+   "code": 2,
+   "errmsg": "The $bit modifier field must be an Integer(32/64 bit); a 'string' is not supported here: {and: \"x\"}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "currentdate_value_not_a_boolean",
+   "code": 2,
+   "errmsg": "int is not valid type for $currentDate. Please use a boolean ('true') or a $type expression ({$type: 'timestamp/date'}).",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "currentdate_value_not_a_boolean",
+   "code": 2,
+   "errmsg": "int is not valid type for $currentDate. Please use a boolean ('true') or a $type expression ({$type: 'timestamp/date'}).",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "rename_target_not_a_string",
+   "code": 2,
+   "errmsg": "The 'to' field for $rename must be a string: f: 5",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "rename_target_not_a_string",
+   "code": 2,
+   "errmsg": "The 'to' field for $rename must be a string: f: 5",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "unknown_modifier",
+   "code": 9,
+   "errmsg": "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "unknown_modifier",
+   "code": 9,
+   "errmsg": "Unknown modifier: $bogus. Expected a valid update modifier or pipeline-style update specified as an array",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "set_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "inc_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "inc_into_a_scalar",
+   "code": 28,
+   "errmsg": "Plan executor error during update :: caused by :: Cannot create field 'b' in element {a: 5}",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  },
+  {
+   "case": "pull_with_an_unknown_condition",
+   "code": 2,
+   "errmsg": "unknown top level operator: $bogus. If you have a field name that starts with a '$' symbol, consider using $getField or $setField.",
+   "kind": "writeerr",
+   "server": "mongod"
+  },
+  {
+   "case": "pull_with_an_unknown_condition",
+   "code": 2,
+   "errmsg": "unknown top level operator: $bogus. If you have a field name that starts with a '$' symbol, consider using $getField or $setField.",
+   "kind": "writeerr",
+   "server": "kryptondb"
+  }
+ ]
+}

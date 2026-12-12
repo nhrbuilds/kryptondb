@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Check the IMMUTABLE _ID record against its own raw output.
+
+The record (results/2026-12-12/immutable-id.md) states what mongod
+answers for every way a write can touch the primary key: 170 cases
+measured on mongod 9.0.9, and what KryptonDB answers.
+
+KryptonDB answers ALL of them, exactly like the reference mongod
+9.0.9: the three $push/$addToSet rows that the operator-error
+mechanism owned were closed by it, and this script checks that they
+stay closed.
+
+Usage:
+  check_immutable_id.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+
+# The number of cases the probe measures.
+CASES = 170
+
+# The number of cases KryptonDB answers exactly like the reference
+# mongod 9.0.9: all of them.
+MATCHING = 170
+
+# The three rows the OPERATOR-ERROR mechanism closed: their mongod
+# answers, each as (code, message). They are checked against the
+# reference, and against KryptonDB, so they cannot drift back.
+CLOSED_ROWS = {
+    "push_scalar": (
+        2,
+        "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type int in document {_id: 1}",
+    ),
+    "addtoset_scalar": (
+        2,
+        "Plan executor error during update :: caused by :: Cannot apply $addToSet to non-array field. Field named '_id' has non-array type int",
+    ),
+    "push_doc_id": (
+        2,
+        "Plan executor error during update :: caused by :: The field '_id' must be an array but is of type object in document {_id: { a: 1 }}",
+    ),
+}
+
+# The writeError of a summary line: (code, message).
+ERROR = re.compile(r"errs=\[\((\d+), (\d+), .(.*).\)\]")
+
+# The code of a command error (findAndModify answers ok:0).
+CMD_ERROR = re.compile(r"cmderr code=(\d+)")
+
+# The code of a bulkWrite refusal, which rides in the cursor batch.
+BATCH_CODE = re.compile(r"code: int\((\d+)\)")
+
+
+class Checker:
+    def __init__(self):
+        self.passed = 0
+        self.failed = []
+
+    def check(self, name, actual, expected):
+        if actual == expected:
+            self.passed += 1
+        else:
+            self.failed.append(
+                "%s: expected %r, raw says %r" % (name, expected, actual)
+            )
+
+
+def answer(line):
+    """The (code, message) of a summary line that carries a writeError."""
+    found = ERROR.search(line)
+    if not found:
+        return None
+    return (int(found.group(1)), found.group(3))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--results-dir",
+        default="scripts/perf-campaign/results/2026-12-12",
+    )
+    args = ap.parse_args()
+    raw = os.path.join(args.results_dir, "immutable-id-raw.json")
+    if not os.path.exists(raw):
+        print("missing raw output: %s" % raw)
+        return 1
+    with open(raw, encoding="utf-8") as handle:
+        data = json.load(handle)
+    by = {}
+    for row in data["rows"]:
+        by.setdefault(row["case"], {})[row["server"]] = row["line"]
+    checker = Checker()
+    checker.check("case count", len(data["cases"]), CASES)
+
+    matching = 0
+    differing = []
+    for case in data["cases"]:
+        if by[case]["kryptondb"] == by[case]["mongod"]:
+            matching += 1
+        else:
+            differing.append(case)
+
+    # Every case: KryptonDB answers the reference.
+    checker.check("matching count", matching, MATCHING)
+    checker.check("differing cases", sorted(differing), [])
+    for case in data["cases"]:
+        checker.check(
+            "%s kryptondb" % case,
+            by[case]["kryptondb"],
+            by[case]["mongod"],
+        )
+
+    # The three rows the operator-error mechanism closed: both answers
+    # are the ones the record quotes.
+    for case, expected in CLOSED_ROWS.items():
+        if case not in by:
+            checker.check("%s present" % case, False, True)
+            continue
+        checker.check("%s mongod" % case, answer(by[case]["mongod"]), expected)
+        checker.check("%s kryptondb" % case, answer(by[case]["kryptondb"]), expected)
+
+    # The refusals the record quotes, one by one: the code each of
+    # them carries.
+    codes = {
+        "set_id_i64_over_i32": 66,
+        "set_sub_diff": 66,
+        "set_sub_new": 66,
+        "set_sub_scalar": 28,
+        "unset_id_i32": 66,
+        "rename_to_id": 66,
+        "repl_id_str_over_i32": 66,
+        "pipe_id_str_over_i32": 66,
+        "upsert_conflict": 66,
+        "insert_array_id": 53,
+        "bulkwrite_array_id": 53,
+        "fam_set_diff": 66,
+        "fam_repl_array": 53,
+    }
+    for case, code in codes.items():
+        if case not in by:
+            checker.check("%s present" % case, False, True)
+            continue
+        line = by[case]["kryptondb"]
+        found = answer(line)
+        code_seen = found[0] if found else None
+        if code_seen is None:
+            # A command error, or a bulkWrite refusal in the cursor batch.
+            for pattern in (CMD_ERROR, BATCH_CODE):
+                hit = pattern.search(line)
+                if hit:
+                    code_seen = int(hit.group(1))
+                    break
+        checker.check("%s code" % case, code_seen, code)
+
+    print("checks: %d passed, %d failed" % (checker.passed, len(checker.failed)))
+    for failure in checker.failed:
+        print("  FAIL %s" % failure)
+    return 1 if checker.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

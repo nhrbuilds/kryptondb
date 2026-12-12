@@ -1,0 +1,56 @@
+=== CASE $currentOp with an unknown option
+    mongod   : code=40415 codeName=IDLUnknownField errmsg=BSON field '$currentOp.bogusOption' is an unknown field.
+    kryptondb: code=40415 codeName=IDLUnknownField errmsg=BSON field '$currentOp.bogusOption' is an unknown field.
+    verdict: agree
+=== CASE $currentOp with the fields mongod knows
+    mongod   : code=0 codeName= errmsg=ok docs=4
+    kryptondb: code=0 codeName= errmsg=ok docs=3
+    verdict: differs
+=== CASE $currentOp on a collection
+    mongod   : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    kryptondb: code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    verdict: agree
+=== CASE $currentOp outside the admin database
+    mongod   : code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    kryptondb: code=73 codeName=InvalidNamespace errmsg=$currentOp must be run against the 'admin' database with {aggregate: 1}
+    verdict: agree
+=== CASE $planCacheStats at admin scope
+    mongod   : code=73 codeName=InvalidNamespace errmsg={aggregate: 1} is not valid for '$planCacheStats'; a collection is required.
+    kryptondb: code=73 codeName=InvalidNamespace errmsg={aggregate: 1} is not valid for '$planCacheStats'; a collection is required.
+    verdict: agree
+=== CASE $planCacheStats with an unknown field
+    mongod   : code=9 codeName=FailedToParse errmsg=$planCacheStats parameters object may contain only 'allHosts' field. Found: bogus
+    kryptondb: code=9 codeName=FailedToParse errmsg=$planCacheStats parameters object may contain only 'allHosts' field. Found: bogus
+    verdict: agree
+=== CASE $planCacheStats with allHosts
+    mongod   : code=4503200 codeName=Location4503200 errmsg=$planCacheStats stage supports allHosts parameter only for sharded clusters
+    kryptondb: code=4503200 codeName=Location4503200 errmsg=$planCacheStats stage supports allHosts parameter only for sharded clusters
+    verdict: agree
+=== CASE $planCacheStats on a collection that does not exist
+    mongod   : code=50933 codeName=Location50933 errmsg=Executor error during aggregate command on namespace: admin.nosuchcoll :: caused by :: collection 'admin.nosuchcoll' does not exist
+    kryptondb: code=50933 codeName=Location50933 errmsg=Executor error during aggregate command on namespace: admin.nosuchcoll :: caused by :: collection 'admin.nosuchcoll' does not exist
+    verdict: agree
+=== CASE $listCatalog with a specification
+    mongod   : code=6200600 codeName=Location6200600 errmsg=The $listCatalog stage specification must be an empty object
+    kryptondb: code=6200600 codeName=Location6200600 errmsg=The $listCatalog stage specification must be an empty object
+    verdict: agree
+=== CASE $listCatalog at admin scope
+    mongod   : code=0 codeName= errmsg=ok docs=8
+    kryptondb: code=0 codeName= errmsg=ok docs=6
+    verdict: differs
+=== CASE $listClusterCatalog with a field
+    mongod   : code=40415 codeName=IDLUnknownField errmsg=BSON field '$listClusterCatalog.bogus' is an unknown field.
+    kryptondb: code=40415 codeName=IDLUnknownField errmsg=BSON field '$listClusterCatalog.bogus' is an unknown field.
+    verdict: agree
+=== CASE $listClusterCatalog on a collection
+    mongod   : code=9621301 codeName=Location9621301 errmsg=The $listClusterCatalog stage must run on a database, not a collection.
+    kryptondb: code=9621301 codeName=Location9621301 errmsg=The $listClusterCatalog stage must run on a database, not a collection.
+    verdict: agree
+=== CASE $listClusterCatalog at admin scope
+    mongod   : code=0 codeName= errmsg=ok docs=8
+    kryptondb: code=0 codeName= errmsg=ok docs=6
+    verdict: differs
+=== SUMMARY
+    cases: 13
+    agree: 10
+    differ: 3

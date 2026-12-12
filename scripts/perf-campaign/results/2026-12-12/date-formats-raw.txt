@@ -1,0 +1,1048 @@
+=== CASE mongod | $toDate | 2026-01-02
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05Z
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05Z
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123456Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123456Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123456789Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123456789Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123456789012Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123456789012Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.1Z
+    answer: OK 2026-01-02 03:04:05.100000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.1Z
+    answer: OK 2026-01-02 03:04:05.100000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05+05:30
+    answer: OK 2026-01-01 21:34:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05+05:30
+    answer: OK 2026-01-01 21:34:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05+0530
+    answer: OK 2026-01-01 21:34:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05+0530
+    answer: OK 2026-01-01 21:34:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05+05
+    answer: OK 2026-01-01 22:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05+05
+    answer: OK 2026-01-01 22:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05-05:00
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05-05:00
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123+0530
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123+0530
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123+05
+    answer: OK 2026-01-01 22:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123+05
+    answer: OK 2026-01-01 22:04:05.123000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123-05:00
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123-05:00
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE mongod | $toDate | 2026-01-02T03:04:05.123456+05:30
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05.123456+05:30
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE mongod | $toDate | 2026-01-02 03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02 03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 2026-01-02 03:04:05.123
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02 03:04:05.123
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE mongod | $toDate | 2026-1-2
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-1-2
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T3:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T3:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 2026-01-02T00:00:00z
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:00z
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 1970-01-01T00:00:00Z
+    answer: OK 1970-01-01 00:00:00
+=== CASE mongod | $dateFromString | 1970-01-01T00:00:00Z
+    answer: OK 1970-01-01 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T03:04:05+00:00
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05+00:00
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 20260301
+    answer: OK 2026-03-01 00:00:00
+=== CASE mongod | $dateFromString | 20260301
+    answer: OK 2026-03-01 00:00:00
+=== CASE mongod | $toDate | 03/01/2026
+    answer: OK 2026-03-01 00:00:00
+=== CASE mongod | $dateFromString | 03/01/2026
+    answer: OK 2026-03-01 00:00:00
+=== CASE mongod | $toDate | 2026/01/02
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026/01/02
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 01-02-2026
+    answer: OK 2026-02-01 00:00:00
+=== CASE mongod | $dateFromString | 01-02-2026
+    answer: OK 2026-02-01 00:00:00
+=== CASE mongod | $toDate | 12/31/1999 23:59:59
+    answer: OK 1999-12-31 23:59:59
+=== CASE mongod | $dateFromString | 12/31/1999 23:59:59
+    answer: OK 1999-12-31 23:59:59
+=== CASE mongod | $toDate | 2026-W09-5
+    answer: OK 2026-02-27 00:00:00
+=== CASE mongod | $dateFromString | 2026-W09-5
+    answer: OK 2026-02-27 00:00:00
+=== CASE mongod | $toDate | 2026-W09
+    answer: OK 2026-02-23 00:00:00
+=== CASE mongod | $dateFromString | 2026-W09
+    answer: OK 2026-02-23 00:00:00
+=== CASE mongod | $toDate | 2026W095
+    answer: OK 2026-02-27 00:00:00
+=== CASE mongod | $dateFromString | 2026W095
+    answer: OK 2026-02-27 00:00:00
+=== CASE mongod | $toDate | Jan 2, 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | Jan 2, 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 02 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 02 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | Tue, 02 Jan 2026
+    answer: OK 2026-01-06 00:00:00
+=== CASE mongod | $dateFromString | Tue, 02 Jan 2026
+    answer: OK 2026-01-06 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 CET
+    answer: OK 2026-01-02 02:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 CET
+    answer: OK 2026-01-02 02:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 PST
+    answer: OK 2026-01-02 11:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 PST
+    answer: OK 2026-01-02 11:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 EDT
+    answer: OK 2026-01-02 07:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 EDT
+    answer: OK 2026-01-02 07:04:05
+=== CASE mongod | $toDate | 2026-07-02T03:04:05 EST
+    answer: OK 2026-07-02 08:04:05
+=== CASE mongod | $dateFromString | 2026-07-02T03:04:05 EST
+    answer: OK 2026-07-02 08:04:05
+=== CASE mongod | $toDate | 2026-07-02T03:04:05 EDT
+    answer: OK 2026-07-02 07:04:05
+=== CASE mongod | $dateFromString | 2026-07-02T03:04:05 EDT
+    answer: OK 2026-07-02 07:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 (EST)
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 (EST)
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 UTC
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 UTC
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 (UTC)
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 (UTC)
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 GMT
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 GMT
+    answer: OK 2026-01-02 03:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 GMT+1
+    answer: OK 2026-01-02 02:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 GMT+1
+    answer: OK 2026-01-02 02:04:05
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 GMT-5
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 GMT-5
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $toDate | 2026-01-02 03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $dateFromString | 2026-01-02 03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE mongod | $toDate | 2026-01-02 03:04:05.123 EST
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE mongod | $dateFromString | 2026-01-02 03:04:05.123 EST
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE mongod | $toDate | 
+    answer: ERR Error parsing date string ''; 0: Empty string ' '
+=== CASE mongod | $dateFromString | 
+    answer: ERR Error parsing date string ''; 0: Empty string ' '
+=== CASE mongod | $toDate |  
+    answer: ERR Error parsing date string ' '; 0: Empty string ' '
+=== CASE mongod | $dateFromString |  
+    answer: ERR Error parsing date string ' '; 0: Empty string ' '
+=== CASE mongod | $toDate |   
+    answer: ERR Error parsing date string '  '; 0: Empty string ' '
+=== CASE mongod | $dateFromString |   
+    answer: ERR Error parsing date string '  '; 0: Empty string ' '
+=== CASE mongod | $toDate | 	
+    answer: ERR Error parsing date string '	'; 0: Empty string ' '
+=== CASE mongod | $dateFromString | 	
+    answer: ERR Error parsing date string '	'; 0: Empty string ' '
+=== CASE mongod | $toDate | 2026  
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026  "
+=== CASE mongod | $dateFromString | 2026  
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026  "
+=== CASE mongod | $toDate | x
+    answer: ERR an incomplete date/time string has been found, with elements missing: "x"
+=== CASE mongod | $dateFromString | x
+    answer: ERR an incomplete date/time string has been found, with elements missing: "x"
+=== CASE mongod | $toDate | a
+    answer: ERR an incomplete date/time string has been found, with elements missing: "a"
+=== CASE mongod | $dateFromString | a
+    answer: ERR an incomplete date/time string has been found, with elements missing: "a"
+=== CASE mongod | $toDate | Z
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Z"
+=== CASE mongod | $dateFromString | Z
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Z"
+=== CASE mongod | $toDate | UTC
+    answer: ERR an incomplete date/time string has been found, with elements missing: "UTC"
+=== CASE mongod | $dateFromString | UTC
+    answer: ERR an incomplete date/time string has been found, with elements missing: "UTC"
+=== CASE mongod | $toDate | EST
+    answer: ERR an incomplete date/time string has been found, with elements missing: "EST"
+=== CASE mongod | $dateFromString | EST
+    answer: ERR an incomplete date/time string has been found, with elements missing: "EST"
+=== CASE mongod | $toDate | GMT
+    answer: ERR an incomplete date/time string has been found, with elements missing: "GMT"
+=== CASE mongod | $dateFromString | GMT
+    answer: ERR an incomplete date/time string has been found, with elements missing: "GMT"
+=== CASE mongod | $toDate | xy
+    answer: ERR Error parsing date string 'xy'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE mongod | $dateFromString | xy
+    answer: ERR Error parsing date string 'xy'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE mongod | $toDate | xyz
+    answer: ERR Error parsing date string 'xyz'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE mongod | $dateFromString | xyz
+    answer: ERR Error parsing date string 'xyz'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE mongod | $toDate | abcd
+    answer: ERR Error parsing date string 'abcd'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE mongod | $dateFromString | abcd
+    answer: ERR Error parsing date string 'abcd'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE mongod | $toDate | abcdefg
+    answer: ERR Error parsing date string 'abcdefg'; 0: passing a time zone identifier as part of the string is not allowed 'a'; 6: Double timezone specification 'g'
+=== CASE mongod | $dateFromString | abcdefg
+    answer: ERR Error parsing date string 'abcdefg'; 0: passing a time zone identifier as part of the string is not allowed 'a'; 6: Double timezone specification 'g'
+=== CASE mongod | $toDate | abc
+    answer: ERR Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE mongod | $dateFromString | abc
+    answer: ERR Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE mongod | $toDate | 2026
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026"
+=== CASE mongod | $dateFromString | 2026
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026"
+=== CASE mongod | $toDate | 2026-
+    answer: ERR Error parsing date string '2026-'; 4: Unexpected character '-'
+=== CASE mongod | $dateFromString | 2026-
+    answer: ERR Error parsing date string '2026-'; 4: Unexpected character '-'
+=== CASE mongod | $toDate | 2026-0
+    answer: ERR Error parsing date string '2026-0'; 7: The parsed date was invalid ' '
+=== CASE mongod | $dateFromString | 2026-0
+    answer: ERR Error parsing date string '2026-0'; 7: The parsed date was invalid ' '
+=== CASE mongod | $toDate | 2026-01
+    answer: OK 2026-01-01 00:00:00
+=== CASE mongod | $dateFromString | 2026-01
+    answer: OK 2026-01-01 00:00:00
+=== CASE mongod | $toDate | 2026-01-
+    answer: ERR Error parsing date string '2026-01-'; 7: Unexpected character '-'
+=== CASE mongod | $dateFromString | 2026-01-
+    answer: ERR Error parsing date string '2026-01-'; 7: Unexpected character '-'
+=== CASE mongod | $toDate | 2026-01-0
+    answer: ERR Error parsing date string '2026-01-0'; 10: The parsed date was invalid ' '
+=== CASE mongod | $dateFromString | 2026-01-0
+    answer: ERR Error parsing date string '2026-01-0'; 10: The parsed date was invalid ' '
+=== CASE mongod | $toDate | 2026-01-02T
+    answer: OK 2026-01-02 07:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T
+    answer: OK 2026-01-02 07:00:00
+=== CASE mongod | $toDate | 2026-01-02T0
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T0
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T00
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T00:
+    answer: ERR Error parsing date string '2026-01-02T00:'; 13: Unexpected character ':'
+=== CASE mongod | $dateFromString | 2026-01-02T00:
+    answer: ERR Error parsing date string '2026-01-02T00:'; 13: Unexpected character ':'
+=== CASE mongod | $toDate | 2026-01-02T00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T00:00:
+    answer: ERR Error parsing date string '2026-01-02T00:00:'; 16: Unexpected character ':'
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:
+    answer: ERR Error parsing date string '2026-01-02T00:00:'; 16: Unexpected character ':'
+=== CASE mongod | $toDate | 2026-01-02T00:00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T00:00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T00:00:00.
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:00.
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | -
+    answer: ERR Error parsing date string '-'; 0: Unexpected character '-'
+=== CASE mongod | $dateFromString | -
+    answer: ERR Error parsing date string '-'; 0: Unexpected character '-'
+=== CASE mongod | $toDate | --
+    answer: ERR Error parsing date string '--'; 0: Unexpected character '-'; 1: Unexpected character '-'
+=== CASE mongod | $dateFromString | --
+    answer: ERR Error parsing date string '--'; 0: Unexpected character '-'; 1: Unexpected character '-'
+=== CASE mongod | $toDate | ---
+    answer: ERR Error parsing date string '---'; 0: Unexpected character '-'; 1: Unexpected character '-'; 2: Unexpected character '-'
+=== CASE mongod | $dateFromString | ---
+    answer: ERR Error parsing date string '---'; 0: Unexpected character '-'; 1: Unexpected character '-'; 2: Unexpected character '-'
+=== CASE mongod | $toDate | /
+    answer: ERR Error parsing date string '/'; 0: Unexpected character '/'
+=== CASE mongod | $dateFromString | /
+    answer: ERR Error parsing date string '/'; 0: Unexpected character '/'
+=== CASE mongod | $toDate | //
+    answer: ERR Error parsing date string '//'; 0: Unexpected character '/'; 1: Unexpected character '/'
+=== CASE mongod | $dateFromString | //
+    answer: ERR Error parsing date string '//'; 0: Unexpected character '/'; 1: Unexpected character '/'
+=== CASE mongod | $toDate | 1
+    answer: ERR Error parsing date string '1'; 0: Unexpected character '1'
+=== CASE mongod | $dateFromString | 1
+    answer: ERR Error parsing date string '1'; 0: Unexpected character '1'
+=== CASE mongod | $toDate | 12
+    answer: ERR Error parsing date string '12'; 0: Unexpected character '1'; 1: Unexpected character '2'
+=== CASE mongod | $dateFromString | 12
+    answer: ERR Error parsing date string '12'; 0: Unexpected character '1'; 1: Unexpected character '2'
+=== CASE mongod | $toDate | 123
+    answer: ERR Error parsing date string '123'; 0: Unexpected character '1'; 1: Unexpected character '2'; 2: Unexpected character '3'
+=== CASE mongod | $dateFromString | 123
+    answer: ERR Error parsing date string '123'; 0: Unexpected character '1'; 1: Unexpected character '2'; 2: Unexpected character '3'
+=== CASE mongod | $toDate | 1234
+    answer: ERR an incomplete date/time string has been found, with elements missing: "1234"
+=== CASE mongod | $dateFromString | 1234
+    answer: ERR an incomplete date/time string has been found, with elements missing: "1234"
+=== CASE mongod | $toDate | 12345
+    answer: ERR Error parsing date string '12345'; 4: Unexpected character '5'
+=== CASE mongod | $dateFromString | 12345
+    answer: ERR Error parsing date string '12345'; 4: Unexpected character '5'
+=== CASE mongod | $toDate | 123456
+    answer: ERR an incomplete date/time string has been found, with elements missing: "123456"
+=== CASE mongod | $dateFromString | 123456
+    answer: ERR an incomplete date/time string has been found, with elements missing: "123456"
+=== CASE mongod | $toDate | 12345678
+    answer: ERR Error parsing date string '12345678'; 6: Unexpected character '7'; 7: Unexpected character '8'
+=== CASE mongod | $dateFromString | 12345678
+    answer: ERR Error parsing date string '12345678'; 6: Unexpected character '7'; 7: Unexpected character '8'
+=== CASE mongod | $toDate | T
+    answer: ERR an incomplete date/time string has been found, with elements missing: "T"
+=== CASE mongod | $dateFromString | T
+    answer: ERR an incomplete date/time string has been found, with elements missing: "T"
+=== CASE mongod | $toDate | t
+    answer: ERR an incomplete date/time string has been found, with elements missing: "t"
+=== CASE mongod | $dateFromString | t
+    answer: ERR an incomplete date/time string has been found, with elements missing: "t"
+=== CASE mongod | $toDate | +
+    answer: ERR Error parsing date string '+'; 0: Unexpected character '+'
+=== CASE mongod | $dateFromString | +
+    answer: ERR Error parsing date string '+'; 0: Unexpected character '+'
+=== CASE mongod | $toDate | ++
+    answer: ERR Error parsing date string '++'; 0: Unexpected character '+'; 1: Unexpected character '+'
+=== CASE mongod | $dateFromString | ++
+    answer: ERR Error parsing date string '++'; 0: Unexpected character '+'; 1: Unexpected character '+'
+=== CASE mongod | $toDate | +1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1"
+=== CASE mongod | $dateFromString | +1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1"
+=== CASE mongod | $toDate | -1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-1"
+=== CASE mongod | $dateFromString | -1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-1"
+=== CASE mongod | $toDate | 2026-01-02T00:00:00+
+    answer: ERR Error parsing date string '2026-01-02T00:00:00+'; 19: Unexpected character '+'
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:00+
+    answer: ERR Error parsing date string '2026-01-02T00:00:00+'; 19: Unexpected character '+'
+=== CASE mongod | $toDate | 2026-01-02T00:00:00-
+    answer: ERR Error parsing date string '2026-01-02T00:00:00-'; 19: Unexpected character '-'
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:00-
+    answer: ERR Error parsing date string '2026-01-02T00:00:00-'; 19: Unexpected character '-'
+=== CASE mongod | $toDate | 2026-01-02T00:00:00ZZ
+    answer: ERR Error parsing date string '2026-01-02T00:00:00ZZ'; 19: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:00ZZ
+    answer: ERR Error parsing date string '2026-01-02T00:00:00ZZ'; 19: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE mongod | $toDate | 2026-01-02T00:00:00Z 
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString | 2026-01-02T00:00:00Z 
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate |  2026-01-02T00:00:00Z
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $dateFromString |  2026-01-02T00:00:00Z
+    answer: OK 2026-01-02 00:00:00
+=== CASE mongod | $toDate | Jan
+    answer: ERR Error parsing date string 'Jan'; 4: The parsed date was invalid ' '
+=== CASE mongod | $dateFromString | Jan
+    answer: ERR Error parsing date string 'Jan'; 4: The parsed date was invalid ' '
+=== CASE mongod | $toDate | Jan 2
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2"
+=== CASE mongod | $dateFromString | Jan 2
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2"
+=== CASE mongod | $toDate | Jan 2,
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2,"
+=== CASE mongod | $dateFromString | Jan 2,
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2,"
+=== CASE mongod | $toDate | 2026 Jan 2
+    answer: ERR Error parsing date string '2026 Jan 2'; 9: Unexpected character '2'
+=== CASE mongod | $dateFromString | 2026 Jan 2
+    answer: ERR Error parsing date string '2026 Jan 2'; 9: Unexpected character '2'
+=== CASE mongod | $toDate | 2026-W09-
+    answer: ERR Error parsing date string '2026-W09-'; 8: Unexpected character '-'
+=== CASE mongod | $dateFromString | 2026-W09-
+    answer: ERR Error parsing date string '2026-W09-'; 8: Unexpected character '-'
+=== CASE mongod | $toDate | 2026-13-01
+    answer: ERR Error parsing date string '2026-13-01'; 6: Unexpected character '3'
+=== CASE mongod | $dateFromString | 2026-13-01
+    answer: ERR Error parsing date string '2026-13-01'; 6: Unexpected character '3'
+=== CASE mongod | $toDate | 2026-00-01
+    answer: ERR Error parsing date string '2026-00-01'; 11: The parsed date was invalid ' '
+=== CASE mongod | $dateFromString | 2026-00-01
+    answer: ERR Error parsing date string '2026-00-01'; 11: The parsed date was invalid ' '
+=== CASE mongod | $toDate | 2026-01-32
+    answer: ERR Error parsing date string '2026-01-32'; 9: Unexpected character '2'
+=== CASE mongod | $dateFromString | 2026-01-32
+    answer: ERR Error parsing date string '2026-01-32'; 9: Unexpected character '2'
+=== CASE mongod | $toDate | 2026-01-00
+    answer: ERR Error parsing date string '2026-01-00'; 11: The parsed date was invalid ' '
+=== CASE mongod | $dateFromString | 2026-01-00
+    answer: ERR Error parsing date string '2026-01-00'; 11: The parsed date was invalid ' '
+=== CASE mongod | $toDate | 2026-02-30
+    answer: ERR Error parsing date string '2026-02-30'; 11: The parsed date was invalid ' '
+=== CASE mongod | $dateFromString | 2026-02-30
+    answer: ERR Error parsing date string '2026-02-30'; 11: The parsed date was invalid ' '
+=== CASE mongod | $toDate | 2026-02-29
+    answer: ERR Error parsing date string '2026-02-29'; 11: The parsed date was invalid ' '
+=== CASE mongod | $dateFromString | 2026-02-29
+    answer: ERR Error parsing date string '2026-02-29'; 11: The parsed date was invalid ' '
+=== CASE mongod | $toDate | 2024-02-29
+    answer: OK 2024-02-29 00:00:00
+=== CASE mongod | $dateFromString | 2024-02-29
+    answer: OK 2024-02-29 00:00:00
+=== CASE mongod | $toDate | 2026-01-02T25:00:00
+    answer: ERR Error parsing date string '2026-01-02T25:00:00'; 12: Double time specification '5'
+=== CASE mongod | $dateFromString | 2026-01-02T25:00:00
+    answer: ERR Error parsing date string '2026-01-02T25:00:00'; 12: Double time specification '5'
+=== CASE mongod | $toDate | 2026-01-02T03:60:00
+    answer: ERR Error parsing date string '2026-01-02T03:60:00'; 15: Double time specification '0'
+=== CASE mongod | $dateFromString | 2026-01-02T03:60:00
+    answer: ERR Error parsing date string '2026-01-02T03:60:00'; 15: Double time specification '0'
+=== CASE mongod | $toDate | 2026-01-02T03:04:60
+    answer: ERR Error parsing date string '2026-01-02T03:04:60'; 20: The parsed time was invalid ' '
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:60
+    answer: ERR Error parsing date string '2026-01-02T03:04:60'; 20: The parsed time was invalid ' '
+=== CASE mongod | $toDate | 2026-01-02T03:04:05,123
+    answer: ERR Error parsing date string '2026-01-02T03:04:05,123'; 20: Unexpected character '1'; 21: Unexpected character '2'; 22: Unexpected character '3'
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05,123
+    answer: ERR Error parsing date string '2026-01-02T03:04:05,123'; 20: Unexpected character '1'; 21: Unexpected character '2'; 22: Unexpected character '3'
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 ZZZ
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 ZZZ'; 20: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 ZZZ
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 ZZZ'; 20: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE mongod | $toDate | 2026-01-02T03:04:05 America/New_York
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 America/New_York'; 20: passing a time zone identifier as part of the string is not allowed 'A'
+=== CASE mongod | $dateFromString | 2026-01-02T03:04:05 America/New_York
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 America/New_York'; 20: passing a time zone identifier as part of the string is not allowed 'A'
+=== CASE mongod | $toDate | 2026.01.02
+    answer: ERR Error parsing date string '2026.01.02'; 5: Double time specification '0'
+=== CASE mongod | $dateFromString | 2026.01.02
+    answer: ERR Error parsing date string '2026.01.02'; 5: Double time specification '0'
+=== CASE mongod | $toDate | not-a-date
+    answer: ERR Error parsing date string 'not-a-date'; 0: passing a time zone identifier as part of the string is not allowed 'n'; 3: Unexpected character '-'; 5: Unexpected character '-'; 6: Double timezone specification 'd'; 4: Double timezone specification 'a'
+=== CASE mongod | $dateFromString | not-a-date
+    answer: ERR Error parsing date string 'not-a-date'; 0: passing a time zone identifier as part of the string is not allowed 'n'; 3: Unexpected character '-'; 5: Unexpected character '-'; 6: Double timezone specification 'd'; 4: Double timezone specification 'a'
+=== CASE mongod | $toDate | now
+    answer: ERR an incomplete date/time string has been found, with elements missing: "now"
+=== CASE mongod | $dateFromString | now
+    answer: ERR an incomplete date/time string has been found, with elements missing: "now"
+=== CASE mongod | $toDate | today
+    answer: ERR an incomplete date/time string has been found, with elements missing: "today"
+=== CASE mongod | $dateFromString | today
+    answer: ERR an incomplete date/time string has been found, with elements missing: "today"
+=== CASE mongod | $toDate | tomorrow
+    answer: ERR an incomplete date/time string has been found, with elements missing: "tomorrow"
+=== CASE mongod | $dateFromString | tomorrow
+    answer: ERR an incomplete date/time string has been found, with elements missing: "tomorrow"
+=== CASE mongod | $toDate | yesterday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "yesterday"
+=== CASE mongod | $dateFromString | yesterday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "yesterday"
+=== CASE mongod | $toDate | +1 day
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1 day"
+=== CASE mongod | $dateFromString | +1 day
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1 day"
+=== CASE mongod | $toDate | -3 hours
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-3 hours"
+=== CASE mongod | $dateFromString | -3 hours
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-3 hours"
+=== CASE mongod | $toDate | next monday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "next monday"
+=== CASE mongod | $dateFromString | next monday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "next monday"
+=== CASE kryptondb | $toDate | 2026-01-02
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05Z
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05Z
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123456Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123456Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123456789Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123456789Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123456789012Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123456789012Z
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.1Z
+    answer: OK 2026-01-02 03:04:05.100000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.1Z
+    answer: OK 2026-01-02 03:04:05.100000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05+05:30
+    answer: OK 2026-01-01 21:34:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05+05:30
+    answer: OK 2026-01-01 21:34:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05+0530
+    answer: OK 2026-01-01 21:34:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05+0530
+    answer: OK 2026-01-01 21:34:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05+05
+    answer: OK 2026-01-01 22:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05+05
+    answer: OK 2026-01-01 22:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05-05:00
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05-05:00
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123+0530
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123+0530
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123+05
+    answer: OK 2026-01-01 22:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123+05
+    answer: OK 2026-01-01 22:04:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123-05:00
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123-05:00
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05.123456+05:30
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05.123456+05:30
+    answer: OK 2026-01-01 21:34:05.123000
+=== CASE kryptondb | $toDate | 2026-01-02 03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02 03:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 2026-01-02 03:04:05.123
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02 03:04:05.123
+    answer: OK 2026-01-02 03:04:05.123000
+=== CASE kryptondb | $toDate | 2026-1-2
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-1-2
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T3:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T3:04:05
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:00z
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:00z
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 1970-01-01T00:00:00Z
+    answer: OK 1970-01-01 00:00:00
+=== CASE kryptondb | $dateFromString | 1970-01-01T00:00:00Z
+    answer: OK 1970-01-01 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05+00:00
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05+00:00
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 20260301
+    answer: OK 2026-03-01 00:00:00
+=== CASE kryptondb | $dateFromString | 20260301
+    answer: OK 2026-03-01 00:00:00
+=== CASE kryptondb | $toDate | 03/01/2026
+    answer: OK 2026-03-01 00:00:00
+=== CASE kryptondb | $dateFromString | 03/01/2026
+    answer: OK 2026-03-01 00:00:00
+=== CASE kryptondb | $toDate | 2026/01/02
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026/01/02
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 01-02-2026
+    answer: OK 2026-02-01 00:00:00
+=== CASE kryptondb | $dateFromString | 01-02-2026
+    answer: OK 2026-02-01 00:00:00
+=== CASE kryptondb | $toDate | 12/31/1999 23:59:59
+    answer: OK 1999-12-31 23:59:59
+=== CASE kryptondb | $dateFromString | 12/31/1999 23:59:59
+    answer: OK 1999-12-31 23:59:59
+=== CASE kryptondb | $toDate | 2026-W09-5
+    answer: OK 2026-02-27 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-W09-5
+    answer: OK 2026-02-27 00:00:00
+=== CASE kryptondb | $toDate | 2026-W09
+    answer: OK 2026-02-23 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-W09
+    answer: OK 2026-02-23 00:00:00
+=== CASE kryptondb | $toDate | 2026W095
+    answer: OK 2026-02-27 00:00:00
+=== CASE kryptondb | $dateFromString | 2026W095
+    answer: OK 2026-02-27 00:00:00
+=== CASE kryptondb | $toDate | Jan 2, 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | Jan 2, 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 02 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 02 Jan 2026
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | Tue, 02 Jan 2026
+    answer: OK 2026-01-06 00:00:00
+=== CASE kryptondb | $dateFromString | Tue, 02 Jan 2026
+    answer: OK 2026-01-06 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 CET
+    answer: OK 2026-01-02 02:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 CET
+    answer: OK 2026-01-02 02:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 PST
+    answer: OK 2026-01-02 11:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 PST
+    answer: OK 2026-01-02 11:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 EDT
+    answer: OK 2026-01-02 07:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 EDT
+    answer: OK 2026-01-02 07:04:05
+=== CASE kryptondb | $toDate | 2026-07-02T03:04:05 EST
+    answer: OK 2026-07-02 08:04:05
+=== CASE kryptondb | $dateFromString | 2026-07-02T03:04:05 EST
+    answer: OK 2026-07-02 08:04:05
+=== CASE kryptondb | $toDate | 2026-07-02T03:04:05 EDT
+    answer: OK 2026-07-02 07:04:05
+=== CASE kryptondb | $dateFromString | 2026-07-02T03:04:05 EDT
+    answer: OK 2026-07-02 07:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 (EST)
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 (EST)
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 UTC
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 UTC
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 (UTC)
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 (UTC)
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 GMT
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 GMT
+    answer: OK 2026-01-02 03:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 GMT+1
+    answer: OK 2026-01-02 02:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 GMT+1
+    answer: OK 2026-01-02 02:04:05
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 GMT-5
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 GMT-5
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $toDate | 2026-01-02 03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $dateFromString | 2026-01-02 03:04:05 EST
+    answer: OK 2026-01-02 08:04:05
+=== CASE kryptondb | $toDate | 2026-01-02 03:04:05.123 EST
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE kryptondb | $dateFromString | 2026-01-02 03:04:05.123 EST
+    answer: OK 2026-01-02 08:04:05.123000
+=== CASE kryptondb | $toDate | 
+    answer: ERR Error parsing date string ''; 0: Empty string ' '
+=== CASE kryptondb | $dateFromString | 
+    answer: ERR Error parsing date string ''; 0: Empty string ' '
+=== CASE kryptondb | $toDate |  
+    answer: ERR Error parsing date string ' '; 0: Empty string ' '
+=== CASE kryptondb | $dateFromString |  
+    answer: ERR Error parsing date string ' '; 0: Empty string ' '
+=== CASE kryptondb | $toDate |   
+    answer: ERR Error parsing date string '  '; 0: Empty string ' '
+=== CASE kryptondb | $dateFromString |   
+    answer: ERR Error parsing date string '  '; 0: Empty string ' '
+=== CASE kryptondb | $toDate | 	
+    answer: ERR Error parsing date string '	'; 0: Empty string ' '
+=== CASE kryptondb | $dateFromString | 	
+    answer: ERR Error parsing date string '	'; 0: Empty string ' '
+=== CASE kryptondb | $toDate | 2026  
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026  "
+=== CASE kryptondb | $dateFromString | 2026  
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026  "
+=== CASE kryptondb | $toDate | x
+    answer: ERR an incomplete date/time string has been found, with elements missing: "x"
+=== CASE kryptondb | $dateFromString | x
+    answer: ERR an incomplete date/time string has been found, with elements missing: "x"
+=== CASE kryptondb | $toDate | a
+    answer: ERR an incomplete date/time string has been found, with elements missing: "a"
+=== CASE kryptondb | $dateFromString | a
+    answer: ERR an incomplete date/time string has been found, with elements missing: "a"
+=== CASE kryptondb | $toDate | Z
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Z"
+=== CASE kryptondb | $dateFromString | Z
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Z"
+=== CASE kryptondb | $toDate | UTC
+    answer: ERR an incomplete date/time string has been found, with elements missing: "UTC"
+=== CASE kryptondb | $dateFromString | UTC
+    answer: ERR an incomplete date/time string has been found, with elements missing: "UTC"
+=== CASE kryptondb | $toDate | EST
+    answer: ERR an incomplete date/time string has been found, with elements missing: "EST"
+=== CASE kryptondb | $dateFromString | EST
+    answer: ERR an incomplete date/time string has been found, with elements missing: "EST"
+=== CASE kryptondb | $toDate | GMT
+    answer: ERR an incomplete date/time string has been found, with elements missing: "GMT"
+=== CASE kryptondb | $dateFromString | GMT
+    answer: ERR an incomplete date/time string has been found, with elements missing: "GMT"
+=== CASE kryptondb | $toDate | xy
+    answer: ERR Error parsing date string 'xy'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE kryptondb | $dateFromString | xy
+    answer: ERR Error parsing date string 'xy'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE kryptondb | $toDate | xyz
+    answer: ERR Error parsing date string 'xyz'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE kryptondb | $dateFromString | xyz
+    answer: ERR Error parsing date string 'xyz'; 0: passing a time zone identifier as part of the string is not allowed 'x'
+=== CASE kryptondb | $toDate | abcd
+    answer: ERR Error parsing date string 'abcd'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE kryptondb | $dateFromString | abcd
+    answer: ERR Error parsing date string 'abcd'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE kryptondb | $toDate | abcdefg
+    answer: ERR Error parsing date string 'abcdefg'; 0: passing a time zone identifier as part of the string is not allowed 'a'; 6: Double timezone specification 'g'
+=== CASE kryptondb | $dateFromString | abcdefg
+    answer: ERR Error parsing date string 'abcdefg'; 0: passing a time zone identifier as part of the string is not allowed 'a'; 6: Double timezone specification 'g'
+=== CASE kryptondb | $toDate | abc
+    answer: ERR Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE kryptondb | $dateFromString | abc
+    answer: ERR Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== CASE kryptondb | $toDate | 2026
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026"
+=== CASE kryptondb | $dateFromString | 2026
+    answer: ERR an incomplete date/time string has been found, with elements missing: "2026"
+=== CASE kryptondb | $toDate | 2026-
+    answer: ERR Error parsing date string '2026-'; 4: Unexpected character '-'
+=== CASE kryptondb | $dateFromString | 2026-
+    answer: ERR Error parsing date string '2026-'; 4: Unexpected character '-'
+=== CASE kryptondb | $toDate | 2026-0
+    answer: ERR Error parsing date string '2026-0'; 7: The parsed date was invalid ' '
+=== CASE kryptondb | $dateFromString | 2026-0
+    answer: ERR Error parsing date string '2026-0'; 7: The parsed date was invalid ' '
+=== CASE kryptondb | $toDate | 2026-01
+    answer: OK 2026-01-01 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01
+    answer: OK 2026-01-01 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-
+    answer: ERR Error parsing date string '2026-01-'; 7: Unexpected character '-'
+=== CASE kryptondb | $dateFromString | 2026-01-
+    answer: ERR Error parsing date string '2026-01-'; 7: Unexpected character '-'
+=== CASE kryptondb | $toDate | 2026-01-0
+    answer: ERR Error parsing date string '2026-01-0'; 10: The parsed date was invalid ' '
+=== CASE kryptondb | $dateFromString | 2026-01-0
+    answer: ERR Error parsing date string '2026-01-0'; 10: The parsed date was invalid ' '
+=== CASE kryptondb | $toDate | 2026-01-02T
+    answer: OK 2026-01-02 07:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T
+    answer: OK 2026-01-02 07:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T0
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T0
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T00
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T00:
+    answer: ERR Error parsing date string '2026-01-02T00:'; 13: Unexpected character ':'
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:
+    answer: ERR Error parsing date string '2026-01-02T00:'; 13: Unexpected character ':'
+=== CASE kryptondb | $toDate | 2026-01-02T00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:
+    answer: ERR Error parsing date string '2026-01-02T00:00:'; 16: Unexpected character ':'
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:
+    answer: ERR Error parsing date string '2026-01-02T00:00:'; 16: Unexpected character ':'
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:0
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:00
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:00.
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:00.
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | -
+    answer: ERR Error parsing date string '-'; 0: Unexpected character '-'
+=== CASE kryptondb | $dateFromString | -
+    answer: ERR Error parsing date string '-'; 0: Unexpected character '-'
+=== CASE kryptondb | $toDate | --
+    answer: ERR Error parsing date string '--'; 0: Unexpected character '-'; 1: Unexpected character '-'
+=== CASE kryptondb | $dateFromString | --
+    answer: ERR Error parsing date string '--'; 0: Unexpected character '-'; 1: Unexpected character '-'
+=== CASE kryptondb | $toDate | ---
+    answer: ERR Error parsing date string '---'; 0: Unexpected character '-'; 1: Unexpected character '-'; 2: Unexpected character '-'
+=== CASE kryptondb | $dateFromString | ---
+    answer: ERR Error parsing date string '---'; 0: Unexpected character '-'; 1: Unexpected character '-'; 2: Unexpected character '-'
+=== CASE kryptondb | $toDate | /
+    answer: ERR Error parsing date string '/'; 0: Unexpected character '/'
+=== CASE kryptondb | $dateFromString | /
+    answer: ERR Error parsing date string '/'; 0: Unexpected character '/'
+=== CASE kryptondb | $toDate | //
+    answer: ERR Error parsing date string '//'; 0: Unexpected character '/'; 1: Unexpected character '/'
+=== CASE kryptondb | $dateFromString | //
+    answer: ERR Error parsing date string '//'; 0: Unexpected character '/'; 1: Unexpected character '/'
+=== CASE kryptondb | $toDate | 1
+    answer: ERR Error parsing date string '1'; 0: Unexpected character '1'
+=== CASE kryptondb | $dateFromString | 1
+    answer: ERR Error parsing date string '1'; 0: Unexpected character '1'
+=== CASE kryptondb | $toDate | 12
+    answer: ERR Error parsing date string '12'; 0: Unexpected character '1'; 1: Unexpected character '2'
+=== CASE kryptondb | $dateFromString | 12
+    answer: ERR Error parsing date string '12'; 0: Unexpected character '1'; 1: Unexpected character '2'
+=== CASE kryptondb | $toDate | 123
+    answer: ERR Error parsing date string '123'; 0: Unexpected character '1'; 1: Unexpected character '2'; 2: Unexpected character '3'
+=== CASE kryptondb | $dateFromString | 123
+    answer: ERR Error parsing date string '123'; 0: Unexpected character '1'; 1: Unexpected character '2'; 2: Unexpected character '3'
+=== CASE kryptondb | $toDate | 1234
+    answer: ERR an incomplete date/time string has been found, with elements missing: "1234"
+=== CASE kryptondb | $dateFromString | 1234
+    answer: ERR an incomplete date/time string has been found, with elements missing: "1234"
+=== CASE kryptondb | $toDate | 12345
+    answer: ERR Error parsing date string '12345'; 4: Unexpected character '5'
+=== CASE kryptondb | $dateFromString | 12345
+    answer: ERR Error parsing date string '12345'; 4: Unexpected character '5'
+=== CASE kryptondb | $toDate | 123456
+    answer: ERR an incomplete date/time string has been found, with elements missing: "123456"
+=== CASE kryptondb | $dateFromString | 123456
+    answer: ERR an incomplete date/time string has been found, with elements missing: "123456"
+=== CASE kryptondb | $toDate | 12345678
+    answer: ERR Error parsing date string '12345678'; 6: Unexpected character '7'; 7: Unexpected character '8'
+=== CASE kryptondb | $dateFromString | 12345678
+    answer: ERR Error parsing date string '12345678'; 6: Unexpected character '7'; 7: Unexpected character '8'
+=== CASE kryptondb | $toDate | T
+    answer: ERR an incomplete date/time string has been found, with elements missing: "T"
+=== CASE kryptondb | $dateFromString | T
+    answer: ERR an incomplete date/time string has been found, with elements missing: "T"
+=== CASE kryptondb | $toDate | t
+    answer: ERR an incomplete date/time string has been found, with elements missing: "t"
+=== CASE kryptondb | $dateFromString | t
+    answer: ERR an incomplete date/time string has been found, with elements missing: "t"
+=== CASE kryptondb | $toDate | +
+    answer: ERR Error parsing date string '+'; 0: Unexpected character '+'
+=== CASE kryptondb | $dateFromString | +
+    answer: ERR Error parsing date string '+'; 0: Unexpected character '+'
+=== CASE kryptondb | $toDate | ++
+    answer: ERR Error parsing date string '++'; 0: Unexpected character '+'; 1: Unexpected character '+'
+=== CASE kryptondb | $dateFromString | ++
+    answer: ERR Error parsing date string '++'; 0: Unexpected character '+'; 1: Unexpected character '+'
+=== CASE kryptondb | $toDate | +1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1"
+=== CASE kryptondb | $dateFromString | +1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1"
+=== CASE kryptondb | $toDate | -1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-1"
+=== CASE kryptondb | $dateFromString | -1
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-1"
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:00+
+    answer: ERR Error parsing date string '2026-01-02T00:00:00+'; 19: Unexpected character '+'
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:00+
+    answer: ERR Error parsing date string '2026-01-02T00:00:00+'; 19: Unexpected character '+'
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:00-
+    answer: ERR Error parsing date string '2026-01-02T00:00:00-'; 19: Unexpected character '-'
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:00-
+    answer: ERR Error parsing date string '2026-01-02T00:00:00-'; 19: Unexpected character '-'
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:00ZZ
+    answer: ERR Error parsing date string '2026-01-02T00:00:00ZZ'; 19: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:00ZZ
+    answer: ERR Error parsing date string '2026-01-02T00:00:00ZZ'; 19: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE kryptondb | $toDate | 2026-01-02T00:00:00Z 
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString | 2026-01-02T00:00:00Z 
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate |  2026-01-02T00:00:00Z
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $dateFromString |  2026-01-02T00:00:00Z
+    answer: OK 2026-01-02 00:00:00
+=== CASE kryptondb | $toDate | Jan
+    answer: ERR Error parsing date string 'Jan'; 4: The parsed date was invalid ' '
+=== CASE kryptondb | $dateFromString | Jan
+    answer: ERR Error parsing date string 'Jan'; 4: The parsed date was invalid ' '
+=== CASE kryptondb | $toDate | Jan 2
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2"
+=== CASE kryptondb | $dateFromString | Jan 2
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2"
+=== CASE kryptondb | $toDate | Jan 2,
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2,"
+=== CASE kryptondb | $dateFromString | Jan 2,
+    answer: ERR an incomplete date/time string has been found, with elements missing: "Jan 2,"
+=== CASE kryptondb | $toDate | 2026 Jan 2
+    answer: ERR Error parsing date string '2026 Jan 2'; 9: Unexpected character '2'
+=== CASE kryptondb | $dateFromString | 2026 Jan 2
+    answer: ERR Error parsing date string '2026 Jan 2'; 9: Unexpected character '2'
+=== CASE kryptondb | $toDate | 2026-W09-
+    answer: ERR Error parsing date string '2026-W09-'; 8: Unexpected character '-'
+=== CASE kryptondb | $dateFromString | 2026-W09-
+    answer: ERR Error parsing date string '2026-W09-'; 8: Unexpected character '-'
+=== CASE kryptondb | $toDate | 2026-13-01
+    answer: ERR Error parsing date string '2026-13-01'; 6: Unexpected character '3'
+=== CASE kryptondb | $dateFromString | 2026-13-01
+    answer: ERR Error parsing date string '2026-13-01'; 6: Unexpected character '3'
+=== CASE kryptondb | $toDate | 2026-00-01
+    answer: ERR Error parsing date string '2026-00-01'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $dateFromString | 2026-00-01
+    answer: ERR Error parsing date string '2026-00-01'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $toDate | 2026-01-32
+    answer: ERR Error parsing date string '2026-01-32'; 9: Unexpected character '2'
+=== CASE kryptondb | $dateFromString | 2026-01-32
+    answer: ERR Error parsing date string '2026-01-32'; 9: Unexpected character '2'
+=== CASE kryptondb | $toDate | 2026-01-00
+    answer: ERR Error parsing date string '2026-01-00'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $dateFromString | 2026-01-00
+    answer: ERR Error parsing date string '2026-01-00'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $toDate | 2026-02-30
+    answer: ERR Error parsing date string '2026-02-30'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $dateFromString | 2026-02-30
+    answer: ERR Error parsing date string '2026-02-30'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $toDate | 2026-02-29
+    answer: ERR Error parsing date string '2026-02-29'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $dateFromString | 2026-02-29
+    answer: ERR Error parsing date string '2026-02-29'; 11: The parsed date was invalid ' '
+=== CASE kryptondb | $toDate | 2024-02-29
+    answer: OK 2024-02-29 00:00:00
+=== CASE kryptondb | $dateFromString | 2024-02-29
+    answer: OK 2024-02-29 00:00:00
+=== CASE kryptondb | $toDate | 2026-01-02T25:00:00
+    answer: ERR Error parsing date string '2026-01-02T25:00:00'; 12: Double time specification '5'
+=== CASE kryptondb | $dateFromString | 2026-01-02T25:00:00
+    answer: ERR Error parsing date string '2026-01-02T25:00:00'; 12: Double time specification '5'
+=== CASE kryptondb | $toDate | 2026-01-02T03:60:00
+    answer: ERR Error parsing date string '2026-01-02T03:60:00'; 15: Double time specification '0'
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:60:00
+    answer: ERR Error parsing date string '2026-01-02T03:60:00'; 15: Double time specification '0'
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:60
+    answer: ERR Error parsing date string '2026-01-02T03:04:60'; 20: The parsed time was invalid ' '
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:60
+    answer: ERR Error parsing date string '2026-01-02T03:04:60'; 20: The parsed time was invalid ' '
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05,123
+    answer: ERR Error parsing date string '2026-01-02T03:04:05,123'; 20: Unexpected character '1'; 21: Unexpected character '2'; 22: Unexpected character '3'
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05,123
+    answer: ERR Error parsing date string '2026-01-02T03:04:05,123'; 20: Unexpected character '1'; 21: Unexpected character '2'; 22: Unexpected character '3'
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 ZZZ
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 ZZZ'; 20: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 ZZZ
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 ZZZ'; 20: passing a time zone identifier as part of the string is not allowed 'Z'
+=== CASE kryptondb | $toDate | 2026-01-02T03:04:05 America/New_York
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 America/New_York'; 20: passing a time zone identifier as part of the string is not allowed 'A'
+=== CASE kryptondb | $dateFromString | 2026-01-02T03:04:05 America/New_York
+    answer: ERR Error parsing date string '2026-01-02T03:04:05 America/New_York'; 20: passing a time zone identifier as part of the string is not allowed 'A'
+=== CASE kryptondb | $toDate | 2026.01.02
+    answer: ERR Error parsing date string '2026.01.02'; 5: Double time specification '0'
+=== CASE kryptondb | $dateFromString | 2026.01.02
+    answer: ERR Error parsing date string '2026.01.02'; 5: Double time specification '0'
+=== CASE kryptondb | $toDate | not-a-date
+    answer: ERR Error parsing date string 'not-a-date'; 0: passing a time zone identifier as part of the string is not allowed 'n'; 3: Unexpected character '-'; 5: Unexpected character '-'; 6: Double timezone specification 'd'; 4: Double timezone specification 'a'
+=== CASE kryptondb | $dateFromString | not-a-date
+    answer: ERR Error parsing date string 'not-a-date'; 0: passing a time zone identifier as part of the string is not allowed 'n'; 3: Unexpected character '-'; 5: Unexpected character '-'; 6: Double timezone specification 'd'; 4: Double timezone specification 'a'
+=== CASE kryptondb | $toDate | now
+    answer: ERR an incomplete date/time string has been found, with elements missing: "now"
+=== CASE kryptondb | $dateFromString | now
+    answer: ERR an incomplete date/time string has been found, with elements missing: "now"
+=== CASE kryptondb | $toDate | today
+    answer: ERR an incomplete date/time string has been found, with elements missing: "today"
+=== CASE kryptondb | $dateFromString | today
+    answer: ERR an incomplete date/time string has been found, with elements missing: "today"
+=== CASE kryptondb | $toDate | tomorrow
+    answer: ERR an incomplete date/time string has been found, with elements missing: "tomorrow"
+=== CASE kryptondb | $dateFromString | tomorrow
+    answer: ERR an incomplete date/time string has been found, with elements missing: "tomorrow"
+=== CASE kryptondb | $toDate | yesterday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "yesterday"
+=== CASE kryptondb | $dateFromString | yesterday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "yesterday"
+=== CASE kryptondb | $toDate | +1 day
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1 day"
+=== CASE kryptondb | $dateFromString | +1 day
+    answer: ERR an incomplete date/time string has been found, with elements missing: "+1 day"
+=== CASE kryptondb | $toDate | -3 hours
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-3 hours"
+=== CASE kryptondb | $dateFromString | -3 hours
+    answer: ERR an incomplete date/time string has been found, with elements missing: "-3 hours"
+=== CASE kryptondb | $toDate | next monday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "next monday"
+=== CASE kryptondb | $dateFromString | next monday
+    answer: ERR an incomplete date/time string has been found, with elements missing: "next monday"

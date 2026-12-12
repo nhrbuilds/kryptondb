@@ -1,0 +1,422 @@
+=== CASE unknown operator in $project
+    mongod   : code=31325 errmsg=Invalid $project :: caused by :: Unknown expression $sampleRate
+    kryptondb: code=31325 errmsg=Invalid $project :: caused by :: Unknown expression $sampleRate
+    verdict: agree
+=== CASE unknown operator in $addFields
+    mongod   : code=168 errmsg=Invalid $addFields :: caused by :: Unrecognized expression '$sampleRate'
+    kryptondb: code=168 errmsg=Invalid $addFields :: caused by :: Unrecognized expression '$sampleRate'
+    verdict: agree
+=== CASE unknown operator in $set
+    mongod   : code=168 errmsg=Invalid $set :: caused by :: Unrecognized expression '$sampleRate'
+    kryptondb: code=168 errmsg=Invalid $set :: caused by :: Unrecognized expression '$sampleRate'
+    verdict: agree
+=== CASE unknown operator in $match's $expr
+    mongod   : code=168 errmsg=Unrecognized expression '$sampleRate'
+    kryptondb: code=168 errmsg=Unrecognized expression '$sampleRate'
+    verdict: agree
+=== CASE unknown operator in $replaceWith
+    mongod   : code=168 errmsg=Unrecognized expression '$sampleRate'
+    kryptondb: code=168 errmsg=Unrecognized expression '$sampleRate'
+    verdict: agree
+=== CASE unknown accumulator in $group
+    mongod   : code=15952 errmsg=unknown group operator '$sampleRate'
+    kryptondb: code=15952 errmsg=unknown group operator '$sampleRate'
+    verdict: agree
+=== CASE $meta with an unknown field in $project
+    mongod   : code=17308 errmsg=Invalid $project :: caused by :: Unsupported $meta field: bogus
+    kryptondb: code=17308 errmsg=Invalid $project :: caused by :: Unsupported $meta field: bogus
+    verdict: agree
+=== CASE $meta with an unknown field in $addFields
+    mongod   : code=17308 errmsg=Invalid $addFields :: caused by :: Unsupported $meta field: bogus
+    kryptondb: code=17308 errmsg=Invalid $addFields :: caused by :: Unsupported $meta field: bogus
+    verdict: agree
+=== CASE $meta with an unknown field in $match's $expr
+    mongod   : code=17308 errmsg=Unsupported $meta field: bogus
+    kryptondb: code=17308 errmsg=Unsupported $meta field: bogus
+    verdict: agree
+=== CASE $meta searchRootDocumentId
+    mongod   : code=40218 errmsg=query requires $search root document id metadata, but it is not available
+    kryptondb: code=40218 errmsg=query requires $search root document id metadata, but it is not available
+    verdict: agree
+=== CASE $meta textScore without a text query
+    mongod   : code=40218 errmsg=query requires text score metadata, but it is not available
+    kryptondb: code=40218 errmsg=query requires text score metadata, but it is not available
+    verdict: agree
+=== CASE $hash with a non-object argument
+    mongod   : code=9 errmsg=Invalid $project :: caused by :: $hash expects an object of named arguments but found: string
+    kryptondb: code=9 errmsg=Invalid $project :: caused by :: $hash expects an object of named arguments but found: string
+    verdict: agree
+=== CASE $hash without an input
+    mongod   : code=9 errmsg=Invalid $project :: caused by :: Missing 'input' parameter to $hash
+    kryptondb: code=9 errmsg=Invalid $project :: caused by :: Missing 'input' parameter to $hash
+    verdict: agree
+=== CASE $hash with a bad algorithm
+    mongod   : code=10754002 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: Currently, the only supported algorithms for $hash are 'md5', 'sha256' and 'xxh64', found: bogus
+    kryptondb: code=10754002 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: Currently, the only supported algorithms for $hash are 'md5', 'sha256' and 'xxh64', found: bogus
+    verdict: agree
+=== CASE $serializeEJSON with a non-object argument
+    mongod   : code=9 errmsg=Invalid $project :: caused by :: $serializeEJSON expects an object of named arguments but found: string
+    kryptondb: code=9 errmsg=Invalid $project :: caused by :: $serializeEJSON expects an object of named arguments but found: string
+    verdict: agree
+=== CASE $function without a body
+    mongod   : code=31261 errmsg=Invalid $project :: caused by :: The body function must be specified.
+    kryptondb: code=31261 errmsg=Invalid $project :: caused by :: The body function must be specified.
+    verdict: agree
+=== CASE a constant failure in $project
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure in $addFields
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure in $set
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure in $replaceWith
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure in $group's accumulator
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure in $bucket's groupBy
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure in $match's $expr
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: Failed to optimize expression :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: Failed to optimize expression :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure inside a field expression
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant failure with no document to read
+    mongod   : code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Failed to optimize pipeline :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a constant divide by zero
+    mongod   : code=2 errmsg=Failed to optimize pipeline :: caused by :: can't $divide by zero
+    kryptondb: code=2 errmsg=Failed to optimize pipeline :: caused by :: can't $divide by zero
+    verdict: agree
+=== CASE a constant $toDecimal failure
+    mongod   : code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal
+    kryptondb: code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal
+    verdict: agree
+=== CASE a constant trim over 4096 bytes
+    mongod   : code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    kryptondb: code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    verdict: agree
+=== CASE a runtime failure in $project
+    mongod   : code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a runtime failure in $addFields
+    mongod   : code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a runtime failure in $set
+    mongod   : code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a runtime failure in $replaceWith
+    mongod   : code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a runtime failure in $match's $expr
+    mongod   : code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    kryptondb: code=50989 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: cannot apply $asin to 2, value must be in [-1,1]
+    verdict: agree
+=== CASE a runtime divide by zero
+    mongod   : code=2 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: can't $divide by zero
+    kryptondb: code=2 errmsg=Executor error during aggregate command on namespace: probeexprerr.exprerr :: caused by :: can't $divide by zero
+    verdict: agree
+=== FOLD $abs
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $abs only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $abs only supports numeric types, not string
+=== FOLD $acos
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $acos only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $acos only supports numeric types, not string
+=== FOLD $acosh
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $acosh only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $acosh only supports numeric types, not string
+=== FOLD $add
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $add only supports numeric or date types, not string
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $add only supports numeric or date types, not string
+=== FOLD $arrayElemAt
+    mongod   : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $arrayElemAt's first argument must be an array, but is int
+    kryptondb: shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $arrayElemAt's first argument must be an array, but is int
+=== FOLD $arrayToObject
+    mongod   : shape=FOLD code=40386 errmsg=Failed to optimize pipeline :: caused by :: $arrayToObject requires an array input, found: string
+    kryptondb: shape=FOLD code=40386 errmsg=Failed to optimize pipeline :: caused by :: $arrayToObject requires an array input, found: string
+=== FOLD $asin
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $asin only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $asin only supports numeric types, not string
+=== FOLD $asinh
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $asinh only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $asinh only supports numeric types, not string
+=== FOLD $atan
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $atan only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $atan only supports numeric types, not string
+=== FOLD $atan2
+    mongod   : shape=FOLD code=51044 errmsg=Failed to optimize pipeline :: caused by :: $atan2 only supports numeric types, not string
+    kryptondb: shape=FOLD code=51044 errmsg=Failed to optimize pipeline :: caused by :: $atan2 only supports numeric types, not string
+=== FOLD $atanh
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $atanh only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $atanh only supports numeric types, not string
+=== FOLD $binarySize
+    mongod   : shape=FOLD code=51276 errmsg=Failed to optimize pipeline :: caused by :: $binarySize requires a string or BinData argument, found: int
+    kryptondb: shape=FOLD code=51276 errmsg=Failed to optimize pipeline :: caused by :: $binarySize requires a string or BinData argument, found: int
+=== FOLD $bitAnd
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitAnd only supports int and long operands.
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitAnd only supports int and long operands.
+=== FOLD $bitNot
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $bitNot only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $bitNot only supports numeric types, not string
+=== FOLD $bitOr
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitOr only supports int and long operands.
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitOr only supports int and long operands.
+=== FOLD $bitXor
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitXor only supports int and long operands.
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $bitXor only supports int and long operands.
+=== FOLD $bsonSize
+    mongod   : shape=FOLD code=31393 errmsg=Failed to optimize pipeline :: caused by :: $bsonSize requires a document input, found: string
+    kryptondb: shape=FOLD code=31393 errmsg=Failed to optimize pipeline :: caused by :: $bsonSize requires a document input, found: string
+=== FOLD $ceil
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ceil only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ceil only supports numeric types, not string
+=== FOLD $concat
+    mongod   : shape=FOLD code=16702 errmsg=Failed to optimize pipeline :: caused by :: $concat only supports strings, not int
+    kryptondb: shape=FOLD code=16702 errmsg=Failed to optimize pipeline :: caused by :: $concat only supports strings, not int
+=== FOLD $concatArrays
+    mongod   : shape=FOLD code=28664 errmsg=Failed to optimize pipeline :: caused by :: $concatArrays only supports arrays, not string
+    kryptondb: shape=FOLD code=28664 errmsg=Failed to optimize pipeline :: caused by :: $concatArrays only supports arrays, not string
+=== FOLD $convert
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'abc' in $convert with no onError value: Failed to parse string to decimal
+=== FOLD $cos
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $cos only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $cos only supports numeric types, not string
+=== FOLD $cosh
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $cosh only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $cosh only supports numeric types, not string
+=== FOLD $dateAdd
+    mongod   : shape=FOLD code=5166403 errmsg=Failed to optimize pipeline :: caused by :: $dateAdd requires startDate to be convertible to a date
+    kryptondb: shape=FOLD code=5166403 errmsg=Failed to optimize pipeline :: caused by :: $dateAdd requires startDate to be convertible to a date
+=== FOLD $dateDiff
+    mongod   : shape=FOLD code=5166307 errmsg=Failed to optimize pipeline :: caused by :: $dateDiff requires 'startDate' to be a date, but got string
+    kryptondb: shape=FOLD code=5166307 errmsg=Failed to optimize pipeline :: caused by :: $dateDiff requires 'startDate' to be a date, but got string
+=== FOLD $dateFromString
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Error parsing date string 'abc'; 0: passing a time zone identifier as part of the string is not allowed 'a'
+=== FOLD $dateToString
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $dayOfMonth
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $dayOfWeek
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $dayOfYear
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $degreesToRadians
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $degreesToRadians only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $degreesToRadians only supports numeric types, not string
+=== FOLD $divide
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $divide only supports numeric types, not string and int
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $divide only supports numeric types, not string and int
+=== FOLD $exp
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $exp only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $exp only supports numeric types, not string
+=== FOLD $first
+    mongod   : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $first's argument must be an array, but is string
+    kryptondb: shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $first's argument must be an array, but is string
+=== FOLD $floor
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $floor only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $floor only supports numeric types, not string
+=== FOLD $hour
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $indexOfArray
+    mongod   : shape=FOLD code=40090 errmsg=Failed to optimize pipeline :: caused by :: $indexOfArray requires an array as a first argument, found: int
+    kryptondb: shape=FOLD code=40090 errmsg=Failed to optimize pipeline :: caused by :: $indexOfArray requires an array as a first argument, found: int
+=== FOLD $indexOfBytes
+    mongod   : shape=FOLD code=40091 errmsg=Failed to optimize pipeline :: caused by :: $indexOfBytes requires a string as the first argument, found: int
+    kryptondb: shape=FOLD code=40091 errmsg=Failed to optimize pipeline :: caused by :: $indexOfBytes requires a string as the first argument, found: int
+=== FOLD $indexOfCP
+    mongod   : shape=FOLD code=40093 errmsg=Failed to optimize pipeline :: caused by :: $indexOfCP requires a string as the first argument, found: int
+    kryptondb: shape=FOLD code=40093 errmsg=Failed to optimize pipeline :: caused by :: $indexOfCP requires a string as the first argument, found: int
+=== FOLD $isoWeek
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $isoWeekYear
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $last
+    mongod   : shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $last's argument must be an array, but is string
+    kryptondb: shape=FOLD code=28689 errmsg=Failed to optimize pipeline :: caused by :: $last's argument must be an array, but is string
+=== FOLD $let
+    mongod   : shape=FOLD code=2 errmsg=Failed to optimize pipeline :: caused by :: can't $divide by zero
+    kryptondb: shape=FOLD code=2 errmsg=Failed to optimize pipeline :: caused by :: can't $divide by zero
+=== FOLD $ln
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ln only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $ln only supports numeric types, not string
+=== FOLD $log10
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $log10 only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $log10 only supports numeric types, not string
+=== FOLD $ltrim
+    mongod   : shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $ltrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    kryptondb: shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $ltrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+=== FOLD $mergeObjects
+    mongod   : shape=FOLD code=40400 errmsg=Failed to optimize pipeline :: caused by :: $mergeObjects requires object inputs, but input "x" is of type string
+    kryptondb: shape=FOLD code=40400 errmsg=Failed to optimize pipeline :: caused by :: $mergeObjects requires object inputs, but input "x" is of type string
+=== FOLD $millisecond
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $minute
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $mod
+    mongod   : shape=FOLD code=16611 errmsg=Failed to optimize pipeline :: caused by :: $mod only supports numeric types, not string and int
+    kryptondb: shape=FOLD code=16611 errmsg=Failed to optimize pipeline :: caused by :: $mod only supports numeric types, not string and int
+=== FOLD $month
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $multiply
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not string
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not string
+=== FOLD $objectToArray
+    mongod   : shape=FOLD code=40390 errmsg=Failed to optimize pipeline :: caused by :: $objectToArray requires a document input, found: string
+    kryptondb: shape=FOLD code=40390 errmsg=Failed to optimize pipeline :: caused by :: $objectToArray requires a document input, found: string
+=== FOLD $pow
+    mongod   : shape=FOLD code=28762 errmsg=Failed to optimize pipeline :: caused by :: $pow's base must be numeric, not string
+    kryptondb: shape=FOLD code=28762 errmsg=Failed to optimize pipeline :: caused by :: $pow's base must be numeric, not string
+=== FOLD $radiansToDegrees
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $radiansToDegrees only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $radiansToDegrees only supports numeric types, not string
+=== FOLD $reverseArray
+    mongod   : shape=FOLD code=34435 errmsg=Failed to optimize pipeline :: caused by :: The argument to $reverseArray must be an array, but was of type: string
+    kryptondb: shape=FOLD code=34435 errmsg=Failed to optimize pipeline :: caused by :: The argument to $reverseArray must be an array, but was of type: string
+=== FOLD $round
+    mongod   : shape=FOLD code=51081 errmsg=Failed to optimize pipeline :: caused by :: $round only supports numeric types, not string
+    kryptondb: shape=FOLD code=51081 errmsg=Failed to optimize pipeline :: caused by :: $round only supports numeric types, not string
+=== FOLD $rtrim
+    mongod   : shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $rtrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    kryptondb: shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $rtrim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+=== FOLD $second
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $setDifference
+    mongod   : shape=FOLD code=17048 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setDifference must be arrays. First argument is of type: int
+    kryptondb: shape=FOLD code=17048 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setDifference must be arrays. First argument is of type: int
+=== FOLD $setEquals
+    mongod   : shape=FOLD code=5887502 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setEquals must be arrays. 1-th argument is of type: int
+    kryptondb: shape=FOLD code=5887502 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setEquals must be arrays. 1-th argument is of type: int
+=== FOLD $setIntersection
+    mongod   : shape=FOLD code=17047 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setIntersection must be arrays. One argument is of type: string
+    kryptondb: shape=FOLD code=17047 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setIntersection must be arrays. One argument is of type: string
+=== FOLD $setIsSubset
+    mongod   : shape=FOLD code=17046 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setIsSubset must be arrays. First argument is of type: int
+    kryptondb: shape=FOLD code=17046 errmsg=Failed to optimize pipeline :: caused by :: both operands of $setIsSubset must be arrays. First argument is of type: int
+=== FOLD $setUnion
+    mongod   : shape=FOLD code=17043 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setUnion must be arrays. One argument is of type: string
+    kryptondb: shape=FOLD code=17043 errmsg=Failed to optimize pipeline :: caused by :: All operands of $setUnion must be arrays. One argument is of type: string
+=== FOLD $sigmoid
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not object
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: $multiply only supports numeric types, not object
+=== FOLD $sin
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sin only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sin only supports numeric types, not string
+=== FOLD $sinh
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sinh only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sinh only supports numeric types, not string
+=== FOLD $size
+    mongod   : shape=FOLD code=17124 errmsg=Failed to optimize pipeline :: caused by :: The argument to $size must be an array, but was of type: string
+    kryptondb: shape=FOLD code=17124 errmsg=Failed to optimize pipeline :: caused by :: The argument to $size must be an array, but was of type: string
+=== FOLD $slice
+    mongod   : shape=FOLD code=28724 errmsg=Failed to optimize pipeline :: caused by :: First argument to $slice must be an array, but is of type: int
+    kryptondb: shape=FOLD code=28724 errmsg=Failed to optimize pipeline :: caused by :: First argument to $slice must be an array, but is of type: int
+=== FOLD $split
+    mongod   : shape=FOLD code=40085 errmsg=Failed to optimize pipeline :: caused by :: $split requires an expression that evaluates to a string as a first argument, found: int
+    kryptondb: shape=FOLD code=40085 errmsg=Failed to optimize pipeline :: caused by :: $split requires an expression that evaluates to a string as a first argument, found: int
+=== FOLD $sqrt
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sqrt only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $sqrt only supports numeric types, not string
+=== FOLD $strLenBytes
+    mongod   : shape=FOLD code=34473 errmsg=Failed to optimize pipeline :: caused by :: $strLenBytes requires a string argument, found: int
+    kryptondb: shape=FOLD code=34473 errmsg=Failed to optimize pipeline :: caused by :: $strLenBytes requires a string argument, found: int
+=== FOLD $strLenCP
+    mongod   : shape=FOLD code=34471 errmsg=Failed to optimize pipeline :: caused by :: $strLenCP requires a string argument, found: int
+    kryptondb: shape=FOLD code=34471 errmsg=Failed to optimize pipeline :: caused by :: $strLenCP requires a string argument, found: int
+=== FOLD $subtract
+    mongod   : shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: can't $subtract int from string
+    kryptondb: shape=FOLD code=14 errmsg=Failed to optimize pipeline :: caused by :: can't $subtract int from string
+=== FOLD $subtype
+    mongod   : shape=FOLD code=10389300 errmsg=Failed to optimize pipeline :: caused by :: Provided value: "x", does not have a subtype, but $subtype was used.
+    kryptondb: shape=FOLD code=10389300 errmsg=Failed to optimize pipeline :: caused by :: Provided value: "x", does not have a subtype, but $subtype was used.
+=== FOLD $tan
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $tan only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $tan only supports numeric types, not string
+=== FOLD $tanh
+    mongod   : shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $tanh only supports numeric types, not string
+    kryptondb: shape=FOLD code=28765 errmsg=Failed to optimize pipeline :: caused by :: $tanh only supports numeric types, not string
+=== FOLD $toArray
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
+=== FOLD $toDate
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: an incomplete date/time string has been found, with elements missing: "x"
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: an incomplete date/time string has been found, with elements missing: "x"
+=== FOLD $toDecimal
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Failed to parse string to decimal
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Failed to parse string to decimal
+=== FOLD $toDouble
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Invalid number
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Invalid number
+=== FOLD $toInt
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
+=== FOLD $toLong
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse number 'x' in $convert with no onError value: Did not consume whole string.
+=== FOLD $toLower
+    mongod   : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
+    kryptondb: shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
+=== FOLD $toObject
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Input doesn't represent valid JSON
+=== FOLD $toObjectId
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse objectId 'x' in $convert with no onError value: Invalid string length for parsing to OID, expected 24 but found 1
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse objectId 'x' in $convert with no onError value: Invalid string length for parsing to OID, expected 24 but found 1
+=== FOLD $toUUID
+    mongod   : shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse BinData 'x' in $convert with no onError value: Invalid UUID string: x
+    kryptondb: shape=FOLD code=241 errmsg=Failed to optimize pipeline :: caused by :: Failed to parse BinData 'x' in $convert with no onError value: Invalid UUID string: x
+=== FOLD $toUpper
+    mongod   : shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
+    kryptondb: shape=FOLD code=16007 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type object to String
+=== FOLD $trim
+    mongod   : shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+    kryptondb: shape=FOLD code=12066800 errmsg=Failed to optimize pipeline :: caused by :: $trim requires 'chars' to be not greater than 4096 bytes, got 4097 bytes instead.
+=== FOLD $trunc
+    mongod   : shape=FOLD code=51081 errmsg=Failed to optimize pipeline :: caused by :: $trunc only supports numeric types, not string
+    kryptondb: shape=FOLD code=51081 errmsg=Failed to optimize pipeline :: caused by :: $trunc only supports numeric types, not string
+=== FOLD $tsIncrement
+    mongod   : shape=FOLD code=5687302 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsIncrement must be a timestamp, but is string
+    kryptondb: shape=FOLD code=5687302 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsIncrement must be a timestamp, but is string
+=== FOLD $tsSecond
+    mongod   : shape=FOLD code=5687301 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsSecond must be a timestamp, but is string
+    kryptondb: shape=FOLD code=5687301 errmsg=Failed to optimize pipeline :: caused by ::  Argument to $tsSecond must be a timestamp, but is string
+=== FOLD $week
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== FOLD $year
+    mongod   : shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+    kryptondb: shape=FOLD code=16006 errmsg=Failed to optimize pipeline :: caused by :: can't convert from BSON type string to Date
+=== SUMMARY
+    cases: 34
+    agree: 34
+    differ: 0
