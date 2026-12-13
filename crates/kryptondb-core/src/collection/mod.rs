@@ -929,7 +929,7 @@ impl LeafIds {
     /// Build a leaf from an ASCENDING run of record ids, the Sorter-ordered
     /// bulk load's leaf constructor. One copy for the common inline case, no
     /// per-insert binary search.
-    fn from_sorted_rids(rids: &[u64]) -> LeafIds {
+    pub(crate) fn from_sorted_rids(rids: &[u64]) -> LeafIds {
         if rids.is_empty() {
             return LeafIds::Empty;
         }
@@ -1042,9 +1042,175 @@ unsafe impl Sync for IndexTree {}
 #[derive(Clone)]
 pub enum IndexEntry {
     /// Single-field shape: encoded key -> leaf page of record ids.
-    Flat(OrdMap<Vec<u8>, LeafIds>),
+    Flat(FlatIndex),
     /// Multi-component shape: one nested level per key component.
     Tree(IndexTree),
+}
+
+/// A single-field index's one key level: every distinct encoded key in byte
+/// order with its leaf page, the shape mongod's index btree stores.
+///
+/// A build produces its pairs already in key order, so the level arrives as
+/// one sorted array: the cost of storing 500,000 entries is the cost of
+/// writing 500,000 entries out, not a B-tree walk per distinct key, which a
+/// high-cardinality key pays once per entry and a hundred-value key pays a
+/// hundred times. mongod's sorter writes its leaves straight out of the
+/// sorted run and walks nothing per entry; the array is that shape.
+///
+/// The first write turns the array into the `OrdMap` the incremental path
+/// mutates in place (`get_mut`, `insert`, `remove`). That conversion is a
+/// build in miniature, paid once by an index that is written to rather than
+/// once per built entry, and a read-only index never pays it at all.
+#[derive(Clone)]
+pub enum FlatIndex {
+    /// Bulk-built: ascending key order, shared so a clone (a fork, a
+    /// snapshot) costs a refcount instead of a copy of the level.
+    Sorted(Arc<Vec<(Vec<u8>, LeafIds)>>),
+    /// Written to since it was built: the copy-on-write map.
+    Map(OrdMap<Vec<u8>, LeafIds>),
+}
+
+impl FlatIndex {
+    /// An index level with no entries.
+    pub fn empty() -> FlatIndex {
+        FlatIndex::Sorted(Arc::default())
+    }
+
+    /// The bulk builder's output: pairs already in ascending key order, one
+    /// pair per distinct key.
+    pub(super) fn from_sorted(pairs: Vec<(Vec<u8>, LeafIds)>) -> FlatIndex {
+        FlatIndex::Sorted(Arc::new(pairs))
+    }
+
+    /// The map the write path mutates, converting a built array once.
+    fn as_map(&mut self) -> &mut OrdMap<Vec<u8>, LeafIds> {
+        if let FlatIndex::Sorted(sorted) = self {
+            let pairs = match Arc::try_unwrap(std::mem::take(sorted)) {
+                Ok(pairs) => pairs,
+                Err(shared) => (*shared).clone(),
+            };
+            let mut map = OrdMap::new();
+            for (key, leaf) in pairs {
+                map.insert(key, leaf);
+            }
+            *self = FlatIndex::Map(map);
+        }
+        match self {
+            FlatIndex::Map(map) => map,
+            FlatIndex::Sorted(_) => unreachable!("the array is converted above"),
+        }
+    }
+
+    /// The leaf at an exact key.
+    pub fn get(&self, key: &[u8]) -> Option<&LeafIds> {
+        match self {
+            FlatIndex::Sorted(sorted) => sorted
+                .binary_search_by(|(k, _)| k.as_slice().cmp(key))
+                .ok()
+                .map(|at| &sorted[at].1),
+            FlatIndex::Map(map) => map.get(key),
+        }
+    }
+
+    fn get_key_value(&self, key: &[u8]) -> Option<(&Vec<u8>, &LeafIds)> {
+        match self {
+            FlatIndex::Sorted(sorted) => sorted
+                .binary_search_by(|(k, _)| k.as_slice().cmp(key))
+                .ok()
+                .map(|at| (&sorted[at].0, &sorted[at].1)),
+            FlatIndex::Map(map) => map.get_key_value(key),
+        }
+    }
+
+    fn contains_key(&self, key: &[u8]) -> bool {
+        match self {
+            FlatIndex::Sorted(sorted) => sorted
+                .binary_search_by(|(k, _)| k.as_slice().cmp(key))
+                .is_ok(),
+            FlatIndex::Map(map) => map.contains_key(key),
+        }
+    }
+
+    /// Distinct keys held.
+    pub fn len(&self) -> usize {
+        match self {
+            FlatIndex::Sorted(sorted) => sorted.len(),
+            FlatIndex::Map(map) => map.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every leaf, in key order.
+    pub fn values(&self) -> Box<dyn Iterator<Item = &LeafIds> + '_> {
+        match self {
+            FlatIndex::Sorted(sorted) => Box::new(sorted.iter().map(|(_, leaf)| leaf)),
+            FlatIndex::Map(map) => Box::new(map.values()),
+        }
+    }
+
+    /// Every (key, leaf) pair, in key order.
+    pub fn iter(&self) -> Box<dyn DoubleEndedIterator<Item = (&Vec<u8>, &LeafIds)> + '_> {
+        match self {
+            FlatIndex::Sorted(sorted) => Box::new(sorted.iter().map(|(key, leaf)| (key, leaf))),
+            FlatIndex::Map(map) => Box::new(map.iter()),
+        }
+    }
+
+    /// The (key, leaf) pairs inside a key range, in key order.
+    pub fn range<R: std::ops::RangeBounds<Vec<u8>>>(
+        &self,
+        range: R,
+    ) -> Box<dyn DoubleEndedIterator<Item = (&Vec<u8>, &LeafIds)> + '_> {
+        match self {
+            FlatIndex::Sorted(sorted) => {
+                let start = match range.start_bound() {
+                    Bound::Included(lo) => sorted.partition_point(|(k, _)| k.as_slice() < &lo[..]),
+                    Bound::Excluded(lo) => sorted.partition_point(|(k, _)| k.as_slice() <= &lo[..]),
+                    Bound::Unbounded => 0,
+                };
+                let end = match range.end_bound() {
+                    Bound::Included(hi) => sorted.partition_point(|(k, _)| k.as_slice() <= &hi[..]),
+                    Bound::Excluded(hi) => sorted.partition_point(|(k, _)| k.as_slice() < &hi[..]),
+                    Bound::Unbounded => sorted.len(),
+                };
+                let start = start.min(end);
+                Box::new(sorted[start..end].iter().map(|(key, leaf)| (key, leaf)))
+            }
+            FlatIndex::Map(map) => {
+                Box::new(map.range((range.start_bound().cloned(), range.end_bound().cloned())))
+            }
+        }
+    }
+
+    /// Add a record id under a key, creating the key's leaf when it is new.
+    pub fn insert_rid(&mut self, key: &Vec<u8>, rid: u64) {
+        let map = self.as_map();
+        match map.get_mut(key) {
+            Some(leaf) => leaf.insert(rid),
+            None => {
+                map.insert(key.clone(), LeafIds::Inline(vec![rid]));
+            }
+        }
+    }
+
+    /// Drop a record id from under a key, dropping the key when its leaf
+    /// empties.
+    pub fn remove_rid(&mut self, key: &Vec<u8>, rid: u64) {
+        let map = self.as_map();
+        let empty_after = {
+            let Some(leaf) = map.get_mut(key) else {
+                return;
+            };
+            leaf.remove(rid);
+            leaf.is_empty()
+        };
+        if empty_after {
+            map.remove(key);
+        }
+    }
 }
 
 // Manual thread-safety impls, for the same reason as `IndexTree`'s: the
@@ -1070,16 +1236,11 @@ impl IndexEntry {
     /// (tree). See [`IndexTree::insert_path`].
     pub fn insert_path(&mut self, path: &[Vec<u8>], rid: u64) {
         match self {
-            IndexEntry::Flat(map) => {
+            IndexEntry::Flat(level) => {
                 let Some(key) = path.first() else {
                     return;
                 };
-                match map.get_mut(key) {
-                    Some(leaf) => leaf.insert(rid),
-                    None => {
-                        map.insert(key.clone(), LeafIds::Inline(vec![rid]));
-                    }
-                }
+                level.insert_rid(key, rid);
             }
             IndexEntry::Tree(tree) => tree.insert_path(path, rid),
         }
@@ -1088,20 +1249,11 @@ impl IndexEntry {
     /// Remove a record id at one path; empty leaves/nodes are pruned.
     pub fn remove_path(&mut self, path: &[Vec<u8>], rid: u64) {
         match self {
-            IndexEntry::Flat(map) => {
+            IndexEntry::Flat(level) => {
                 let Some(key) = path.first() else {
                     return;
                 };
-                let empty_after = {
-                    let Some(leaf) = map.get_mut(key) else {
-                        return;
-                    };
-                    leaf.remove(rid);
-                    leaf.is_empty()
-                };
-                if empty_after {
-                    map.remove(key);
-                }
+                level.remove_rid(key, rid);
             }
             IndexEntry::Tree(tree) => tree.remove_path(path, rid),
         }
@@ -1110,7 +1262,7 @@ impl IndexEntry {
     /// Record ids at an exact key path (ascending).
     pub fn ids_at_path(&self, path: &[Vec<u8>]) -> Vec<u64> {
         match self {
-            IndexEntry::Flat(map) => match path.first().and_then(|k| map.get(k)) {
+            IndexEntry::Flat(level) => match path.first().and_then(|k| level.get(k)) {
                 Some(leaf) => leaf.keys().collect(),
                 None => Vec::new(),
             },
@@ -1121,8 +1273,8 @@ impl IndexEntry {
     /// Every record id in the index.
     pub fn collect_ids(&self, out: &mut Vec<u64>) {
         match self {
-            IndexEntry::Flat(map) => {
-                for leaf in map.values() {
+            IndexEntry::Flat(level) => {
+                for leaf in level.values() {
                     out.extend(leaf.keys());
                 }
             }
@@ -1133,7 +1285,7 @@ impl IndexEntry {
     /// Number of record ids stored (O(entries)).
     pub fn total_ids(&self) -> usize {
         match self {
-            IndexEntry::Flat(map) => map.values().map(LeafIds::len).sum(),
+            IndexEntry::Flat(level) => level.values().map(LeafIds::len).sum(),
             IndexEntry::Tree(tree) => tree.total_ids(),
         }
     }
@@ -1141,7 +1293,10 @@ impl IndexEntry {
     /// The index's own key bytes plus small per-entry overhead.
     pub fn estimated_bytes(&self) -> usize {
         match self {
-            IndexEntry::Flat(map) => map.iter().map(|(k, leaf)| k.len() + 8 + leaf.bytes()).sum(),
+            IndexEntry::Flat(level) => level
+                .iter()
+                .map(|(k, leaf)| k.len() + 8 + leaf.bytes())
+                .sum(),
             IndexEntry::Tree(tree) => tree.estimated_bytes(),
         }
     }
@@ -1150,7 +1305,7 @@ impl IndexEntry {
     /// lookups such as `distinct`.
     pub fn representative_id(&self) -> Option<u64> {
         match self {
-            IndexEntry::Flat(map) => map.values().find_map(|l| l.keys().next()),
+            IndexEntry::Flat(level) => level.values().find_map(|l| l.keys().next()),
             IndexEntry::Tree(tree) => tree.representative_id(),
         }
     }
@@ -1160,7 +1315,7 @@ impl IndexEntry {
     /// (for single-field trees, those children are the leaves).
     pub fn level_iter(&self) -> Box<dyn Iterator<Item = (&Vec<u8>, &LeafIds)> + '_> {
         match self {
-            IndexEntry::Flat(map) => Box::new(map.iter()),
+            IndexEntry::Flat(level) => Box::new(level.iter()),
             IndexEntry::Tree(tree) => Box::new(tree.children.iter().map(|(k, c)| (k, &c.ids))),
         }
     }
@@ -1172,7 +1327,7 @@ impl IndexEntry {
         hi: Bound<Vec<u8>>,
     ) -> Box<dyn Iterator<Item = (&'a Vec<u8>, &'a LeafIds)> + 'a> {
         match self {
-            IndexEntry::Flat(map) => Box::new(map.range((lo, hi))),
+            IndexEntry::Flat(level) => Box::new(level.range((lo, hi))),
             IndexEntry::Tree(tree) => {
                 Box::new(tree.children.range((lo, hi)).map(|(k, c)| (k, &c.ids)))
             }
@@ -1794,10 +1949,7 @@ fn walk_index(tree: &IndexTree, constraints: &[ComponentConstraint]) -> Vec<u64>
 
 /// [`walk_index`] over the flat shape: one component level, leaf pages
 /// directly under the keys. Ordering/semantics mirror the tree walk.
-fn walk_flat_index(
-    map: &OrdMap<Vec<u8>, LeafIds>,
-    constraints: &[ComponentConstraint],
-) -> Vec<u64> {
+fn walk_flat_index(map: &FlatIndex, constraints: &[ComponentConstraint]) -> Vec<u64> {
     let mut out = Vec::new();
     match constraints.first() {
         None => {
@@ -1854,10 +2006,7 @@ fn count_entries_at(node: &IndexTree, constraints: &[ComponentConstraint]) -> us
 }
 
 /// [`count_entries_at`] over the flat shape, one level of leaf sums.
-fn count_entries_flat(
-    map: &OrdMap<Vec<u8>, LeafIds>,
-    constraints: &[ComponentConstraint],
-) -> usize {
+fn count_entries_flat(map: &FlatIndex, constraints: &[ComponentConstraint]) -> usize {
     match constraints.first() {
         None => map.values().map(LeafIds::len).sum(),
         Some(ComponentConstraint::Exact(key)) => map.get(key).map(LeafIds::len).unwrap_or(0),
@@ -1956,7 +2105,7 @@ fn walk_index_ordered<'a>(
 /// `cap` (incomplete, the caller must fall back), exactly like the tree
 /// walk.
 fn walk_flat_ordered<'a>(
-    map: &'a OrdMap<Vec<u8>, LeafIds>,
+    map: &'a FlatIndex,
     constraints: &[ComponentConstraint],
     dirs: &[bool],
     cap: usize,
@@ -2009,11 +2158,9 @@ fn walk_flat_ordered<'a>(
                 return WalkEnd::Complete;
             }
             let mut keys: Vec<Vec<u8>> = match constraint {
-                ComponentConstraint::OneOf(ks) => ks
-                    .iter()
-                    .filter(|k| map.contains_key(*k))
-                    .cloned()
-                    .collect(),
+                ComponentConstraint::OneOf(ks) => {
+                    ks.iter().filter(|k| map.contains_key(k)).cloned().collect()
+                }
                 ComponentConstraint::Range { lower, upper } => map
                     .range((lower.clone(), upper.clone()))
                     .map(|(k, _)| k.clone())
@@ -2043,7 +2190,7 @@ fn walk_flat_ordered<'a>(
 }
 
 fn walk_flat_level_canonical<'a>(
-    map: &'a OrdMap<Vec<u8>, LeafIds>,
+    map: &'a FlatIndex,
     cap: usize,
     out: &mut Vec<(&'a Vec<u8>, u64)>,
     ascending: bool,

@@ -225,8 +225,21 @@ impl Server {
         // mongod's shutdown checkpoints its journal, so the flush belongs
         // HERE, on the way out, not in a destructor the process may never
         // reach.
+        // A clean shutdown checkpoints, the way mongod's does: the next
+        // start then replays a checkpoint instead of every write since the
+        // last one, which is the difference between a restored template and
+        // a re-seed. A checkpoint that cannot be written is not a loss, the
+        // log still holds the writes, so it is reported and not fatal.
+        if let Err(e) = self.engine.checkpoint_all() {
+            eprintln!("KryptonDB: a checkpoint could not be written at shutdown: {e}");
+        }
         if let Err(e) = self.engine.flush_log() {
             eprintln!("KryptonDB: the durable log could not be flushed at shutdown: {e}");
+        }
+        // A branch's deadline moves on the command path, so the last few
+        // seconds of activity may not have reached the disk yet.
+        if let Err(e) = self.engine.persist_ttl_deadlines() {
+            eprintln!("KryptonDB: a branch deadline could not be recorded at shutdown: {e}");
         }
 
         if let Some(path) = socket_path {
@@ -263,6 +276,9 @@ async fn janitor(engine: Arc<Engine>, router: Arc<Router>) {
         if !expired.is_empty() {
             tracing::info!(target: LOG_TARGET, "janitor reaped {} idle session(s)", expired.len());
         }
+        if let Err(e) = engine.persist_ttl_deadlines() {
+            tracing::warn!(target: LOG_TARGET, "janitor could not record a branch deadline: {e}");
+        }
         let dropped = engine.reap_expired_ttl();
         if !dropped.is_empty() {
             tracing::info!(target: LOG_TARGET, "janitor dropped TTL branches: {:?}", dropped);
@@ -275,8 +291,16 @@ async fn janitor(engine: Arc<Engine>, router: Arc<Router>) {
             if engine.is_pinned(&name) {
                 continue;
             }
-            if engine.drop_database(&name) {
-                tracing::info!(target: LOG_TARGET, "janitor discarded a released branch: {name}");
+            match engine.drop_database(&name) {
+                Ok(true) => {
+                    tracing::info!(target: LOG_TARGET, "janitor discarded a released branch: {name}")
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    // The branch stays and the next tick tries again: a
+                    // drop the log refused is a drop a restart would undo.
+                    tracing::warn!(target: LOG_TARGET, "janitor could not discard {name}: {e}");
+                }
             }
         }
         let n = engine.reap_expired_documents();

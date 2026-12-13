@@ -113,15 +113,14 @@ pub fn buildinfo_response() -> Document {
         "bits": (usize::BITS as i32),
         "debug": cfg!(debug_assertions),
         "maxBsonObjectSize": 16777216_i64,
-        // KryptonDB keeps everything in memory; there is no pluggable engine,
-        // and `devnull` is the honest name for a store that does not persist.
+        // KryptonDB's engine is its own copy-on-write store, not mongod's
+        // wiredTiger, and it names itself accordingly.
         //
         // mongod 9.0.9 answers `["devnull","wiredTiger"]`. The omission is
         // DELIBERATE and must not be "fixed": claiming `wiredTiger` would tell
-        // a tool that reads this field that the server has journaling,
-        // checkpoints and crash durability, none of which exist here (the WAL
-        // is experimental and not restart-safe). `devnull` is one of mongod's
-        // own engine names, so this is already the minimum honest claim.
+        // a tool that reads this field that the engine is wiredTiger. `devnull`
+        // is one of mongod's own engine names, so this is already the minimum
+        // honest claim.
         "storageEngines": ["devnull"],
         "ok": 1.0,
     }

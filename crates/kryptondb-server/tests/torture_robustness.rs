@@ -235,7 +235,10 @@ fn fork_system_db_blocked() {
         "fork onto existing must error"
     );
     assert!(e.fork_database("nonexistent", "x").is_err());
-    assert!(!e.drop_database("admin"), "drop system db must be refused");
+    assert!(
+        !e.drop_database("admin").unwrap(),
+        "drop system db must be refused"
+    );
 }
 
 #[test]
@@ -251,7 +254,7 @@ fn second_index_drop_recreate() {
     let a = e
         .find_documents("t", "c", Some(&doc! {"s": 0}), None, None)
         .unwrap();
-    e.drop_collection("t", "c");
+    let _ = e.drop_collection("t", "c");
     e.insert_documents("t", "c", (0..5).map(|i| doc! {"_id": i, "s": 0}).collect())
         .unwrap();
     let b = e

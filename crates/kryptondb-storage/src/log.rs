@@ -12,13 +12,29 @@
 //! The files live under one root:
 //!
 //! ```text
-//! <root>/<database>/wal.log
+//! <root>/<database>/wal.log                    the writes
+//! <root>/<database>/<collection>.catalog       the collection's catalog
+//! <root>/<database>/checkpoint.<generation>    a checkpoint
+//! <root>/<database>/ttl                        the branch's deadline
+//! <root>/<database>/state                       pin, seal, ceiling, grace
+//! <root>/<database>/dropped                     the database was dropped
 //! ```
 //!
 //! The database's name is encoded into a directory name, so a name with a
 //! path separator in it cannot escape the root.
+//!
+//! Three of those files are lifecycle, not documents, and exist because a
+//! restart must not undo them. `ttl` is a branch's deadline: without it a
+//! restart hands an expired branch back, and restarts an idle branch's
+//! clock. `state` is what the branch's operator said about it and what the
+//! janitor is counting down: a pin, a seal, a memory ceiling, a grace
+//! deadline. `dropped` is a database that was dropped while a branch was
+//! still inheriting from it: the branch's base IS that database's files, so
+//! they stay until no branch needs them, and the marker is what keeps the
+//! dropped database itself from being restored.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
@@ -47,12 +63,25 @@ struct Inner {
     stop: AtomicBool,
     /// How many times a database's file could not be opened.
     failures: AtomicU32,
+    /// The databases whose log cannot be written right now, and why.
+    ///
+    /// A write the log cannot record would be lost by a restart, so the
+    /// command that asked for it is refused while the entry stands. A
+    /// successful flush clears it: the failure is about the log's health
+    /// now, not a permanent verdict.
+    broken: RwLock<HashMap<String, String>>,
 }
 
 /// One database's log file.
 struct DbLog {
+    /// The database's own name, for the failure it reports.
+    name: String,
     wal: Wal,
     durability: Durability,
+    /// The log this file belongs to, so a sync failure can be recorded
+    /// where the next write looks for it. Weak: the file does not keep the
+    /// log alive.
+    owner: Weak<Inner>,
     /// The collection names and the ids the records use.
     colls: Mutex<HashMap<String, u32>>,
     next_id: AtomicU32,
@@ -90,6 +119,7 @@ impl FileLog {
             handles: RwLock::new(HashMap::new()),
             stop: AtomicBool::new(false),
             failures: AtomicU32::new(0),
+            broken: RwLock::new(HashMap::new()),
         });
         // The flusher: the 100 ms timer that takes the pending bytes to
         // the disk. It holds a WEAK reference, so it never keeps the log
@@ -178,7 +208,20 @@ impl FileLog {
 
 impl Inner {
     /// The log file of one database, opened on first use.
-    fn db(&self, db: &str) -> std::io::Result<Arc<DbLog>> {
+    fn db(self: &Arc<Self>, db: &str) -> std::io::Result<Arc<DbLog>> {
+        match self.open_db(db) {
+            // A database that opens is not proof the disk takes writes: a
+            // leftover failure is cleared by a flush that succeeds, in
+            // `check`.
+            Ok(db_log) => Ok(db_log),
+            Err(e) => {
+                self.fail(db, &e);
+                Err(e)
+            }
+        }
+    }
+
+    fn open_db(self: &Arc<Self>, db: &str) -> std::io::Result<Arc<DbLog>> {
         if let Some(existing) = self.dbs.read().get(db) {
             return Ok(Arc::clone(existing));
         }
@@ -188,6 +231,10 @@ impl Inner {
             return Ok(Arc::clone(existing));
         }
         let path = db_dir(&self.root, db).join("wal.log");
+        // A database that is written to again after it was dropped is a NEW
+        // database with the same name: the drop marker has to go, or the
+        // next restart would drop it a second time.
+        let _ = std::fs::remove_file(drop_marker_path(&db_dir(&self.root, db)));
         // The file may already hold records from an earlier run. Two
         // things follow from that:
         //
@@ -209,8 +256,10 @@ impl Inner {
         }
         let wal = Wal::open(&path)?;
         let db_log = Arc::new(DbLog {
+            name: db.to_string(),
             wal,
             durability: self.durability,
+            owner: Arc::downgrade(self),
             colls: Mutex::new(colls),
             next_id: AtomicU32::new(next_id),
         });
@@ -218,13 +267,79 @@ impl Inner {
         Ok(db_log)
     }
 
+    /// Note that one database's log cannot be written, and why.
+    fn fail(&self, db: &str, e: &std::io::Error) {
+        let mut broken = self.broken.write();
+        if broken.get(db).is_none() {
+            self.failures.fetch_add(1, Ordering::Relaxed);
+            eprintln!("KryptonDB: the durable log cannot write the database {db}: {e}");
+        }
+        broken.insert(db.to_string(), e.to_string());
+    }
+
+    /// Whether the log is known to be unable to write a database.
+    fn broken(&self, db: &str) -> Option<String> {
+        self.broken.read().get(db).cloned()
+    }
+
+    /// Forget a database's file handles: the database is gone.
+    fn forget(&self, db: &str) {
+        self.handles
+            .write()
+            .retain(|(handle_db, _), _| handle_db != db);
+        self.dbs.write().remove(db);
+        self.broken.write().remove(db);
+    }
+
+    /// Forget one collection's handle: the collection was renamed, so a
+    /// write under its old name is a different collection.
+    fn forget_handle(&self, db: &str, coll: &str) {
+        self.handles
+            .write()
+            .remove(&(db.to_string(), coll.to_string()));
+    }
+
+    /// Write one database's pending bytes to the disk, and make them
+    /// durable.
+    ///
+    /// A failure is recorded against the database: the writes already
+    /// acknowledged are in the pending buffer and go out with a later
+    /// attempt, and writes that arrive while the failure stands are
+    /// refused rather than acknowledged.
+    fn flush_one(&self, db: &str, db_log: &DbLog) -> std::io::Result<()> {
+        match db_log.wal.sync() {
+            Ok(()) => {
+                self.broken.write().remove(db);
+                Ok(())
+            }
+            Err(e) => {
+                self.fail(db, &e);
+                Err(e)
+            }
+        }
+    }
+
     /// Write every database's pending bytes to the disk, and make them
     /// durable.
     fn flush_all(&self) -> std::io::Result<()> {
-        for db in self.dbs.read().values() {
-            db.wal.sync()?;
+        let dbs: Vec<(String, Arc<DbLog>)> = self
+            .dbs
+            .read()
+            .iter()
+            .map(|(name, log)| (name.clone(), Arc::clone(log)))
+            .collect();
+        let mut first: Option<std::io::Error> = None;
+        for (name, db_log) in dbs {
+            if let Err(e) = self.flush_one(&name, &db_log) {
+                if first.is_none() {
+                    first = Some(e);
+                }
+            }
         }
-        Ok(())
+        match first {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 }
 
@@ -249,20 +364,19 @@ fn flusher(weak: Weak<Inner>) {
         if inner.stop.load(Ordering::Relaxed) {
             return;
         }
-        if let Err(e) = inner.flush_all() {
-            // A log that cannot be written cannot promise anything, and
-            // the writes that were already acknowledged would be lost
-            // without saying so.
-            //
-            // mongod's answer to a journal that cannot be flushed is to
-            // DIE (probed: capping the journal's file size killed mongod
-            // with SIGXFSZ, and the client saw a dropped connection, not
-            // an error reply). kryptondb answers the same way, there is no
-            // error shape to match, because there is no server left to
-            // send one.
-            eprintln!("FATAL: the durable log could not be flushed: {e}");
-            std::process::exit(1);
-        }
+        // A log that cannot be written cannot promise anything, and a
+        // write it acknowledged would be lost without saying so. The
+        // failure is recorded against its database, so the next write to
+        // that database is refused with the error instead of being
+        // acknowledged; the pending bytes stay buffered and go out with a
+        // later attempt once the disk comes back.
+        //
+        // mongod's answer to a journal that cannot be flushed is to die
+        // (probed: capping the journal's file size killed mongod with
+        // SIGXFSZ, and the client saw a dropped connection). A client that
+        // gets an error reply can retry, so kryptondb answers the write
+        // instead of the process.
+        let _ = inner.flush_all();
     }
 }
 
@@ -278,35 +392,18 @@ impl Log for FileLog {
         }
         let db_log = match self.inner.db(db) {
             Ok(db_log) => db_log,
-            Err(e) => {
+            Err(_) => {
                 // The database's file cannot be opened, the disk filled
                 // up, or the root went away. There is no handle that can
-                // record anything, so the handle records nothing and the
-                // failure is counted. The engine keeps working: a log
-                // that cannot be written makes no promise, and saying so
-                // is better than pretending.
-                self.inner.failures.fetch_add(1, Ordering::Relaxed);
-                eprintln!("KryptonDB: the durable log could not open the database {db}: {e}");
+                // record anything, so the handle records nothing; `db`
+                // recorded the failure against the database, and the
+                // engine refuses writes to it until the log recovers.
                 return Arc::new(CollHandle { db: None, id: 0 });
             }
         };
         // The collection's id: assigned in first-use order, and its name
         // written once, so a write does not carry the name.
-        let id = {
-            let mut colls = db_log.colls.lock();
-            match colls.get(coll) {
-                Some(&id) => id,
-                None => {
-                    let id = db_log.next_id.fetch_add(1, Ordering::Relaxed);
-                    colls.insert(coll.to_string(), id);
-                    db_log.wal.append(&Record::DefineCollection {
-                        id,
-                        name: coll.to_string(),
-                    });
-                    id
-                }
-            }
-        };
+        let id = collection_id(&db_log, coll);
         let handle: Arc<dyn CollectionLog> = Arc::new(CollHandle {
             db: Some(db_log),
             id,
@@ -321,6 +418,133 @@ impl Log for FileLog {
         // (probed), and a durable log that did not would promise
         // something it cannot deliver.
         self.inner.flush_all()
+    }
+
+    fn check(&self, db: &str) -> std::io::Result<()> {
+        // Open the database's file: a full disk, a read-only root or a
+        // vanished directory is seen here, before the write it would have
+        // swallowed.
+        let db_log = self.inner.open_db(db)?;
+        if self.inner.broken(db).is_some() {
+            // The log was failing. Nothing is written out of a check, so
+            // the retry is the pending bytes: a flush that succeeds clears
+            // the failure, and one that fails keeps it.
+            self.inner.flush_one(db, &db_log)?;
+            if let Some(message) = self.inner.broken(db) {
+                return Err(std::io::Error::other(message));
+            }
+        }
+        Ok(())
+    }
+
+    fn drop_database(&self, db: &str) -> std::io::Result<()> {
+        let root = self.inner.root.clone();
+        let dir = db_dir(&root, db);
+        if crate::storage::pinned_by_forks(&root, db)?.is_empty() {
+            match std::fs::remove_dir_all(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        } else {
+            // A live branch's base IS this database's checkpoint, so the
+            // files stay. The marker is what keeps the dropped database
+            // itself from being restored: a restart brings back the
+            // branch, not the database it was forked from.
+            drop_marker(&dir)?;
+        }
+        // The handles go only once the files are gone: a write to the same
+        // name after the drop must start a fresh log, and a drop that
+        // failed must leave the log exactly as it was.
+        self.inner.forget(db);
+        sweep_dropped(&root);
+        Ok(())
+    }
+
+    fn drop_collection(&self, db: &str, coll: &str) -> std::io::Result<()> {
+        let dir = db_dir(&self.inner.root, db);
+        // The catalog is what makes the collection exist after a restart:
+        // with it gone there is nothing to rebuild the documents into, and
+        // the record below clears the ones the log still holds.
+        match std::fs::remove_file(dir.join(format!("{}.catalog", encode_name(coll)))) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        // A collection the log never named was never written: nothing in
+        // the log belongs to it.
+        let db_log = self.inner.dbs.read().get(db).cloned();
+        let Some(db_log) = db_log else {
+            return Ok(());
+        };
+        let id = db_log.colls.lock().get(coll).copied();
+        let Some(id) = id else {
+            return Ok(());
+        };
+        db_log.wal.append(&Record::DropCollection { coll: id });
+        if db_log.durability.is_fsync() {
+            if let Err(e) = db_log.wal.sync() {
+                self.inner.fail(db, &e);
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    fn set_ttl(&self, db: &str, deadline_ms: i64, duration_ms: i64) -> std::io::Result<()> {
+        write_ttl(&self.inner.root, db, deadline_ms, duration_ms)
+    }
+
+    fn rename_collection(
+        &self,
+        from_db: &str,
+        from_coll: &str,
+        to_db: &str,
+        to_coll: &str,
+    ) -> std::io::Result<()> {
+        // The catalog follows the collection: the uuid, the options and the
+        // index definitions are what make the target the same collection
+        // under a new name, and a target that moved without them would come
+        // back with its documents and no indexes.
+        let root = &self.inner.root;
+        let from_dir = db_dir(root, from_db);
+        let to_dir = db_dir(root, to_db);
+        let from_catalog = from_dir.join(format!("{}.catalog", encode_name(from_coll)));
+        let to_catalog = to_dir.join(format!("{}.catalog", encode_name(to_coll)));
+        std::fs::create_dir_all(&to_dir)?;
+        // A rename replaces whatever the target's name held, catalog file
+        // included: `fs::rename` overwrites, so a dropped target's catalog
+        // cannot survive under the new name.
+        match std::fs::rename(&from_catalog, &to_catalog) {
+            Ok(()) => fsync_dir(&to_dir)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        // The record: whatever the log holds under the source's id belongs
+        // to the target from here on.
+        let db_log = self.inner.db(from_db)?;
+        let from = collection_id(&db_log, from_coll);
+        db_log.wal.append(&Record::RenameCollection {
+            from,
+            to_db: to_db.to_string(),
+            to_coll: to_coll.to_string(),
+        });
+        if db_log.durability.is_fsync() {
+            if let Err(e) = db_log.wal.sync() {
+                self.inner.fail(from_db, &e);
+                return Err(e);
+            }
+        }
+        // The source's id is finished: a later write to the same name is a
+        // NEW collection with a new id, so a replay cannot place its records
+        // in the renamed one.
+        let _ = db_log.colls.lock().remove(from_coll);
+        self.inner.forget_handle(from_db, from_coll);
+        Ok(())
+    }
+
+    fn database_state(&self, db: &str, state: &bson::Document) -> std::io::Result<()> {
+        write_state(&self.inner.root, db, state)
     }
 
     fn catalog(&self, db: &str, coll: &str, meta: &bson::Document) -> std::io::Result<()> {
@@ -345,7 +569,26 @@ impl Log for FileLog {
             file.sync_all()?;
         }
         std::fs::rename(&tmp, &path)?;
+        fsync_dir(&dir)?;
         Ok(())
+    }
+}
+
+/// A collection's id in one database's log: the id it already has, or a
+/// fresh one whose name is written once.
+fn collection_id(db_log: &DbLog, coll: &str) -> u32 {
+    let mut colls = db_log.colls.lock();
+    match colls.get(coll) {
+        Some(&id) => id,
+        None => {
+            let id = db_log.next_id.fetch_add(1, Ordering::Relaxed);
+            colls.insert(coll.to_string(), id);
+            db_log.wal.append(&Record::DefineCollection {
+                id,
+                name: coll.to_string(),
+            });
+            id
+        }
     }
 }
 
@@ -375,7 +618,14 @@ impl CollectionLog for CollHandle {
         db.wal.append(&record);
         if db.durability.is_fsync() {
             // mongod's `j:true`: the write is on the disk before the ack.
-            let _ = db.wal.sync();
+            // A sync that fails means the write is NOT durable, so the
+            // failure is recorded against the database and the engine
+            // refuses the writes that follow until the log recovers.
+            if let Err(e) = db.wal.sync() {
+                if let Some(owner) = db.owner.upgrade() {
+                    owner.fail(&db.name, &e);
+                }
+            }
         }
     }
 }
@@ -418,6 +668,190 @@ pub fn decode_name(name: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle state: a dropped database, and a branch's deadline
+// ---------------------------------------------------------------------------
+
+/// The file that marks a database as dropped.
+fn drop_marker_path(dir: &Path) -> PathBuf {
+    dir.join("dropped")
+}
+
+/// Write whole bytes and rename them into place, so a crash leaves either
+/// the old file or the new one.
+///
+/// The rename itself is made durable via the directory: on POSIX a rename
+/// that has not reached the directory is a rename a power loss can undo, and
+/// every file here (a branch's deadline, a drop marker, a database's state)
+/// exists precisely because the next start has to see it.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    if let Some(dir) = path.parent() {
+        fsync_dir(dir)?;
+    }
+    Ok(())
+}
+
+/// Make a directory's own entries durable.
+///
+/// A new file's bytes are durable once the file is synced, but the DIRECTORY
+/// entry that names it is not. After a power loss the file can be gone while
+/// its contents were written, which is why every "rename into place" in this
+/// crate is followed by this call.
+///
+/// Best effort where the platform has no way to say it: Windows has no
+/// directory handle that can be flushed (and no rename that needs one), so
+/// this is a no-op there and a rename is durable when it returns.
+pub(crate) fn fsync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        match std::fs::File::open(dir) {
+            Ok(handle) => handle.sync_all(),
+            // The directory went away between the rename and here: the
+            // rename's own durability is moot, and the caller's next step
+            // reports whatever is really wrong.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
+/// The file that holds a database's process-independent lifecycle state.
+pub fn state_path(root: &Path, db: &str) -> PathBuf {
+    db_dir(root, db).join("state")
+}
+
+/// Record a database's lifecycle state: the pins, the seal, the memory
+/// ceiling and the grace deadline that are not documents and not the TTL.
+///
+/// One file, written whole and renamed into place. An empty document removes
+/// it: a database with no state of its own holds nothing.
+pub fn write_state(root: &Path, db: &str, state: &bson::Document) -> std::io::Result<()> {
+    let path = state_path(root, db);
+    if state.is_empty() {
+        match std::fs::remove_file(&path) {
+            Ok(()) => {
+                if let Some(dir) = path.parent() {
+                    fsync_dir(dir)?;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        return Ok(());
+    }
+    let dir = db_dir(root, db);
+    std::fs::create_dir_all(&dir)?;
+    let bytes = bson::to_vec(state)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+    write_whole(&path, &bytes)
+}
+
+/// A database's lifecycle state, when it has one.
+pub fn read_state(root: &Path, db: &str) -> std::io::Result<Option<bson::Document>> {
+    let bytes = match std::fs::read(state_path(root, db)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let doc: bson::Document = bson::from_slice(&bytes).map_err(|e| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("the lifecycle state of {db} cannot be read: {e}"),
+        )
+    })?;
+    Ok(Some(doc))
+}
+
+/// Mark a database's directory as dropped.
+fn drop_marker(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    write_whole(&drop_marker_path(dir), b"dropped")
+}
+
+/// Whether a database was dropped.
+pub fn is_dropped(root: &Path, db: &str) -> bool {
+    drop_marker_path(&db_dir(root, db)).exists()
+}
+
+/// Remove the directories of dropped databases nothing needs any more: a
+/// database kept only because a branch's base pointed at it goes away with
+/// the last branch that pointed at it.
+///
+/// Best effort: a directory that cannot be removed now is removed by a
+/// later sweep, and the drop itself already happened.
+pub fn sweep_dropped(root: &Path) {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let db = decode_name(name);
+        if !is_dropped(root, &db) {
+            continue;
+        }
+        match crate::storage::pinned_by_forks(root, &db) {
+            Ok(pinned) if pinned.is_empty() => {}
+            _ => continue,
+        }
+        if let Err(e) = std::fs::remove_dir_all(entry.path()) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("KryptonDB: the dropped database {db} could not be removed: {e}");
+            }
+        }
+    }
+}
+
+/// The file that holds a database's TTL deadline.
+pub fn ttl_path(root: &Path, db: &str) -> PathBuf {
+    db_dir(root, db).join("ttl")
+}
+
+/// Record a database's TTL deadline: milliseconds since the Unix epoch,
+/// and the TTL it counts down.
+pub fn write_ttl(root: &Path, db: &str, deadline_ms: i64, duration_ms: i64) -> std::io::Result<()> {
+    let dir = db_dir(root, db);
+    std::fs::create_dir_all(&dir)?;
+    let doc = bson::doc! { "deadline": deadline_ms, "duration": duration_ms };
+    let bytes = bson::to_vec(&doc)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+    write_whole(&ttl_path(root, db), &bytes)
+}
+
+/// A database's TTL deadline and duration, when it has one.
+pub fn read_ttl(root: &Path, db: &str) -> std::io::Result<Option<(i64, i64)>> {
+    let bytes = match std::fs::read(ttl_path(root, db)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let doc: bson::Document = bson::from_slice(&bytes).map_err(|e| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("the TTL state of {db} cannot be read: {e}"),
+        )
+    })?;
+    let deadline = doc.get_i64("deadline").unwrap_or(0);
+    let duration = doc.get_i64("duration").unwrap_or(0);
+    Ok(Some((deadline, duration)))
 }
 
 #[cfg(test)]

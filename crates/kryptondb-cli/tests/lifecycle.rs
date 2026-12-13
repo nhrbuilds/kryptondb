@@ -26,6 +26,8 @@ impl Server {
     fn start(extra: &[&str]) -> Self {
         let mut child = Command::new(BIN)
             .arg("run")
+            // These tests are about the process and the branch surface, not
+            // the store: with no --data-dir nothing is left on the disk.
             .args(extra)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -577,6 +579,65 @@ async fn valid_seed_is_loaded_before_readiness() {
         .await
         .expect("count");
     assert_eq!(count, 2);
+
+    let _ = std::fs::remove_dir_all(&seed);
+}
+
+#[tokio::test]
+async fn seed_json_keeps_its_extended_json_types() {
+    let seed = std::env::temp_dir().join(format!("kryptondb-typed-seed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&seed);
+    std::fs::create_dir_all(&seed).expect("mkdir");
+    std::fs::write(
+        seed.join("items.json"),
+        concat!(
+            "{\"_id\":{\"$oid\":\"507f1f77bcf86cd799439011\"},",
+            "\"at\":{\"$date\":\"2026-01-05T10:00:00.000Z\"},",
+            "\"n\":41,\"ratio\":1.5,\"tag\":\"x\",\"ok\":true,\"none\":null,",
+            "\"long\":{\"$numberLong\":\"7\"},",
+            "\"items\":[{\"price\":2},{\"price\":3}]}\n",
+        ),
+    )
+    .expect("write");
+
+    let server = Server::start(&[
+        "--port",
+        "0",
+        "--no-socket",
+        "--seed",
+        seed.to_str().unwrap(),
+    ]);
+    let client = mongodb::Client::with_uri_str(server.uri())
+        .await
+        .expect("client");
+    let doc = client
+        .database("seed")
+        .collection::<bson::Document>("items")
+        .find_one(doc! {})
+        .await
+        .expect("find")
+        .expect("one document");
+    assert_eq!(
+        doc.get("_id"),
+        Some(&bson::Bson::ObjectId(
+            bson::oid::ObjectId::parse_str("507f1f77bcf86cd799439011").expect("oid")
+        ))
+    );
+    assert!(matches!(doc.get("at"), Some(bson::Bson::DateTime(_))));
+    // A JSON integer is an Int64 (the seed's mapping), a JSON float a Double.
+    assert_eq!(doc.get("n"), Some(&bson::Bson::Int64(41)));
+    assert_eq!(doc.get("long"), Some(&bson::Bson::Int64(7)));
+    assert_eq!(doc.get("ratio"), Some(&bson::Bson::Double(1.5)));
+    assert_eq!(doc.get("tag"), Some(&bson::Bson::String("x".to_string())));
+    assert_eq!(doc.get("ok"), Some(&bson::Bson::Boolean(true)));
+    assert_eq!(doc.get("none"), Some(&bson::Bson::Null));
+    assert_eq!(
+        doc.get("items"),
+        Some(&bson::Bson::Array(vec![
+            bson::Bson::Document(doc! { "price": 2_i64 }),
+            bson::Bson::Document(doc! { "price": 3_i64 }),
+        ]))
+    );
 
     let _ = std::fs::remove_dir_all(&seed);
 }

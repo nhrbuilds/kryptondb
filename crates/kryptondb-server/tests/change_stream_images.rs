@@ -321,7 +321,7 @@ fn drop_event_scoping() {
         &router,
         doc! { "aggregate": "c", "pipeline": [{ "$changeStream": {} }], "$db": "t" },
     );
-    assert!(e.drop_collection("t", "c"));
+    assert!(e.drop_collection("t", "c").unwrap());
 
     let batch = get_more(&router, db_stream);
     let event = batch.first().expect("the db-scoped drop event");
@@ -356,7 +356,7 @@ fn drop_database_events() {
         &router,
         doc! { "aggregate": 1, "pipeline": [{ "$changeStream": {} }], "$db": "other" },
     );
-    assert!(e.drop_database("t"));
+    assert!(e.drop_database("t").unwrap());
 
     let batch = get_more(&router, db_stream);
     let ops: Vec<&str> = batch

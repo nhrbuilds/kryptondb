@@ -46,6 +46,8 @@ const KIND_DEFINE_COLLECTION: u8 = 1;
 const KIND_INSERT: u8 = 2;
 const KIND_REPLACE: u8 = 3;
 const KIND_DELETE: u8 = 4;
+const KIND_DROP_COLLECTION: u8 = 5;
+const KIND_RENAME_COLLECTION: u8 = 6;
 
 /// One record in a log file.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +69,17 @@ pub enum Record {
         rid: u64,
         id_key: Vec<u8>,
     },
+    /// A collection was dropped: every record of it before this point is
+    /// gone, and a replay must not rebuild them.
+    DropCollection { coll: u32 },
+    /// A collection was renamed: from this point on, what the log holds for
+    /// `from` belongs to `to`. The documents are not re-written, the
+    /// collection moved in memory, so a replay moves it too.
+    RenameCollection {
+        from: u32,
+        to_db: String,
+        to_coll: String,
+    },
 }
 
 impl Record {
@@ -77,7 +90,9 @@ impl Record {
             Record::DefineCollection { .. } => None,
             Record::Insert { coll, .. }
             | Record::Replace { coll, .. }
-            | Record::Delete { coll, .. } => Some(*coll),
+            | Record::Delete { coll, .. }
+            | Record::DropCollection { coll } => Some(*coll),
+            Record::RenameCollection { from, .. } => Some(*from),
         }
     }
 }
@@ -108,6 +123,14 @@ pub enum RecordRef<'a> {
         coll: u32,
         rid: u64,
         id_key: &'a [u8],
+    },
+    /// A collection was dropped.
+    DropCollection { coll: u32 },
+    /// A collection was renamed.
+    RenameCollection {
+        from: u32,
+        to_db: &'a str,
+        to_coll: &'a str,
     },
 }
 
@@ -187,6 +210,20 @@ pub fn encode(record: &Record) -> Vec<u8> {
             out.extend_from_slice(&rid.to_le_bytes());
             put_bytes(id_key, &mut out);
         }
+        Record::DropCollection { coll } => {
+            out.push(KIND_DROP_COLLECTION);
+            out.extend_from_slice(&coll.to_le_bytes());
+        }
+        Record::RenameCollection {
+            from,
+            to_db,
+            to_coll,
+        } => {
+            out.push(KIND_RENAME_COLLECTION);
+            out.extend_from_slice(&from.to_le_bytes());
+            put_bytes(to_db.as_bytes(), &mut out);
+            put_bytes(to_coll.as_bytes(), &mut out);
+        }
     }
     out
 }
@@ -239,6 +276,22 @@ pub fn decode(payload: &[u8]) -> Option<Record> {
                 id_key: id_key.to_vec(),
             })
         }
+        KIND_DROP_COLLECTION => {
+            let coll = cur.u32()?;
+            cur.finish()?;
+            Some(Record::DropCollection { coll })
+        }
+        KIND_RENAME_COLLECTION => {
+            let from = cur.u32()?;
+            let to_db = cur.string()?;
+            let to_coll = cur.string()?;
+            cur.finish()?;
+            Some(Record::RenameCollection {
+                from,
+                to_db,
+                to_coll,
+            })
+        }
         _ => None,
     }
 }
@@ -284,6 +337,22 @@ pub fn decode_ref<'a>(payload: &'a [u8]) -> Option<RecordRef<'a>> {
             let id_key = cur.bytes()?;
             cur.finish()?;
             Some(RecordRef::Delete { coll, rid, id_key })
+        }
+        KIND_DROP_COLLECTION => {
+            let coll = cur.u32()?;
+            cur.finish()?;
+            Some(RecordRef::DropCollection { coll })
+        }
+        KIND_RENAME_COLLECTION => {
+            let from = cur.u32()?;
+            let to_db = cur.str()?;
+            let to_coll = cur.str()?;
+            cur.finish()?;
+            Some(RecordRef::RenameCollection {
+                from,
+                to_db,
+                to_coll,
+            })
         }
         _ => None,
     }
@@ -418,6 +487,12 @@ mod tests {
                 rid: 1,
                 id_key: vec![9],
             },
+            Record::DropCollection { coll: 0 },
+            Record::RenameCollection {
+                from: 0,
+                to_db: "app".into(),
+                to_coll: "people".into(),
+            },
         ];
         let mut buf = Vec::new();
         for record in &records {
@@ -454,6 +529,12 @@ mod tests {
                 coll: 0,
                 rid: 1,
                 id_key: vec![9],
+            },
+            Record::DropCollection { coll: 0 },
+            Record::RenameCollection {
+                from: 0,
+                to_db: "app".into(),
+                to_coll: "people".into(),
             },
         ];
         for record in &records {
@@ -506,6 +587,16 @@ mod tests {
                 coll,
                 rid,
                 id_key: id_key.to_vec(),
+            },
+            RecordRef::DropCollection { coll } => Record::DropCollection { coll },
+            RecordRef::RenameCollection {
+                from,
+                to_db,
+                to_coll,
+            } => Record::RenameCollection {
+                from,
+                to_db: to_db.to_string(),
+                to_coll: to_coll.to_string(),
             },
         }
     }

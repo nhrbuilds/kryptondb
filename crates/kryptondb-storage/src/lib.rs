@@ -1,8 +1,9 @@
 //! kryptondb's durable storage: the write-ahead log.
 //!
-//! kryptondb's default mode is disposable, the whole database lives in the heap
-//! and a restart loses it. This crate is the durable half: the log that
-//! records what the store did, so a restart can replay it.
+//! The server keeps its data in a store directory, and this crate is that
+//! store: the log that records what the server did, the checkpoints it is
+//! replayed on top of, and the recovery that rebuilds a database after a
+//! crash.
 //!
 //! The seam between the two is in `kryptondb-core` (`kryptondb_core::journal`): the
 //! store says WHAT happened to a record, and the log decides how that is
@@ -27,15 +28,16 @@
 //!   *prefix* of the batch on disk (100 500 of 200 000 documents, ids
 //!   0..100 499). A per-batch record could not produce a prefix.
 //!
-//! Nothing here changes the disposable mode: the engine carries no log
-//! unless one is attached, and a log that is attached is the only thing
-//! that ever touches the disk.
+//! The in-memory mode runs the same engine with no log attached, and then
+//! nothing here touches the disk: a log that is attached is the only thing
+//! that ever writes.
 
 pub mod checkpoint;
 pub mod format;
 pub mod log;
 pub mod recovery;
 pub mod storage;
+pub mod version;
 pub mod wal;
 
 pub use checkpoint::{checkpoint_path, generations, latest, write as write_checkpoint};
@@ -43,4 +45,5 @@ pub use format::Record;
 pub use log::FileLog;
 pub use recovery::{recover_into, Recovery};
 pub use storage::FileStorage;
+pub use version::{FormatError, STORE_VERSION};
 pub use wal::{recover, truncate, Durability, Recovered, Wal, COMMIT_INTERVAL_MS};

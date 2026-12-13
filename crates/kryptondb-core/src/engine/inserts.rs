@@ -334,7 +334,7 @@ impl Engine {
             let new_state = db.ensure_collection_mut(coll_name);
             self.attach_log(new_state, db_name, coll_name);
             if is_new {
-                self.record_catalog(db_name, coll_name, new_state);
+                self.record_catalog(db_name, coll_name, new_state)?;
             }
             let images = new_state.options.change_stream_pre_and_post_images;
             // The event's namespace and collection uuid are shared by every
@@ -419,7 +419,14 @@ impl Engine {
         }
         match whole_command_error {
             Some(e) => Err(e),
-            None => Ok(outcome),
+            // The write is done; the log has to have it. A flush or a sync
+            // that failed while the batch was being recorded leaves these
+            // documents unlogged, so the command fails instead of being
+            // acknowledged as durable.
+            None => {
+                self.check_log(db_name)?;
+                Ok(outcome)
+            }
         }
     }
 
@@ -659,6 +666,10 @@ impl Engine {
     /// mongod's write gate: a view namespace rejects writes with 166 and the
     /// view catalog rejects writes with 73 (both probed on 9.0.9). A SEALED
     /// database — a template — rejects writes too, with 13 (Unauthorized).
+    ///
+    /// It is also where the durable log's health is checked: a write the log
+    /// cannot record would be lost by a restart, so it is refused instead of
+    /// acknowledged. With no log attached the check is one `Option` test.
     pub(crate) fn check_writable(&self, db_name: &str, coll_name: &str) -> Result<(), EngineError> {
         self.check_sealed(db_name)?;
         if coll_name == crate::views::VIEW_CATALOG {
@@ -670,7 +681,7 @@ impl Engine {
         if self.is_view(db_name, coll_name) {
             return Err(Self::view_write_error(db_name, coll_name));
         }
-        Ok(())
+        self.check_log(db_name)
     }
 
     /// mongod's duplicate-`_id` error (probed 9.0.9): the same shape as any
@@ -893,7 +904,7 @@ impl Engine {
         }
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
-        let mut prepared: Vec<(IdKey, Document, bool)> = Vec::with_capacity(docs.len());
+        let mut prepared: Vec<(IdKey, Document, bool, u64)> = Vec::with_capacity(docs.len());
         for mut doc in docs {
             ensure_doc_size_as(&doc, |_| EngineError::DocTooLargeUpsert)?;
             let generated = !doc.contains_key("_id");
@@ -903,7 +914,10 @@ impl Engine {
                 return Err(super::idguard::array_id().into());
             }
             let key = IdKey::of(&id);
-            prepared.push((key, doc, generated));
+            // The record's own length: the memory ceiling below and the stored
+            // batch both need it, and it costs one walk of the document.
+            let bytes = crate::collection::doc_bytes(&doc);
+            prepared.push((key, doc, generated, bytes));
         }
         // Memory ceilings. Every insert path goes through this, including the
         // wire's `insert_documents_reporting`, which previously enforced none
@@ -911,7 +925,7 @@ impl Engine {
         // `--rss-limit-mb` silently did nothing for ordinary wire inserts.
         let add: usize = prepared
             .iter()
-            .map(|(_, d, _)| Self::estimate_docs_bytes(std::slice::from_ref(d)))
+            .map(|(_, _, _, bytes)| *bytes as usize + 64)
             .sum();
         self.check_insert_memory(db_name, coll_name, add)?;
         let handle = self.get_or_create_handle(db_name);
@@ -947,7 +961,7 @@ impl Engine {
                 .iter()
                 .map(|_| std::collections::HashSet::new())
                 .collect();
-            for (key, doc, _generated) in prepared {
+            for (key, doc, _generated, bytes) in prepared {
                 // Duplicate detection covers the collection and the batch
                 // itself, so a batch is all-or-nothing.
                 if !batch_ids.insert(key.clone()) || view.id_index.contains_key(&key) {
@@ -1022,7 +1036,6 @@ impl Engine {
                 if !geo_specs.is_empty() {
                     Self::check_geo_write(&geo_specs, &doc, &id, false, None)?;
                 }
-                let bytes = crate::collection::doc_bytes(&doc);
                 let dk = IdKey::of(&id);
                 let stored = crate::raw::StoredDoc::from_document(doc)
                     .ok_or(EngineError::DocTooLargeUpsert)?;
@@ -1037,7 +1050,7 @@ impl Engine {
         let new_state = db.ensure_collection_mut(coll_name);
         self.attach_log(new_state, db_name, coll_name);
         if is_new {
-            self.record_catalog(db_name, coll_name, new_state);
+            self.record_catalog(db_name, coll_name, new_state)?;
         }
         let count = new_state.insert_prepared_batch(batch);
         // Capped enforcement is synchronous: the collection must never exceed

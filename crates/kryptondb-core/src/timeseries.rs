@@ -785,6 +785,10 @@ impl Engine {
             return 0;
         };
         let mut new_state = (*old).clone();
+        // The expiry deletes bucket documents, so the log has to record
+        // them: a restart must not bring back a measurement the expiry
+        // removed.
+        new_state.log = self.log.as_ref().map(|log| log.collection(db_name, &bname));
         let mut expired: Vec<Vec<u8>> = Vec::new();
         let mut measurements = 0usize;
         for bucket in old.values() {

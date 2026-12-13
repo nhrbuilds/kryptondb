@@ -97,7 +97,7 @@ fn drop_in_other_collection_does_not_close_watch() {
     let cursor_id = open_watch(&router, "t", "a");
 
     // Drop the other collection: this invalidates t.b only.
-    e.drop_collection("t", "b");
+    let _ = e.drop_collection("t", "b");
 
     e.insert_documents("t", "a", vec![doc! {"_id": 2}]).unwrap();
     let resp = router.handle(op(doc! {"getMore": cursor_id, "batchSize": 10, "$db": "t"}));

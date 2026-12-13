@@ -35,7 +35,8 @@ fn a_database_with_no_ttl_has_no_deadline_and_is_never_reaped() {
 fn setting_a_ttl_gives_a_deadline_about_that_far_out() {
     let e = engine_with_db("app");
     let before = std::time::Instant::now();
-    e.set_ttl("app".to_string(), std::time::Duration::from_secs(60));
+    e.set_ttl("app".to_string(), std::time::Duration::from_secs(60))
+        .unwrap();
     let deadline = e.ttl_deadline("app").expect("a TTL means a deadline");
     let after = std::time::Instant::now();
 
@@ -49,7 +50,8 @@ fn setting_a_ttl_gives_a_deadline_about_that_far_out() {
 #[test]
 fn activity_extends_the_deadline_and_an_unexpired_database_is_not_reaped() {
     let e = engine_with_db("app");
-    e.set_ttl("app".to_string(), std::time::Duration::from_millis(600));
+    e.set_ttl("app".to_string(), std::time::Duration::from_millis(600))
+        .unwrap();
     let first = e.ttl_deadline("app").expect("a deadline");
 
     std::thread::sleep(std::time::Duration::from_millis(200));
@@ -71,7 +73,8 @@ fn activity_extends_the_deadline_and_an_unexpired_database_is_not_reaped() {
 #[test]
 fn an_expired_database_is_reaped() {
     let e = engine_with_db("app");
-    e.set_ttl("app".to_string(), std::time::Duration::from_millis(20));
+    e.set_ttl("app".to_string(), std::time::Duration::from_millis(20))
+        .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(80));
 
     let dropped = e.reap_expired_ttl();
@@ -90,8 +93,12 @@ fn an_expired_database_is_reaped() {
 #[test]
 fn a_pinned_database_is_never_reaped_however_old_its_deadline() {
     let e = engine_with_db("app");
-    e.set_ttl("app".to_string(), std::time::Duration::from_millis(20));
-    assert!(e.pin_database("app"), "the database exists, so it pins");
+    e.set_ttl("app".to_string(), std::time::Duration::from_millis(20))
+        .unwrap();
+    assert!(
+        e.pin_database("app").unwrap(),
+        "the database exists, so it pins"
+    );
     std::thread::sleep(std::time::Duration::from_millis(80));
 
     assert!(
@@ -104,7 +111,8 @@ fn a_pinned_database_is_never_reaped_however_old_its_deadline() {
 #[test]
 fn concurrent_extension_never_moves_the_deadline_backwards() {
     let e = std::sync::Arc::new(engine_with_db("app"));
-    e.set_ttl("app".to_string(), std::time::Duration::from_secs(3600));
+    e.set_ttl("app".to_string(), std::time::Duration::from_secs(3600))
+        .unwrap();
 
     // Every thread extends the deadline in a loop and watches it. A lost
     // update (load-then-store) would let one thread's older value overwrite

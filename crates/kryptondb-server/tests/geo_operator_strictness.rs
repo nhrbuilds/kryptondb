@@ -3,7 +3,7 @@
 //! Every expected value here was produced by a real `mongod` 9.0.9 (the
 //! reference server the project probes), not by this implementation. The
 //! measured record is
-//! `scripts/perf-campaign/results/2026-12-12/strictness-matrix-raw.txt`.
+//! `scripts/perf-campaign/results/2026-12-13/strictness-matrix-raw.txt`.
 
 use bson::{doc, Bson, Document};
 use kryptondb_core::Engine;

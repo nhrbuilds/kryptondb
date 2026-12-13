@@ -1,7 +1,7 @@
 //! The journal seam: what the store records, and when.
 //!
-//! The durable mode is opt-in, so the default path must stay untouched,
-//! these tests pin both halves of that promise:
+//! The log is a seam the engine either has or does not, and these tests pin
+//! both halves of that promise:
 //!
 //! * with a log attached, every document write is recorded, in the store's
 //!   own shape (an insert carries the `_id` key, a replace does not, a
@@ -297,7 +297,7 @@ fn a_dropped_collection_records_its_documents_as_deletes() {
     recorder.clear();
 
     let txn = engine.begin_transaction("s1", 1).unwrap();
-    assert!(txn.engine().drop_collection("app", "users"));
+    assert!(txn.engine().drop_collection("app", "users").unwrap());
     engine.commit_transaction("s1", 1).unwrap();
 
     let entries = recorder.entries();

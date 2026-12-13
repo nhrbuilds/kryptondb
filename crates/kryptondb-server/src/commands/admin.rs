@@ -17,8 +17,12 @@ pub fn handle_drop_database(engine: &Engine, body: &Document) -> Document {
     if let Err(e) = engine.check_sealed(&db) {
         return map_engine_error(e);
     }
-    let dropped = engine.drop_database(&db);
-    doc! { "ok": 1.0, "dropped": db, "droppedBool": dropped }
+    // The drop is recorded durably before it takes effect, so one the log
+    // cannot record fails here instead of being undone by a restart.
+    match engine.drop_database(&db) {
+        Ok(dropped) => doc! { "ok": 1.0, "dropped": db, "droppedBool": dropped },
+        Err(e) => map_engine_error(e),
+    }
 }
 
 /// drop: "coll", removes the collection entirely. Mirrors mongod's ns + nIndexesWas response.
@@ -42,8 +46,14 @@ pub fn handle_drop_collection(engine: &Engine, body: &Document) -> Document {
     if let Err(e) = engine.check_sealed(&db) {
         return map_engine_error(e);
     }
-    let dropped = engine.drop_collection(&db, &coll);
-    doc! { "ok": 1.0, "ns": format!("{}.{}", db, coll), "nIndexesWas": if dropped { 1 } else { 0 }, "dropped": dropped }
+    // The drop is recorded durably before it takes effect, so one the log
+    // cannot record fails here instead of being undone by a restart.
+    match engine.drop_collection(&db, &coll) {
+        Ok(dropped) => {
+            doc! { "ok": 1.0, "ns": format!("{}.{}", db, coll), "nIndexesWas": if dropped { 1 } else { 0 }, "dropped": dropped }
+        }
+        Err(e) => map_engine_error(e),
+    }
 }
 
 pub fn handle_fork_database(engine: &Engine, body: &Document) -> Document {
@@ -76,7 +86,9 @@ pub fn handle_fork_database(engine: &Engine, body: &Document) -> Document {
     match engine.fork_database_with_ttl(&source, &target, ttl) {
         Ok(()) => {
             if let Some(grace) = grace {
-                engine.set_grace(&target, grace);
+                if let Err(e) = engine.set_grace(&target, grace) {
+                    return map_engine_error(e);
+                }
             }
             let micros = t0.elapsed().as_micros();
             doc! {
@@ -248,10 +260,13 @@ pub fn handle_seal_database(engine: &Engine, body: &Document, seal: bool) -> Doc
         Some(Bson::String(s)) => s.clone(),
         _ => get_db_name(body),
     };
-    let changed = if seal {
+    let changed = match if seal {
         engine.seal_database(&db)
     } else {
         engine.unseal_database(&db)
+    } {
+        Ok(changed) => changed,
+        Err(e) => return map_engine_error(e),
     };
     let mut out = doc! { "ok": 1.0, "db": db };
     out.insert(if seal { "sealed" } else { "unsealed" }, changed);
@@ -265,10 +280,13 @@ pub fn handle_pin_database(engine: &Engine, body: &Document, pin: bool) -> Docum
         Some(Bson::String(s)) => s.clone(),
         _ => get_db_name(body),
     };
-    let changed = if pin {
+    let changed = match if pin {
         engine.pin_database(&db)
     } else {
         engine.unpin_database(&db)
+    } {
+        Ok(changed) => changed,
+        Err(e) => return map_engine_error(e),
     };
     let mut out = doc! { "ok": 1.0, "db": db };
     out.insert(if pin { "pinned" } else { "unpinned" }, changed);

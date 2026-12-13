@@ -151,6 +151,9 @@ impl Engine {
     ) -> Result<bool, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
+        // The index's catalog has to reach the disk: an index the log
+        // cannot record is one a restart loses.
+        self.check_log(db_name)?;
         // mongod 9.0 refuses to create a time-series BUCKET namespace
         // directly (probed 9.0.9: the code 491,
         // "CommandNotSupportedOnLegacyTimeseriesBucketsNamespace"), and the
@@ -389,7 +392,7 @@ impl Engine {
         }
         // The catalog changed: the index is part of it, and the catalog
         // has to survive a restart.
-        self.record_catalog(db_name, coll_name, new_state);
+        self.record_catalog(db_name, coll_name, new_state)?;
         Ok(true)
     }
 
@@ -464,9 +467,14 @@ impl Engine {
             });
         }
         let c = Arc::make_mut(&mut coll);
+        // The evictions this caps the collection by are DELETES, so the log
+        // has to record them: a converted collection restored from a
+        // checkpoint carries no handle of its own, and without one the
+        // documents it evicted would come back on the next start.
+        self.attach_log(c, db_name, coll_name);
         c.set_capped(max_bytes, max_docs);
         let _ = c.enforce_capped();
-        self.record_catalog(db_name, coll_name, c);
+        self.record_catalog(db_name, coll_name, c)?;
         db.set_collection(coll_name, coll);
         Ok(())
     }
@@ -607,7 +615,7 @@ impl Engine {
         }
         // The collection is new: its uuid and its options are part of
         // its catalog, and the catalog has to survive a restart.
-        self.record_catalog(db_name, coll_name, &new_state);
+        self.record_catalog(db_name, coll_name, &new_state)?;
         let new_arc = Arc::new(new_state);
         db.set_collection(coll_name, new_arc);
         if ts_spec.is_some() {
@@ -817,7 +825,7 @@ impl Engine {
             new_state.options.change_stream_pre_and_post_images = enabled;
         }
         // The catalog changed: the options are part of it.
-        self.record_catalog(db_name, coll_name, &new_state);
+        self.record_catalog(db_name, coll_name, &new_state)?;
         // The TTL change targets ONE index by key pattern, like mongod's
         // `index: {keyPattern, expireAfterSeconds}` form.
         let mut ttl_change = None;
@@ -859,7 +867,7 @@ impl Engine {
             new_state.index_specs.insert(name, spec);
             ttl_change = Some((old, secs));
         }
-        self.record_catalog(db_name, coll_name, &new_state);
+        self.record_catalog(db_name, coll_name, &new_state)?;
         let new_arc = Arc::new(new_state);
         db.set_collection(coll_name, new_arc);
         Ok(ttl_change)
@@ -899,9 +907,6 @@ impl Engine {
                 message: format!("cannot rename view: {}.{}", from_db, from_coll),
             });
         }
-        if self.is_view(to_db, to_coll) {
-            self.drop_view(to_db, to_coll);
-        }
         let source = {
             let handle = self.get_handle(from_db).ok_or_else(|| {
                 EngineError::CollectionNotFound(from_db.to_string(), from_coll.to_string())
@@ -915,15 +920,29 @@ impl Engine {
                 from_coll.to_string(),
             ));
         };
+        // The target's own name is checked before anything is written down: a
+        // rename the log refused must leave both names exactly where they
+        // were.
         let target = self.get_or_create_handle(to_db);
+        let target_exists = target.read().get_collection(to_coll).is_some();
+        if target_exists && !drop_target {
+            return Err(EngineError::NamespaceExists(format!(
+                "{}.{}",
+                to_db, to_coll
+            )));
+        }
+        // The rename reaches the disk BEFORE it takes effect: a rename a
+        // restart would undo leaves the collection at the name the client was
+        // told it had left, and reads against the new name empty.
+        self.record_rename(from_db, from_coll, to_db, to_coll, &source)?;
+        // A view under the target's name is replaced by the rename (probed on
+        // 9.0.9); its catalog row goes with it, and that removal is durable
+        // for the same reason.
+        if self.is_view(to_db, to_coll) {
+            self.drop_view(to_db, to_coll)?;
+        }
         let mut tdb = target.write();
-        if tdb.get_collection(to_coll).is_some() {
-            if !drop_target {
-                return Err(EngineError::NamespaceExists(format!(
-                    "{}.{}",
-                    to_db, to_coll
-                )));
-            }
+        if target_exists {
             tdb.remove_collection(to_coll);
             // A dropped collection's fork base must go with it: a stale
             // base would net the renamed collection against bytes it
@@ -938,7 +957,7 @@ impl Engine {
             }
         }
         let rename_uuid = source.uuid.clone();
-        tdb.set_collection(to_coll, source);
+        tdb.set_collection(to_coll, Arc::clone(&source));
         drop(tdb);
         let h = self.get_or_create_handle(from_db);
         h.write().remove_collection(from_coll);
@@ -987,6 +1006,61 @@ impl Engine {
             None,
         );
         self.watch.invalidate_collection(&from_ns);
+        Ok(())
+    }
+
+    /// Record a rename in the durable log, before the command is
+    /// acknowledged.
+    ///
+    /// Inside one database the log already holds the collection's documents
+    /// under its OLD name, so the record says "what you hold for `from` is
+    /// `to`'s" and a replay moves it. Across databases that cannot work — a
+    /// log covers one database — so the target's own log is given the
+    /// documents. Either way the collection's catalog moves with it.
+    fn record_rename(
+        &self,
+        from_db: &str,
+        from_coll: &str,
+        to_db: &str,
+        to_coll: &str,
+        moved: &CollectionState,
+    ) -> Result<(), EngineError> {
+        let Some(log) = &self.log else {
+            return Ok(());
+        };
+        if from_db == to_db {
+            // The catalog file moves and the record is written: both live in
+            // one database's directory, so one call does both.
+            log.rename_collection(from_db, from_coll, to_db, to_coll)
+                .map_err(|e| EngineError::LogIo(e.to_string()))?;
+        } else {
+            // Across databases: the documents have to reach the target's
+            // log, because the source's log is a different file and a replay
+            // of it can only ever place them back in the source's database.
+            // The copy is what a cross-database rename costs; a rename inside
+            // one database costs one record.
+            let handle = log.collection(to_db, to_coll);
+            for (rid, doc) in moved.documents.iter() {
+                let Some(id) = doc.id_element().and_then(|e| e.to_bson()) else {
+                    continue;
+                };
+                handle.append(&crate::journal::JournalOp::Insert {
+                    rid: *rid,
+                    id_key: crate::idkey::IdKey::of(&id).as_bytes().to_vec(),
+                    bytes: doc.as_bytes().to_vec(),
+                });
+            }
+            // The drop goes last: a crash between the two leaves the
+            // collection in both places, which is a duplicate rather than a
+            // loss.
+            log.drop_collection(from_db, from_coll)
+                .map_err(|e| EngineError::LogIo(e.to_string()))?;
+        }
+        // The target's catalog is written LAST and is authoritative: the
+        // moved file is what the collection's catalog looked like when it was
+        // last recorded, and this is what it looks like now.
+        log.catalog(to_db, to_coll, &crate::catalog::collection_meta(moved))
+            .map_err(|e| EngineError::LogIo(e.to_string()))?;
         Ok(())
     }
 
@@ -1216,7 +1290,7 @@ impl Engine {
         };
         let mut new_state = (*old).clone();
         new_state.options.timeseries = Some(spec);
-        self.record_catalog(db_name, coll_name, &new_state);
+        self.record_catalog(db_name, coll_name, &new_state)?;
         db.set_collection(coll_name, Arc::new(new_state));
         Ok(())
     }
@@ -1434,7 +1508,7 @@ impl Engine {
             state.incomplete_indexes.remove(&name);
             state.text_postings.remove(&name);
         }
-        self.record_catalog(db_name, coll_name, &state);
+        self.record_catalog(db_name, coll_name, &state)?;
         let n = state.index_specs.len() + 1; // plus the _id index
         db.set_collection(coll_name, Arc::new(state));
         Ok(n)

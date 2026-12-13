@@ -29,6 +29,7 @@ async fn real_main() {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Run(args) => commands::run(args).await,
+        Cmd::Reset(args) => commands::reset(args).await,
         Cmd::Fork(args) => commands::fork(args).await,
         Cmd::Drop(args) => commands::drop_database(args).await,
         Cmd::Branch(args) => commands::branch(args).await,

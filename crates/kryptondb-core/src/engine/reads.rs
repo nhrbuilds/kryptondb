@@ -305,19 +305,12 @@ impl Engine {
         // and stops once the page is full, so a top-100 over 500k documents
         // reads ~100 index entries instead of scanning and sorting everything.
         // Measured against mongod 9.0.9 on this shape: 2.0 ms against 508 ms.
-        if let Some(spec) = coll.index_matching_sort(sort, None) {
-            let limit_i64 = limit.map(|l| l as i64);
-            let skip_i64 = Some(skip as i64);
-            if let Some((arcs, _)) = coll.find_via_ordered_index_arcs(
-                filter,
-                &spec,
-                Some(sort),
-                limit_i64,
-                skip_i64,
-                None,
-            ) {
-                return Ok(Some(arcs));
-            }
+        // A filter selective enough that sorting its own matches is cheaper
+        // takes the filter's index instead (mongod's blocking-sort plan).
+        let limit_i64 = limit.map(|l| l as i64);
+        let skip_i64 = Some(skip as i64);
+        if let Some((arcs, _)) = coll.find_sorted_arcs_planned(filter, sort, skip_i64, limit_i64) {
+            return Ok(Some(arcs));
         }
         let Some(arcs) = coll.page_sorted_handles(filter, sort, &extras, skip, limit) else {
             return Ok(None);

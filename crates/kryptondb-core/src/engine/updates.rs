@@ -497,6 +497,9 @@ impl Engine {
         for (before, after) in events {
             self.emit_update(db_name, coll_name, &before, &after, images, &update_uuid);
         }
+        // The replaced records are in the store; the log has to have them
+        // too, or a restart brings back the old documents.
+        self.check_log(db_name)?;
         Ok((matched, modified, None))
     }
 
@@ -674,6 +677,9 @@ impl Engine {
                 None,
             );
         }
+        // The removals are in the store; the log has to have them too, or a
+        // restart brings the documents back.
+        self.check_log(db_name)?;
         Ok(n)
     }
 

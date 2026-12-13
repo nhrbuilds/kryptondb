@@ -4,6 +4,11 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
+/// The store path the documentation suggests for `--data-dir`: a
+/// subdirectory of `.kryptondb` so the agent surface's config beside it
+/// survives a `kryptondb reset --data-dir .kryptondb/data`.
+pub(super) const DEFAULT_STORE_DIR: &str = ".kryptondb/data";
+
 #[derive(Parser, Debug)]
 #[command(
     name = "kryptondb",
@@ -20,6 +25,8 @@ pub(super) struct Cli {
 pub(super) enum Cmd {
     /// Boot the server.
     Run(RunArgs),
+    /// Remove the store's data: every database, branch and index in it.
+    Reset(ResetArgs),
     /// Fork a database via forkDatabase.
     Fork(ForkArgs),
     /// Drop a database.
@@ -178,14 +185,13 @@ pub(super) struct RunArgs {
     pub(super) seed: Option<PathBuf>,
     #[arg(
         long,
-        conflicts_with = "seed",
-        help = "Experimental WAL directory (database drop and TTL lifecycle are not restart-safe)"
+        help = "Keep the data in a store on disk at this directory and restore it on the next start (default: in memory, where a restart clears databases and branches)"
     )]
     pub(super) data_dir: Option<PathBuf>,
     #[arg(
         long,
         default_value = "buffered",
-        help = "Experimental WAL flush mode: buffered or fsync; storage failures are not yet guaranteed to reach every command"
+        help = "How hard a write is pushed to the disk before it is acknowledged: buffered flushes every write within 100 ms, fsync waits for the disk on every write"
     )]
     pub(super) durability: String,
     #[arg(
@@ -308,6 +314,15 @@ pub(super) struct LsArgs {
     /// Print per-database size/TTL status instead of the branch list.
     #[arg(long, default_value_t = false)]
     pub(super) status: bool,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct ResetArgs {
+    #[arg(
+        long,
+        help = "The store directory to remove, for a server started with --data-dir"
+    )]
+    pub(super) data_dir: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]

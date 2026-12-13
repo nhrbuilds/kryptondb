@@ -3926,7 +3926,7 @@ fn group_stage_error(code: i32, e: String, ns: &str) -> Document {
 ///
 /// The shape depends on WHEN mongod raises the failure, and the rules are
 /// measured (see `commands/expr_errors.rs` and the record
-/// `scripts/perf-campaign/results/2026-12-12/expression-errors.md`):
+/// `scripts/perf-campaign/results/2026-12-13/expression-errors.md`):
 /// a specification failure is refused in the stage's own shape, a constant
 /// failure is the optimizer's, and a runtime failure is the executor's.
 fn expression_stage_error(e: String, ns: &str, stage: &str) -> Document {
@@ -4748,7 +4748,7 @@ fn out_write(
             .map_err(map_engine_error)?;
         return Ok(());
     }
-    engine.drop_collection(db, coll);
+    let _ = engine.drop_collection(db, coll);
     engine
         .insert_documents(db, coll, docs)
         .map_err(map_engine_error)?;

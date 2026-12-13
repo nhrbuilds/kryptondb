@@ -104,7 +104,7 @@ fn pinning_protects_a_branch_from_ttl_reaping() {
             Some(std::time::Duration::from_millis(50)),
         )
         .unwrap();
-    assert!(engine.pin_database("app__keep"));
+    assert!(engine.pin_database("app__keep").unwrap());
 
     std::thread::sleep(std::time::Duration::from_millis(80));
     let dropped = engine.reap_expired_ttl();
@@ -120,7 +120,7 @@ fn pinning_protects_a_branch_from_ttl_reaping() {
     assert!(engine.is_pinned("app__keep"));
 
     // Unpinning lets the next reap take it.
-    assert!(engine.unpin_database("app__keep"));
+    assert!(engine.unpin_database("app__keep").unwrap());
     let dropped = engine.reap_expired_ttl();
     assert_eq!(dropped, vec!["app__keep".to_string()]);
 }

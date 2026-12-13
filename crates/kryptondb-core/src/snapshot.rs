@@ -26,6 +26,31 @@ pub struct CollectionSnapshot {
     /// The documents, in record order: the record id, the `_id` key, and
     /// the record's own bytes.
     pub documents: Vec<(u64, Vec<u8>, Vec<u8>)>,
+    /// The secondary indexes whose built level can be written down as it
+    /// stands, so a restart reads them back instead of walking every
+    /// document once per index to rebuild them.
+    pub indexes: Vec<IndexSnapshot>,
+}
+
+/// One built index level, written down.
+///
+/// Only a single-field level is here: a compound or text index is rebuilt
+/// from the documents, because its representation is a tree of components
+/// rather than one sorted run of keys.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IndexSnapshot {
+    /// The index's name.
+    pub name: String,
+    /// The numeric BSON types the level's keys hold, the covered lane's
+    /// mask. It is a fact about the documents, computed while the level is
+    /// built, so it is written down with the level.
+    pub numeric_types: u8,
+    /// Whether every document that should be in the index is in it. A level
+    /// that is missing entries is handed back as missing, never as whole.
+    pub complete: bool,
+    /// The distinct keys in ascending byte order, each with its record ids
+    /// in ascending order.
+    pub entries: Vec<(Vec<u8>, Vec<u64>)>,
 }
 
 /// A database's snapshot: its collections, in name order.
@@ -75,6 +100,7 @@ impl CollectionSnapshot {
             name: name.to_string(),
             meta,
             documents,
+            indexes: state.snapshot_indexes(),
         }
     }
 }

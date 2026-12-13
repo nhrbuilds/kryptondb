@@ -1,7 +1,7 @@
 //! Multi-collection database state.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -17,15 +17,23 @@ use crate::collection::CollectionState;
 /// bulk batches only amortize that over the batch. The reaper thread owns
 /// retired states and frees them outside any lock.
 ///
-/// The queue is bounded: under a burst longer than the queue, retirement
-/// degrades to an inline free (the send value comes back in the error), so
-/// memory never accumulates behind a stalled reaper.
+/// The queue is unbounded and retirement never frees on the caller's path:
+/// a burst longer than the reaper can keep up with waits in the queue and is
+/// freed as soon as the reaper reaches it, so the command that retired a
+/// state returns without paying for the free. A retired state is memory the
+/// process still holds either way, and the queue holds it in retirement order
+/// until the reaper releases it -- a guaranteed reclamation, not a leak. The
+/// free happens on the caller's path only when the reaper is gone, which is
+/// shutdown, and `inline_frees` counts those so a test can assert they never
+/// happen while the server is running.
 pub struct RetireQueue<T> {
-    tx: SyncSender<Option<T>>,
+    tx: Sender<Option<T>>,
     // Mutex so the join handle survives the `Arc` clones sharing one thread.
     done: Mutex<Option<JoinHandle<()>>>,
     /// States freed by the reaper, for tests (and truth in numbers).
     pub retired: Arc<AtomicU64>,
+    /// States freed on the retiring thread because the reaper had stopped.
+    pub inline_frees: Arc<AtomicU64>,
 }
 
 /// A retired state that can be released in bounded batches.
@@ -59,7 +67,7 @@ pub fn free_records_in_batches(mut records: Vec<std::sync::Arc<crate::raw::Store
 
 impl<T: FreeInBatches + Send + 'static> RetireQueue<T> {
     pub fn new() -> Self {
-        let (tx, rx) = sync_channel::<Option<T>>(1024);
+        let (tx, rx) = channel::<Option<T>>();
         let retired = Arc::new(AtomicU64::new(0));
         let counter = retired.clone();
         let handle = std::thread::Builder::new()
@@ -87,13 +95,18 @@ impl<T: FreeInBatches + Send + 'static> RetireQueue<T> {
             tx,
             done: Mutex::new(Some(handle)),
             retired,
+            inline_frees: Arc::new(AtomicU64::new(0)),
         }
     }
 
-    /// Hand a uniquely-owned replaced state to the reaper. A full queue drops
-    /// the state inline (the send value comes back in the error).
+    /// Hand a uniquely-owned replaced state to the reaper. The send only fails
+    /// once the reaper thread is gone (shutdown), and then the state is freed
+    /// here because nothing else will.
     pub fn retire(&self, state: T) {
-        let _ = self.tx.try_send(Some(state));
+        if let Err(returned) = self.tx.send(Some(state)) {
+            self.inline_frees.fetch_add(1, Ordering::Relaxed);
+            drop(returned.0);
+        }
     }
 }
 
@@ -270,6 +283,59 @@ mod tests {
             free_records_in_batches(records);
             let alive = weak.iter().filter(|w| w.upgrade().is_some()).count();
             assert_eq!(alive, 0, "n={n}: {alive} records survived the free");
+        }
+    }
+
+    /// A reaper that is behind must not make the retiring command pay the free:
+    /// every retirement queues, nothing is freed on the caller's path, and the
+    /// reaper still releases all of it. A bounded queue freed the overflow
+    /// inline, so a drop could cost as much as the database it dropped.
+    #[test]
+    fn a_saturated_reaper_defers_the_free_instead_of_doing_it_inline() {
+        /// A state whose free is slow while the gate is shut.
+        struct Slow {
+            open: Arc<std::sync::atomic::AtomicBool>,
+        }
+
+        impl FreeInBatches for Slow {
+            fn free_in_batches(self) {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1);
+                while !self.open.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                    std::thread::yield_now();
+                }
+            }
+        }
+
+        let queue = RetireQueue::<Slow>::new();
+        let open = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        const RETIRED: u64 = 4096;
+
+        let started = std::time::Instant::now();
+        for _ in 0..RETIRED {
+            queue.retire(Slow { open: open.clone() });
+        }
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_millis(500),
+            "retiring {RETIRED} states behind a busy reaper took {elapsed:?}: the free went to the caller"
+        );
+        assert_eq!(
+            queue.inline_frees.load(Ordering::Relaxed),
+            0,
+            "a retirement was freed on the caller's path while the reaper was busy"
+        );
+
+        // Freed states stay reachable only through the queue: opening the gate
+        // lets the reaper catch up and release every one of them.
+        open.store(true, Ordering::Relaxed);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while queue.retired.load(Ordering::Relaxed) < RETIRED {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the reaper freed only {} of {RETIRED} states",
+                queue.retired.load(Ordering::Relaxed)
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
 }

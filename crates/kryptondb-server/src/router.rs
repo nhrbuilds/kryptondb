@@ -106,7 +106,13 @@ impl Router {
     /// any further activity on the branch cancels it.
     fn release_session_branches(&self, sid: &str) {
         for db in self.engine.take_session_dbs(sid) {
-            self.engine.schedule_grace(&db, self.session_grace);
+            // A grace that cannot be written down leaves the branch with its
+            // full TTL instead: it lives LONGER than it was meant to, never
+            // shorter, and the next write to it reports the disk's failure
+            // through the log's own health check.
+            if let Err(e) = self.engine.schedule_grace(&db, self.session_grace) {
+                eprintln!("KryptonDB: a released branch's grace could not be recorded ({db}): {e}");
+            }
         }
     }
 
@@ -1394,14 +1400,19 @@ pub fn map_engine_error(e: EngineError) -> Document {
             doc! { "ok": 0.0, "errmsg": format!("OutOfMemory: {}", msg), "code": 53200_i32, "codeName": "OutOfMemory" }
         }
         EngineError::LogIo(msg) | EngineError::LogRecordInvalid(msg) => {
-            // mongod's answer to a journal that cannot be written is to
-            // DIE (probed: capping the journal's file size killed mongod
-            // with SIGXFSZ, and the client saw a dropped connection, not
-            // an error reply). There is no error shape to match, because
-            // there is no server left to send one, so kryptondb answers the
-            // same way.
-            eprintln!("FATAL: the durable log failed: {msg}");
-            std::process::exit(1);
+            // The durable log could not record what the command did, so the
+            // command did not happen durably: the client is told instead of
+            // being told it succeeded. mongod's answer to a journal that
+            // cannot be written is to die (probed: capping the journal's
+            // file size killed mongod with SIGXFSZ and the client saw a
+            // dropped connection); an error reply the client can retry is
+            // the better answer for a disposable branch.
+            doc! {
+                "ok": 0.0,
+                "errmsg": format!("KryptonDB: the durable log could not record the write: {msg}"),
+                "code": 96_i32,
+                "codeName": "OperationFailed",
+            }
         }
         EngineError::UpdateRefused { code, message } => {
             // A write the update modifiers refused: mongod's own code

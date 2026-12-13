@@ -69,7 +69,7 @@ fn fork_while_writing_storm() {
                         if n != 1 {
                             errors.fetch_add(1, Ordering::Relaxed);
                         }
-                        e.drop_database(&dst);
+                        let _ = e.drop_database(&dst);
                     }
                     Err(_e) => {
                         errors.fetch_add(1, Ordering::Relaxed);
@@ -167,7 +167,7 @@ fn drop_while_reading() {
             vec![doc! {"_id":1,"v":1}, doc! {"_id":2,"v":2}],
         )
         .unwrap();
-        e.drop_database("victim");
+        let _ = e.drop_database("victim");
     }
     // hammer one db with drops interleaved with reads, must never panic
     let stop = Arc::new(AtomicBool::new(false));
@@ -186,7 +186,7 @@ fn drop_while_reading() {
     let stop2 = stop.clone();
     hs.push(thread::spawn(move || {
         while !stop2.load(Ordering::Relaxed) {
-            e2.drop_database("victim");
+            let _ = e2.drop_database("victim");
             let _ = e2.insert_documents("victim", "c", vec![doc! {"_id":1}]);
         }
     }));

@@ -189,7 +189,7 @@ fn concurrent_writes_to_untouched_collections_survive_commit() {
 fn created_and_dropped_collections_are_committed() {
     let engine = seed();
     let txn = engine.begin_transaction("s1", 1).unwrap();
-    assert!(txn.engine().drop_collection("app", "accounts"));
+    assert!(txn.engine().drop_collection("app", "accounts").unwrap());
     txn.engine()
         .insert_documents("app", "fresh", vec![doc! { "_id": 1 }])
         .unwrap();
@@ -300,7 +300,7 @@ fn dropping_the_database_mid_transaction_conflicts() {
     txn.engine()
         .insert_documents("app", "ledger", vec![doc! { "_id": 1 }])
         .unwrap();
-    assert!(engine.drop_database("app"));
+    assert!(engine.drop_database("app").unwrap());
 
     assert!(matches!(
         engine.commit_transaction("s1", 1),

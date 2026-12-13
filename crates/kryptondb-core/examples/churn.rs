@@ -78,7 +78,7 @@ fn main() {
             )
             .expect("branch write");
         let started = Instant::now();
-        engine.drop_database(&name);
+        engine.drop_database(&name).unwrap();
         started.elapsed().as_nanos()
     };
 

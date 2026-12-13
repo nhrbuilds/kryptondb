@@ -274,26 +274,6 @@ impl From<UpdateValidationError> for EngineError {
     }
 }
 
-/// Counts bytes written by a serializer without allocating a buffer.
-/// `bson::to_vec` allocates a `Vec` per document on every insert; the
-/// pre-insert memory check only needs the length, so the document is
-/// serialized into this counter instead.
-#[derive(Default)]
-struct ByteCounter {
-    written: usize,
-}
-
-impl std::io::Write for ByteCounter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.written += buf.len();
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 /// The result of a bulk write: how many documents were written, and the
 /// per-document failures with their index in the batch, mongod's
 /// `writeErrors`.
@@ -402,6 +382,15 @@ pub trait Storage: Send + Sync {
     }
 }
 
+/// The wall clock, in milliseconds since the Unix epoch: the unit every
+/// absolute deadline on the disk is written in.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 /// A duration in the unit the TTL deadlines are stored in: nanos, clamped
 /// to what an `AtomicU64` holds.
 fn ttl_nanos(duration: std::time::Duration) -> u64 {
@@ -428,6 +417,10 @@ pub struct Engine {
     // The TTL duration each database was given, so activity can re-extend
     // its deadline (a live branch stays alive).
     ttl_durations: RwLock<HashMap<String, std::time::Duration>>,
+    // The deadline last written to the durable log, per database, so an
+    // activity-driven extension reaches the disk once a second rather than
+    // once a command.
+    ttl_persisted: RwLock<HashMap<String, u64>>,
     // Pinned databases are never TTL-dropped.
     pins: RwLock<HashSet<String>>,
     // Sealed databases: templates. A sealed database's CONTENTS cannot be
@@ -587,6 +580,7 @@ impl Engine {
             ttl: RwLock::new(HashMap::new()),
             ttl_base: Instant::now(),
             ttl_durations: RwLock::new(HashMap::new()),
+            ttl_persisted: RwLock::new(HashMap::new()),
             pins: RwLock::new(HashSet::new()),
             sealed: RwLock::new(HashSet::new()),
             session_dbs: RwLock::new(HashMap::new()),
@@ -660,7 +654,7 @@ impl Engine {
     /// engine that has NO log: its writes must not be recorded until the
     /// transaction commits. The commit path attaches the log itself (see
     /// `transaction::apply_transaction`).
-    fn attach_log(&self, state: &mut CollectionState, db_name: &str, coll_name: &str) {
+    pub(crate) fn attach_log(&self, state: &mut CollectionState, db_name: &str, coll_name: &str) {
         state.log = self
             .log
             .as_ref()
@@ -675,16 +669,80 @@ impl Engine {
     /// restart would be gone after it, and a restart that keeps the
     /// documents but loses the indexes is a database that answers
     /// wrongly.
-    fn record_catalog(&self, db_name: &str, coll_name: &str, state: &CollectionState) {
+    ///
+    /// A catalog the log cannot write FAILS the command that changed it: a
+    /// client told an index exists, whose index a restart would drop, has
+    /// been told something untrue, and the command that told it can still
+    /// say no.
+    pub(crate) fn record_catalog(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        state: &CollectionState,
+    ) -> Result<(), EngineError> {
         let Some(log) = &self.log else {
-            return;
+            return Ok(());
         };
         let meta = crate::catalog::collection_meta(state);
-        if let Err(e) = log.catalog(db_name, coll_name, &meta) {
-            // The write path cannot fail a request that already
-            // succeeded, so the failure is reported rather than returned.
-            eprintln!("KryptonDB: the durable log could not record the catalog: {e}");
+        log.catalog(db_name, coll_name, &meta)
+            .map_err(|e| EngineError::LogIo(e.to_string()))
+    }
+
+    /// Record a database's lifecycle state in the durable log: its pin, its
+    /// seal, the memory ceiling it was granted, the grace it is counting
+    /// down.
+    ///
+    /// These are not documents and not the TTL. A restart that forgot them
+    /// would break a promise silently: the janitor would drop a database the
+    /// operator pinned, a template would become writable, a branch would lose
+    /// the ceiling its session was granted, and a released branch would live
+    /// out its whole TTL instead of its grace.
+    /// Record the state a database is ABOUT to have, then let the caller
+    /// apply it: the other way round, a change the log refused would already
+    /// be in memory while the disk said otherwise, and a restart would undo
+    /// a command the client was told had succeeded.
+    fn record_state_after(
+        &self,
+        db_name: &str,
+        change: impl FnOnce(&mut Document),
+    ) -> Result<(), EngineError> {
+        let Some(log) = &self.log else {
+            return Ok(());
+        };
+        let mut state = self.database_state_doc(db_name);
+        change(&mut state);
+        log.database_state(db_name, &state)
+            .map_err(|e| EngineError::LogIo(e.to_string()))
+    }
+
+    /// The state document the log keeps for one database. An absent field
+    /// means "not set", so a cleared pin or an unsealed database is written
+    /// as a clear rather than left behind.
+    fn database_state_doc(&self, db_name: &str) -> Document {
+        let mut state = Document::new();
+        if self.pins.read().contains(db_name) {
+            state.insert("pinned", true);
         }
+        if self.sealed.read().contains(db_name) {
+            state.insert("sealed", true);
+        }
+        if let Some(limit) = self.db_limits.read().get(db_name).copied() {
+            if limit > 0 {
+                state.insert("mem_limit", limit as i64);
+            }
+        }
+        if let Some(grace) = self.grace_overrides.read().get(db_name).copied() {
+            state.insert("grace_ms", grace.as_millis() as i64);
+        }
+        if let Some(deadline) = self.grace_deadlines.read().get(db_name).copied() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            state.insert("grace_deadline_ms", now_ms + remaining.as_millis() as i64);
+        }
+        state
     }
 
     /// Take the `fsync` write lock, returning the new lock count.
@@ -790,6 +848,7 @@ impl Engine {
             ttl: RwLock::new(HashMap::new()),
             ttl_base: Instant::now(),
             ttl_durations: RwLock::new(HashMap::new()),
+            ttl_persisted: RwLock::new(HashMap::new()),
             pins: RwLock::new(HashSet::new()),
             // The sealed set is INHERITED: a write inside a transaction
             // must meet the same write gate as a write outside one, or a
@@ -1293,20 +1352,6 @@ impl Engine {
             .sum()
     }
 
-    /// Returns estimated bytes of new docs would add to one collection. Used for pre-insert cap checks.
-    fn estimate_docs_bytes(docs: &[Document]) -> usize {
-        docs.iter()
-            .map(|d| {
-                let mut counter = ByteCounter::default();
-                let len = match d.to_writer(&mut counter) {
-                    Ok(()) => counter.written,
-                    Err(_) => 200,
-                };
-                len + 64
-            })
-            .sum()
-    }
-
     pub fn memory_status(&self) -> Vec<(String, usize)> {
         let g = self.databases.read();
         let handles: Vec<(String, Arc<RwLock<DatabaseState>>)> =
@@ -1342,17 +1387,30 @@ impl Engine {
     ///
     /// This is a KryptonDB product choice, not MongoDB parity: mongod has no
     /// sealed database and its `forkDatabase` leaves the source writable.
-    pub fn seal_database(&self, db_name: &str) -> bool {
+    pub fn seal_database(&self, db_name: &str) -> Result<bool, EngineError> {
         if self.get_handle(db_name).is_none() {
-            return false;
+            return Ok(false);
         }
+        // A seal a restart forgot is a template that becomes writable: the
+        // base every future branch inherits, open to one agent's mistake. The
+        // seal reaches the disk before it takes effect.
+        self.record_state_after(db_name, |state| {
+            state.insert("sealed", true);
+        })?;
         self.sealed.write().insert(db_name.to_string());
-        true
+        Ok(true)
     }
 
     /// Unseal a database, so its contents can be changed again.
-    pub fn unseal_database(&self, db_name: &str) -> bool {
-        self.sealed.write().remove(db_name)
+    pub fn unseal_database(&self, db_name: &str) -> Result<bool, EngineError> {
+        if !self.sealed.read().contains(db_name) {
+            return Ok(false);
+        }
+        self.record_state_after(db_name, |state| {
+            state.remove("sealed");
+        })?;
+        self.sealed.write().remove(db_name);
+        Ok(true)
     }
 
     pub fn is_sealed(&self, db_name: &str) -> bool {
@@ -1464,27 +1522,40 @@ impl Engine {
     /// is never discarded — drivers send `endSessions` on every client
     /// close, and dropping the user's database then would be a data-loss
     /// bug. A sealed database (a template) is never discarded either.
-    pub fn schedule_grace(&self, db_name: &str, grace: std::time::Duration) {
+    pub fn schedule_grace(
+        &self,
+        db_name: &str,
+        grace: std::time::Duration,
+    ) -> Result<(), EngineError> {
         if is_system_db(db_name) || self.is_sealed(db_name) {
-            return;
+            return Ok(());
         }
         if self.is_pinned(db_name) {
             // A PINNED database is never dropped, TTL or grace.
-            return;
+            return Ok(());
         }
         if !self.ttl_durations.read().contains_key(db_name) {
             // Not a branch: no TTL, so nothing to release.
-            return;
+            return Ok(());
         }
-        let grace = self
-            .grace_overrides
-            .read()
-            .get(db_name)
-            .copied()
-            .unwrap_or(grace);
+        let overridden = self.grace_overrides.read().get(db_name).copied();
+        let grace = overridden.unwrap_or(grace);
+        let deadline = std::time::Instant::now() + grace;
+        // An absolute moment on the disk, for the same reason the TTL is one:
+        // a restart that restarted the clock would hand a released branch a
+        // fresh grace, and one that forgot the deadline would let it live out
+        // its whole TTL instead.
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        self.record_state_after(db_name, |state| {
+            if let Some(overridden) = overridden {
+                state.insert("grace_ms", overridden.as_millis() as i64);
+            }
+            state.insert("grace_deadline_ms", now_ms() + remaining.as_millis() as i64);
+        })?;
         self.grace_deadlines
             .write()
-            .insert(db_name.to_string(), std::time::Instant::now() + grace);
+            .insert(db_name.to_string(), deadline);
+        Ok(())
     }
 
     /// Give a branch its own grace: how long it survives after its last
@@ -1493,10 +1564,16 @@ impl Engine {
     /// A project that configures a grace sets it on the branch it forks,
     /// so the project's policy travels with the branch instead of being
     /// a server-wide default the project cannot see.
-    pub fn set_grace(&self, db_name: &str, grace: std::time::Duration) {
+    pub fn set_grace(&self, db_name: &str, grace: std::time::Duration) -> Result<(), EngineError> {
+        // The project's policy travels with the branch, and a restart has to
+        // keep it: the stored grace is what the next session-end uses.
+        self.record_state_after(db_name, |state| {
+            state.insert("grace_ms", grace.as_millis() as i64);
+        })?;
         self.grace_overrides
             .write()
             .insert(db_name.to_string(), grace);
+        Ok(())
     }
 
     /// Cancel a pending grace deadline: the branch is in use again.
@@ -1510,6 +1587,15 @@ impl Engine {
             return;
         }
         self.grace_deadlines.write().remove(db_name);
+        // The branch is in use again, so the deadline on the disk has to go
+        // with it. This runs on the per-command path, where the command is
+        // already under way and has no client to refuse; a clear that cannot
+        // be written costs a longer-lived branch, never a lost one.
+        if let Err(e) = self.record_state_after(db_name, |state| {
+            state.remove("grace_deadline_ms");
+        }) {
+            eprintln!("KryptonDB: the durable log could not record the state of {db_name}: {e}");
+        }
     }
 
     /// The branches whose grace deadline has passed. The caller drops them.
@@ -3785,10 +3871,9 @@ pub fn is_system_db(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// The pre-insert memory estimate must not change when the per-document
-    /// `Vec` allocation is removed: the value feeds `check_insert_memory`,
-    /// so the counting writer has to produce exactly the length
-    /// `bson::to_vec` produced.
+    /// The per-record length the insert path charges to `check_insert_memory`
+    /// and stores in the batch must be the length `bson::to_vec` produces:
+    /// it is measured by walking the document, not by serializing it.
     #[test]
     fn the_memory_estimate_matches_the_serialized_length() {
         let shapes = vec![
@@ -3801,18 +3886,10 @@ mod tests {
             doc! { "_id": 5_i32, "bin": bson::Binary { subtype: bson::spec::BinarySubtype::Generic, bytes: vec![7_u8; 64] } },
         ];
         for d in shapes {
-            let mut counter = ByteCounter::default();
-            d.to_writer(&mut counter).unwrap();
             assert_eq!(
-                counter.written,
+                crate::collection::doc_bytes(&d) as usize,
                 bson::to_vec(&d).unwrap().len(),
                 "length mismatch for {d:?}"
-            );
-            let expected = bson::to_vec(&d).unwrap().len() + 64;
-            assert_eq!(
-                Engine::estimate_docs_bytes(std::slice::from_ref(&d)),
-                expected,
-                "estimate mismatch for {d:?}"
             );
         }
     }

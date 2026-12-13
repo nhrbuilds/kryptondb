@@ -76,16 +76,30 @@ impl Engine {
     ) -> Result<(), EngineError> {
         self.fork_database(source_db, target_db)?;
         if let Some(d) = ttl {
-            self.set_ttl(target_db.to_string(), d);
+            self.set_ttl(target_db.to_string(), d)?;
         }
         Ok(())
     }
 
-    pub fn set_ttl(&self, db_name: String, ttl: std::time::Duration) {
+    pub fn set_ttl(&self, db_name: String, ttl: std::time::Duration) -> Result<(), EngineError> {
+        // The deadline is written down BEFORE it takes effect: a branch
+        // whose TTL never reached the disk would outlive its grant.
+        let deadline_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+            .saturating_add(ttl.as_millis() as i64);
+        if let Some(log) = &self.log {
+            log.set_ttl(&db_name, deadline_ms, ttl.as_millis() as i64)
+                .map_err(|e| EngineError::LogIo(e.to_string()))?;
+        }
         self.ttl_durations.write().insert(db_name.clone(), ttl);
         let deadline = self.ttl_nanos_now().saturating_add(ttl_nanos(ttl));
         let mut m = self.ttl.write();
-        m.insert(db_name, Arc::new(AtomicU64::new(deadline)));
+        m.insert(db_name.clone(), Arc::new(AtomicU64::new(deadline)));
+        drop(m);
+        self.ttl_persisted.write().insert(db_name, deadline);
+        Ok(())
     }
 
     pub fn ttl_deadline(&self, db_name: &str) -> Option<std::time::Instant> {
@@ -98,17 +112,31 @@ impl Engine {
 
     /// Mark a database as pinned: the janitor never TTL-drops it, however old
     /// its deadline. Returns true if the database exists.
-    pub fn pin_database(&self, db_name: &str) -> bool {
+    ///
+    /// The pin is written down before it takes effect, like a drop: a pin a
+    /// restart forgot is a database the janitor drops the moment its TTL
+    /// passes, which is the one thing a pin exists to prevent.
+    pub fn pin_database(&self, db_name: &str) -> Result<bool, EngineError> {
         if self.get_handle(db_name).is_none() {
-            return false;
+            return Ok(false);
         }
+        self.record_state_after(db_name, |state| {
+            state.insert("pinned", true);
+        })?;
         self.pins.write().insert(db_name.to_string());
-        true
+        Ok(true)
     }
 
     /// Remove a pin. Returns true if it was pinned.
-    pub fn unpin_database(&self, db_name: &str) -> bool {
-        self.pins.write().remove(db_name)
+    pub fn unpin_database(&self, db_name: &str) -> Result<bool, EngineError> {
+        if !self.pins.read().contains(db_name) {
+            return Ok(false);
+        }
+        self.record_state_after(db_name, |state| {
+            state.remove("pinned");
+        })?;
+        self.pins.write().remove(db_name);
+        Ok(true)
     }
 
     pub fn is_pinned(&self, db_name: &str) -> bool {
@@ -122,8 +150,28 @@ impl Engine {
     /// A per-database memory ceiling override (bytes; 0 = unlimited). Minted
     /// branches carry the session's allowance here, so one agent cannot crowd
     /// out the others.
-    pub fn set_db_memory_limit(&self, db_name: &str, limit: usize) {
+    ///
+    /// Written down with the pin, so a restarted branch still has the ceiling
+    /// its session was granted rather than the process-wide default.
+    pub fn set_db_memory_limit(&self, db_name: &str, limit: usize) -> Result<(), EngineError> {
+        self.record_state_after(db_name, |state| {
+            if limit > 0 {
+                state.insert("mem_limit", limit as i64);
+            } else {
+                state.remove("mem_limit");
+            }
+        })?;
         self.db_limits.write().insert(db_name.to_string(), limit);
+        Ok(())
+    }
+
+    /// The memory ceiling a database was granted, when it has one of its own.
+    ///
+    /// `None` means the engine's default applies. This is the ceiling
+    /// `db_memory_limit` falls back FROM, exposed so a restart can be shown to
+    /// have kept it.
+    pub fn db_memory_limit_for(&self, db_name: &str) -> Option<usize> {
+        self.db_limits.read().get(db_name).copied()
     }
 
     pub(crate) fn db_memory_limit(&self, db_name: &str) -> usize {
@@ -166,9 +214,9 @@ impl Engine {
             return Ok(false);
         }
         self.fork_database(template, db_name)?;
-        self.set_ttl(db_name.to_string(), ttl);
+        self.set_ttl(db_name.to_string(), ttl)?;
         if mem_limit > 0 {
-            self.set_db_memory_limit(db_name, mem_limit);
+            self.set_db_memory_limit(db_name, mem_limit)?;
         }
         Ok(true)
     }
@@ -190,9 +238,20 @@ impl Engine {
         };
         let mut dropped = Vec::new();
         for name in expired {
-            self.ttl.write().remove(&name);
-            if self.drop_database(&name) {
-                dropped.push(name);
+            // The deadline goes only with a drop that really happened: a
+            // drop the log refused leaves the branch in place, and the
+            // next tick tries again rather than forgetting it forever.
+            match self.drop_database(&name) {
+                Ok(true) => {
+                    self.ttl.write().remove(&name);
+                    dropped.push(name);
+                }
+                // Nothing to drop: the branch is already gone, so the
+                // deadline has nothing left to count down.
+                Ok(false) => {
+                    self.ttl.write().remove(&name);
+                }
+                Err(e) => eprintln!("KryptonDB: the expired branch {name} was not dropped: {e}"),
             }
         }
         dropped
@@ -292,6 +351,15 @@ impl Engine {
                         continue;
                     };
                     let mut new_state = (*old_coll).clone();
+                    // The expiry DELETES documents, so the log has to record
+                    // them: without this a restart brings back every document
+                    // the TTL monitor removed. The handle is attached here
+                    // rather than inherited from the collection, which does
+                    // not carry one after a recovery.
+                    new_state.log = self
+                        .log
+                        .as_ref()
+                        .map(|log| log.collection(&db_name, &coll_name));
                     let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
                     for rid in expired_rids {
                         if seen.insert(rid) && new_state.remove_by_rid(rid) {
@@ -309,18 +377,27 @@ impl Engine {
         total
     }
 
-    pub fn drop_database(&self, db_name: &str) -> bool {
+    pub fn drop_database(&self, db_name: &str) -> Result<bool, EngineError> {
         if validate_db_name(db_name).is_err() {
-            return false;
+            return Ok(false);
         }
         if is_system_db(db_name) {
-            return false;
+            return Ok(false);
         }
         // A SEALED database (a template) is not dropped: it is the base
         // every future branch inherits.
         if self.check_sealed(db_name).is_err() {
-            return false;
+            return Ok(false);
         }
+        // The drop reaches the disk BEFORE the database leaves memory: a
+        // drop a restart would undo is worse than a drop that fails and
+        // says so, because the branch the user believed was gone comes
+        // back with a client already using it.
+        if let Some(log) = &self.log {
+            log.drop_database(db_name)
+                .map_err(|e| EngineError::LogIo(e.to_string()))?;
+        }
+        self.ttl_persisted.write().remove(db_name);
         self.ttl.write().remove(db_name);
         self.ttl_durations.write().remove(db_name);
         self.pins.write().remove(db_name);
@@ -347,8 +424,10 @@ impl Engine {
                     // unlink: the OS reclaims the files lazily, off the
                     // command path. Hand the whole state to the reaper
                     // instead of freeing every forest inline under the
-                    // databases lock (a full queue frees inline, so memory
-                    // never accumulates behind a stalled reaper).
+                    // databases lock, and hand it over even when the reaper
+                    // is behind: the queue holds it until the reaper gets to
+                    // it, so the drop's cost does not grow with the
+                    // database's size or with what the host is doing.
                     self.db_retire.retire(state);
                     true
                 }
@@ -383,24 +462,27 @@ impl Engine {
                 None,
             );
         }
-        removed
+        Ok(removed)
     }
 
     /// Remove a collection from a database. Returns true if it existed.
     /// Dropping a VIEW removes its catalog row instead.
-    pub fn drop_collection(&self, db_name: &str, coll_name: &str) -> bool {
+    ///
+    /// The drop reaches the durable log first: a collection a restart would
+    /// bring back is worse than a drop that fails and says so.
+    pub fn drop_collection(&self, db_name: &str, coll_name: &str) -> Result<bool, EngineError> {
         if validate_db_name(db_name).is_err() || validate_coll_name(coll_name).is_err() {
-            return false;
+            return Ok(false);
         }
         // A SEALED database (a template) refuses changes to its contents.
         if self.check_sealed(db_name).is_err() {
-            return false;
+            return Ok(false);
         }
-        if self.drop_view(db_name, coll_name) {
-            return true;
+        if self.drop_view(db_name, coll_name)? {
+            return Ok(true);
         }
         let Some(h) = self.get_handle(db_name) else {
-            return false;
+            return Ok(false);
         };
         // mongod delivers a "drop" event (to db- and cluster-scoped streams
         // AND the collection's own stream) and then invalidates only the
@@ -431,7 +513,9 @@ impl Engine {
                     // The fork base is per (db, collection): both entries go.
                     self.clear_fork_base_coll(db_name, coll_name);
                     self.clear_fork_base_coll(db_name, user);
-                    return true;
+                    self.record_collection_drop(db_name, coll_name)?;
+                    self.record_collection_drop(db_name, user)?;
+                    return Ok(true);
                 }
             }
             let r = db.remove_collection(coll_name);
@@ -447,6 +531,7 @@ impl Engine {
         // its own bytes at zero for good.
         if removed {
             self.clear_fork_base_coll(db_name, coll_name);
+            self.record_collection_drop(db_name, coll_name)?;
         }
         if removed {
             let ns = std::sync::Arc::<str>::from(format!("{}.{}", db_name, coll_name));
@@ -463,7 +548,16 @@ impl Engine {
             self.watch.invalidate_collection(&ns);
         }
         let _ = images;
-        removed
+        Ok(removed)
+    }
+
+    /// Record a dropped collection in the durable log.
+    fn record_collection_drop(&self, db_name: &str, coll_name: &str) -> Result<(), EngineError> {
+        if let Some(log) = &self.log {
+            log.drop_collection(db_name, coll_name)
+                .map_err(|e| EngineError::LogIo(e.to_string()))?;
+        }
+        Ok(())
     }
 
     pub fn create_database(&self, db_name: &str) -> Result<(), EngineError> {

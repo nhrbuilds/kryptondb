@@ -1,10 +1,10 @@
 //! The durable log's seam: what a write records, and where.
 //!
-//! kryptondb's default mode is disposable, the whole database lives in the
-//! heap and a restart loses it. The durable mode (`--data-dir`) adds a
-//! write-ahead log beside it, and this module is the boundary between
-//! the two: the store says WHAT happened to a record, and the log
-//! decides how that is written down.
+//! The engine owns no file. A store adds a write-ahead log beside it —
+//! `.kryptondb/data` under the project is the suggested path, named with
+//! `--data-dir`, and the default mode has no log at all — and this module is
+//! the boundary between the two: the store says WHAT happened to a record,
+//! and the log decides how that is written down.
 //!
 //! Every mechanism here was probed on a live mongod 9.0.9 first (the
 //! probes are in `<probe-workspace>/probes/`, the findings in
@@ -114,6 +114,83 @@ pub trait Log: Send + Sync {
     /// mongod's `fsync` command really flushes, and a durable log that
     /// did not would be promising something it cannot deliver.
     fn sync(&self) -> std::io::Result<()>;
+
+    /// Whether this database's log can record a write right now.
+    ///
+    /// A write the log cannot record is a write a restart would lose, so
+    /// the command that asked for it has to hear about it. The check runs
+    /// before a write (opening the database's file is where a full disk or
+    /// a vanished directory shows up) and again after one (a sync or a
+    /// flush that failed while the write was happening).
+    fn check(&self, _db: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// A database was dropped: the log must not bring it back.
+    ///
+    /// This is the durable half of `dropDatabase`. It runs BEFORE the
+    /// engine forgets the database, so a drop that cannot be made durable
+    /// fails the command and leaves the database where it was, rather than
+    /// acknowledging a drop a restart would undo.
+    fn drop_database(&self, _db: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// A collection was dropped: the log must not bring its documents back.
+    ///
+    /// Like `drop_database`, this runs BEFORE the engine forgets the
+    /// collection.
+    fn drop_collection(&self, _db: &str, _coll: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// Record a database's TTL deadline, in milliseconds since the Unix
+    /// epoch, and the TTL it is counting down.
+    ///
+    /// A branch's TTL is lifecycle state: a restart that forgot it would
+    /// hand a dead branch back, and one that restarted the clock would
+    /// silently give an idle branch a longer life than it was granted.
+    fn set_ttl(&self, _db: &str, _deadline_ms: i64, _duration_ms: i64) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// A collection was renamed: whatever the source's log holds is the
+    /// target's, from here on.
+    ///
+    /// The documents of a rename are not re-written: the collection moved in
+    /// memory, so the log still holds them under the source's name, and a
+    /// replay has to be told to move them. A cross-database rename is not
+    /// this record's job: a log covers one database, so the engine writes the
+    /// documents into the target's own log instead.
+    ///
+    /// Like the drops above, this runs BEFORE the engine forgets the source,
+    /// so a rename that cannot be made durable fails and changes nothing.
+    fn rename_collection(
+        &self,
+        _from_db: &str,
+        _from_coll: &str,
+        _to_db: &str,
+        _to_coll: &str,
+    ) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    /// Record a database's process-independent lifecycle state: whether it is
+    /// pinned, whether it is sealed, the memory ceiling it was granted, and
+    /// the grace deadline it is counting down.
+    ///
+    /// These are not documents, and they are not the TTL either: a pin is a
+    /// promise the janitor keeps ("never drop this"), a seal is a promise the
+    /// write path keeps ("this template cannot change"), a ceiling is a
+    /// resource contract, and a grace is the moment a released branch goes.
+    /// A restart that forgot any of them would break the promise silently.
+    ///
+    /// `state` is the whole state document; the log decides how it is
+    /// written down, so a cleared pin is written as a clear rather than left
+    /// behind.
+    fn database_state(&self, _db: &str, _state: &bson::Document) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

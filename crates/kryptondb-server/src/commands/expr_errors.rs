@@ -15,7 +15,7 @@
 //! * a missing metadata is bare.
 //!
 //! The measurement that fixes every shape is in
-//! `scripts/perf-campaign/results/2026-12-12/expression-errors.md`.
+//! `scripts/perf-campaign/results/2026-12-13/expression-errors.md`.
 
 use bson::{doc, Bson, Document};
 
@@ -186,7 +186,7 @@ pub fn failure(when: When, stage: &str, ns: &str, message: &str) -> Document {
 /// 9.0.9 with a constant argument that fails, and the
 /// answer's shape told whether mongod folded it ("Failed to optimize
 /// pipeline") or ran it ("Executor error"). The record and its checker are
-/// `scripts/perf-campaign/results/2026-12-12/expression-errors.md` and
+/// `scripts/perf-campaign/results/2026-12-13/expression-errors.md` and
 /// `scripts/perf-campaign/check_expression_errors.py`.
 pub const FOLDABLE: &[&str] = &[
     "$abs",

@@ -83,7 +83,7 @@ fn error_code(body: &Document) -> Option<i32> {
 #[test]
 fn a_sealed_template_refuses_every_write_path() {
     let (engine, router) = seed_template();
-    assert!(engine.seal_database("app"));
+    assert!(engine.seal_database("app").unwrap());
 
     // The insert path.
     let resp = router.handle(op(
@@ -166,7 +166,7 @@ fn a_sealed_template_refuses_every_write_path() {
 #[test]
 fn a_sealed_template_still_serves_reads_and_forks() {
     let (engine, router) = seed_template();
-    assert!(engine.seal_database("app"));
+    assert!(engine.seal_database("app").unwrap());
 
     // A read is allowed.
     let resp = router.handle(op(doc! { "find": "users", "$db": "app" }));
@@ -195,13 +195,13 @@ fn a_sealed_template_still_serves_reads_and_forks() {
 #[test]
 fn unsealing_a_template_lets_writes_through_again() {
     let (engine, router) = seed_template();
-    assert!(engine.seal_database("app"));
+    assert!(engine.seal_database("app").unwrap());
     let resp = router.handle(op(
         doc! { "insert": "users", "documents": [{ "_id": 2 }], "$db": "app" },
     ));
     assert_eq!(error_code(&resp.body), Some(SEALED_CODE));
 
-    assert!(engine.unseal_database("app"));
+    assert!(engine.unseal_database("app").unwrap());
     let resp = router.handle(op(
         doc! { "insert": "users", "documents": [{ "_id": 2 }], "$db": "app" },
     ));
@@ -212,7 +212,7 @@ fn unsealing_a_template_lets_writes_through_again() {
 #[test]
 fn a_sealed_database_refuses_a_write_inside_a_transaction() {
     let (engine, router) = seed_template();
-    assert!(engine.seal_database("app"));
+    assert!(engine.seal_database("app").unwrap());
     // A transaction's private engine inherits the sealed set, so a write
     // inside a transaction meets the same gate — otherwise a transaction
     // could mutate a sealed template and merge the result into the live
@@ -245,7 +245,9 @@ fn a_branch_is_released_after_its_session_ends() {
     engine.note_session_db("sess-1", "app__tok2");
     let released = engine.take_session_dbs("sess-1");
     assert_eq!(released, vec!["app__tok2".to_string()]);
-    engine.schedule_grace("app__tok2", Duration::from_secs(60));
+    engine
+        .schedule_grace("app__tok2", Duration::from_secs(60))
+        .unwrap();
     // The deadline is pending, not yet expired.
     assert!(engine.grace_expired().is_empty());
 }
@@ -269,7 +271,9 @@ fn an_ordinary_database_is_never_given_a_grace() {
     let (engine, _router) = seed_template();
     // `app` is a plain database: no TTL, so no grace, and it is never
     // discarded when a session ends.
-    engine.schedule_grace("app", Duration::from_millis(1));
+    engine
+        .schedule_grace("app", Duration::from_millis(1))
+        .unwrap();
     assert!(engine.grace_expired().is_empty());
     assert!(engine.get_handle("app").is_some());
 }
@@ -281,11 +285,13 @@ fn a_pinned_branch_survives_a_session_end() {
     engine
         .fork_database_with_ttl("app", "app__tok4", Some(Duration::from_secs(3600)))
         .unwrap();
-    assert!(engine.pin_database("app__tok4"));
+    assert!(engine.pin_database("app__tok4").unwrap());
 
     engine.note_session_db("sess-p", "app__tok4");
     engine.take_session_dbs("sess-p");
-    engine.schedule_grace("app__tok4", Duration::from_millis(1));
+    engine
+        .schedule_grace("app__tok4", Duration::from_millis(1))
+        .unwrap();
     // A pinned branch is never given a grace.
     assert!(engine.grace_expired().is_empty());
     assert!(engine.get_handle("app__tok4").is_some());
@@ -351,7 +357,7 @@ fn ending_one_branchs_sessions_leaves_another_branchs_alone() {
 #[test]
 fn a_sealed_template_refuses_the_remaining_write_paths() {
     let (engine, router) = seed_template();
-    assert!(engine.seal_database("app"));
+    assert!(engine.seal_database("app").unwrap());
 
     // bulkWrite: an admin-db command whose ops name another namespace.
     let resp = router.handle(op(doc! {

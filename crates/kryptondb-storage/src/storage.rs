@@ -45,36 +45,49 @@ impl FileStorage {
     /// from, so that generation has to survive the parent's next
     /// checkpoint.
     fn pinned_generations(&self, db: &str) -> std::io::Result<Vec<(String, u64)>> {
-        let mut out = Vec::new();
-        let entries = match std::fs::read_dir(&self.root) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
-            Err(e) => return Err(e),
-        };
-        for entry in entries {
-            let entry = entry?;
-            if !entry.path().is_dir() {
-                continue;
-            }
-            let path = entry.path().join("base");
-            let bytes = match std::fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(_) => continue,
-            };
-            let Ok(doc) = bson::from_slice::<bson::Document>(&bytes) else {
-                continue;
-            };
-            let Some(source) = doc.get_str("source").ok() else {
-                continue;
-            };
-            if source != db {
-                continue;
-            }
-            let generation = doc.get_i64("generation").map(|g| g as u64).unwrap_or(0);
-            out.push((source.to_string(), generation));
-        }
-        Ok(out)
+        let pinned = pinned_by_forks(&self.root, db)?;
+        Ok(pinned
+            .into_iter()
+            .map(|generation| (db.to_string(), generation))
+            .collect())
     }
+}
+
+/// The checkpoint generations of `db` that another database's fork base
+/// points at.
+///
+/// A fork's base names the parent's checkpoint generation it starts from,
+/// so that generation has to survive the parent's next checkpoint, and the
+/// parent's files have to survive the parent's drop.
+pub fn pinned_by_forks(root: &Path, db: &str) -> std::io::Result<Vec<u64>> {
+    let mut out = Vec::new();
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if !entry.path().is_dir() {
+            continue;
+        }
+        let path = entry.path().join("base");
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(_) => continue,
+        };
+        let Ok(doc) = bson::from_slice::<bson::Document>(&bytes) else {
+            continue;
+        };
+        let Some(source) = doc.get_str("source").ok() else {
+            continue;
+        };
+        if source != db {
+            continue;
+        }
+        out.push(doc.get_i64("generation").map(|g| g as u64).unwrap_or(0));
+    }
+    Ok(out)
 }
 
 /// The generation a database's next checkpoint gets.
@@ -162,6 +175,7 @@ impl Storage for FileStorage {
             file.sync_all()?;
         }
         std::fs::rename(&tmp, &path)?;
+        crate::log::fsync_dir(&dir)?;
         Ok(())
     }
 }

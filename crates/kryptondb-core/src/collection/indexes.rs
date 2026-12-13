@@ -66,7 +66,10 @@ impl CollectionState {
                 }
             }
             pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            let mut map: OrdMap<Vec<u8>, LeafIds> = OrdMap::new();
+            // The runs of equal keys are already in key order, so the leaves
+            // land in one ascending array as they are grouped: the level is
+            // built by writing it out, not by one map insertion per key.
+            let mut leaves: Vec<(Vec<u8>, LeafIds)> = Vec::with_capacity(pairs.len());
             let mut i = 0;
             while i < pairs.len() {
                 let mut j = i + 1;
@@ -75,10 +78,10 @@ impl CollectionState {
                 }
                 let rids: Vec<u64> = pairs[i..j].iter().map(|(_, r)| *r).collect();
                 let key = std::mem::take(&mut pairs[i].0);
-                map.insert(key, LeafIds::from_sorted_rids(&rids));
+                leaves.push((key, LeafIds::from_sorted_rids(&rids)));
                 i = j;
             }
-            IndexEntry::Flat(map)
+            IndexEntry::Flat(FlatIndex::from_sorted(leaves))
         } else {
             // Compound / wildcard / text builds: the generated key paths
             // live in one arena Vec so the sort borrows them, no per-pair
@@ -158,6 +161,75 @@ impl CollectionState {
                 }
             }
             self.text_postings.insert(spec_name, terms);
+        }
+    }
+
+    /// Register an index definition whose entries arrived from a checkpoint
+    /// instead of from a build.
+    pub fn register_index_spec(&mut self, spec: &IndexSpec) {
+        if !self.index_specs.contains_key(&spec.name) {
+            self.index_specs.insert(spec.name.clone(), spec.clone());
+        }
+    }
+
+    /// The built levels a checkpoint can write down: every single-field
+    /// index whose entries are a sorted run of keys, with the facts the
+    /// build derived from the documents.
+    ///
+    /// A compound or text index is left out and rebuilt from the documents
+    /// on the way back in, so a level is here only when reading it back is
+    /// the same thing as having built it.
+    pub fn snapshot_indexes(&self) -> Vec<crate::snapshot::IndexSnapshot> {
+        let mut out = Vec::with_capacity(self.indexes.len());
+        for (name, spec) in self.index_specs.iter() {
+            if spec.text.is_some() {
+                continue;
+            }
+            let Some(entry) = self.indexes.get(name) else {
+                continue;
+            };
+            let IndexEntry::Flat(level) = entry else {
+                continue;
+            };
+            let entries: Vec<(Vec<u8>, Vec<u64>)> = level
+                .iter()
+                .map(|(key, leaf)| (key.to_vec(), leaf.keys().collect()))
+                .collect();
+            out.push(crate::snapshot::IndexSnapshot {
+                name: name.clone(),
+                numeric_types: spec.numeric_types,
+                complete: !self.incomplete_indexes.contains_key(name),
+                entries,
+            });
+        }
+        out
+    }
+
+    /// Rebuild a single-field index level from the entries a checkpoint
+    /// wrote down, instead of walking the documents to produce them.
+    ///
+    /// The facts the build derives from the documents come back with the
+    /// level: the numeric-type mask and whether the level is whole. The
+    /// `multikey` flag and its paths ride in the catalog, which is applied
+    /// beside this.
+    pub fn restore_index_level(
+        &mut self,
+        name: &str,
+        numeric_types: u8,
+        complete: bool,
+        entries: Vec<(Vec<u8>, LeafIds)>,
+    ) {
+        self.indexes.insert(
+            name.to_string(),
+            IndexEntry::Flat(FlatIndex::from_sorted(entries)),
+        );
+        if let Some(spec) = self.index_specs.get_mut(name) {
+            spec.numeric_types = numeric_types;
+        }
+        if complete {
+            self.incomplete_indexes.remove(name);
+        } else {
+            self.incomplete_indexes.insert(name.to_string(), ());
         }
     }
 

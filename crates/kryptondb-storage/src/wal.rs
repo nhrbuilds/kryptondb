@@ -6,9 +6,9 @@
 //! on the 100 ms timer that is mongod's journal interval (probed:
 //! `journalCommitInterval` = 100 ms), or on an explicit sync.
 //!
-//! That is the whole durability contract of the default mode: a write
-//! acknowledged inside the window can be lost by a crash, exactly as
-//! mongod's can. The difference is that kryptondb says so.
+//! That is the whole durability contract of the buffered level, which is the
+//! default: a write acknowledged inside the window can be lost by a crash,
+//! exactly as mongod's can. The difference is that kryptondb says so.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -63,6 +63,19 @@ impl Durability {
 }
 
 /// The journal interval: mongod's, in milliseconds (probed).
+///
+/// It stays at mongod's own value. Shortening it would buy a smaller window
+/// in exchange for a sync per write — the throughput `--durability fsync`
+/// already offers to whoever wants it — and a server that answered slower
+/// than mongod in the mode that is supposed to become the default is the
+/// worse trade.
+///
+/// **The invariant the window rests on:** what a crash can do is lose the
+/// writes that had not reached the disk yet. It cannot lose a write that
+/// REPLACED an earlier one without also losing the earlier one (the log is a
+/// prefix), it cannot reorder records that did land, and it cannot resurrect a
+/// record whose remove did land. So a crash inside the window costs
+/// acknowledged writes and never changes the meaning of the writes it kept.
 pub const COMMIT_INTERVAL_MS: u64 = 100;
 
 /// The state of the open file: its handle and how many bytes are in it.

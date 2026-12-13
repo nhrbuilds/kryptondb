@@ -32,12 +32,11 @@
 //!
 //! # Limits
 //!
-//! Disposable by design: the default mode keeps everything in memory and a
-//! restart loses it. An opt-in write-ahead log exists (`--data-dir`) but is
-//! experimental - database drops and TTL deadlines are not persisted, so a
-//! recovery can resurrect a dropped database. Multi-document transactions
-//! provide snapshot isolation with write-conflict detection (not serializable)
-//! and live entirely in memory like every other write.
+//! The server keeps its data in a store and restores it after a restart; the
+//! engine itself owns no file, and with no log attached (the default mode) a
+//! restart loses everything. Sessions, cursors and transactions that did not
+//! commit are process state either way. Multi-document transactions provide
+//! snapshot isolation with write-conflict detection (not serializable).
 
 pub mod active_ops;
 pub mod always_false;

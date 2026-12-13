@@ -9,7 +9,7 @@
 //!
 //! The distances below are mongod 9.0.9's own answers, measured by
 //! `scripts/perf-campaign/probe_geo_near_legacy.py` (the record
-//! `scripts/perf-campaign/results/2026-12-12/geo-near-legacy.md`).
+//! `scripts/perf-campaign/results/2026-12-13/geo-near-legacy.md`).
 
 use kryptondb_core::geo::{legacy_point_distance_rad, planar_distance, Point};
 

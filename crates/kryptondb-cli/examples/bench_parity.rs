@@ -39,14 +39,6 @@ impl Scale {
             _ => 300,
         }
     }
-    /// Expensive scans: fewer samples, longer each.
-    fn scan_samples(self) -> usize {
-        match self.docs {
-            0..=2_000 => 20,
-            2_001..=100_000 => 10,
-            _ => 5,
-        }
-    }
     fn write_samples(self) -> usize {
         match self.docs {
             0..=2_000 => 200,
@@ -70,6 +62,42 @@ fn ms(t: Instant) -> f64 {
 struct Stats {
     p50: f64,
     p95: f64,
+}
+
+/// The samples one order of a row needs: about a second of measured work,
+/// never fewer than twenty calls and never more than a thousand, chosen from
+/// a single timed call.
+///
+/// A row's sample count has to follow the row's cost, not its scale. A
+/// seventeen-millisecond projected read measured five times is a five-sample
+/// p50 of a host that moves by more than the difference between the servers,
+/// and that is exactly how a row reads 0.87× on one run and 1.47× on another
+/// for the same binary. The budget is what makes a row in the tens of
+/// milliseconds as resolvable as a point read.
+fn samples_for(one_call_ms: f64) -> usize {
+    let want = (1_000.0 / one_call_ms.max(0.001)).ceil() as usize;
+    want.clamp(20, 1_000)
+}
+
+/// The sample counts a run used, so the record can state them.
+static SAMPLES_LOG: std::sync::OnceLock<std::sync::Mutex<Vec<(String, usize)>>> =
+    std::sync::OnceLock::new();
+
+fn samples_log() -> &'static std::sync::Mutex<Vec<(String, usize)>> {
+    SAMPLES_LOG.get_or_init(Default::default)
+}
+
+fn note_samples(name: &str, n: usize) {
+    samples_log()
+        .lock()
+        .expect("the samples log")
+        .push((name.to_string(), n));
+}
+
+/// Take the counts a scale recorded, for the run's report.
+fn take_samples() -> Vec<(String, usize)> {
+    let mut guard = samples_log().lock().expect("the samples log");
+    std::mem::take(&mut *guard)
 }
 
 fn stats(mut samples: Vec<f64>) -> Stats {
@@ -309,9 +337,27 @@ async fn single_doc_interleaved(
     }
 
     // ---- the scan rows that ride the {i:1} index ----
-    // The same burst problem, with fewer samples: the huge scale takes five.
+    // The count comes from the slowest of the three calls, timed once: about
+    // a second of work per order, so the range read (under a millisecond)
+    // and the count (a few) take the same count without either one being
+    // decided by a single bad sample.
     let half = total / 2;
-    let scan_n = scale.scan_samples().max(9);
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _ = range_find(&kcoll, half, 100).await?;
+        let mut pilot = ms(t);
+        let t = Instant::now();
+        let _ = sort_desc(&kcoll).await?;
+        pilot = pilot.max(ms(t));
+        let t = Instant::now();
+        let _ = kcoll
+            .count_documents(doc! { "i": { "$gte": half } })
+            .await?;
+        pilot.max(ms(t))
+    });
+    note_samples("range {i:>=half} sort i:1 limit 100 (p50)", scan_n);
+    note_samples("sort i:-1 limit 100 (p50)", scan_n);
+    note_samples("count {i:>=half} (p50)", scan_n);
     let mut k_range = Vec::with_capacity(scan_n);
     let mut m_range = Vec::with_capacity(scan_n);
     let mut k_sort = Vec::with_capacity(scan_n);
@@ -468,7 +514,12 @@ async fn run_suite(
 
     // ---- scans ------------------------------------------------------------
     let half = total / 2;
-    let scan_n = scale.scan_samples();
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _ = range_find(&coll, half, 100).await?;
+        ms(t)
+    });
+    note_samples("range {i:>=half} sort i:1 limit 100 (p50)", scan_n);
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
@@ -482,6 +533,12 @@ async fn run_suite(
         "ms",
     ));
 
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _ = sort_desc(&coll).await?;
+        ms(t)
+    });
+    note_samples("sort i:-1 limit 100 (p50)", scan_n);
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
@@ -491,6 +548,12 @@ async fn run_suite(
     }
     out.push(("sort i:-1 limit 100 (p50)".into(), stats(lat).p50, "ms"));
 
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _ = coll.count_documents(doc! { "i": { "$gte": half } }).await?;
+        ms(t)
+    });
+    note_samples("count {i:>=half} (p50)", scan_n);
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
@@ -500,6 +563,12 @@ async fn run_suite(
     }
     out.push(("count {i:>=half} (p50)".into(), stats(lat).p50, "ms"));
 
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _ = coll.distinct("g", doc! {}).await?;
+        ms(t)
+    });
+    note_samples("distinct g (p50)", scan_n);
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
@@ -515,6 +584,16 @@ async fn run_suite(
         doc! { "$sort": { "_id": 1 } },
     ];
     let mut lat = Vec::with_capacity(scan_n);
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _: Vec<Document> = coll
+            .aggregate(group_pipeline.clone())
+            .await?
+            .try_collect()
+            .await?;
+        ms(t)
+    });
+    note_samples("$group 100 buckets (p50)", scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
         let rows: Vec<Document> = coll
@@ -530,6 +609,19 @@ async fn run_suite(
     // A $match in front of a $count: the aggregate pipeline's filter over a
     // scan, answered as a count. The check is the count itself, so both
     // servers have to agree on it.
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _: Vec<Document> = coll
+            .aggregate(vec![
+                doc! { "$match": { "i": { "$gte": half } } },
+                doc! { "$count": "n" },
+            ])
+            .await?
+            .try_collect()
+            .await?;
+        ms(t)
+    });
+    note_samples("$match+$count over a scan (p50)", scan_n);
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
@@ -597,8 +689,16 @@ async fn run_suite(
     ));
 
     // ---- multi-document writes -------------------------------------------
-    let mut lat = Vec::with_capacity(3);
-    for _ in 0..3 {
+    let update_n = samples_for({
+        let t = Instant::now();
+        let _ = coll
+            .update_many(doc! { "g": { "$lt": 10 } }, doc! { "$inc": { "n": 1 } })
+            .await?;
+        ms(t)
+    });
+    note_samples("update_many 10% of docs (p50)", update_n);
+    let mut lat: Vec<f64> = Vec::with_capacity(update_n);
+    for _ in 0..update_n {
         let t = Instant::now();
         let r = coll
             .update_many(doc! { "g": { "$lt": 10 } }, doc! { "$inc": { "n": 1 } })
@@ -649,8 +749,23 @@ async fn run_suite(
             .await?;
         inserted = end;
     }
-    let mut lat = Vec::with_capacity(3);
-    for _ in 0..3 {
+    let lookup_n = samples_for({
+        let t = Instant::now();
+        let _: Vec<Document> = orders
+            .aggregate(
+                vec![
+                    doc! { "$lookup": { "from": "users", "localField": "uid", "foreignField": "_id", "as": "u" } },
+                    doc! { "$count": "n" },
+                ],
+            )
+            .await?
+            .try_collect()
+            .await?;
+        ms(t)
+    });
+    note_samples("$lookup+$count orders→users (p50)", lookup_n);
+    let mut lat = Vec::with_capacity(lookup_n);
+    for _ in 0..lookup_n {
         let t = Instant::now();
         let rows: Vec<Document> = orders
             .aggregate(
@@ -685,6 +800,12 @@ async fn run_suite(
     // kryptondb's side, a row measured after them carries that allocator and
     // parse pressure, which is exactly how the `create index {g:1}` row
     // once flipped from 11/11 to 3/11.
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _ = projected_range(&coll, half, 10_000).await?;
+        ms(t)
+    });
+    note_samples("project {g,s} i:>=half limit 10000 (p50)", scan_n);
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
@@ -702,8 +823,14 @@ async fn run_suite(
     // without one, a bounded top-k and the full order. These rows sit
     // last so their 500k-document materialization cannot color an earlier
     // row's measurement.
-    let mut lat = Vec::with_capacity(scan_n);
-    for _ in 0..scan_n {
+    let top_k_n = samples_for({
+        let t = Instant::now();
+        let _ = sort_topk_unindexed(&coll).await?;
+        ms(t)
+    });
+    note_samples("sort s:-1 limit 100 (p50)", top_k_n);
+    let mut lat = Vec::with_capacity(top_k_n);
+    for _ in 0..top_k_n {
         let t = Instant::now();
         let n = sort_topk_unindexed(&coll).await?;
         lat.push(ms(t));
@@ -711,6 +838,12 @@ async fn run_suite(
     }
     out.push(("sort s:-1 limit 100 (p50)".into(), stats(lat).p50, "ms"));
 
+    let scan_n = samples_for({
+        let t = Instant::now();
+        let _ = sort_all_unindexed(&coll).await?;
+        ms(t)
+    });
+    note_samples("sort s:1 no limit (p50)", scan_n);
     let mut lat = Vec::with_capacity(scan_n);
     for _ in 0..scan_n {
         let t = Instant::now();
@@ -762,6 +895,11 @@ async fn run_suite(
     dbh.drop().await?;
     out.push(("dropDatabase".into(), ms(t), "ms"));
 
+    // One check per row, not one per sample: the sample count is the
+    // instrument's business, and two servers measured a different number of
+    // times must still be compared row for row.
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    checks.retain(|(name, _)| seen.insert(name.clone()));
     Ok((out, checks))
 }
 
@@ -925,6 +1063,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (k2_rows, k2_checks) = run_suite(&kryptondb, scale, &kryptondb_db, with_fork).await?;
         eprintln!("== {} ({} docs): mongod second", scale.label, docs);
         let (m2_rows, m2_checks) = run_suite(&mongo, scale, &mongo_db, with_fork).await?;
+
+        // The count each row was measured with, recorded so the measurement's
+        // record can state it and a reader does not have to trust the harness.
+        let mut used: Vec<(String, usize)> = Vec::new();
+        for (name, n) in take_samples() {
+            match used.iter_mut().find(|(existing, _)| *existing == name) {
+                Some(slot) => slot.1 = slot.1.max(n),
+                None => used.push((name, n)),
+            }
+        }
+        for (name, n) in &used {
+            report.push_str(&format!(
+                "<!-- samples {} | {} | {} -->\n",
+                scale.label, name, n
+            ));
+        }
 
         let median2 = |a: f64, b: f64| (a + b) / 2.0;
         let kryptondb_rows: Vec<_> = k1_rows

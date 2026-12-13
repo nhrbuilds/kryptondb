@@ -134,7 +134,7 @@ fn the_per_collection_cap_ignores_inherited_bytes() {
     e.fork_database("app", "b1").unwrap();
     // A per-database override is what turns the memory checks on, so from here
     // the per-collection guard is live for this branch.
-    e.set_db_memory_limit("b1", 1_000_000_000);
+    e.set_db_memory_limit("b1", 1_000_000_000).unwrap();
 
     // The branch's inherited collection is 110 MB, but the branch itself added
     // nothing to it, so the guard must not fire. Before the fix this was
@@ -198,7 +198,7 @@ fn dropping_a_branch_removes_its_fork_base() {
         .unwrap();
     e.fork_database("app", "b1").unwrap();
     assert_eq!(e.estimate_db_own_bytes("b1"), 0);
-    assert!(e.drop_database("b1"));
+    assert!(e.drop_database("b1").unwrap());
 
     // Re-forking under the same name must not inherit a stale base.
     e.fork_database("app", "b1").unwrap();
@@ -331,7 +331,7 @@ fn dropping_and_recreating_a_collection_clears_its_fork_base() {
     assert_eq!(e.estimate_db_own_bytes("b1"), 0);
 
     assert!(
-        e.drop_collection("b1", "c"),
+        e.drop_collection("b1", "c").unwrap(),
         "the branch drops the inherited collection"
     );
     e.insert_documents("b1", "c", vec![doc! { "_id": 1, "pad": pad(4_000) }])

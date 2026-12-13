@@ -39,7 +39,7 @@ fn cow_branching_isolation() {
         .unwrap();
     assert_eq!(base_docs.len(), 1);
 
-    let dropped = engine.drop_database("branch_a");
+    let dropped = engine.drop_database("branch_a").unwrap();
     assert!(dropped);
     assert_eq!(engine.count_documents("base_db", "items").unwrap(), 10_000);
     assert!(engine.count_documents("branch_a", "items").is_none());

@@ -599,9 +599,12 @@ fn drop_collection_removes_data() {
     let e = Engine::new();
     e.insert_documents("t", "c", vec![doc! {"_id": 1}, doc! {"_id": 2}])
         .unwrap();
-    assert!(e.drop_collection("t", "c"), "first drop must return true");
     assert!(
-        !e.drop_collection("t", "c"),
+        e.drop_collection("t", "c").unwrap(),
+        "first drop must return true"
+    );
+    assert!(
+        !e.drop_collection("t", "c").unwrap(),
         "second drop must return false"
     );
     let n = e.count_documents("t", "c").unwrap_or(0);

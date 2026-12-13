@@ -1,5 +1,7 @@
-//! Start the database server and load optional seed or WAL state.
+//! Start the database server and load optional seed or store state.
 
+use std::io::Write;
+use std::path::Path;
 use std::sync::Arc;
 
 use kryptondb_core::Engine;
@@ -23,14 +25,19 @@ pub(super) async fn run(args: RunArgs) {
         eprintln!("warning: --rss-limit-mb is Linux-only; ignored on this platform");
     }
     let mut engine = Engine::with_all_limits(args.mem_limit_db, args.mem_limit_runtime, rss_limit);
-    // The durable mode is opt-in: without `--data-dir` the engine holds no
-    // log, and nothing it writes survives the process.
+    // The store holds everything the server writes. Without `--data-dir`
+    // there is none, and the server keeps it all in the heap.
+    let store = args
+        .data_dir
+        .as_deref()
+        .map(|dir| std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()));
     let mut durable = false;
-    if let Some(data_dir) = args.data_dir.as_deref() {
+    let mut restored = 0usize;
+    // Held for the life of the process: a second server pointed at the same
+    // store is refused instead of writing over the first one's files.
+    let mut store_lock: Option<std::fs::File> = None;
+    if let Some(store) = store.as_deref() {
         durable = true;
-        eprintln!(
-            "WARNING: --data-dir WAL is experimental; drops and branch TTLs are not restart-safe, and some storage errors may not reach clients."
-        );
         let Some(durability) = kryptondb_storage::Durability::parse(&args.durability) else {
             eprintln!(
                 "kryptondb: --durability must be 'buffered' or 'fsync' (got '{}')",
@@ -38,37 +45,54 @@ pub(super) async fn run(args: RunArgs) {
             );
             std::process::exit(2);
         };
-        let log = match kryptondb_storage::FileLog::open(data_dir, durability) {
+        // The store's format FIRST: a directory this build cannot read is
+        // refused before anything of it is opened.
+        if let Err(e) = kryptondb_storage::version::open(store) {
+            eprintln!(
+                "kryptondb: cannot use the store at {}: {}",
+                store.display(),
+                e
+            );
+            std::process::exit(2);
+        }
+        store_lock = match lock_store(store) {
+            Some(lock) => Some(lock),
+            None => std::process::exit(2),
+        };
+        let log = match kryptondb_storage::FileLog::open(store, durability) {
             Ok(log) => Arc::new(log),
             Err(e) => {
                 eprintln!(
                     "kryptondb: cannot open the durable log at {}: {}",
-                    data_dir.display(),
+                    store.display(),
                     e
                 );
                 std::process::exit(2);
             }
         };
+        // The log and the storage are attached BEFORE the restore: a
+        // branch whose deadline passed while the server was down is dropped
+        // during the restart, and a drop is written down like any other.
+        engine.set_log(Some(log.clone()));
+        engine.set_storage(Some(Arc::new(kryptondb_storage::FileStorage::new(
+            store.to_path_buf(),
+            log.clone(),
+        ))));
         // Restore what the log holds BEFORE the engine starts serving: a
         // server that came up with a half-restored database would be
         // worse than one that refused to start.
-        let report = match kryptondb_storage::recover_into(data_dir, &engine) {
+        let report = match kryptondb_storage::recover_into(store, &engine) {
             Ok(report) => report,
             Err(e) => {
                 eprintln!(
                     "kryptondb: cannot restore the durable log at {}: {}",
-                    data_dir.display(),
+                    store.display(),
                     e
                 );
                 std::process::exit(2);
             }
         };
-        engine.set_log(Some(log.clone()));
-        // A checkpoint stores the whole database so old log entries can be removed.
-        engine.set_storage(Some(Arc::new(kryptondb_storage::FileStorage::new(
-            data_dir.to_path_buf(),
-            log,
-        ))));
+        restored = report.documents;
         if report.torn > 0 {
             // A torn tail means a crash during a write. The records
             // before it are intact; the ones after it never existed.
@@ -78,15 +102,27 @@ pub(super) async fn run(args: RunArgs) {
             );
         }
         println!(
-            "kryptondb: durable mode ({}): restored {} document(s) from {}",
+            "kryptondb: store {} (durable, {}): restored {} document(s) and {} branch deadline(s)",
+            store.display(),
             args.durability,
             report.documents,
-            data_dir.display()
+            report.ttls
+        );
+        if !report.expired.is_empty() {
+            eprintln!(
+                "kryptondb: {} branch(es) expired while the server was down: {:?}",
+                report.expired.len(),
+                report.expired
+            );
+        }
+    } else {
+        println!(
+            "kryptondb: in-memory mode (the default): nothing is written to disk, and a restart clears databases and branches. --data-dir keeps a store instead"
         );
     }
     let engine = Arc::new(engine);
     // The checkpoint timer: mongod's checkpoint runs about every 60 s
-    // (probed), and kryptondb's does the same. The disposable mode has no
+    // (probed), and kryptondb's does the same. The in-memory mode has no
     // checkpoint to write, so it has no timer.
     if durable {
         let weak = Arc::downgrade(&engine);
@@ -109,13 +145,22 @@ pub(super) async fn run(args: RunArgs) {
             .expect("the checkpoint thread starts");
     }
     if let Some(seed_dir) = args.seed.as_deref() {
-        match seed_from_dir(&engine, seed_dir) {
-            Ok(n) => println!("seed loaded {} docs from {}", n, seed_dir.display()),
-            Err(e) => {
-                // Never start with a silently partial seed: an agent would get an
-                // empty database and report confusing failures later.
-                eprintln!("KryptonDB: {}", e);
-                std::process::exit(2);
+        // A restart restores the store; loading the seed again would ask
+        // for every document a second time.
+        if durable && restored > 0 {
+            println!(
+                "kryptondb: the store already holds data; --seed {:?} skipped",
+                seed_dir.display().to_string()
+            );
+        } else {
+            match seed_from_dir(&engine, seed_dir) {
+                Ok(n) => println!("seed loaded {} docs from {}", n, seed_dir.display()),
+                Err(e) => {
+                    // Never start with a silently partial seed: an agent would get an
+                    // empty database and report confusing failures later.
+                    eprintln!("KryptonDB: {}", e);
+                    std::process::exit(2);
+                }
             }
         }
     }
@@ -124,12 +169,22 @@ pub(super) async fn run(args: RunArgs) {
     // inherits. Sealing happens AFTER the seed is loaded, so a template
     // can be seeded and then sealed.
     for db in &args.seal_template {
-        if !engine.seal_database(db) {
-            eprintln!(
-                "kryptondb: cannot seal '{}': no such database (seed it first?)",
-                db
-            );
-            std::process::exit(2);
+        // A seal that cannot be written down is a template that becomes
+        // writable after a restart: the operator named it, so refusing to
+        // start is the honest answer.
+        match engine.seal_database(db) {
+            Ok(true) => {}
+            Ok(false) => {
+                eprintln!(
+                    "kryptondb: cannot seal '{}': no such database (seed it first?)",
+                    db
+                );
+                std::process::exit(2);
+            }
+            Err(e) => {
+                eprintln!("kryptondb: cannot seal '{}': {}", db, e);
+                std::process::exit(2);
+            }
         }
     }
     if !args.seal_template.is_empty() {
@@ -214,6 +269,40 @@ pub(super) async fn run(args: RunArgs) {
     println!("ready. Press Ctrl-C or send SIGTERM to exit.");
     server.serve(signals.recv()).await;
     println!("KryptonDB: shut down");
+    // The lock goes with the process; release it only now, so a reset
+    // racing the shutdown still finds the store held.
+    drop(store_lock.take());
+}
+
+/// Take the store's exclusive lock, or refuse to start.
+fn lock_store(store: &Path) -> Option<std::fs::File> {
+    let path = store.join(kryptondb_storage::version::LOCK_FILE);
+    let mut file = match std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(e) => {
+            eprintln!("kryptondb: cannot open {}: {}", path.display(), e);
+            return None;
+        }
+    };
+    if file.try_lock().is_err() {
+        eprintln!(
+            "kryptondb: the store at {} is in use by another kryptondb process; \
+             stop it first, or name another one with --data-dir",
+            store.display()
+        );
+        return None;
+    }
+    // The pid, so `kryptondb reset` can name the server that holds the store.
+    let _ = file.set_len(0);
+    let _ = write!(file, "{}", std::process::id());
+    let _ = file.flush();
+    Some(file)
 }
 
 /// Reject configurations that would silently disable functionality: a zero

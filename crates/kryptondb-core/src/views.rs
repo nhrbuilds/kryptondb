@@ -144,6 +144,11 @@ impl Engine {
             new_doc.insert("collation", Bson::Document(c.clone()));
         }
         let mut new_catalog = catalog;
+        // A view IS a row in `system.views`, so the row this writes is
+        // recorded the way any document write is: the handle goes on the
+        // state before the row lands in it, or the view would be gone after a
+        // restart while the client that created it was told otherwise.
+        self.attach_log(&mut new_catalog, db_name, VIEW_CATALOG);
         let id = new_doc.get("_id").cloned().unwrap_or(Bson::Null);
         let bytes = crate::collection::doc_bytes(&new_doc);
         let dk = crate::idkey::IdKey::of(&id);
@@ -157,6 +162,7 @@ impl Engine {
             }
         };
         new_catalog.insert_prepared_batch(vec![(dk, id, stored, bytes)]);
+        self.record_catalog(db_name, VIEW_CATALOG, &new_catalog)?;
         db.set_collection(VIEW_CATALOG, Arc::new(new_catalog));
         Ok(())
     }
@@ -260,6 +266,7 @@ impl Engine {
             .map(|(k, _)| *k)
             .ok_or_else(not_found)?;
         let mut new_catalog = catalog;
+        self.attach_log(&mut new_catalog, db_name, VIEW_CATALOG);
         let old_id = new_catalog
             .documents
             .get(&old_key)
@@ -287,19 +294,25 @@ impl Engine {
             }
         };
         new_catalog.insert_prepared_batch(vec![(dk, id, stored, bytes)]);
+        self.record_catalog(db_name, VIEW_CATALOG, &new_catalog)?;
         db.set_collection(VIEW_CATALOG, Arc::new(new_catalog));
         Ok(())
     }
 
     /// Drop a view (removes its catalog row). Returns true if it was a view.
-    pub fn drop_view(&self, db_name: &str, view_name: &str) -> bool {
+    ///
+    /// The row's removal is a document delete, so it reaches the durable log
+    /// the same way any other delete does: a dropped view that came back
+    /// after a restart would answer queries the client was told had stopped
+    /// existing.
+    pub fn drop_view(&self, db_name: &str, view_name: &str) -> Result<bool, EngineError> {
         let ns = format!("{}.{}", db_name, view_name);
         let Some(handle) = self.get_handle(db_name) else {
-            return false;
+            return Ok(false);
         };
         let mut db = handle.write();
         let Some(catalog) = db.get_collection(VIEW_CATALOG).map(|c| (*c).clone()) else {
-            return false;
+            return Ok(false);
         };
         let key = catalog
             .documents
@@ -307,17 +320,19 @@ impl Engine {
             .find(|(_, d)| d.parse().get_str("_id").map(|id| id == ns).unwrap_or(false))
             .map(|(k, _)| *k);
         let Some(key) = key else {
-            return false;
+            return Ok(false);
         };
         let mut new_catalog = catalog;
+        self.attach_log(&mut new_catalog, db_name, VIEW_CATALOG);
         let doc_id = new_catalog
             .documents
             .get(&key)
             .and_then(|d| d.parse().get("_id").cloned())
             .unwrap_or(Bson::Null);
         new_catalog.remove(&doc_id);
+        self.record_catalog(db_name, VIEW_CATALOG, &new_catalog)?;
         db.set_collection(VIEW_CATALOG, Arc::new(new_catalog));
-        true
+        Ok(true)
     }
 }
 

@@ -9,7 +9,7 @@
 //! checkpoint, which is a separate mechanism; a log alone restores the
 //! documents of the collections it names.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use kryptondb_core::Engine;
@@ -34,6 +34,17 @@ pub struct Recovery {
     /// The logs that had a torn tail, a crash during a write. Their
     /// whole records before the tear survived.
     pub torn: usize,
+    /// The branches that came back with a TTL deadline.
+    pub ttls: usize,
+    /// The branches whose TTL ran out while the server was down. They are
+    /// dropped here, during the restart, rather than handed back to a
+    /// client that connects before the janitor's next tick.
+    pub expired: Vec<String>,
+    /// The databases that came back with lifecycle state of their own: a
+    /// pin, a seal, a memory ceiling or a grace deadline.
+    pub states: usize,
+    /// The renamed collections that were moved to their new name.
+    pub renames: usize,
 }
 
 /// A recovery failure, as an I/O error: the log or the checkpoint is not
@@ -57,7 +68,22 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
     // the documents would build empty indexes, and a query riding an
     // empty index answers wrongly.
     let mut catalogs: HashMap<(String, String), bson::Document> = HashMap::new();
+    // The checkpoints still open, so the index levels they hold can be
+    // applied once the catalogs are: a level needs its collection's
+    // definition, and the definitions arrive after every document.
+    let mut held: Vec<(String, crate::checkpoint::Loaded)> = Vec::new();
+    // The index levels a checkpoint wrote down, per database and collection.
+    let mut restored_levels: HashMap<(String, String), HashSet<String>> = HashMap::new();
+    let mut dropped: Vec<String> = Vec::new();
+    let mut deadlines: Vec<(String, i64, i64)> = Vec::new();
     for db in crate::log::FileLog::databases(root)? {
+        // A database that was dropped stays dropped. Its files may still
+        // BE a live branch's base, so they are read below where a fork
+        // asks for them, but the database itself is not restored.
+        if crate::log::is_dropped(root, &db) {
+            dropped.push(db);
+            continue;
+        }
         // The base: a forked database's base is its parent's checkpoint.
         // The parent's documents are the fork's documents, and only the
         // fork's own log holds what came after.
@@ -66,24 +92,19 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
             // its log took over.
             let path = crate::checkpoint::checkpoint_path(root, &source, generation);
             if path.exists() {
-                let snapshot = crate::checkpoint::read(&path)?;
+                // Read as a map, not a load: the documents stay slices of
+                // the file's own buffer and are copied once, where they
+                // reach the store.
+                let loaded = crate::checkpoint::Loaded::load(&path)?;
                 report.checkpoints += 1;
-                for collection in snapshot.collections {
-                    report.documents += collection.documents.len();
+                for collection in loaded.collections() {
+                    report.documents += collection.len();
                     catalogs.insert(
                         (db.clone(), collection.name.clone()),
                         collection.meta.clone(),
                     );
-                    // The documents are borrowed out of the snapshot and
-                    // copied once, where they reach the store.
                     engine
-                        .replay_documents(
-                            &db,
-                            &collection.name,
-                            collection.documents.iter().map(|(rid, id_key, bytes)| {
-                                (*rid, id_key.as_slice(), bytes.as_slice())
-                            }),
-                        )
+                        .replay_documents(&db, &collection.name, collection.documents(&loaded))
                         .map_err(invalid_data)?;
                 }
             }
@@ -96,7 +117,7 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
             // made between the checkpoint and the fork are the fork's
             // too, and the writes it made after the fork are not.
             let parent_log = db_dir(root, &source).join("wal.log");
-            replay_log(&parent_log, Some(offset), &source, &db, engine, &mut report)?;
+            let _ = replay_log(&parent_log, Some(offset), &source, &db, engine, &mut report)?;
             // The fork now holds exactly what it inherited, and nothing it
             // wrote itself. That state is its fork base: recording it here is
             // what keeps a restart from resetting every branch's base to zero
@@ -106,27 +127,45 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
         // The checkpoint: the database's whole state at the moment it was
         // taken, with its catalog.
         if let Some((_generation, path)) = crate::checkpoint::latest(root, &db)? {
-            let snapshot = crate::checkpoint::read(&path)?;
+            let loaded = crate::checkpoint::Loaded::load(&path)?;
             report.checkpoints += 1;
-            for collection in snapshot.collections {
-                report.documents += collection.documents.len();
+            for collection in loaded.collections() {
+                report.documents += collection.len();
                 catalogs.insert(
                     (db.clone(), collection.name.clone()),
                     collection.meta.clone(),
                 );
+                if !collection.indexes().is_empty() {
+                    let names = restored_levels
+                        .entry((db.clone(), collection.name.clone()))
+                        .or_default();
+                    for index in collection.indexes() {
+                        names.insert(index.name.clone());
+                    }
+                }
                 engine
-                    .replay_documents(
-                        &db,
-                        &collection.name,
-                        collection.documents.iter().map(|(rid, id_key, bytes)| {
-                            (*rid, id_key.as_slice(), bytes.as_slice())
-                        }),
-                    )
+                    .replay_documents(&db, &collection.name, collection.documents(&loaded))
                     .map_err(invalid_data)?;
             }
+            held.push((db.clone(), loaded));
         }
         let path = db_dir(root, &db).join("wal.log");
-        replay_log(&path, None, &db, &db, engine, &mut report)?;
+        if replay_log(&path, None, &db, &db, engine, &mut report)? {
+            // The log holds writes the checkpoint does not: the level in the
+            // checkpoint is a state behind the documents, so this database's
+            // indexes are rebuilt from the documents that were just
+            // restored. A checkpoint that emptied the log is the normal
+            // case, and that is the one that reads its levels back.
+            restored_levels.retain(|(name, _), _| name != &db);
+            held.retain(|(name, _)| name != &db);
+        }
+        // The branch's deadline is restored at the END, after every
+        // replay: a replay touches the database, and activity extends a
+        // deadline, so restoring it first would restart its clock.
+        if let Some((deadline_ms, duration_ms)) = crate::log::read_ttl(root, &db)? {
+            deadlines.push((db.clone(), deadline_ms, duration_ms));
+            report.ttls += 1;
+        }
         report.databases.push(db);
     }
     // The catalogs: a collection's uuid, its options and its index
@@ -134,6 +173,9 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
     // the documents, a catalog applied before the documents would build
     // empty indexes.
     for db in crate::log::FileLog::databases(root)? {
+        if dropped.contains(&db) {
+            continue;
+        }
         for (name, meta) in self::catalogs(root, &db)? {
             catalogs.insert((db.clone(), name), meta);
         }
@@ -142,11 +184,49 @@ pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
     keys.sort();
     for key in keys {
         let meta = &catalogs[&key];
+        let empty = HashSet::new();
+        let levels = restored_levels.get(&key).unwrap_or(&empty);
         engine
-            .replay_collection_meta(&key.0, &key.1, meta)
+            .replay_collection_meta(&key.0, &key.1, meta, levels)
             .map_err(invalid_data)?;
         report.catalogs += 1;
     }
+    // The index levels, once their collections have their definitions: the
+    // keys come back exactly as the build produced them, so the entries a
+    // restart installs are the entries that were written down.
+    for (db, loaded) in &held {
+        for collection in loaded.collections() {
+            for index in collection.indexes() {
+                engine
+                    .replay_index_level(
+                        db,
+                        &collection.name,
+                        &index.name,
+                        index.numeric_types,
+                        index.complete,
+                        index.entries(loaded),
+                    )
+                    .map_err(invalid_data)?;
+            }
+        }
+    }
+    for (db, deadline_ms, duration_ms) in deadlines {
+        engine.restore_ttl(
+            &db,
+            std::time::Duration::from_millis(duration_ms.max(0) as u64),
+            deadline_ms,
+        );
+    }
+    // The lifecycle state: a pin, a seal, a memory ceiling, a grace
+    // deadline. Restored with the TTLs, after every replay: a replay is
+    // activity, and activity cancels a grace.
+    report.states = restore_states(root, engine, &dropped)?;
+    // A branch whose TTL passed while the server was down is dropped now,
+    // not after the first client has already been handed it.
+    report.expired = engine.reap_expired_ttl();
+    // A dropped database kept only as a branch's base goes away with the
+    // last branch that needed it.
+    crate::log::sweep_dropped(root);
     Ok(report)
 }
 
@@ -163,7 +243,7 @@ fn replay_log(
     into: &str,
     engine: &Engine,
     report: &mut Recovery,
-) -> std::io::Result<()> {
+) -> std::io::Result<bool> {
     let recovered = wal::recover(path)?;
     if recovered.torn {
         report.torn += 1;
@@ -186,6 +266,7 @@ fn replay_log(
     // store.
     let mut batch: Vec<(u64, &[u8], &[u8])> = Vec::new();
     let mut batch_coll: Option<String> = None;
+    let mut applied = false;
     for (index, record) in recovered.records().enumerate() {
         // The fork's base stops at the offset: the parent's writes after
         // the fork are not the fork's.
@@ -208,6 +289,7 @@ fn replay_log(
                     batch_coll = Some(coll.to_string());
                 }
                 batch.push((rid, id_key, bytes));
+                applied = true;
                 report.records += 1;
                 report.documents += 1;
             }
@@ -217,6 +299,7 @@ fn replay_log(
                 engine
                     .replay_replace(into, coll, rid, bytes)
                     .map_err(invalid_data)?;
+                applied = true;
                 report.records += 1;
                 report.documents += 1;
             }
@@ -226,12 +309,35 @@ fn replay_log(
                 engine
                     .replay_delete(into, coll, rid, id_key)
                     .map_err(invalid_data)?;
+                applied = true;
                 report.records += 1;
+            }
+            RecordRef::DropCollection { coll } => {
+                let coll = collection_name(&names, coll, owner)?;
+                flush_batch(&mut batch, &mut batch_coll, into, engine)?;
+                engine.replay_drop_collection(into, coll);
+                report.records += 1;
+            }
+            RecordRef::RenameCollection { from, to_coll, .. } => {
+                let from = collection_name(&names, from, owner)?;
+                flush_batch(&mut batch, &mut batch_coll, into, engine)?;
+                // The move lands in the database being restored: a
+                // cross-database rename never reaches this record (the engine
+                // writes the documents into the target's own log for that),
+                // and a replay of a parent's log into a fork applies the move
+                // inside the fork.
+                engine.replay_rename_collection(into, from, to_coll);
+                report.records += 1;
+                report.renames += 1;
             }
         }
     }
     flush_batch(&mut batch, &mut batch_coll, into, engine)?;
-    Ok(())
+    // Whether the log held anything of its own: a record after the
+    // checkpoint that wrote a level means the level is a state behind the
+    // documents, and the collection's indexes are rebuilt from the documents
+    // instead.
+    Ok(applied)
 }
 
 /// The name of the collection a record belongs to.
@@ -304,6 +410,32 @@ fn base(root: &Path, db: &str) -> std::io::Result<Option<(String, u64, u64)>> {
     let generation = doc.get_i64("generation").map(|g| g as u64).unwrap_or(0);
     let offset = doc.get_i64("offset").map(|o| o as u64).unwrap_or(0);
     Ok(Some((source, generation, offset)))
+}
+
+/// Restore every database's lifecycle state.
+///
+/// A database that is gone has none: a dropped database is not restored, and
+/// its files may still be a live branch's base, so its state is not read.
+fn restore_states(root: &Path, engine: &Engine, dropped: &[String]) -> std::io::Result<usize> {
+    let mut restored = 0usize;
+    let mut now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    if now_ms < 0 {
+        now_ms = 0;
+    }
+    for db in crate::log::FileLog::databases(root)? {
+        if dropped.contains(&db) {
+            continue;
+        }
+        let Some(state) = crate::log::read_state(root, &db)? else {
+            continue;
+        };
+        engine.restore_database_state(&db, &state, now_ms);
+        restored += 1;
+    }
+    Ok(restored)
 }
 
 /// A database's collections' catalogs: the collection's name and its

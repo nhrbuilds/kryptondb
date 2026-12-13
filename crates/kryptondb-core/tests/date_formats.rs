@@ -1,7 +1,7 @@
 //! The date strings mongod accepts and the refusals it words.
 //!
 //! The table below is the measured surface: every date string of the
-//! measurement (`scripts/perf-campaign/results/2026-12-12/date-formats-raw.txt`,
+//! measurement (`scripts/perf-campaign/results/2026-12-13/date-formats-raw.txt`,
 //! 131 strings, answered by mongod 9.0.9) with the answer
 //! mongod gives. The parser of `kryptondb_core::dateparse` has to give the
 //! same answer, character for character.

@@ -27,14 +27,19 @@ use kryptondb_core::snapshot::{CollectionSnapshot, DatabaseSnapshot};
 use crate::format;
 
 /// The file's magic. A file that does not start with it is not a
-/// checkpoint.
-const MAGIC: &[u8; 8] = b"KDBCKPT1";
+/// checkpoint. The second generation added the index levels, so a level a
+/// restart reads back does not have to be rebuilt from the documents.
+const MAGIC: &[u8; 8] = b"KDBCKPT2";
+/// The first generation: documents and catalogs, no index levels. A
+/// checkpoint written by it still reads, with its indexes rebuilt.
+const FIRST_MAGIC: &[u8; 8] = b"KDBCKPT1";
 /// Accept checkpoints written before the product rename.
 const LEGACY_MAGIC: &[u8; 8] = &[0x4d, 0x47, 0x58, 0x43, 0x4b, 0x50, 0x54, 0x31];
 
 /// The record kinds.
 const KIND_COLLECTION: u8 = 1;
 const KIND_DOCUMENT: u8 = 2;
+const KIND_INDEX: u8 = 3;
 
 /// The name of a checkpoint file: `checkpoint.<generation>.ckpt`.
 pub fn checkpoint_name(generation: u64) -> String {
@@ -106,6 +111,25 @@ pub fn write(path: &Path, snapshot: &DatabaseSnapshot) -> std::io::Result<()> {
             put_bytes(bytes, &mut payload);
             format::frame(&payload, &mut buf);
         }
+        // The built index levels, after the documents they were built from:
+        // a restart reads them back instead of walking every document once
+        // per index to produce the same keys again.
+        for index in &collection.indexes {
+            let mut payload = Vec::with_capacity(64 + index.entries.len() * 40);
+            payload.push(KIND_INDEX);
+            put_bytes(index.name.as_bytes(), &mut payload);
+            payload.push(index.numeric_types);
+            payload.push(u8::from(index.complete));
+            payload.extend_from_slice(&(index.entries.len() as u32).to_le_bytes());
+            for (key, rids) in &index.entries {
+                put_bytes(key, &mut payload);
+                payload.extend_from_slice(&(rids.len() as u32).to_le_bytes());
+                for rid in rids {
+                    payload.extend_from_slice(&rid.to_le_bytes());
+                }
+            }
+            format::frame(&payload, &mut buf);
+        }
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -119,9 +143,213 @@ pub fn write(path: &Path, snapshot: &DatabaseSnapshot) -> std::io::Result<()> {
         file.sync_all()?;
     }
     std::fs::rename(&tmp, path)?;
+    // The file's bytes are durable, the directory entry that names it is
+    // not: a power loss between the rename and the directory's own sync
+    // loses the checkpoint. The log still holds the writes, so that costs a
+    // slower start rather than data, and it is still a checkpoint the server
+    // promised to have written.
+    if let Some(dir) = path.parent() {
+        crate::log::fsync_dir(dir)?;
+    }
     Ok(())
 }
 
+/// A checkpoint read back as a map, not a load.
+///
+/// The file's bytes are read once and the documents are then slices of that
+/// one buffer: decoding a checkpoint by copying a `Vec` per document is the
+/// largest single cost of a restart, and it buys nothing, because the store
+/// copies a document exactly once on its way in. A caller walks
+/// [`Loaded::collections`] and hands each collection's [`documents`] iterator
+/// to the engine, which copies what it needs.
+///
+/// [`documents`]: LoadedCollection::documents
+pub struct Loaded {
+    buf: Vec<u8>,
+    collections: Vec<LoadedCollection>,
+}
+
+/// One collection of a [`Loaded`] checkpoint: its metadata, and where its
+/// documents sit in the buffer.
+pub struct LoadedCollection {
+    /// The collection's name.
+    pub name: String,
+    /// The collection's metadata: its uuid, its options, its default
+    /// collation and its index definitions.
+    pub meta: bson::Document,
+    /// Where each document sits: its record id, the range of its `_id` key,
+    /// and the range of its record.
+    docs: Vec<(u64, std::ops::Range<usize>, std::ops::Range<usize>)>,
+    /// The built index levels the file holds for this collection.
+    indexes: Vec<LoadedIndex>,
+}
+
+/// One index level a checkpoint holds: its name, the facts the build derived
+/// from the documents, and where its entries sit in the buffer.
+pub struct LoadedIndex {
+    /// The index's name.
+    pub name: String,
+    /// The numeric BSON types the level's keys hold.
+    pub numeric_types: u8,
+    /// Whether every document that should be in the level is in it.
+    pub complete: bool,
+    /// (key, record ids as little-endian `u64`s), in key order.
+    entries: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
+}
+
+impl LoadedIndex {
+    /// The level's entries: the encoded key and its record ids as raw
+    /// little-endian `u64`s, in key order, borrowed out of the buffer.
+    pub fn entries<'a>(
+        &'a self,
+        loaded: &'a Loaded,
+    ) -> impl Iterator<Item = (&'a [u8], &'a [u8])> + 'a {
+        let buf = loaded.buf.as_slice();
+        self.entries
+            .iter()
+            .map(move |(key, rids)| (&buf[key.start..key.end], &buf[rids.start..rids.end]))
+    }
+
+    /// How many distinct keys the level holds.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the level holds no entries.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+impl Loaded {
+    /// Read a checkpoint.
+    ///
+    /// The whole file is checked as it is walked: a frame that does not add
+    /// up, or a file that ends inside a frame, is refused rather than
+    /// restored as far as it goes. A checkpoint is renamed into place only
+    /// once it is whole, so a checkpoint that does not frame exactly is a
+    /// checkpoint this build cannot trust.
+    pub fn load(path: &Path) -> std::io::Result<Loaded> {
+        let buf = std::fs::read(path)?;
+        let header_len = if buf.starts_with(MAGIC) {
+            MAGIC.len()
+        } else if buf.starts_with(FIRST_MAGIC) {
+            FIRST_MAGIC.len()
+        } else if buf.starts_with(LEGACY_MAGIC) {
+            LEGACY_MAGIC.len()
+        } else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "the file is not a checkpoint",
+            ));
+        };
+        let body = &buf[header_len..];
+        let (ranges, valid) = format::unframe(body);
+        if valid != body.len() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "the checkpoint is cut short: its last record is not whole",
+            ));
+        }
+        let mut collections: Vec<LoadedCollection> = Vec::new();
+        for (start, end) in ranges {
+            let payload = &buf[header_len + start..header_len + end];
+            let Some(kind) = payload.first() else {
+                continue;
+            };
+            match *kind {
+                KIND_COLLECTION => {
+                    let Some((name, meta)) = decode_collection_head(&payload[1..]) else {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "a checkpoint's collection record cannot be read",
+                        ));
+                    };
+                    collections.push(LoadedCollection {
+                        name,
+                        meta,
+                        docs: Vec::new(),
+                        indexes: Vec::new(),
+                    });
+                }
+                KIND_DOCUMENT => {
+                    let Some(collection) = collections.last_mut() else {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "a checkpoint holds a document outside a collection",
+                        ));
+                    };
+                    let Some((rid, id_key, bytes)) =
+                        locate_document(&payload[1..], header_len + start)
+                    else {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "a checkpoint's document record cannot be read",
+                        ));
+                    };
+                    collection.docs.push((rid, id_key, bytes));
+                }
+                KIND_INDEX => {
+                    let Some(collection) = collections.last_mut() else {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "a checkpoint holds an index outside a collection",
+                        ));
+                    };
+                    let Some(index) = locate_index(&payload[1..], header_len + start) else {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "a checkpoint's index record cannot be read",
+                        ));
+                    };
+                    collection.indexes.push(index);
+                }
+                _ => {}
+            }
+        }
+        Ok(Loaded { buf, collections })
+    }
+
+    /// The collections, in the order the file holds them.
+    pub fn collections(&self) -> &[LoadedCollection] {
+        &self.collections
+    }
+}
+
+impl LoadedCollection {
+    /// This collection's documents: the record id, the `_id` key and the
+    /// record's own bytes, borrowed out of the checkpoint's buffer.
+    pub fn documents<'a>(
+        &'a self,
+        loaded: &'a Loaded,
+    ) -> impl Iterator<Item = (u64, &'a [u8], &'a [u8])> + 'a {
+        let buf = loaded.buf.as_slice();
+        self.docs.iter().map(move |(rid, id_key, bytes)| {
+            (
+                *rid,
+                &buf[id_key.start..id_key.end],
+                &buf[bytes.start..bytes.end],
+            )
+        })
+    }
+
+    /// The built index levels the checkpoint holds for this collection.
+    pub fn indexes(&self) -> &[LoadedIndex] {
+        &self.indexes
+    }
+
+    /// How many documents the collection holds.
+    pub fn len(&self) -> usize {
+        self.docs.len()
+    }
+
+    /// Whether the collection holds no documents.
+    pub fn is_empty(&self) -> bool {
+        self.docs.is_empty()
+    }
+}
+
+/// Read a checkpoint back as materialised snapshots.
 /// Read a checkpoint back.
 pub fn read(path: &Path) -> std::io::Result<DatabaseSnapshot> {
     let buf = std::fs::read(path)?;
@@ -172,6 +400,21 @@ pub fn read(path: &Path) -> std::io::Result<DatabaseSnapshot> {
                 };
                 collection.documents.push((rid, id_key, bytes));
             }
+            KIND_INDEX => {
+                let Some(collection) = current.as_mut() else {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "a checkpoint holds an index outside a collection",
+                    ));
+                };
+                let Some(index) = decode_index(&payload[1..]) else {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "a checkpoint's index record cannot be read",
+                    ));
+                };
+                collection.indexes.push(index);
+            }
             _ => {}
         }
     }
@@ -190,7 +433,65 @@ fn decode_collection(payload: &[u8]) -> Option<CollectionSnapshot> {
         name,
         meta,
         documents: Vec::new(),
+        indexes: Vec::new(),
     })
+}
+
+fn decode_collection_head(payload: &[u8]) -> Option<(String, bson::Document)> {
+    let mut cur = Cursor::new(payload);
+    let name = cur.string()?;
+    let meta = cur.bytes()?;
+    let meta: bson::Document = bson::from_slice(meta).ok()?;
+    Some((name, meta))
+}
+
+/// One index level, located in the file: its name, the facts the build
+/// derived from the documents, and the ranges of its entries.
+fn locate_index(payload: &[u8], start: usize) -> Option<LoadedIndex> {
+    let mut cur = Cursor::new(payload);
+    let name = cur.string()?;
+    let numeric_types = cur.u8()?;
+    let complete = cur.u8()? != 0;
+    let count = cur.u32()? as usize;
+    let base = start + 1;
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        let key = cur.take_range()?;
+        let rids = cur.take_rids()?;
+        entries.push((
+            base + key.start..base + key.end,
+            base + rids.start..base + rids.end,
+        ));
+    }
+    Some(LoadedIndex {
+        name,
+        numeric_types,
+        complete,
+        entries,
+    })
+}
+
+/// Where a document record's two byte strings sit in the file, given the
+/// payload's absolute start in it.
+fn locate_document(
+    payload: &[u8],
+    start: usize,
+) -> Option<(u64, std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let rid = u64::from_le_bytes(payload.first_chunk::<8>()?.to_owned());
+    let mut pos = 8usize;
+    let take = |pos: &mut usize| -> Option<std::ops::Range<usize>> {
+        let len_end = pos.checked_add(4)?;
+        let len = u32::from_le_bytes(payload.get(*pos..len_end)?.try_into().ok()?) as usize;
+        let from = len_end;
+        let to = from.checked_add(len)?;
+        payload.get(from..to)?;
+        *pos = to;
+        let base = start + 1;
+        Some((base + from)..(base + to))
+    };
+    let id_key = take(&mut pos)?;
+    let bytes = take(&mut pos)?;
+    Some((rid, id_key, bytes))
 }
 
 fn decode_document(payload: &[u8]) -> Option<(u64, Vec<u8>, Vec<u8>)> {
@@ -199,6 +500,32 @@ fn decode_document(payload: &[u8]) -> Option<(u64, Vec<u8>, Vec<u8>)> {
     let id_key = cur.bytes()?.to_vec();
     let bytes = cur.bytes()?.to_vec();
     Some((rid, id_key, bytes))
+}
+
+fn decode_index(payload: &[u8]) -> Option<kryptondb_core::snapshot::IndexSnapshot> {
+    let mut cur = Cursor::new(payload);
+    let name = cur.string()?;
+    let numeric_types = cur.u8()?;
+    let complete = cur.u8()? != 0;
+    let count = cur.u32()? as usize;
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        let key = cur.take_range()?;
+        let rids = cur.take_rids()?;
+        let rids = payload[rids]
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|chunk| u64::from_le_bytes(*chunk))
+            .collect();
+        entries.push((payload[key].to_vec(), rids));
+    }
+    Some(kryptondb_core::snapshot::IndexSnapshot {
+        name,
+        numeric_types,
+        complete,
+        entries,
+    })
 }
 
 fn put_bytes(bytes: &[u8], out: &mut Vec<u8>) {
@@ -215,6 +542,44 @@ struct Cursor<'a> {
 impl<'a> Cursor<'a> {
     fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        let byte = *self.buf.get(self.pos)?;
+        self.pos += 1;
+        Some(byte)
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        let end = self.pos.checked_add(4)?;
+        let bytes = self.buf.get(self.pos..end)?;
+        self.pos = end;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?))
+    }
+
+    /// The range of the length-prefixed byte string the cursor is on,
+    /// without copying it.
+    fn take_range(&mut self) -> Option<std::ops::Range<usize>> {
+        let end = self.pos.checked_add(4)?;
+        let len = u32::from_le_bytes(self.buf.get(self.pos..end)?.try_into().ok()?) as usize;
+        self.pos = end;
+        let end = self.pos.checked_add(len)?;
+        self.buf.get(self.pos..end)?;
+        let range = self.pos..end;
+        self.pos = end;
+        Some(range)
+    }
+
+    /// The range of `count` record ids the cursor is on, without copying
+    /// them.
+    fn take_rids(&mut self) -> Option<std::ops::Range<usize>> {
+        let count = self.u32()? as usize;
+        let len = count.checked_mul(8)?;
+        let end = self.pos.checked_add(len)?;
+        self.buf.get(self.pos..end)?;
+        let range = self.pos..end;
+        self.pos = end;
+        Some(range)
     }
 
     fn u64(&mut self) -> Option<u64> {
@@ -251,11 +616,13 @@ mod tests {
                     name: "a".into(),
                     meta: doc! { "uuid": "u1", "options": {}, "indexes": [] },
                     documents: vec![(1, vec![1, 2], vec![3, 4]), (2, vec![5, 6], vec![7, 8])],
+                    indexes: vec![],
                 },
                 CollectionSnapshot {
                     name: "b".into(),
                     meta: doc! { "uuid": "u2", "options": {}, "indexes": [] },
                     documents: vec![(1, vec![9], vec![0])],
+                    indexes: vec![],
                 },
             ],
         }

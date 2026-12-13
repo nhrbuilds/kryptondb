@@ -128,7 +128,7 @@ fn main() {
     // Phase 3: drop storm
     let t0 = Instant::now();
     for i in 0..branches {
-        e.drop_database(&format!("branch_{}", i));
+        e.drop_database(&format!("branch_{}", i)).unwrap();
     }
     println!(
         "drop {} branches in {}ms, est bytes={} rss={}MB, live={}",

@@ -5,11 +5,13 @@ mod bench;
 mod branch;
 mod database;
 mod inspect;
+mod reset;
 mod run;
 
 use crate::cli::{
     AgentDoctorArgs, AgentExecArgs, AgentGitArgs, AgentHookArgs, AgentRetireArgs, AgentSetupArgs,
-    AgentUninstallArgs, BenchArgs, BranchArgs, DropArgs, ForkArgs, LsArgs, RunArgs, UrlArgs,
+    AgentUninstallArgs, BenchArgs, BranchArgs, DropArgs, ForkArgs, LsArgs, ResetArgs, RunArgs,
+    UrlArgs,
 };
 
 async fn client_from_uri(uri: &str, what: &str) -> mongodb::Client {
@@ -54,6 +56,10 @@ pub(super) async fn benchmark(args: BenchArgs) {
 
 pub(super) async fn run(args: RunArgs) {
     run::run(args).await
+}
+
+pub(super) async fn reset(args: ResetArgs) {
+    reset::reset(args)
 }
 
 pub(super) async fn agent_setup(args: AgentSetupArgs) {

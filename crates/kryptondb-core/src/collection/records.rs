@@ -244,7 +244,7 @@ impl CollectionState {
         // in the specs map before its tree exists, the build or a write
         // racing the build lands here).
         let mut entry = match self.index_specs.get(name).map(index_entry_is_flat) {
-            Some(true) => IndexEntry::Flat(OrdMap::new()),
+            Some(true) => IndexEntry::Flat(FlatIndex::empty()),
             _ => IndexEntry::Tree(IndexTree::default()),
         };
         entry.insert_path(path, rid);
