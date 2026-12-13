@@ -1667,6 +1667,7 @@ dependencies = [
  "kryptondb-storage",
  "libc",
  "mongodb",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
