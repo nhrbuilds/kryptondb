@@ -125,6 +125,61 @@ jobs:
             exit 1
           fi
 
+  # The durable mode's own promises, on every platform that ships a binary.
+  #
+  # The mode is opt-in (`--data-dir`), but its guarantees are the ones that
+  # would have to hold before it could become the default, and they are the
+  # ones a restart is the only way to test: what reached the disk before a
+  # kill, what did not, and what a restart must refuse to bring back. Every
+  # other job here tests the disposable mode, where a restart throws
+  # everything away and none of this can fail.
+  durable-restart:
+    name: durable restart (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the driver the round trip uses
+        run: python -m pip install --upgrade 'pymongo>=4.6'
+      # The engine-level guarantee: a drop, a deadline, a catalog change and
+      # a branch's process-independent state, replayed out of a real data
+      # directory.
+      - name: Restart safety
+        run: cargo test --locked -p kryptondb-storage --test restart_safety
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_INCREMENTAL: "false"
+      - name: The catalog and the branch's state across a restart
+        run: cargo test --locked -p kryptondb-storage --test durable_catalog
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_INCREMENTAL: "false"
+      - name: A storage failure reaches the client
+        run: cargo test --locked -p kryptondb-core --test log_error_surface
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_INCREMENTAL: "false"
+      - name: Build the server
+        run: cargo build --locked -p kryptondb-cli
+      # The real binary, killed with no chance to flush: `SIGKILL` on the
+      # unixes, `TerminateProcess` on Windows.
+      - name: A forced restart against the real binary
+        run: cargo test --locked -p kryptondb-cli --test durable_restart
+        env:
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_INCREMENTAL: "false"
+      # The same guarantee seen the way a user sees it: an ordinary driver,
+      # an ordinary server, and a kill in between.
+      - name: A real driver round trip across a kill
+        run: python scripts/ci/durable_roundtrip.py --kryptondb-bin target/debug/kryptondb
+
   msrv:
     runs-on: ubuntu-latest
     steps:
@@ -155,7 +210,9 @@ jobs:
         run: python3 -m pip install --upgrade 'pymongo>=4.6'
       - name: Build the server
         run: cargo build --release --locked -p kryptondb-cli
-      - name: Start KryptonDB
+      # Both modes: the default (in memory) and the opt-in store, because a
+      # difference in either one is a difference a driver can hit.
+      - name: Start KryptonDB in the default mode
         run: |
           set -euo pipefail
           ./target/release/kryptondb run --port 27118 --no-socket > kryptondb.log 2>&1 &
@@ -166,7 +223,27 @@ jobs:
           done
           cat kryptondb.log
           exit 1
-      - name: The two servers must answer the same
+      - name: The two servers must answer the same (default mode)
+        run: python3 scripts/perf-campaign/ci_differential.py --mongod-port 27117 --kryptondb-port 27118
+      - name: Stop KryptonDB
+        if: always()
+        run: |
+          if [ -f kryptondb.pid ]; then
+            kill -TERM "$(cat kryptondb.pid)" 2>/dev/null || true
+            rm -f kryptondb.pid
+          fi
+      - name: Start KryptonDB with a store
+        run: |
+          set -euo pipefail
+          ./target/release/kryptondb run --port 27118 --no-socket --data-dir "$RUNNER_TEMP/kryptondb-store" > kryptondb-durable.log 2>&1 &
+          echo $! > kryptondb.pid
+          for _ in $(seq 1 30); do
+            if grep -q '^ready' kryptondb-durable.log; then exit 0; fi
+            sleep 1
+          done
+          cat kryptondb-durable.log
+          exit 1
+      - name: The two servers must answer the same (durable mode)
         run: python3 scripts/perf-campaign/ci_differential.py --mongod-port 27117 --kryptondb-port 27118
       - name: Stop KryptonDB
         if: always()

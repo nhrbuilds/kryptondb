@@ -264,9 +264,76 @@ jobs:
           $proc.CloseMainWindow() | Out-Null
           if (-not $proc.WaitForExit(10000)) { Stop-Process -Id $proc.Id -Force }
         shell: pwsh
+      # Gate 2 of docs/readiness.md: a real driver against the packaged
+      # archive, not just a server that prints "ready". Runs wherever the
+      # archive's architecture matches the runner's.
+      - name: Connect a real driver to the unpacked archive
+        if: matrix.target_arch == runner.arch
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="smoke/kryptondb"
+          if [ "${{ matrix.ext }}" = "zip" ]; then
+            binary="smoke/kryptondb.exe"
+          fi
+          PY=""
+          for candidate in python3 python; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version 2>&1 | grep -q '^Python 3'; then
+              PY="$candidate"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "python 3 not found on this runner" >&2
+            exit 1
+          fi
+          if "$PY" -m venv .driver-python; then
+            if [ -x .driver-python/bin/python ]; then
+              DRIVER_PY=".driver-python/bin/python"
+            else
+              DRIVER_PY=".driver-python/Scripts/python.exe"
+            fi
+            "$DRIVER_PY" -m pip install --quiet --disable-pip-version-check 'pymongo>=4.6,<5'
+          else
+            # Some runners ship a python that cannot build a venv; a private
+            # --target directory keeps the driver off the system packages.
+            "$PY" -m pip install --quiet --disable-pip-version-check --target .driver-python 'pymongo>=4.6,<5'
+            PYTHONPATH="$PWD/.driver-python"
+            export PYTHONPATH
+            DRIVER_PY="$PY"
+          fi
+          "$DRIVER_PY" scripts/release/check_driver_roundtrip.py --binary "$binary" --workdir driver-check
+      # The Linux arm64 archive is cross-built on an x86_64 runner, so the
+      # binary cannot execute there. Say so rather than skipping silently.
+      - name: Note the driver check skipped for the cross-built Linux arm64 archive
+        if: contains(matrix.target, 'unknown-linux-musl') && matrix.target_arch != runner.arch
+        shell: bash
+        run: |
+          echo "::notice::Skipping the driver round trip for ${{ matrix.asset_os }}-${{ matrix.asset_arch }}: this archive is cross-built for aarch64 on an x86_64 runner and cannot execute here. The driver check runs on the other five matrix jobs."
+      # The release body is the CHANGELOG section for this tag. Six jobs call
+      # the release action, so the extraction is deterministic and all six
+      # publish the same body.
+      - name: Extract the release notes from the CHANGELOG
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=""
+          for candidate in python3 python; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version 2>&1 | grep -q '^Python 3'; then
+              PY="$candidate"
+              break
+            fi
+          done
+          if [ -z "$PY" ]; then
+            echo "python 3 not found on this runner" >&2
+            exit 1
+          fi
+          mkdir -p dist
+          "$PY" scripts/release/changelog-section.py --tag "$GITHUB_REF_NAME" --changelog CHANGELOG.md --output dist/RELEASE_NOTES.md
       - uses: softprops/action-gh-release@v3.0.4
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
+          body_path: dist/RELEASE_NOTES.md
           files: |
             kryptondb-*.${{ matrix.ext }}
             kryptondb-*.${{ matrix.ext }}.sha256
