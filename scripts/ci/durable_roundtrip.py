@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 from pymongo import MongoClient, ASCENDING
 from pymongo.errors import OperationFailure
@@ -327,12 +328,26 @@ def run(binary, keep=False):
     return 0
 
 
+def resolve_binary(path: str) -> str:
+    """The binary's real path, including the name Windows gives an executable."""
+    candidate = Path(path)
+    if candidate.is_dir():
+        candidate = candidate / "kryptondb"
+    if not candidate.exists() and candidate.suffix != ".exe":
+        # `cargo build` writes `kryptondb.exe` on Windows; the workflows pass
+        # the name without a suffix so one step serves every platform.
+        with_suffix = candidate.with_name(candidate.name + ".exe")
+        if with_suffix.exists():
+            candidate = with_suffix
+    return str(candidate.resolve())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kryptondb-bin", required=True)
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
-    binary = os.path.abspath(args.kryptondb_bin)
+    binary = resolve_binary(args.kryptondb_bin)
     if not os.path.exists(binary):
         print(f"no such binary: {binary}", file=sys.stderr)
         return 2
