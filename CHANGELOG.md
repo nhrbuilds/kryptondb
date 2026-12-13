@@ -3,6 +3,267 @@
 All notable changes to KryptonDB are documented here. This file starts at
 the first public release, 1.0.0.
 
+## [1.1.1] - 2026-12-13
+
+KryptonDB 1.1.1 makes the durable mode a supported one: `--data-dir <path>`
+keeps the data, restores it after a restart — including after a process killed
+mid-write — and `kryptondb reset --data-dir` removes it. The default stays
+what the product is for: a server started with no flags keeps everything in
+memory, writes nothing to disk, and lets a restart clear it. The write-ahead
+log is no longer experimental — drops, renames, branch deadlines and the
+database's lifecycle state survive a restart, and a storage error fails the
+command instead of vanishing into a log line. It also fixes the one query
+shape the end-to-end measurement showed losing badly, speeds up the index
+build and the seed path, adds that measurement as a permanent, checked record
+that now also measures the opt-in mode's cold start, and makes the release
+path check itself: the release notes are the CHANGELOG section for the tag,
+and a real driver completes a write-and-read round trip against the unpacked
+archive on every platform where the binary can execute. The compatibility
+result stands: the 694-case differential harness against a live mongod 9.0.9
+reports no divergence in both modes. A restored store also comes back faster
+than it did: its checkpoint carries the built index levels, so a restart
+installs them instead of rebuilding them from the documents.
+
+### The durable mode, supported
+
+- **The default is still in memory.** `kryptondb run` with no store flag
+  writes nothing to disk, and a restart clears every database and branch. The
+  data is disposable by design, which is what the product is for.
+- **The store is opt-in.** `--data-dir <path>` keeps the data in a directory
+  the server creates and restores it on the next start. `.kryptondb/data` is
+  the suggested path: a subdirectory of `.kryptondb` so that the agent
+  surface's `agent.json` beside it survives a reset, and the repository
+  ignores the directory.
+- **What a restart keeps.** Databases, collections, documents, indexes, views
+  and time-series collections; dropped databases stay dropped and renames stay
+  applied; pins, seals, memory ceilings and grace deadlines; and each branch's
+  absolute expiry, so a branch whose limit ran out while the server was down is
+  reaped instead of renewed. Sessions, cursors and uncommitted transactions are
+  process state and do not survive, which a test states.
+- **`kryptondb reset --data-dir <path>`** removes that store, refuses while a
+  server holds it and names the process and how to stop it, and leaves
+  `.kryptondb/agent.json` alone. With no path it says the server is in memory
+  and removes nothing. A server holds its store with an exclusive lock, so a
+  second server pointed at the same store is refused instead of writing over
+  the first one's files.
+- **A versioned store.** The store carries a marker naming its format. A
+  directory written by an earlier format, or one that predates the marker, is
+  refused at startup with a message that names what it found and how to start
+  over, rather than being read and guessed at.
+- **The durability level is `buffered`.** A write's log buffer reaches the
+  operating system within 100 ms, mongod's own journal window, and nothing on
+  the write path calls fsync, so a crash can lose the last moment of
+  acknowledged writes: the data outlives the process, not a power cut.
+  `fsync` remains the per-write barrier.
+- **Seeding.** `--seed` loads into a store that holds nothing and is skipped
+  when a restart has already restored the store, so seeding a template and
+  restarting does not ask for the same documents twice.
+- **A restart reads its indexes back instead of rebuilding them.** The
+  checkpoint carries each single-field index's built level beside the
+  documents — the keys in order, their record ids, and the facts the build
+  derived from the documents (the numeric-type mask, and whether the level is
+  whole) — so a restored store installs the level rather than walking every
+  document once per index to produce the same keys again. The checkpoint is
+  also read as one buffer with the documents borrowed out of it, not decoded
+  into a copy per document. On the campaign's 50,000-document fixture with
+  eight indexes, a restored template now answers its first read in 135 ms
+  where the rebuild cost 180 ms, and against a mongod dbpath holding the same
+  fixture that is 5.84× instead of 4.27×. A database whose log holds writes
+  after its checkpoint keeps the rebuild, because its level is a state behind
+  the documents; a clean checkpoint empties the log, so the fast path is the
+  normal one.
+- **The store's format is version 2.** The checkpoint gained the index
+  levels, so a directory written by an earlier format is refused at startup
+  with the message that names what it found and how to start over. A
+  checkpoint that does not frame exactly — a cut-short file — is refused
+  rather than restored as far as it goes, and a checkpoint without levels
+  still reads, with its indexes rebuilt.
+
+### The planner fix
+
+- **The shape.** A find that filters on one indexed field, sorts on another
+  and takes a limit — `{user_id: X}` with `sort({"created_at": -1})` and
+  `limit 5` — planned the sort index's walk and fetched every document it met
+  until the page filled: about 5,000 documents read, parsed and matched to
+  return five. On the workflow fixture it cost 5.50 ms against mongod's
+  0.268 ms, twenty times slower, and it is 20 of that mix's 70 operations.
+- **What it does now.** A sorted read weighs the two plans and takes the
+  filter's index when the filter is selective enough, sorting the matches in
+  memory — mongod's blocking-sort plan. The walk reads about
+  `(skip + limit) × total ÷ matches` index entries and fetches each one; the
+  filter's plan reads exactly the matches and sorts them, so the two cost the
+  same at `matches² = (skip + limit) × total`, and one bounded, fetch-free
+  index walk decides which side of it the filter is on. The walk keeps the
+  plan when there is no limit, no filter, no filter index, when the sort index
+  is the filter's own index (the range-plus-sort shape), or when the sort
+  index is collated. The same decision serves the parsed find, the
+  byte-oriented find, and a `$match` + `$sort` + `$limit` aggregation, and
+  `explain` reports it, so the reported plan and the executed plan cannot
+  drift.
+- **The result.** On the record's own fixture the shape went from 7.23 ms to
+  0.168 ms, against mongod's 0.272 ms — from about 26 times slower than mongod
+  to 1.6 times faster. In the committed per-shape pass of the workflow record
+  it reads 0.204 ms against mongod's 0.269 ms (1.38×), and every one of the
+  mix's seven shapes sits between 1.04× and 1.55×. Pages, ordering by the sort
+  key and error behaviour are unchanged, and the unsorted and range-plus-sort
+  reads keep the plan they had.
+- **The regression test.**
+  `crates/kryptondb-core/tests/planner_choice.rs` pins the plan through the
+  planner's own API: a selective filter plans its own index with a sort above
+  it and returns the same five documents in the same order, while a filter
+  every document matches, and a range on the sort field itself, keep the walk.
+
+### The index build and the seed
+
+- **The built index level.** Creating an index over 500,000 distinct keys
+  inserted one B-tree entry per distinct key. The built level is now written
+  out from the sorted run, which is the same index with the per-key insert
+  removed. The first write after a build pays a one-off conversion of that
+  level.
+- **The seed reader.** Loading the JSON fixture walked every document four
+  times: a value tree, BSON, a size estimate and the stored record. The seed
+  loader now reads the Extended JSON token stream straight into BSON, and the
+  insert path measures each record's length once and uses it for both the
+  memory ceiling and the stored batch. The value-tree path stays as the
+  fallback, and a seeded collection is byte-identical to its output.
+
+### The drop path
+
+- **A drop costs the same whatever it drops.** A dropped database, and every
+  collection state a write replaces, is handed to a reaper thread that frees it
+  in bounded batches, so no command pays for a whole forest under a lock. That
+  hand-off was a bounded queue with a non-blocking send: a burst that filled
+  the queue took the state straight back and freed it on the command path, the
+  one case the queue exists to prevent. The queue is unbounded now — a
+  retirement always queues, the reaper frees it when it reaches it, and the
+  free lands on the caller only when the reaper is gone, which is shutdown. A
+  500,000-document drop reads 202 µs against mongod's 413 µs (**2.05×**),
+  384 µs against 1.1 ms at 50,000 (**2.83×**) and 209 µs against 877 µs at
+  1,000 (**4.21×**), and the cost does not follow the size of what is dropped.
+- **A saturated reaper is a test.** 4,096 retirements behind a reaper that is
+  busy: every one defers, none is freed inline, and all of them are reclaimed
+  once the reaper catches up.
+
+### Restart safety
+
+- **Drops and renames are recorded.** `dropDatabase` and `drop` write a
+  durable record before the database leaves memory, and a rename is replayed
+  onto the collection it moved, replacing the target when the rename asked to.
+- **Lifecycle state is stored with the database.** Pins, seals, memory ceilings
+  and grace deadlines are written to `<database>/state` before they take
+  effect, so a restart cannot undo a command the client was told had
+  succeeded.
+- **Storage errors reach the client.** A log that cannot record a write fails
+  the command with `LogIo` (wire code 96) instead of acknowledging a write a
+  restart would lose, and a failed flush no longer kills the process.
+- **Checkpoints on shutdown and a directory fsync** after every write that
+  needs one, plus views and `convertToCapped` recorded like any other write.
+- **A forced-restart job on ubuntu, macOS and Windows**: restart tests,
+  storage-error tests, a real binary killed mid-write, and a pymongo round trip
+  that kills and restarts the server.
+
+### The workflow measurement
+
+- **A harness that starts both servers itself.**
+  `scripts/perf-campaign/workflow_bench.py` measures three things on one host:
+  cold startup, from starting the server process to the first document read
+  answered on a fresh copy of the fixture; warm startup, where the server
+  already holds the template and a worker only copies it; and one fixed
+  70-operation pymongo suite, the same code for both servers and parameterised
+  only by URI, run as 1, 10 and 50 worker processes with per-worker setup and
+  teardown inside the wall time. Both orders inside each run, three runs, a
+  fresh server per measurement, and a declared load ceiling checked at run
+  start and recorded per row.
+- **An app-shaped fixture.** 50,000 documents across users, orders and
+  sessions, eight secondary indexes (a unique `email`, a unique `token`,
+  `user_id`, `status`, `plan`, `expires_at` and two descending `created_at`),
+  ObjectId ids, dates, arrays and nested documents.
+- **A committed record**,
+  `scripts/perf-campaign/results/2026-12-13/workflow-bench.md`, carrying the
+  method, the tables, the phase breakdown of a cold start, the caveats, the raw
+  JSON lines, the derived medians and the campaign's own output.
+- **A checker that re-derives every number.**
+  `scripts/perf-campaign/check_workflow_record.py` recomputes each figure in
+  the record from the raw files and fails on any disagreement, including on a
+  raw file that is missing a run, an order, a row at the declared scale or a
+  sample.
+
+### The release path
+
+- **Release notes are the CHANGELOG section for the tag.** A new step in the
+  release workflow extracts `## [<version>]` for the pushed tag with
+  `scripts/release/changelog-section.py` and passes it to the release action as
+  `body_path`, so the published notes are the wording in this file rather than
+  an empty page or text synthesised from commits. A prerelease tag falls back
+  to its base version's section; a tag with no section fails the job and lists
+  the sections present. The file is read with universal newlines and written
+  with LF, so all six build jobs produce the same bytes.
+- **A real driver against the packaged archive.** After the archive is
+  unpacked, `scripts/release/check_driver_roundtrip.py` installs pymongo in a
+  private environment, starts the unpacked binary, reads the real TCP URI from
+  the server's own log, and completes a round trip: `hello`, `insert_one`, a
+  `find_one` comparison, `update_one`, a second client that re-reads the write,
+  and `count_documents`. A packaged archive now has to answer a driver with a
+  write and a read back before it is published.
+- **The cross-built archive says why it is skipped.** The linux aarch64 archive
+  is built on an x86_64 runner and cannot execute there; that job prints an
+  explicit notice instead of running the check, so the gap is stated rather
+  than silent.
+
+### Measured numbers
+
+Medians of three runs, both orders inside each run; a ratio is mongod's time
+divided by KryptonDB's, so above 1.00× means KryptonDB is faster.
+
+| row | KryptonDB | mongod 9.0.9 | median | range |
+| --- | ---: | ---: | ---: | ---: |
+| cold start to first read, empty host | 606 ms | 2260 ms | **3.77×** | 3.73–3.89× |
+| warm: copy, then first read | 0.479 ms | 344 ms | **681×** | 658–983× |
+| suite, 1 worker | 157 ms | 514 ms | **3.21×** | 3.21–4.20× |
+| suite, 10 workers | 385 ms | 1567 ms | **4.14×** | 4.04–4.26× |
+| suite, 50 workers | 1566 ms | 7124 ms | **4.55×** | 4.45–4.81× |
+| setup share of a worker's own run | about 1% | 69–86% | | |
+
+The opt-in store is measured on two cold rows of its own; a ratio there is the
+baseline's time divided by the durable mode's:
+
+| row | KryptonDB | baseline | median | range |
+| --- | ---: | ---: | ---: | ---: |
+| cold start, `--data-dir`, empty store | 669 ms | 606 ms, the default mode | **0.91×** | 0.80–0.94× |
+| cold start, `--data-dir`, the fixture already in the store | 135 ms | 789 ms, mongod dbpath holding it | **5.84×** | 5.43–6.45× |
+
+Every one of the mix's seven query shapes reads between 1.04× and 1.55×,
+timed one call at a time with the two servers interleaved. The per-operation
+matrix reads **all 64 of its rows at or above 1.00×**, with a median of the
+row medians of 1.64×, 35 rows at or above 1.50× and 28 at or above 2.00×, and
+no single measurement behind the medians below parity. The closest row is small
+`sort s:-1 limit 100 (p50)` at 1.06×, the descending sort that stops after 100 rows reads 1.44× at
+the 50,000-document scale, and `dropDatabase` reads 2.05× at
+500,000 documents because the drop hands the state to a retire queue that
+frees it off the command path instead of on it. Every row's sample count comes
+from the row's own measured cost instead of its scale. Both records are in
+`scripts/perf-campaign/results/2026-12-13/`.
+
+**What the numbers do not say.** They are one host, four cores, one mongod
+version, and a generated fixture, so they are not a claim about general
+throughput or about a real team's suite. Fifty workers oversubscribe the host,
+and 14 of the 78 workflow rows started above the declared load ceiling because
+of the preceding burst, which the record states row by row. The campaigns run
+the default mode — nothing on disk — and the opt-in store is measured only on
+the two cold rows above, at the `buffered` level: a crash can lose the last
+moment of acknowledged writes, and no row cuts power. Nothing here covers
+failing tests, partial suites or cleanup after a killed worker.
+
+### Known limits
+
+KryptonDB is for disposable local development data: it implements a subset of
+MongoDB's surface, has no authentication and no TLS, and is not a system of
+record — its store is one local directory, with no replication, no backup and
+no point-in-time recovery, and deleting it deletes the data. Sessions, cursors
+and uncommitted transactions do not survive a restart, and no test cuts power.
+Branch creation is a copy-on-write fork of one template database; it is not
+replication or failover.
+
 ## [1.0.0] - 2026-12-12
 
 KryptonDB 1.0.0 is a local, MongoDB-wire-compatible document database built
