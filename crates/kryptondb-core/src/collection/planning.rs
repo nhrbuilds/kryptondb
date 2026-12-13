@@ -366,6 +366,11 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<SortPlan> {
         let spec = self.ordered_walk_spec(filter, sort, collation)?;
+        // A selective filter takes its own index and a blocking sort, so the
+        // plan is that sort over the filter's scan, not this walk.
+        if !self.sort_walk_wins(filter, spec, skip, limit) {
+            return None;
+        }
         let dirs: Vec<bool> = sort.iter().map(|(_, v)| is_ascending(v)).collect();
         let index_dirs: Vec<bool> = spec.fields.iter().map(|(_, a)| *a).collect();
         // mongod walks the index backwards when the sort is the index's
@@ -398,6 +403,86 @@ impl CollectionState {
                 )
             }),
         })
+    }
+
+    /// Whether a filtered, sorted, limited read rides the sort index's own
+    /// order.
+    ///
+    /// mongod's planner weighs two plans for a sorted find: the walk of the
+    /// index that answers the sort, re-checking every document it fetches as
+    /// it goes, and the filter's own index followed by a blocking sort of the
+    /// matches (probed 9.0.9: `{user_id: X}` beside `sort({created_at: -1})`
+    /// and `limit: 5` plans `SORT` over `IXSCAN user_id_1` when eight
+    /// documents match, while a filter a quarter of the collection matches
+    /// plans `LIMIT` over `IXSCAN created_at_-1`).
+    ///
+    /// The walk reads `skip + limit` matches scattered over the whole
+    /// collection, so it examines about `(skip + limit) × total ÷ matches`
+    /// entries and fetches that many documents; the filter's plan examines
+    /// exactly the matches and sorts them. The two cost the same where the
+    /// matches are the square root of that product, so a filter with fewer
+    /// matches than that takes the filter's index.
+    pub(crate) fn sort_walk_wins(
+        &self,
+        filter: Option<&Document>,
+        sort_spec: &IndexSpec,
+        skip: Option<i64>,
+        limit: Option<i64>,
+    ) -> bool {
+        // A collated sort index is not weighed: a collated query sorts in
+        // memory and the walk's bounds are the collator's, so the plan keeps
+        // describing the walk it always did.
+        if sort_spec.collation.is_some() {
+            return true;
+        }
+        // Without a page nothing bounds the walk, and its order is what an
+        // unlimited sorted find has always returned.
+        let Some(page) = want_count(limit) else {
+            return true;
+        };
+        let Some(f) = filter.filter(|f| !f.is_empty()) else {
+            return true;
+        };
+        // No index narrows the filter: only the walk can serve the sort.
+        let Some((_, filter_spec)) = self.best_spec_depth(f, None) else {
+            return true;
+        };
+        // The sort's index IS the filter's: the walk already applies the
+        // filter's bounds, so enumerating the same candidates to sort them
+        // would read the same entries twice.
+        if filter_spec.name == sort_spec.name {
+            return true;
+        }
+        let want = skip_n(skip).saturating_add(page);
+        // The break-even point: matches² = (skip + limit) × total.
+        let break_even = ((want as f64) * (self.documents.len() as f64))
+            .sqrt()
+            .ceil() as usize;
+        // An index whose candidates the planner cannot count cheaply keeps
+        // the walk, the plan every sorted find had before this weighing.
+        self.index_entries_at_least(f, filter_spec, break_even)
+            .unwrap_or(true)
+    }
+
+    /// Whether an index admits at least `at_least` entries for a filter: the
+    /// selectivity probe above, one bounded walk that fetches no document.
+    /// `None` when this index's entries cannot be walked that way (a
+    /// wildcard index keys them by path first).
+    fn index_entries_at_least(
+        &self,
+        filter: &Document,
+        spec: &IndexSpec,
+        at_least: usize,
+    ) -> Option<bool> {
+        if spec.wildcard_prefix.is_some() {
+            return None;
+        }
+        let entry = self.indexes.get(&spec.name)?;
+        let constraints = self.walk_constraints(spec, filter)?;
+        let dirs = vec![true; spec.fields.len()];
+        let mut entries = Vec::new();
+        walk_index_ordered(entry, &constraints, &dirs, at_least, &mut entries);
+        Some(entries.len() >= at_least)
     }
 
     /// The index whose own order answers `sort`, with the same admission the

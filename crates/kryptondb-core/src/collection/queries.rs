@@ -84,6 +84,106 @@ fn string_successor(prefix: &str) -> Option<String> {
     None
 }
 
+/// The in-memory sort's page over record handles: every candidate's sort keys
+/// encode once, a page smaller than the top-k cut keeps a heap of the
+/// survivors, and only the page's own handles return. `None` when a sort value
+/// cannot be encoded (a `$meta` term, which stays on the parsed lane).
+fn sorted_page<'a, I>(
+    docs: I,
+    sort: &Document,
+    skip_count: usize,
+    want: Option<usize>,
+) -> Option<Vec<Arc<crate::raw::StoredDoc>>>
+where
+    I: Iterator<Item = &'a Arc<crate::raw::StoredDoc>>,
+{
+    // Every sort value must be a plain direction: anything else (a `$meta`
+    // term above all) stays on the parsed lane.
+    let dirs: std::sync::Arc<[bool]> = sort
+        .iter()
+        .map(|(_, dir)| match dir {
+            Bson::Int32(v) => Some(*v < 0),
+            Bson::Int64(v) => Some(*v < 0),
+            Bson::Double(v) => Some(*v < 0.0),
+            _ => None,
+        })
+        .collect::<Option<Vec<bool>>>()?
+        .into();
+    let topk = want.map(|w| skip_count + w).filter(|k| *k <= 4096);
+    let mut heap: std::collections::BinaryHeap<TopKEntry> = std::collections::BinaryHeap::new();
+    let mut all: Vec<TopKEntry> = Vec::new();
+    // ONE key buffer for the whole scan: the keys of a candidate are
+    // computed into it, and copied only for the entries that are kept.
+    // A scan of 500k candidates that keeps a hundred entries would
+    // otherwise allocate and drop 500k key buffers.
+    let mut scratch: Vec<Vec<u8>> = Vec::with_capacity(sort.len());
+    let mut cand: Vec<u8> = Vec::new();
+    // `seq` is the candidate's place in the stream: ties keep the earlier
+    // one, the stable sort's order.
+    for (my_seq, doc) in (0_u64..).zip(docs) {
+        if crate::deadline::exceeded() {
+            break;
+        }
+        crate::collection::sort_keys_bytes_into(
+            doc.as_bytes(),
+            sort,
+            &dirs,
+            &mut scratch,
+            &mut cand,
+        )?;
+        if let Some(k) = topk {
+            if heap.len() == k {
+                // The root is the worst kept entry, the one a stable
+                // sort would place last (largest in sort order, and
+                // among equals the latest inserted). Anything that does
+                // not strictly beat it is dropped, so ties keep the
+                // earlier document, like the stable sort.
+                //
+                // The comparison reads the SCRATCH keys, so a candidate
+                // that is dropped never pays for a copy of them.
+                let root = heap.peek().expect("full");
+                let worse = crate::collection::SortKeys::Owned(scratch.clone())
+                    .cmp_with(doc.as_bytes(), &root.keys, root.doc.as_bytes(), &dirs)
+                    .then(my_seq.cmp(&root.seq));
+                if worse != std::cmp::Ordering::Less {
+                    continue;
+                }
+                heap.pop();
+            }
+            heap.push(TopKEntry {
+                keys: SortKeys::Owned(scratch.clone()),
+                doc: doc.clone(),
+                seq: my_seq,
+                dirs: dirs.clone(),
+            });
+        } else {
+            let entry = TopKEntry {
+                keys: SortKeys::Owned(scratch.clone()),
+                doc: doc.clone(),
+                seq: my_seq,
+                dirs: dirs.clone(),
+            };
+            all.push(entry);
+        }
+    }
+    let mut ordered = if topk.is_some() {
+        // Ascending in sort order, ties in insertion order, the
+        // stable sort's output, straight out of the heap.
+        heap.into_sorted_vec()
+    } else {
+        all.sort();
+        all
+    };
+    Some(
+        ordered
+            .drain(..)
+            .skip(skip_count)
+            .take(want.unwrap_or(usize::MAX))
+            .map(|e| e.doc)
+            .collect(),
+    )
+}
+
 impl CollectionState {
     /// A sorted find served entirely by the sort-matching index's own order
     /// (mongod's index scan, backward for a descending sort, the tie order
@@ -635,34 +735,30 @@ impl CollectionState {
             Some(l) if l > 0 => Some(l as usize),
             _ => None,
         };
-        // 1) A sort an index can serve IS the walk (find_filtered's first
-        // gate). A sort nothing serves orders the record handles by their
-        // encoded keys, the cursor pages the ordered handles, so a no-limit
-        // sort never materializes the whole result set before paging.
+        // 1) A sort a selective filter leaves alone orders the matches by
+        // their encoded keys; a sort an index serves IS that walk
+        // (`find_filtered`'s first gate). Whichever the planner weighs
+        // cheaper answers here; a sort nothing serves orders the record
+        // handles by their encoded keys, the cursor pages the ordered
+        // handles, so a no-limit sort never materializes the whole result
+        // set before paging.
         if let Some(sort_doc) = sort {
-            return match self.index_matching_sort(sort_doc, None) {
-                Some(spec) => self.find_via_ordered_index_arcs(
-                    filter,
-                    &spec,
-                    Some(sort_doc),
-                    limit,
-                    skip,
-                    None,
-                ),
-                None => self
-                    .page_sorted_handles(filter, sort_doc, &extras, skip_count, want)
-                    .map(|arcs| {
-                        let n = arcs.len();
-                        (
-                            arcs,
-                            WalkCounts {
-                                keys_examined: 0,
-                                docs_examined: n + skip_count,
-                                n_returned: n,
-                            },
-                        )
-                    }),
-            };
+            if let Some(hit) = self.find_sorted_arcs_planned(filter, sort_doc, skip, limit) {
+                return Some(hit);
+            }
+            return self
+                .page_sorted_handles(filter, sort_doc, &extras, skip_count, want)
+                .map(|arcs| {
+                    let n = arcs.len();
+                    (
+                        arcs,
+                        WalkCounts {
+                            keys_examined: 0,
+                            docs_examined: n + skip_count,
+                            n_returned: n,
+                        },
+                    )
+                });
         }
         // 2) The streaming range lane: a filter an index constrains,
         // without a sort, reads the index in its own order and fetches as
@@ -822,21 +918,18 @@ impl CollectionState {
         let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
 
         // Index-ordered top-N: when the requested sort is exactly an index's
-        // key pattern, the index walk IS the sort, stop at skip+limit
-        // instead of materializing and sorting every match. A collated query
-        // sorts in memory instead: the walk order is the index's collation,
-        // and staying off the path keeps every collated sort in one place.
+        // key pattern and the filter is not selective enough to sort its own
+        // matches, the index walk IS the sort, stop at skip+limit instead of
+        // materializing and sorting every match. A collated query sorts in
+        // memory instead: the walk order is the index's collation, and
+        // staying off the path keeps every collated sort in one place.
         // Full-text and geospatial predicates are not btree predicates, so
         // they never take the index paths.
         let plain = extras.text.is_none() && extras.geo.is_none();
         if collation.is_none() && plain {
             if let Some(sort) = sort {
-                if let Some(spec) = self.index_matching_sort(sort, None) {
-                    if let Some(ordered) =
-                        self.find_via_ordered_index(filter, spec, sort, limit, skip, None, proj)
-                    {
-                        return ordered;
-                    }
+                if let Some((arcs, _)) = self.find_sorted_arcs_planned(filter, sort, skip, limit) {
+                    return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
                 }
             }
         }
@@ -1459,104 +1552,84 @@ impl CollectionState {
     ) -> Option<Vec<Arc<crate::raw::StoredDoc>>> {
         // The filter's `$expr` predicates, compiled once for this scan.
         let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
-
-        // Every sort value must be a plain direction: anything else (a
-        // `$meta` term above all) stays on the parsed lane.
-        let dirs: std::sync::Arc<[bool]> = sort
-            .iter()
-            .map(|(_, dir)| match dir {
-                Bson::Int32(v) => Some(*v < 0),
-                Bson::Int64(v) => Some(*v < 0),
-                Bson::Double(v) => Some(*v < 0.0),
-                _ => None,
-            })
-            .collect::<Option<Vec<bool>>>()?
-            .into();
-        let topk = want.map(|w| skip_count + w).filter(|k| *k <= 4096);
-        let mut heap: std::collections::BinaryHeap<TopKEntry> = std::collections::BinaryHeap::new();
-        let mut all: Vec<TopKEntry> = Vec::new();
-        let mut seq: u64 = 0;
-        // ONE key buffer for the whole scan: the keys of a candidate are
-        // computed into it, and copied only for the entries that are kept.
-        // A scan of 500k candidates that keeps a hundred entries would
-        // otherwise allocate and drop 500k key buffers.
-        let mut scratch: Vec<Vec<u8>> = Vec::with_capacity(sort.len());
-        let mut cand: Vec<u8> = Vec::new();
-        for doc in self.documents.values() {
-            if crate::deadline::exceeded() {
-                break;
-            }
-            if let Some(f) = filter {
-                if !filter_matches_extras_bytes(
-                    doc.as_bytes(),
-                    f,
-                    None,
-                    extras,
-                    compiled_exprs.as_ref(),
-                ) {
-                    continue;
-                }
-            }
-            crate::collection::sort_keys_bytes_into(
+        let docs = self.documents.values().filter(|doc| match filter {
+            Some(f) => filter_matches_extras_bytes(
                 doc.as_bytes(),
-                sort,
-                &dirs,
-                &mut scratch,
-                &mut cand,
-            )?;
-            let my_seq = seq;
-            seq += 1;
-            if let Some(k) = topk {
-                if heap.len() == k {
-                    // The root is the worst kept entry, the one a stable
-                    // sort would place last (largest in sort order, and
-                    // among equals the latest inserted). Anything that does
-                    // not strictly beat it is dropped, so ties keep the
-                    // earlier document, like the stable sort.
-                    //
-                    // The comparison reads the SCRATCH keys, so a candidate
-                    // that is dropped never pays for a copy of them.
-                    let root = heap.peek().expect("full");
-                    let worse = crate::collection::SortKeys::Owned(scratch.clone())
-                        .cmp_with(doc.as_bytes(), &root.keys, root.doc.as_bytes(), &dirs)
-                        .then(my_seq.cmp(&root.seq));
-                    if worse != std::cmp::Ordering::Less {
-                        continue;
+                f,
+                None,
+                extras,
+                compiled_exprs.as_ref(),
+            ),
+            None => true,
+        });
+        sorted_page(docs, sort, skip_count, want)
+    }
+
+    /// The page a sorted, filtered, limited read takes when the filter's own
+    /// index wins the planner's weighing ([`CollectionState::sort_walk_wins`]):
+    /// the index's candidates are fetched in its own order, and the page is
+    /// sorted in memory. This is mongod's blocking-sort plan, `SORT` over the
+    /// filter's `IXSCAN`, which reads the matches and nothing else where the
+    /// sort index's walk reads its way across the whole collection.
+    pub(crate) fn find_via_filter_index_sorted(
+        &self,
+        filter: &Document,
+        sort: &Document,
+        skip: Option<i64>,
+        limit: Option<i64>,
+    ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
+        let (_depth, spec) = self.best_spec_depth(filter, None)?;
+        // Every candidate the filter's index admits, in its own order: the
+        // blocking sort needs them all before it can name a page.
+        let (candidates, counts) =
+            self.find_via_ordered_index_arcs(Some(filter), spec, None, None, None, None)?;
+        let arcs = sorted_page(candidates.iter(), sort, skip_n(skip), want_count(limit))?;
+        // Every match is fetched and sorted; the limit is what the plan
+        // returns, mongod's `nReturned`.
+        let n_returned = arcs.len();
+        Some((
+            arcs,
+            WalkCounts {
+                keys_examined: counts.keys_examined,
+                docs_examined: counts.docs_examined,
+                n_returned,
+            },
+        ))
+    }
+
+    /// A sorted page's record handles, planned: the sort index's own walk when
+    /// that is the cheaper plan, the filter's index and an in-memory sort when
+    /// it is. `None` when neither serves the query, and the caller scans.
+    pub(crate) fn find_sorted_arcs_planned(
+        &self,
+        filter: Option<&Document>,
+        sort: &Document,
+        skip: Option<i64>,
+        limit: Option<i64>,
+    ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
+        let walk = |spec: &IndexSpec| {
+            self.find_via_ordered_index_arcs(filter, spec, Some(sort), limit, skip, None)
+        };
+        let sort_spec = self.index_matching_sort(sort, None);
+        if let Some(spec) = sort_spec {
+            if !self.sort_walk_wins(filter, spec, skip, limit) {
+                if let Some(f) = filter {
+                    if let Some(hit) = self.find_via_filter_index_sorted(f, sort, skip, limit) {
+                        return Some(hit);
                     }
-                    heap.pop();
                 }
-                heap.push(TopKEntry {
-                    keys: SortKeys::Owned(scratch.clone()),
-                    doc: doc.clone(),
-                    seq: my_seq,
-                    dirs: dirs.clone(),
-                });
-            } else {
-                let entry = TopKEntry {
-                    keys: SortKeys::Owned(scratch.clone()),
-                    doc: doc.clone(),
-                    seq: my_seq,
-                    dirs: dirs.clone(),
-                };
-                all.push(entry);
+                return walk(spec);
+            }
+            if let Some(hit) = walk(spec) {
+                return Some(hit);
             }
         }
-        let mut ordered = if topk.is_some() {
-            // Ascending in sort order, ties in insertion order, the
-            // stable sort's output, straight out of the heap.
-            heap.into_sorted_vec()
-        } else {
-            all.sort();
-            all
-        };
-        Some(
-            ordered
-                .drain(..)
-                .skip(skip_count)
-                .take(want.unwrap_or(usize::MAX))
-                .map(|e| e.doc)
-                .collect(),
-        )
+        if let Some(f) = filter {
+            if let Some(hit) = self.find_via_filter_index_sorted(f, sort, skip, limit) {
+                return Some(hit);
+            }
+        }
+        None
     }
 
     /// The collection scan's sort, over stored bytes: candidates filtered
