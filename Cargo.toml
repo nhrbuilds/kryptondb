@@ -62,6 +62,10 @@ futures = "0.3"
 [profile.release]
 lto = true
 codegen-units = 1
+# The release binary ships without its symbol table: nothing at run time
+# reads it, and it is the largest removable part of the archive. Panic
+# messages carry the file and line either way.
+strip = "symbols"
 # Panics must unwind, not abort: KryptonDB hosts many agents in one process, and
 # isolation relies on a panicking request dying with its connection task
 # while every other agent's in-memory database keeps living. `abort` would
