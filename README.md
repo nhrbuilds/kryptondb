@@ -12,7 +12,7 @@ KryptonDB runs on your computer and accepts MongoDB-compatible clients. Start wi
 
 [Install](#install) · [Try it](#try-it) · [How it compares](#how-it-compares-with-mongodb) · [User guide](docs/using-kryptondb.md) · [What to know](#what-to-know-before-you-use-it)
 
-<p><sub>Open source · v1.0.0 · For disposable development data</sub></p>
+<p><sub>Open source · v1.1.1 · For disposable development data</sub></p>
 
 </div>
 
@@ -38,35 +38,35 @@ KryptonDB implements a subset of MongoDB's surface. For the operations it does i
 | Operation | KryptonDB | mongod 9.0.9 | KryptonDB vs mongod |
 |---|---:|---:|---:|
 | **Reads** | | | |
-| `find_one` by an indexed field (p50) | 93 µs | 160 µs | 1.59× |
-| `find_one` by an indexed field (p95) | 117 µs | 195 µs | 1.57× |
-| Range find, sorted, `limit 100` | 641 µs | 702 µs | 1.16× |
-| Sorted find on an index, `limit 100` | 521 µs | 638 µs | 1.22× |
-| Sorted find on a string field, `limit 100` | 68.6 ms | 99.7 ms | 1.45× |
-| Full sort of a string field, no limit | 1.18 s | 1.29 s | 1.09× |
-| Projection over a range, `limit 10000` | 14.9 ms | 16.6 ms | 1.01× |
+| `find_one` by an indexed field (p50) | 116 µs | 186 µs | 1.61× |
+| `find_one` by an indexed field (p95) | 229 µs | 379 µs | 1.66× |
+| Range find, sorted, `limit 100` | 885 µs | 953 µs | 1.08× |
+| Sorted find on an index, `limit 100` | 710 µs | 841 µs | 1.18× |
+| Sorted find on a string field, `limit 100` | 71.4 ms | 88.1 ms | 1.23× |
+| Full sort of a string field, no limit | 1.18 s | 1.32 s | 1.11× |
+| Projection over a range, `limit 10000` | 17.9 ms | 24.6 ms | 1.37× |
 | **Counts and aggregation** | | | |
-| `count` over an indexed range | 4.1 ms | 21.9 ms | 5.25× |
-| `$match` + `$count` over a scan | 4.3 ms | 21.9 ms | 5.15× |
-| `distinct` on a field | 39.9 ms | 125.7 ms | 3.15× |
-| `$group` into 100 buckets | 72.4 ms | 120.3 ms | 1.66× |
-| `$lookup` + `$count` across two collections | 112.0 ms | 326.9 ms | 2.92× |
+| `count` over an indexed range | 4.3 ms | 22.1 ms | 5.17× |
+| `$match` + `$count` over a scan | 607 µs | 22.1 ms | 36.35× |
+| `distinct` on a field | 43.4 ms | 123.4 ms | 2.84× |
+| `$group` into 100 buckets | 76.4 ms | 114.7 ms | 1.50× |
+| `$lookup` + `$count` across two collections | 121.3 ms | 317.9 ms | 2.62× |
 | **Writes** | | | |
-| `insert_one` (p50) | 82 µs | 97 µs | 1.24× |
-| Bulk insert | 247k docs/s | 133k docs/s | 1.50× |
-| `update_one` by `_id` (p50) | 72 µs | 99 µs | 1.38× |
-| `update_many`, 10% of the documents | 119.8 ms | 331.5 ms | 2.77× |
-| `delete_one` by `_id` (p50) | 65 µs | 95 µs | 1.45× |
-| `delete_many`, 10% of the documents | 283.1 ms | 385.3 ms | 1.36× |
+| `insert_one` (p50) | 146 µs | 174 µs | 1.19× |
+| Bulk insert | 229k docs/s | 154k docs/s | 1.48× |
+| `update_one` by `_id` (p50) | 127 µs | 172 µs | 1.35× |
+| `update_many`, 10% of the documents | 119.2 ms | 330.5 ms | 2.77× |
+| `delete_one` by `_id` (p50) | 116 µs | 167 µs | 1.44× |
+| `delete_many`, 10% of the documents | 348.8 ms | 392.7 ms | 1.13× |
 | **Indexes and databases** | | | |
-| Create an index on `{i: 1}` | 318.9 ms | 407.3 ms | 1.23× |
-| Create an index on `{g: 1}` | 220.9 ms | 454.3 ms | 1.88× |
-| `dropDatabase` | 166 µs | 429 µs | 3.42× |
-| Branch a database (`forkDatabase` vs mongod's `$out` copy) | 308 µs | 769.1 ms | 4,682× |
+| Create an index on `{i: 1}` | 139.0 ms | 409.9 ms | 2.95× |
+| Create an index on `{g: 1}` | 236.0 ms | 412.3 ms | 1.75× |
+| `dropDatabase` | 202 µs | 413 µs | 2.05× |
+| Branch a database (`forkDatabase` vs mongod's `$out` copy) | 300 µs | 864.1 ms | 2883.41× |
 
-**How this was measured.** 2026-12-12, on the release binary this tree builds, against mongod 9.0.9 on the same 4-core Linux host: each scale measured twice per run — once with KryptonDB running first and once with mongod running first — with every row the median of its two orders inside a run and the table's the median across three runs. A ratio is mongod ÷ KryptonDB (the bulk-insert row is KryptonDB ÷ mongod), so above 1.00 means KryptonDB is faster. The same 22 workloads were measured at 1,000 and 50,000 documents too: **64 rows, 64 at or above 1.00× and 0 below**. The lowest single measurement in the three runs is 0.82×. Full table, method and raw output: [`per-op-matrix.md`](scripts/perf-campaign/results/2026-12-12/per-op-matrix.md).
+**How this was measured.** 2026-12-13, on the release binary this tree builds, started with no store flag — the in-memory default — against mongod 9.0.9 on the same 4-core Linux host: each scale measured twice per run — once with KryptonDB running first and once with mongod running first — with every row the median of its two orders inside a run and the table's the median across three runs. Each row's two absolute values are the run whose ratio is the median, so the pair and the ratio beside it are one measurement. A ratio is mongod ÷ KryptonDB (the bulk-insert row is KryptonDB ÷ mongod), so above 1.00 means KryptonDB is faster. The same 22 workloads were measured at 1,000 and 50,000 documents too: **64 rows, all 64 at or above 1.00×**, with a median of the row medians of 1.64×, 35 rows at or above 1.50× and 28 at or above 2.00×. The closest row is a sort that stops after 100 rows at 1.06×, and no single measurement behind the medians is below parity. Full table, method and raw output: [`per-op-matrix.md`](scripts/perf-campaign/results/2026-12-13/per-op-matrix.md).
 
-**The closest row.** Projection over a range reads 1.01× — 14.9 ms against 16.6 ms — with one sample at 0.82×, and a focused re-measurement of the same shape alone with twenty samples reads 1.25×. It is the only shape where the two servers are within a few percent, and it is reported as it stands rather than smoothed.
+**The drop.** A drop is a catalog operation: the database leaves the catalog, the watchers are told, and the state goes to a retire queue that frees it in batches off the command path, so the drop's cost does not follow the size of the database it drops — 202 µs for 500,000 documents against mongod's 413 µs.
 
 **Read the caveats.** One host and one mongod version — a different machine or mongod release can move these numbers. `forkDatabase` is a KryptonDB extension with no mongod equivalent, so its row compares against mongod's closest operation, an `$out` copy of the collection into a new database. KryptonDB is not a replacement for MongoDB: see [what is not included](docs/using-kryptondb.md#what-is-not-included).
 
@@ -98,7 +98,7 @@ In one terminal, start KryptonDB:
 kryptondb run --port 27017 --no-socket
 ```
 
-Keep that terminal open. In another terminal, add one document to a template database, make a branch, and read the copied document:
+Keep that terminal open. The server keeps its data in `.kryptondb/data` under the directory you started it in, so the template and its branches are still there after a restart; `kryptondb reset` removes them. In another terminal, add one document to a template database, make a branch, and read the copied document:
 
 ```bash
 mongosh "mongodb://127.0.0.1:27017/app" --eval \
@@ -137,8 +137,8 @@ another database. See the [agent surface guide](docs/agent-surface.md).
 
 - KryptonDB is for temporary development and test data. It is not a replacement for MongoDB or Atlas.
 - It works with MongoDB drivers for supported commands, but it does not implement every MongoDB feature. Check the [current limits](docs/using-kryptondb.md#what-is-not-included) and test your application before adopting it.
-- The default mode keeps data in memory. Stopping or restarting KryptonDB clears databases and branches.
-- The optional `--data-dir` storage mode is experimental. Branch expiry and database removal are not restart-safe in that mode.
+- The default mode keeps everything in memory: nothing is written to disk, and a restart clears databases and branches. `--data-dir .kryptondb/data` (or any other path) keeps a store and restores it after a restart, and `kryptondb reset --data-dir` removes it. Sessions, cursors and uncommitted transactions do not survive a restart in either mode.
+- A store is a local directory, not a backup: it has no replication and no point-in-time recovery, and deleting it deletes the data.
 - The server listens on your computer by default and has no authentication or TLS. Do not expose it to an untrusted network.
 - Seed files load documents. They do not restore indexes, validators, or collection settings.
 

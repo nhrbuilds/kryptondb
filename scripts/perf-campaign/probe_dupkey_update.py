@@ -11,7 +11,7 @@ path has no such prefix. Two servers are measured side by side:
 
 Usage:
   probe_dupkey_update.py --mongo-port 27099 --kryptondb-port 27199 \\
-      --out results/2026-12-12/dupkey-update-raw.txt
+      --out results/2026-12-13/dupkey-update-raw.txt
 """
 from __future__ import annotations
 

@@ -12,7 +12,7 @@ message mongod reports) is recorded per server.
 
 Usage:
   probe_geo_write.py --mongo-port 27099 --kryptondb-port 27199 \\
-      --out results/2026-12-12/geo-write-raw.txt
+      --out results/2026-12-13/geo-write-raw.txt
 """
 from __future__ import annotations
 

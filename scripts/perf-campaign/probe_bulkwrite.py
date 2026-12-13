@@ -16,7 +16,7 @@ Two servers are measured side by side:
 
 Usage:
   probe_bulkwrite.py --mongo-port 27099 --kryptondb-port 27199 \
-      --out results/2026-12-12/bulkwrite-raw.txt
+      --out results/2026-12-13/bulkwrite-raw.txt
 """
 from __future__ import annotations
 

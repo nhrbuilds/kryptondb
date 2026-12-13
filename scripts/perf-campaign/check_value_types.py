@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Check the value-type record against its own raw output.
 
-The record (results/2026-12-12/value-types.md) quotes the number of
+The record (results/2026-12-13/value-types.md) quotes the number of
 cases, how many agree, and the BSON type of every value mongod answers.
 This script re-derives every one of those numbers from the raw probe
 output and fails if any of them has drifted.
 
 Usage:
-  check_value_types.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_value_types.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--results-dir",
-        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-12"),
+        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-13"),
     )
     args = ap.parse_args()
 

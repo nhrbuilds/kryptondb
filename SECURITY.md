@@ -1,11 +1,15 @@
 # Security policy
 
-KryptonDB is a disposable document store for agents and tests. Its supported mode is
-in-memory. `--data-dir` enables an experimental WAL-backed recovery mode; it is
-not a supported durable-data mode. In particular, database drops and branch TTL
-deadlines are not persisted, and some storage failures may not reach clients.
-KryptonDB speaks the MongoDB wire protocol and has no authentication or TLS. Bind to
-loopback or put KryptonDB behind an appropriately secured network boundary.
+KryptonDB is a disposable document store for agents and tests. Its default mode
+runs entirely in memory and writes nothing to disk. The opt-in mode keeps its data
+in a local store — the directory named with `--data-dir`, `.kryptondb/data` in a
+project — and restores it after a restart. A store is not a system of record: it
+has no replication, no backup and no point-in-time recovery, its durability level
+is `buffered` (a 100 ms flush window, no fsync on the write path), sessions,
+cursors and uncommitted transactions do not survive a restart, and no test cuts
+power. KryptonDB speaks the MongoDB wire protocol and has no authentication or
+TLS. Bind to loopback or put KryptonDB behind an appropriately secured network
+boundary.
 
 ## Supported versions
 
@@ -46,9 +50,10 @@ unless they ask otherwise.
 
 - Missing authentication or TLS. Both are documented limitations; run KryptonDB on
   loopback or behind a proxy.
-- Data loss after a restart in the default in-memory mode is expected. The
-  experimental WAL mode has no durable-data guarantee; report unexpected
-  corruption, crashes, or storage failures that affect a running instance.
+- Data loss after a restart in the default in-memory mode is expected, as is the
+  loss of sessions, cursors and uncommitted transactions in any mode.
+  Report unexpected corruption, crashes, or storage failures that affect a
+  running instance.
 - Denial of service that requires exceeding documented, configurable limits
   (for example, seeding a 100 GB directory on purpose).
 - Findings in third-party dependencies with no reachable impact on KryptonDB. Report

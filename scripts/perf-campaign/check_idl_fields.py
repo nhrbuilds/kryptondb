@@ -44,9 +44,9 @@ def raw_counts(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--matrix",
-                    default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-12/strictness-matrix.json"))
+                    default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-13/strictness-matrix.json"))
     ap.add_argument("--raw",
-                    default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-12/strictness-matrix-raw.txt"))
+                    default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-13/strictness-matrix-raw.txt"))
     ap.add_argument("--table",
                     default=os.path.join(REPO, "crates/kryptondb-server/src/idl_fields.rs"))
     ap.add_argument("--facts", action="store_true")

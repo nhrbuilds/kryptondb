@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the bulkWrite COMMAND record against its own raw output.
 
-The record (results/2026-12-12/bulkwrite.md) states what the bulkWrite
+The record (results/2026-12-13/bulkwrite.md) states what the bulkWrite
 command does on every server: that its operations and its namespace table
 are read from the wire's document sequences as well as from the body's
 inline arrays, and what the answer of each case is. This script
@@ -12,7 +12,7 @@ mongod 9.0.9 run -- so the checker fails if the raw output ever drifts from
 the record.
 
 Usage:
-  check_bulkwrite.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_bulkwrite.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def parse_raw(path):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "bulkwrite-raw.txt")
     if not os.path.exists(raw):

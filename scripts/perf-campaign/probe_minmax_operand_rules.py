@@ -29,7 +29,7 @@ different wording agree. Only measured answers are compared for equality.
 Usage:
     python3 probe_minmax_operand_rules.py --mongo 27099 --kryptondb 27199
     python3 probe_minmax_operand_rules.py --mongo 27099 --kryptondb 27199 \
-        --output scripts/perf-campaign/results/2026-12-12/minmax-operand-rules.json
+        --output scripts/perf-campaign/results/2026-12-13/minmax-operand-rules.json
 """
 
 from __future__ import annotations

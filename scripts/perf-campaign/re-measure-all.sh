@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Re-measure every record against the CURRENT binary, and check each one.
 #
-# The records under scripts/perf-campaign/results/2026-12-12/ each quote
+# The records under scripts/perf-campaign/results/2026-12-13/ each quote
 # numbers measured against the reference server and the release binary; a
 # record that is not re-measured after a change can drift away from the
 # software it describes. This script runs every probe that produced a record
@@ -16,7 +16,7 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-RESULTS="$REPO/scripts/perf-campaign/results/2026-12-12"
+RESULTS="$REPO/scripts/perf-campaign/results/2026-12-13"
 LOGDIR="$REPO/target/gate/re-measure"
 PY="$REPO/target/bench-venv/bin/python"
 mkdir -p "$LOGDIR"

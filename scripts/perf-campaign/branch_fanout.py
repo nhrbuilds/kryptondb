@@ -252,7 +252,8 @@ def main() -> int:
         mongo_log = (root / "mongod.log").open("w+")
         (root / "mongodata").mkdir()
         kryptondb_process = subprocess.Popen(
-            [kryptondb_bin, "run", "--port", str(kryptondb_port), "--no-socket", "--seed", str(fixture.parent.parent)],
+            [kryptondb_bin, "run", "--port", str(kryptondb_port), "--no-socket",
+             "--seed", str(fixture.parent.parent)],
             stdout=kryptondb_log, stderr=subprocess.STDOUT,
         )
         mongo_process = subprocess.Popen(

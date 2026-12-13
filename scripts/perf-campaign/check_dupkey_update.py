@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the DUPLICATE KEY record against its own raw output.
 
-The record (results/2026-12-12/dupkey-update.md) states what mongod
+The record (results/2026-12-13/dupkey-update.md) states what mongod
 reports when a write violates a unique index, on every path that can
 violate one: the insert path, the update path (the upsert and the
 rewrite of an existing document), findAndModify, and the bulkWrite
@@ -13,7 +13,7 @@ mongod 9.0.9 run -- so the checker fails if the raw output ever drifts from
 the record.
 
 Usage:
-  check_dupkey_update.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_dupkey_update.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def code_of(answer):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "dupkey-update-raw.txt")
     if not os.path.exists(raw):

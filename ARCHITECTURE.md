@@ -30,7 +30,7 @@ A CLI branch command follows a shorter path. It parses arguments, connects with 
 | `kryptondb-server` | Bind listeners, process wire connections, route commands, manage cursors and sessions, and run cleanup tasks. | `src/server.rs`, `src/connection.rs`, `src/router.rs`, `src/commands/` |
 | `kryptondb-protocol` | Read and write MongoDB wire messages, headers, handshakes, and compression. | `src/op_msg.rs`, `src/op_query.rs`, `src/compression.rs` |
 | `kryptondb-core` | Own databases, collections, documents, indexes, queries, transactions, snapshots, and in-memory forks. | `src/engine/`, `src/database.rs`, `src/collection/`, `src/expression.rs` |
-| `kryptondb-storage` | Write and recover the optional log and checkpoints. This mode is experimental. | `src/wal.rs`, `src/log.rs`, `src/checkpoint.rs`, `src/recovery.rs` |
+| `kryptondb-storage` | Write and recover the store's log and checkpoints, and stamp the store's format. | `src/wal.rs`, `src/log.rs`, `src/checkpoint.rs`, `src/recovery.rs`, `src/version.rs` |
 
 The dependency direction keeps wire handling and CLI setup above the engine. The core crate does not depend on the server or CLI. Storage uses the core storage interface.
 
@@ -48,7 +48,7 @@ The server crate exposes `Server`, `ServerOptions`, `StartupError`, and convenie
 
 `Engine` owns the database catalog and coordinates collection access. `DatabaseState` groups the state for one database. `CollectionState` owns document records, indexes, and query planning. A fork creates a new database view that shares unchanged state with its source and copies data when writes diverge.
 
-The default mode keeps state in memory. The optional storage crate records changes and restores snapshots. Drop and expiry lifecycle events are not restart-safe in that mode yet. See [readiness](docs/readiness.md) before changing storage guarantees.
+The default mode keeps the state in the heap: a restart starts empty. The opt-in store (`--data-dir`) is the other half: the storage crate records every acknowledged change to a log, writes checkpoints, and restores both on the next start. Sessions, cursors and uncommitted transactions stay process state in both modes. See [readiness](docs/readiness.md) before changing storage guarantees.
 
 ## Tests and examples
 

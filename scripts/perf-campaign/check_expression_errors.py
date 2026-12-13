@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the expression-failure record against its own raw output.
 
-The record (results/2026-12-12/expression-errors.md) quotes the number of
+The record (results/2026-12-13/expression-errors.md) quotes the number of
 cases, how many agree, the shape mongod uses for each kind of failure, the
 number of operators mongod folds at optimize time, and the operators whose
 own wording still differs. This script re-derives every one of those
@@ -9,7 +9,7 @@ numbers from the raw probe output -- and from the source of the server --
 and fails if any of them has drifted.
 
 Usage:
-  check_expression_errors.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_expression_errors.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--results-dir",
-        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-12"),
+        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-13"),
     )
     args = ap.parse_args()
 

@@ -12,7 +12,7 @@ upsert path. Two servers are measured side by side:
 
 Usage:
   probe_immutable_id.py --mongo-port 27099 \\
-      --kryptondb-port 27199 --out results/2026-12-12/immutable-id-raw.json
+      --kryptondb-port 27199 --out results/2026-12-13/immutable-id-raw.json
 """
 from __future__ import annotations
 

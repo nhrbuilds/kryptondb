@@ -40,8 +40,8 @@ MongoDB behavior, hosted access, or a path to keep the database in Atlas.
 KryptonDB's possible distinction is the *local branch operation*, rather than the
 existence of a temporary database:
 
-- KryptonDB is a local process with an in-memory default and `forkDatabase` using
-  copy-on-write. A pre-seeded template can produce many isolated branches
+- KryptonDB is a local process with a project-local store and `forkDatabase`
+  using copy-on-write. A pre-seeded template can produce many isolated branches
   without creating a cloud cluster for each branch.
 - The repository's 1,000-branch density run retains 1,000 branches from a
   10,000-document seed, then writes to and drops every branch. The run on this

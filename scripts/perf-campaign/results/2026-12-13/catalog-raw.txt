@@ -1,0 +1,16 @@
+=== CASE $listCatalog at a database scope
+    mongod   : error 73 Collectionless $listCatalog must be run against the 'admin' database with {aggregate: 1}
+    kryptondb: error 73 Collectionless $listCatalog must be run against the 'admin' database with {aggregate: 1}
+    verdict: agree
+=== CASE $listCatalog of one collection
+    mongod   : documents=1 fields=db,ident,idxIdent,md,name,ns,type idxIdent=1
+    kryptondb: documents=1 fields=db,ident,idxIdent,md,name,ns,type idxIdent=1
+    verdict: agree
+=== CASE $listClusterCatalog at admin
+    mongod   : documents=101 fields=db,idIndex,info,ns,options,sharded,type
+    kryptondb: documents=151 fields=db,idIndex,info,ns,options,sharded,type
+    verdict: differs
+=== SUMMARY
+    cases: 3
+    agree: 2
+    differ: 1

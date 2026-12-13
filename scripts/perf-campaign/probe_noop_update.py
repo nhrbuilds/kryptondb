@@ -14,7 +14,7 @@ Two servers are measured side by side:
 
 Usage:
   probe_noop_update.py --mongo-port 27099 \\
-      --kryptondb-port 27199 --out results/2026-12-12/noop-update-raw.json
+      --kryptondb-port 27199 --out results/2026-12-13/noop-update-raw.json
 """
 from __future__ import annotations
 

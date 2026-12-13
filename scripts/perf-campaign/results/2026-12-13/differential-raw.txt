@@ -1,0 +1,21 @@
+# ci_differential.py, against mongod 9.0.9
+# mongod 9.0.9 @ 127.0.0.1:27099 (standalone) . KryptonDB 1.1.1 @ 127.0.0.1:27199
+# 2026-12-13 . host 4 cores
+#
+# the shipped default (in-memory):
+#   backlog    86 cases   0.110 s  deliberate 6, known gap 0
+#   dates     262 cases   0.172 s  deliberate 0, known gap 0
+#   text       74 cases   1.157 s  deliberate 0, known gap 0
+#   geo        73 cases   1.185 s  deliberate 0, known gap 1
+#   accum     199 cases   2.228 s  deliberate 0, known gap 0
+#   total     694 cases   4.852 s
+no divergence: the mongod in CI and kryptondb answer the same
+#
+# the opt-in store (--data-dir, a fresh empty store):
+# backlog    86 cases   0.102 s  deliberate 6, known gap 0
+# dates     262 cases   0.125 s  deliberate 0, known gap 0
+# text       74 cases   0.878 s  deliberate 0, known gap 0
+# geo        73 cases   1.011 s  deliberate 0, known gap 1
+# accum     199 cases   1.367 s  deliberate 0, known gap 0
+# total     694 cases   3.482 s
+no divergence: the mongod in CI and kryptondb answer the same

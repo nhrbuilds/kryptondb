@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the `$near` open-items record against its own raw output.
 
-The record (results/2026-12-12/geo-near-open.md) states mongod 9.0.9's
+The record (results/2026-12-13/geo-near-open.md) states mongod 9.0.9's
 answers for the `$near` operand's own shape, the unknown sibling beside
 `$near`, the `$natural` sort order and the `$near` inside an aggregation
 `$match` -- each with its code, its codeName and its message, and what
@@ -9,7 +9,7 @@ KryptonDB answers for it. This script re-derives every one of those claims
 from the raw probe output.
 
 Usage:
-  check_geo_near_open.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_geo_near_open.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -226,7 +226,7 @@ def parse_raw(path):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "geo-near-open-raw.txt")
     if not os.path.exists(raw):

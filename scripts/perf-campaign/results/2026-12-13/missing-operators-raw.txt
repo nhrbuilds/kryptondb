@@ -1,0 +1,52 @@
+=== CASE $currentDate with an empty object
+    mongod   : document:{_id=int32:1,a=date:2026-12-13T12:51:22.042000}
+    kryptondb: document:{_id=int32:1,a=date:2026-12-13T12:51:22.049000}
+    verdict: agree
+=== CASE $currentDate with a boolean
+    mongod   : error 10065 Invalid $project :: caused by :: invalid parameter: expected an object ($currentDate)
+    kryptondb: error 10065 Invalid $project :: caused by :: invalid parameter: expected an object ($currentDate)
+    verdict: agree
+=== CASE $currentDate with an argument
+    mongod   : error 9428201 Invalid $project :: caused by :: $currentDate does not currently accept arguments
+    kryptondb: error 9428201 Invalid $project :: caused by :: $currentDate does not currently accept arguments
+    verdict: agree
+=== CASE $currentDate in $addFields
+    mongod   : document:{_id=int32:1,x=string:p,a=date:2026-12-13T12:51:22.043000,w=document:{k1=int32:1},v=int32:10}
+    kryptondb: document:{_id=int32:1,x=string:p,a=date:2026-12-13T12:51:22.049000,w=document:{k1=int32:1},v=int32:10}
+    verdict: agree
+=== CASE $mergeObjects in a window output
+    mongod   : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=document:{k1=int32:1,k2=int32:2}}
+    kryptondb: document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=document:{k1=int32:1,k2=int32:2}}
+    verdict: agree
+=== CASE an unknown window operator
+    mongod   : error 9 Unrecognized window function, $bogusOperator
+    kryptondb: error 9 Unrecognized window function, $bogusOperator
+    verdict: agree
+=== CASE $currentDate in a window output
+    mongod   : error 9 Unrecognized window function, $currentDate
+    kryptondb: error 9 Unrecognized window function, $currentDate
+    verdict: agree
+=== CASE $top of a field
+    mongod   : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    kryptondb: document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    verdict: agree
+=== CASE $topN of a field
+    mongod   : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:30,int32:10]}
+    kryptondb: document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:30,int32:10]}
+    verdict: agree
+=== CASE $bottom of a field
+    mongod   : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    kryptondb: document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=int32:30}
+    verdict: agree
+=== CASE $bottomN of a field
+    mongod   : document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:10,int32:30]}
+    kryptondb: document:{_id=int32:1,x=string:p,a=int32:1,w=document:{k1=int32:1},v=int32:10,o=array:[int32:10,int32:30]}
+    verdict: agree
+=== CASE $top without a sortBy
+    mongod   : error 5788005 Missing value for 'sortBy'
+    kryptondb: error 5788005 Missing value for 'sortBy'
+    verdict: agree
+=== SUMMARY
+    cases: 12
+    agree: 12
+    differ: 0

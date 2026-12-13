@@ -2,7 +2,7 @@
 """
 Check the NO-OP UPDATE record against its own raw output.
 
-The record (results/2026-12-12/noop-update.md) states what mongod
+The record (results/2026-12-13/noop-update.md) states what mongod
 reports for a write that leaves the document exactly as it was:
 the statement matches the document (n) but changes nothing, so the
 reply carries nModified 0. This script re-derives every one of
@@ -13,7 +13,7 @@ mongod 9.0.9 reference run -- so the checker fails if the raw output
 ever drifts from the record.
 
 Usage:
-  check_noop_update.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_noop_update.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--results-dir",
-        default="scripts/perf-campaign/results/2026-12-12",
+        default="scripts/perf-campaign/results/2026-12-13",
     )
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "noop-update-raw.json")

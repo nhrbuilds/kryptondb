@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The legacy `$geoNear` distance: mongod 9.0.9's contract, measured.
 
-The `$near`/`$nearSphere` record (results/2026-12-12/geo-near.md) measured
+The `$near`/`$nearSphere` record (results/2026-12-13/geo-near.md) measured
 which operand each index type serves and in which unit. This probe measures
 the ONE thing that record could not: the distance VALUE itself, digit for
 digit, for every shape the stage can take.

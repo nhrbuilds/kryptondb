@@ -27,7 +27,7 @@ import host_budget
 SMALL = 1_000
 MEDIUM = 50_000
 HUGE = 500_000
-SAMPLES = 200
+SAMPLES = 2_000  # a sub-millisecond call, measured for about a fifth of a second
 FEW = 20  # the rows whose single sample costs ~200 ms
 DB = "bench_weak"
 
@@ -184,6 +184,7 @@ def main() -> int:
         ("mongod", MongoClient("127.0.0.1", args.mongo_port, serverSelectionTimeoutMS=5000)),
     ]
     for _name, client in sides:
+        seed(client, "small", SMALL)
         seed(client, "huge", HUGE)
         seed(client, "medium", MEDIUM)
         seed_projected(client, "huge_proj", HUGE)
@@ -203,7 +204,10 @@ def main() -> int:
                         (" (waited %d s for it to settle)" % waited) if waited else ""))
         order = sides if r % 2 == 0 else list(reversed(sides))
         for name, client in order:
-            seed(client, "small", SMALL)
+            # The corpora are seeded once: re-seeding inside the measured window
+            # retires the previous state on KryptonDB and hands the reaper a
+            # free to do while the p95 is being sampled, which is a cost of the
+            # harness's ordering, not of the read.
             for label, fn in shapes.items():
                 if label == "huge_insert":
                     continue  # measured after the ping, so the floor is fresh

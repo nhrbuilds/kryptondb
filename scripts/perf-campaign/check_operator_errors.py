@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the OPERATOR ERROR MESSAGES record against its own raw output.
 
-The record (results/2026-12-12/operator-errors.md) states what mongod
+The record (results/2026-12-13/operator-errors.md) states what mongod
 answers when an update modifier refuses a write: the code it carries
 and the words it uses. This script re-derives every number and every
 answer the record quotes from the raw probe output, and fails if any
@@ -13,7 +13,7 @@ mechanism, which has now closed them; they are pinned here too, and
 KryptonDB answers them the way mongod does.
 
 Usage:
-  check_operator_errors.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_operator_errors.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -142,7 +142,7 @@ def main() -> int:
     ap.add_argument(
         "--results-dir",
         default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "results", "2026-12-12"),
+                             "results", "2026-12-13"),
     )
     args = ap.parse_args()
     raw_path = os.path.join(args.results_dir, "operator-errors-raw.json")

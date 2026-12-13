@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the `$geoNear` stage record against its own raw output.
 
-The record (results/2026-12-12/geo-near-stage.md) states mongod 9.0.9's
+The record (results/2026-12-13/geo-near-stage.md) states mongod 9.0.9's
 answers for the `$geoNear` stage: which operand rides which index, what the
 distance measures, the order of the equidistant documents, and the shape of
 the stage's own options. This script re-derives every one of those claims
@@ -12,7 +12,7 @@ server's run -- so the checker fails if the raw output ever drifts from the
 record.
 
 Usage:
-  check_geo_near_stage.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_geo_near_stage.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -276,7 +276,7 @@ def verdict_of(mongo, kdb):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "geo-near-stage-raw.txt")
     if not os.path.exists(raw):

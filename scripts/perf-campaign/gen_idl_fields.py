@@ -152,7 +152,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--matrix",
-        default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-12/strictness-matrix.json"),
+        default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-13/strictness-matrix.json"),
     )
     ap.add_argument(
         "--out",

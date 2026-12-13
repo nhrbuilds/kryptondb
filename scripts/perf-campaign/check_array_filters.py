@@ -57,9 +57,9 @@ def tables(text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw",
-                    default="scripts/perf-campaign/results/2026-12-12/array-filters-raw.txt")
+                    default="scripts/perf-campaign/results/2026-12-13/array-filters-raw.txt")
     ap.add_argument("--record",
-                    default="scripts/perf-campaign/results/2026-12-12/array-filters.md")
+                    default="scripts/perf-campaign/results/2026-12-13/array-filters.md")
     ap.add_argument("--facts", action="store_true")
     args = ap.parse_args()
 

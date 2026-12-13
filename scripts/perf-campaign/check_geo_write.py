@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the geo WRITE refusal record against its own raw output.
 
-The record (results/2026-12-12/geo-write.md) states what a geospatial
+The record (results/2026-12-13/geo-write.md) states what a geospatial
 index refuses at write time: mongod 9.0.9's code and message for every
 value shape, the errInfo the refusal carries, and the fact that the
 refusal is per document. This script re-derives every one of those claims
@@ -12,7 +12,7 @@ mongod 9.0.9's run -- so the checker fails if the raw output ever drifts
 from the record.
 
 Usage:
-  check_geo_write.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_geo_write.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -451,7 +451,7 @@ def code_of(answer):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "geo-write-raw.txt")
     if not os.path.exists(raw):

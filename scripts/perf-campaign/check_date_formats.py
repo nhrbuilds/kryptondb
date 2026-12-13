@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Check the date-string record against its own raw output.
 
-The measurement (scripts/perf-campaign/results/2026-12-12/date-formats-raw.txt) holds
+The measurement (scripts/perf-campaign/results/2026-12-13/date-formats-raw.txt) holds
 131 date strings x 2 operators, each answered by mongod 9.0.9 and KryptonDB.
 This script re-derives every number the record quotes from that raw output and
 fails if any of them has drifted.
 
-Usage: check_date_formats.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+Usage: check_date_formats.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--results-dir",
                         default=os.path.join(os.path.dirname(__file__), "results",
-                                                 "2026-12-12"))
+                                                 "2026-12-13"))
     args = parser.parse_args()
 
     raw = os.path.join(args.results_dir, "date-formats-raw.txt")

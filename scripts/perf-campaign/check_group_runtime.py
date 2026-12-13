@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Check the $group wording record against its own raw output.
 
-The record (results/2026-12-12/group-runtime.md) quotes the number of
+The record (results/2026-12-13/group-runtime.md) quotes the number of
 cases, how many agree, and the code and message of every $group failure
 mongod answers. This script re-derives every one of those numbers from
 the raw probe output and fails if any of them has drifted.
 
 Usage:
-  check_group_runtime.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_group_runtime.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--results-dir",
-        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-12"),
+        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-13"),
     )
     args = ap.parse_args()
 

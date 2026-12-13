@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the legacy `$geoNear` distance record against its own raw output.
 
-The record (results/2026-12-12/geo-near-legacy.md) states mongod 9.0.9's
+The record (results/2026-12-13/geo-near-legacy.md) states mongod 9.0.9's
 contract for the stage's distance VALUE: the unit each shape measures in, the
 radius, the rounding the radians value carries, and the order the
 `distanceMultiplier` is applied in. This script re-derives every one of those
@@ -10,7 +10,7 @@ own formula and compares the recomputed double, digit for digit, with the
 double mongod answered.
 
 Usage:
-  check_geo_near_legacy.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_geo_near_legacy.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
                     default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                         "results", "2026-12-12"))
+                                         "results", "2026-12-13"))
     args = ap.parse_args()
 
     raw_path = os.path.join(args.results_dir, "geo-near-legacy-raw.txt")

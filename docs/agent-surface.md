@@ -114,7 +114,10 @@ not a promise.
 ## The project config
 
 `.kryptondb/agent.json` is meant to be **committed**, so it carries names
-and durations only:
+and durations only. The directory also holds per-machine state — a server run
+with `--data-dir .kryptondb/data` keeps its store there, and `kryptondb reset
+--data-dir .kryptondb/data` removes that — so a project that ignores the whole
+directory has to re-include the config with `!.kryptondb/agent.json`:
 
 ```json
 {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the IMMUTABLE _ID record against its own raw output.
 
-The record (results/2026-12-12/immutable-id.md) states what mongod
+The record (results/2026-12-13/immutable-id.md) states what mongod
 answers for every way a write can touch the primary key: 170 cases
 measured on mongod 9.0.9, and what KryptonDB answers.
 
@@ -11,7 +11,7 @@ mechanism owned were closed by it, and this script checks that they
 stay closed.
 
 Usage:
-  check_immutable_id.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_immutable_id.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--results-dir",
-        default="scripts/perf-campaign/results/2026-12-12",
+        default="scripts/perf-campaign/results/2026-12-13",
     )
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "immutable-id-raw.json")

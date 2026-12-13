@@ -9,7 +9,7 @@
   * an operator a $setWindowFields output does not know (the code 9,
     "Unrecognized window function, $X").
 
-Measured on mongod 9.0.9 and KryptonDB 1.0.0 (2026-12-08).
+Measured on mongod 9.0.9 and KryptonDB 1.1.1 (2026-12-13).
 
 Usage:
   probe_missing_operators.py [--mongo-port 27099]

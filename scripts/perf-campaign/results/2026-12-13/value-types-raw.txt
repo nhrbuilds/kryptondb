@@ -1,0 +1,44 @@
+=== CASE $percentile of an integer
+    mongod   : array:[double:7.0]
+    kryptondb: array:[double:7.0]
+    verdict: agree
+=== CASE $percentile of a double
+    mongod   : array:[double:3.5]
+    kryptondb: array:[double:3.5]
+    verdict: agree
+=== CASE $percentile of a decimal
+    mongod   : array:[double:3.5]
+    kryptondb: array:[double:3.5]
+    verdict: agree
+=== CASE $median of an integer
+    mongod   : double:7.0
+    kryptondb: double:7.0
+    verdict: agree
+=== CASE $median of a double
+    mongod   : double:3.5
+    kryptondb: double:3.5
+    verdict: agree
+=== CASE $median of a decimal
+    mongod   : double:3.5
+    kryptondb: double:3.5
+    verdict: agree
+=== CASE $bucketAuto with two buckets
+    mongod   : array:[document:{min=int32:5,max=int32:9,count=int32:2},document:{min=int32:9,max=int32:9,count=int32:1}]
+    kryptondb: array:[document:{min=int32:5,max=int32:9,count=int32:2},document:{min=int32:9,max=int32:9,count=int32:1}]
+    verdict: agree
+=== CASE $bucketAuto with three buckets
+    mongod   : array:[document:{min=int32:5,max=int32:7,count=int32:1},document:{min=int32:7,max=int32:9,count=int32:1},document:{min=int32:9,max=int32:9,count=int32:1}]
+    kryptondb: array:[document:{min=int32:5,max=int32:7,count=int32:1},document:{min=int32:7,max=int32:9,count=int32:1},document:{min=int32:9,max=int32:9,count=int32:1}]
+    verdict: agree
+=== CASE $collStats' latencyStats counters
+    mongod   : document:{commands=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},reads=document:{latency=int64:137,ops=int64:9,queryableEncryptionLatencyMicros=int64:0},transactions=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},writes=document:{latency=int64:5337,ops=int64:1,queryableEncryptionLatencyMicros=int64:0}}
+    kryptondb: document:{commands=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},reads=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},transactions=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0},writes=document:{latency=int64:0,ops=int64:0,queryableEncryptionLatencyMicros=int64:0}}
+    verdict: agree
+=== CASE $indexStats' accesses.ops
+    mongod   : document:{_id_=document:{ops=int64:0}}
+    kryptondb: document:{_id_=document:{ops=int64:0}}
+    verdict: agree
+=== SUMMARY
+    cases: 10
+    agree: 10
+    differ: 0

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Check the geo strictness record against its own raw output.
 
-The record (results/2026-12-12/geo-strictness.md) states mongod 9.0.9's
+The record (results/2026-12-13/geo-strictness.md) states mongod 9.0.9's
 refusals for the geo operator documents -- their codes and their messages,
 the paths they hold in, the way a number is rendered, and the refusals that
 are measured but not implemented yet. This script re-derives every one of
 those claims from the raw probe output.
 
 Usage:
-  check_geo_strictness.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_geo_strictness.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ def parse_raw(path):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "geo-strictness-raw.txt")
     if not os.path.exists(raw):

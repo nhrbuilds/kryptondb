@@ -19,7 +19,7 @@ for the same technique applied to the nullish predicates.
 Usage:
     python3 probe_sort_edge_order.py --mongo 27099 --kryptondb 27199
     python3 probe_sort_edge_order.py --mongo 27099 --kryptondb 27199 \
-        --output scripts/perf-campaign/results/2026-12-12/sort-edge-order.json
+        --output scripts/perf-campaign/results/2026-12-13/sort-edge-order.json
 """
 
 from __future__ import annotations

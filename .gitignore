@@ -15,8 +15,8 @@ __pycache__/
 # generated frame dumps stay untracked.
 assets/launch/
 
-# The agent surface's runtime state: which database the project's git
-# branch currently maps to. The project CONFIG (.kryptondb/agent.json) is
-# meant to be committed — it carries names and durations only — but this
-# file is per-machine state.
-.kryptondb/state.json
+# The project's local state: a store kept with --data-dir .kryptondb/data, the
+# agent surface's config and the machine's branch mapping. None of it belongs
+# in a commit, and `kryptondb reset --data-dir .kryptondb/data` removes the
+# store.
+.kryptondb/

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Check the `$near` record against its own raw output.
 
-The record (results/2026-12-12/geo-near.md) states mongod 9.0.9's
+The record (results/2026-12-13/geo-near.md) states mongod 9.0.9's
 contract for the `$near`/`$nearSphere` family: which operand each index
 type serves, the unit every distance is measured in, the refusals and
 their codes and messages, and the result order. This script re-derives
 every one of those claims from the raw probe output.
 
 Usage:
-  check_geo_near.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_geo_near.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -172,7 +172,7 @@ def ids_of(text):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "geo-near-raw.txt")
     if not os.path.exists(raw):

@@ -14,7 +14,7 @@ driver-encoded probe cannot answer a question about field order at all.
 
 Usage:
   probe_record_layout.py --mongo-port 27099 \\
-      --kryptondb-port 27199 --out results/2026-12-12/record-layout-raw.json
+      --kryptondb-port 27199 --out results/2026-12-13/record-layout-raw.json
 """
 from __future__ import annotations
 

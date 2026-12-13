@@ -1,0 +1,57 @@
+# Where `arrayFilters` lives
+
+**Measured 2026-12-13** on this host, against the live servers: the reference
+mongod 9.0.9 on 27099 and the KryptonDB 1.1.1 release binary on 27199.
+
+| | |
+|---|---|
+| Probe | `scripts/perf-campaign/probe_array_filters.py` |
+| Raw output | `scripts/perf-campaign/results/2026-12-13/array-filters-raw.txt` |
+| Checker | `scripts/perf-campaign/check_array_filters.py` |
+
+## What was measured
+
+Both `update` and `findAndModify` accept array filters, but they take them
+in DIFFERENT places:
+
+* `update` takes them in each update **statement** (`updates[].arrayFilters`),
+  because the command may carry many statements, each with its own;
+* `findAndModify` takes them in the **command** (`arrayFilters` beside `query`
+  and `update`), because it updates a single document.
+
+A **top-level** `arrayFilters` on `update` is not a field of the update
+command's IDL: mongod refuses it with code 40415 (`IDLUnknownField`),
+**before** it looks at anything else in the request.
+
+## The verdicts
+
+| case | mongod 9.0.9 | KryptonDB 1.1.1 |
+|---|---|---|
+| statement | updated | updated |
+| command | code=40415 | code=40415 |
+| none | updated | updated |
+| findAndModify | updated | updated |
+
+`updated` means the array element was changed; `not-updated` means the
+command answered `ok` and changed nothing; `code=40415` is the refusal.
+
+## What was wrong
+
+KryptonDB read the array filters from the **command**, not from the update
+statement. Every real driver sends them inside the statement, so the form
+KryptonDB understood was the form no driver sends, and the form drivers do
+send was **silently ignored**: the update matched nothing and the server
+answered `ok` with `n: 0`. A silent wrong answer is worse than an error.
+
+## The fix
+
+The array filters are read from each update statement, the way mongod reads
+them. `findAndModify`, which updates a single document, keeps the command
+form — that one is mongod's shape and was already right.
+
+## The divergence that was left, and where it was closed
+
+The `command` case: mongod refuses a top-level `arrayFilters` on `update`
+with 40415. KryptonDB ignored it at first; the IDL field gate -- the refusal
+of every field mongod refuses, per command -- closes it, and the table above
+is re-measured with the gate in place.

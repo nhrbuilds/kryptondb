@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the text index `weights` record against its own raw output.
 
-The record (results/2026-12-12/text-weights.md) states mongod 9.0.9's
+The record (results/2026-12-13/text-weights.md) states mongod 9.0.9's
 contract for the `weights` option of a text index: which values it refuses,
 with which code and message, how it converts an accepted weight and what it
 echoes back in listIndexes. This script re-derives every one of those claims
@@ -9,7 +9,7 @@ from the raw probe output, checks the case counts the record quotes, and
 checks that the divergences the record still lists really are divergences.
 
 Usage:
-  check_text_weights.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_text_weights.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
                     default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                         "results", "2026-12-12"))
+                                         "results", "2026-12-13"))
     args = ap.parse_args()
 
     raw_path = os.path.join(args.results_dir, "text-weights-raw.txt")

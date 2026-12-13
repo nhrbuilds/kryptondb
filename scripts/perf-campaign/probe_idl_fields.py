@@ -131,7 +131,7 @@ def main():
     ap.add_argument("--mongo-port", type=int, default=27099)
     ap.add_argument("--kryptondb-port", type=int, default=27199)
     ap.add_argument("--matrix",
-                    default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-12/strictness-matrix.json"))
+                    default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-13/strictness-matrix.json"))
     args = ap.parse_args()
 
     entries = gen_idl_fields.build(args.matrix)

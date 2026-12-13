@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Check the PATH RULE record against its own raw output.
 
-The record (results/2026-12-12/path-rule.md) states what mongod
+The record (results/2026-12-13/path-rule.md) states what mongod
 answers when a write's path cannot be used: the code it carries and
 the words it uses. This script re-derives every number and every
 answer the record quotes from the raw probe output, and fails if any
 of them has drifted.
 
 Usage:
-  check_path_rule.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_path_rule.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def main() -> int:
     ap.add_argument(
         "--results-dir",
         default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "results", "2026-12-12"),
+                             "results", "2026-12-13"),
     )
     args = ap.parse_args()
     raw_path = os.path.join(args.results_dir, "path-rule-raw.json")

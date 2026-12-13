@@ -1,0 +1,9 @@
+# what these runs measured
+kryptondb_bin=/workspace/kryptondb/target/release/kryptondb
+kryptondb_sha256=b656c6c61f5e93f7d0eabef41f9f1f44fcc914c4375f4517e30a869dace61413
+kryptondb_bytes=29888536
+kryptondb_pid=2976
+kryptondb_port=27199
+mongod_port=27099
+started_at=2026-12-13T12:51:36Z
+runs=3

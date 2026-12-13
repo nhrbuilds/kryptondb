@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the $queryStats record against its own raw output.
 
-The record (results/2026-12-12/query-stats.md) states what mongod 9.0.9
+The record (results/2026-12-13/query-stats.md) states what mongod 9.0.9
 answers for the $queryStats surface -- the stage's own rules, the
 document it produces, the shape it builds for a query and the way it
 samples -- and where KryptonDB stands. This script re-derives every
@@ -9,7 +9,7 @@ claim from the raw probe output, so the record cannot drift from the
 measurement.
 
 Usage:
-  check_query_stats.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_query_stats.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ def parse_raw(path):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir",
-                    default="scripts/perf-campaign/results/2026-12-12")
+                    default="scripts/perf-campaign/results/2026-12-13")
     args = ap.parse_args()
     raw = os.path.join(args.results_dir, "query-stats-raw.txt")
     if not os.path.exists(raw):

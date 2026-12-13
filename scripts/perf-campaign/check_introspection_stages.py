@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Check the introspection-stage record against its own raw output.
 
-The record (results/2026-12-12/introspection-stages.md) quotes the number
+The record (results/2026-12-13/introspection-stages.md) quotes the number
 of cases, how many agree, and the code and message of every refusal
 mongod answers. This script re-derives every one of those numbers from the
 raw probe output and fails if any of them has drifted.
 
 Usage:
-  check_introspection_stages.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_introspection_stages.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--results-dir",
-        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-12"),
+        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-13"),
     )
     args = ap.parse_args()
 

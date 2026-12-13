@@ -1,0 +1,33 @@
+# every check_*.py under scripts/perf-campaign/ and scripts/probes/
+# mongod 9.0.9 @ 127.0.0.1:27099 . KryptonDB 1.1.1 @ 127.0.0.1:27199 . 2026-12-13T13:22:51Z . host 4 cores
+#
+scripts/perf-campaign/check_array_filters.py         exit=0   10 checks, 0 failed
+scripts/perf-campaign/check_bulkwrite.py             exit=0   checks: 22 passed, 0 failed
+scripts/perf-campaign/check_catalog.py               exit=0   11 checks passed, 0 failed
+scripts/perf-campaign/check_date_formats.py          exit=0   all good
+scripts/perf-campaign/check_dupkey_update.py         exit=0   checks: 19 passed, 0 failed
+scripts/perf-campaign/check_expression_errors.py     exit=0   20 checks passed, 0 failed
+scripts/perf-campaign/check_geo_near.py              exit=0   checks: 127 passed, 0 failed
+scripts/perf-campaign/check_geo_near_legacy.py       exit=0   all good: 27 checks
+scripts/perf-campaign/check_geo_near_open.py         exit=0   checks: 167 passed, 0 failed
+scripts/perf-campaign/check_geo_near_stage.py        exit=0   checks: 172 passed, 0 failed
+scripts/perf-campaign/check_geo_strictness.py        exit=0   checks: 77 passed, 0 failed
+scripts/perf-campaign/check_geo_write.py             exit=0   checks: 250 passed, 0 failed
+scripts/perf-campaign/check_group_runtime.py         exit=0   29 checks passed, 0 failed
+scripts/perf-campaign/check_idl_fields.py            exit=0   49 checks, 0 failed
+scripts/perf-campaign/check_idl_strictness.py        exit=0   59 checks, 0 failed
+scripts/perf-campaign/check_immutable_id.py          exit=0   checks: 192 passed, 0 failed
+scripts/perf-campaign/check_introspection_stages.py  exit=0   40 checks passed, 0 failed
+scripts/perf-campaign/check_missing_operators.py     exit=0   38 checks passed, 0 failed
+scripts/perf-campaign/check_noop_update.py           exit=0   checks: 63 passed, 0 failed
+scripts/perf-campaign/check_operator_errors.py       exit=0   FAILED  0
+scripts/perf-campaign/check_path_rule.py             exit=0   FAILED  0
+scripts/perf-campaign/check_per_op_matrix.py         exit=0   all good: 237 checks
+scripts/perf-campaign/check_query_stats.py           exit=0   checks: 109 passed, 0 failed
+scripts/perf-campaign/check_text_weights.py          exit=0   FAILED  0
+scripts/perf-campaign/check_timeseries_rows.py       exit=0   17 checks passed, 0 failed
+scripts/perf-campaign/check_value_types.py           exit=0   27 checks passed, 0 failed
+scripts/perf-campaign/check_workflow_record.py       exit=0   all good: 65 checks
+scripts/probes/check_diacritic_map.py                exit=0   every observable entry matches the running server
+
+28 checkers, 0 failed

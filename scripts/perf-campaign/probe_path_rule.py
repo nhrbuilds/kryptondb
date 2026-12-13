@@ -12,7 +12,7 @@ This probe measures the path rule against two servers side by side:
 
 Usage:
   probe_path_rule.py --mongo-port 27099 \\
-      --kryptondb-port 27199 --out results/2026-12-12/path-rule-raw.json
+      --kryptondb-port 27199 --out results/2026-12-13/path-rule-raw.json
 """
 from __future__ import annotations
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Check the catalog record against its own raw output.
 
-The record (results/2026-12-12/catalog.md) quotes the number of cases and
+The record (results/2026-12-13/catalog.md) quotes the number of cases and
 the fields each catalog document carries. This script re-derives every one
 of those numbers from the raw probe output and fails if any of them has
 drifted.
 
 Usage:
-  check_catalog.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+  check_catalog.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--results-dir",
-        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-12"),
+        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "2026-12-13"),
     )
     args = ap.parse_args()
 

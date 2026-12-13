@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Probe the date strings mongod accepts, and how it words a refusal.
 
-Measured against mongod 9.0.9 (27099) and KryptonDB 1.0.0 (27199). mongod
+Measured against mongod 9.0.9 (27099) and KryptonDB 1.1.1 (27199). mongod
 accepts the date strings below and words a refusal the same way on every
 one -- the words carry the date parser's own position ("Error parsing
 date string 'abc'; 0: passing a time zone identifier as part of the

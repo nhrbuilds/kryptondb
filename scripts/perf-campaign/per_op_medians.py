@@ -2,11 +2,13 @@
 """The per-row medians of the three per-op runs, as one table.
 
 Reads `per-op-run{1,2,3}.md` and writes `per-op-matrix-raw.md`: for every row,
-the kryptondb and mongod values of the first run and the median, minimum and
-maximum ratio across the three runs. The per-op checker re-derives the same
-numbers from the same runs, so this table cannot drift from them.
+the kryptondb and mongod values of the run whose ratio is the median and the
+median, minimum and maximum ratio across the three runs, so the pair a reader
+sees is a measurement whose own ratio is the one printed beside it. The per-op
+checker re-derives the same numbers from the same runs, so the table cannot
+drift from them.
 
-Usage: per_op_medians.py [--results-dir scripts/perf-campaign/results/2026-12-12]
+Usage: per_op_medians.py [--results-dir scripts/perf-campaign/results/2026-12-13]
 """
 from __future__ import annotations
 
@@ -44,11 +46,13 @@ def main() -> int:
     lines = ["| Scale | Workload | kryptondb | mongod 9.0.9 | median | min | max |",
              "|---:|---|---:|---:|---:|---:|---:|"]
     for key in keys:
-        kdb, mongo, _first = runs[0][key]
         vals = [r[key][2] for r in runs if key in r]
+        median = statistics.median(vals)
+        near = min((r for r in runs if key in r), key=lambda r: abs(r[key][2] - median))
+        kdb, mongo = near[key][0], near[key][1]
         lines.append("| %s | %s | %s | %s | %.2fx | %.2fx | %.2fx |"
                      % (key[0], key[1], kdb, mongo,
-                        statistics.median(vals), min(vals), max(vals)))
+                        median, min(vals), max(vals)))
     out = "\n".join(lines) + "\n"
     path = os.path.join(args.results_dir, "per-op-matrix-raw.md")
     with open(path, "w") as fh:
