@@ -86,13 +86,21 @@ impl Server {
 
     fn stop(mut self) {
         // A clean stop: the shutdown writes a checkpoint, so the next start
-        // is a restore. Windows has no SIGTERM to send.
+        // is a restore. Windows has no SIGTERM to send, and a process killed
+        // outright never reaches the shutdown path, so the store is only
+        // asked for what it promises: the buffered level reaches the
+        // operating system within COMMIT_INTERVAL_MS of the acknowledgement,
+        // and the flusher ticks once per interval, so waiting out three
+        // intervals leaves the write on the disk before the kill.
         #[cfg(unix)]
         unsafe {
             libc::kill(self.child.id() as i32, libc::SIGTERM);
         }
         #[cfg(not(unix))]
         {
+            std::thread::sleep(Duration::from_millis(
+                kryptondb_storage::COMMIT_INTERVAL_MS * 3,
+            ));
             let _ = self.child.kill();
         }
         let deadline = Instant::now() + Duration::from_secs(20);
