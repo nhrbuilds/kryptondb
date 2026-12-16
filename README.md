@@ -98,7 +98,7 @@ In one terminal, start KryptonDB:
 kryptondb run --port 27017 --no-socket
 ```
 
-Keep that terminal open. The server keeps its data in `.kryptondb/data` under the directory you started it in, so the template and its branches are still there after a restart; `kryptondb reset` removes them. In another terminal, add one document to a template database, make a branch, and read the copied document:
+Keep that terminal open. By default the server runs in memory and writes nothing to disk (pass `--data-dir .kryptondb/data` to keep templates and branches across restarts, and `kryptondb reset --data-dir .kryptondb/data` to remove them). In another terminal, add one document to a template database, make a branch, and read the copied document:
 
 ```bash
 mongosh "mongodb://127.0.0.1:27017/app" --eval \

@@ -82,7 +82,7 @@ weak-copyleft licence that is compatible with the workspace's Apache-2.0.
 | `tiny-keccak` | 2.0.2 | CC0-1.0 | a public-domain dedication. |
 | `r-efi` | 5.3.0, 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | the permissive options apply; the LGPL option is not relied on. |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC | both obligations apply. |
-| `rustls`, `rustls-webpki`, `untrusted` | 0.23.x, 0.103.x, 0.9.0 | Apache-2.0 OR ISC OR MIT, ISC, ISC | the TLS stack the MongoDB driver links. |
+| `rustls`, `rustls-webpki`, `untrusted` | 0.23.x, 0.103.x, 0.9.0 | Apache-2.0 OR ISC OR MIT, ISC, ISC | the TLS stack linked only by the dev/test-only `mongodb` driver dependency (not linked into the shipped `kryptondb` binary). |
 | `zstd`, `zstd-safe`, `zstd-sys` | 0.13.x, 7.4.0, 2.1.2 | BSD-3-Clause | the compression codec in `kryptondb-protocol`. |
 | `snap` | 1.1.2 | BSD-3-Clause | the Snappy codec in `kryptondb-protocol`. |
 
@@ -158,14 +158,15 @@ Every direct dependency, with the licence its manifest declares.
 | `bson` | MIT |
 | `clap` | MIT OR Apache-2.0 |
 | `futures` | MIT OR Apache-2.0 |
-| `mongodb` | Apache-2.0 |
 | `serde_json` | MIT OR Apache-2.0 |
 | `tokio` | MIT |
 | `tracing` | MIT |
 | `tracing-subscriber` | MIT |
 
-Development-only dependencies: `libc` (MIT OR Apache-2.0) in `kryptondb-cli`,
-and `mongodb` (Apache-2.0) in `kryptondb-server`.
+Development-only dependencies: `libc` (MIT OR Apache-2.0) and `mongodb`
+(Apache-2.0) in `kryptondb-cli`, and `mongodb` (Apache-2.0) in
+`kryptondb-server`. The shipped `kryptondb` CLI binary uses KryptonDB's own
+`kryptondb-protocol` OP_MSG client and links zero MongoDB, Inc. crates.
 
 ### 1.5 Where the attribution for the dependencies is
 

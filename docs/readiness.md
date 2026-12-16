@@ -138,7 +138,7 @@ These are the claims that are **not** fully verified yet:
    the filter's index and sorts its matches; the shape rows are timed one call
    at a time with the two servers interleaved, so a sub-millisecond row is
    resolvable. No startup or suite row loses to mongod. The opt-in durable
-   mode is measured on two cold rows of its own: enabling it costs about 7% on
+   mode is measured on two cold rows of its own: enabling it costs about 10% on
    a cold start (**0.91×** against the same measurement without the store),
    and a store that already holds the fixture comes back **5.84×** sooner than
    a mongod dbpath that holds it (135 ms against 789 ms). Branch creation, one write per branch and cleanup are separately

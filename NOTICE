@@ -4,6 +4,18 @@ KryptonDB -- third-party notices
 This file records the third-party work KryptonDB builds on. KryptonDB
 itself is licensed under the Apache License, Version 2.0; see LICENSE.
 
+
+Trademarks
+----------
+
+KryptonDB is an independent project and is not affiliated with,
+endorsed by, or sponsored by MongoDB, Inc. MongoDB is a registered
+trademark of MongoDB, Inc. Other product names, logotypes and marks
+named in this repository are the property of their respective owners,
+and any reference to them is for identification purposes only
+(nominative fair use): it is not a statement of affiliation,
+compatibility, or endorsement by their owners.
+
 The Rust dependencies of the workspace are inventoried, with their
 licences, in docs/dependency-and-data-inventory.md. The release archives
 carry the upstream licence and notice file of every package the binary
@@ -68,12 +80,10 @@ beside it, so the shipped table and its measurement cannot drift apart.
 Non-affiliation
 ---------------
 
-MongoDB is a registered trademark of MongoDB, Inc. KryptonDB is an
-independent project and is not affiliated with, endorsed by, or sponsored
-by MongoDB, Inc. KryptonDB implements a subset of MongoDB's
-document-database behaviour, measured from a running server; that work is
-not a statement of compatibility with MongoDB's products, of MongoDB's
-licence, or of any claim MongoDB makes.
+KryptonDB implements a subset of MongoDB's document-database behaviour,
+measured from a running server; that work is not a statement of
+compatibility with MongoDB's products, of MongoDB's licence, or of any
+claim MongoDB makes. See Trademarks, above.
 
 
 What this notice does not say

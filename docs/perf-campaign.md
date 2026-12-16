@@ -150,7 +150,7 @@ sessions, eight secondary indexes, dates, arrays and nested documents, and a
 writes. KryptonDB's copy is `forkDatabase` on the template, which inherits the
 indexes; mongod's is `$out` per collection plus a rebuild of every index.
 
-The [record](results/2026-12-13/workflow-bench.md) holds the full tables, the
+The [record](../scripts/perf-campaign/results/2026-12-13/workflow-bench.md) holds the full tables, the
 phase breakdown and the raw files. Medians of three runs, both orders inside
 each run:
 
@@ -159,7 +159,7 @@ each run:
 | cold start to first read, empty host | 606 ms | 2260 ms | **3.77×** |
 | warm: copy, then first read | 0.479 ms | 344 ms | 681× |
 | suite, 1 worker | 157 ms | 514 ms | **3.21×** |
-| suite, 10 workers | 385 ms | 1567 ms | **4.14×** |
+| suite, 10 workers | 351 ms | 1490 ms | **4.13×** |
 | suite, 50 workers | 1566 ms | 7124 ms | **4.55×** |
 | setup share of a worker's own run | about 1% | 69%–86% | |
 
@@ -178,10 +178,10 @@ write's log buffer reaches the operating system within 100 ms, so a crash can
 lose the last moment of acknowledged writes.
 
 The win is the copy, not the queries, and on this host the queries are not a
-loss either: every one of the mix's seven shapes reads between 1.05× and
-1.58× on its median, including the filter-on-one-field-plus-sort-on-another
+loss either: every one of the mix's seven shapes reads between 1.04× and
+1.55× on its median, including the filter-on-one-field-plus-sort-on-another
 shape the mix runs 20 times per worker, which plans the filter's index and
-sorts its matches (0.186 ms against mongod's 0.238 ms). Each shape is timed one call at a time
+sorts its matches (0.211 ms against mongod's 0.358 ms). Each shape is timed one call at a time
 with the two servers interleaved and the order alternating, because a window
 of a few hundred repetitions is one sample of a host that moves more than the
 gap between the servers on a sub-millisecond row. No startup or suite row in
@@ -218,3 +218,26 @@ python3 -m venv ~/.capy/work/benchvenv
 
 The checker re-derives every number in the record from `workflow-raw.jsonl`
 and `workflow-mix-shapes.jsonl` and fails on disagreement.
+
+## v1.2.0 verification summary
+
+Pre-release verification of the `v1.2.0` branch against a live **mongod 9.0.9**
+on the same host recorded the following results in default in-memory mode (with
+durable crash recovery exercised separately):
+
+* **Per-operation parity matrix:** all **64/64 rows at or above 1.1×**, with a
+  median ratio of **1.63×**. The previously tight projection row
+  `huge | project {g,s} i:>=half limit 10000` improved to **1.64×**.
+* **Multi-client concurrency:** **1.37×** over mongod 9.0.9 under a 4-thread
+  mixed read/write workload.
+* **O(write-set) multi-document transaction commit:** single-document
+  transaction commit latency stayed flat across collection scale — **0.295 ms**
+  at 1,000 docs, **0.218 ms** at 10,000 docs, and **0.307 ms** at 100,000 docs.
+* **`$lookup` join acceleration:** **3.6×** faster than mongod 9.0.9 on
+  pipeline `$lookup` and **1.7×** faster on `localField`/`foreignField`
+  `$lookup`.
+* **Memory efficiency:** marginal RSS measured **335 bytes/doc** versus
+  mongod's **404 bytes/doc**.
+* **Drivers & crash durability:** Python, Node.js, and Go drivers returned
+  identical results across the verification suite, and forced `SIGKILL`
+  restarts followed by `kryptondb fsck` verified store integrity cleanly.

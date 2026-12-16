@@ -54,7 +54,11 @@ kryptondb agent exec -- sh -c 'npm test && npm run build'
 
 The branch is ensured first; then the command runs **in the caller's
 working directory** with the environment injected. The command's exit
-code is the CLI's exit code.
+code is forwarded as the CLI's exit code, except for codes `3` and `4`,
+which are reserved by `kryptondb agent`: if the child process exits with
+`3` or `4`, `exec` exits with `1` and prints the child's actual exit code
+to stderr so callers never mistake a child failure for a refused branch
+or an unsupported config version.
 
 ### `doctor`
 
@@ -255,8 +259,11 @@ hook is **never** overwritten — the installer refuses and says so.
 | 3 | **REFUSED** — the branch could not be ensured, so the command did not run |
 | 4 | the config's version is not supported by this build |
 
-Code 3 is deliberately distinct: a refused command never touched the
-parent database, and a caller can tell that apart from a crash.
+Codes 3 and 4 are deliberately distinct: a refused command never touched
+the parent database, and a caller can tell that apart from a crash or a
+child failure. Because `exec` preserves that distinction, a child process
+that exits with `3` or `4` is reported by `exec` as exit code `1` with the
+real child exit code written to stderr.
 
 ## The rules this is built on
 

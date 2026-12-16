@@ -87,6 +87,36 @@ Completion checks:
 - Performance claims include reproducible commands, workload details, and raw
   results.
 
+### 1.2.x: engine performance, crash-recovery tooling, and query parity
+
+Deliverables on the `v1.2.0` line:
+
+- **O(write-set) multi-document transaction commit:** transaction commits apply
+  only modified keys rather than cloning entire collections, keeping commit
+  latency flat from 1,000 to 100,000+ documents.
+- **Concurrency and online indexing:** reduced lock contention across mixed
+  read/write workloads and non-blocking concurrent index builds.
+- **Query and aggregation performance:** raw-BSON projection fast path for
+  indexed scans, improved `$or` and `hint` planning, hash/index-accelerated
+  `$lookup` (including pipeline `$lookup`), and lower per-document memory
+  overhead.
+- **Durability and verification:** `kryptondb fsck` store verification,
+  hardened WAL/checkpoint crash recovery, and expanded aggregation, window,
+  and wire-protocol compatibility verified against live mongod 9.0.9.
+
+Remaining readiness gates carried forward:
+
+- Green durable-restart CI and packaged-archive driver round trips on macOS
+  and Windows in addition to linux x86_64.
+- Repeating the workflow benchmark on real team test suites alongside the
+  generated app-shaped fixture.
+
+Explicit non-goals for `1.2.x`:
+
+- Replication, failover, and sharding.
+- Authentication, authorization, and TLS termination.
+- External disk spilling for oversized sorts or aggregations.
+
 ### Done in 1.1.x: the durable mode, supported
 
 The write-ahead log is out of this list and into the product as a supported
@@ -100,7 +130,7 @@ store (`.kryptondb/data` is the suggested path, removed by `kryptondb reset
 
 The store is the supported opt-in, not the default: `kryptondb run` stays
 in memory, and `--data-dir` keeps the data. The measurement says what turning
-it on costs — about 7% on a cold start — and what it buys, a store that
+it on costs — about 10% on a cold start — and what it buys, a store that
 comes back in 135 ms instead of reloading the fixture. Two caveats stay on the
 record until they are answered: no test cuts power, and macOS and Windows are
 unexercised until the durable-restart job is green on them.
@@ -130,7 +160,7 @@ mongod 9.0.9 from an empty host (606 ms against 2260 ms) and finished the same
 The win is the copy: a fork costs microseconds where mongod's `$out` plus
 index rebuild costs hundreds of milliseconds, and every one of the mix's query
 shapes reads 1.04×–1.55×, so the queries are not what decides the suite's
-time. The opt-in store is measured on two cold rows of its own: about 7%
+time. The opt-in store is measured on two cold rows of its own: about 10%
 slower to start than the default when the store is empty (**0.91×**), and
 **5.84×** ahead of a mongod dbpath when the store already holds the fixture
 (135 ms against 789 ms), because the checkpoint carries the built indexes and
