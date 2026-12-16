@@ -1,0 +1,28 @@
+# What never belongs in a build context: the local state of every
+# developer and every CI run, none of which the build reads.
+.git
+.github
+.gitignore
+.kryptondb
+.vscode
+.idea
+
+# Build output: the largest directory there is, and the one the image
+# build exists to make inside its own stage.
+target
+
+# Prose, records and scripts the binary does not need to compile.
+docs
+skills
+scripts
+assets
+examples
+*.md
+!README.md
+
+# Release and packaging surfaces: they describe the binary, not build it.
+packaging
+install.mjs
+install.ps1
+install.sh
+package.json

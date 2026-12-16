@@ -1,0 +1,20 @@
+{
+  "_template": "KryptonDB Scoop manifest — the release workflow fills the <PLACEHOLDER>s from the release tag and its artifact digests, then publishes this file to a bucket. Every string here is valid JSON so the template can be linted as written.",
+  "version": "<VERSION>",
+  "homepage": "https://github.com/nhrbuilds/kryptondb",
+  "license": "Apache-2.0",
+  "description": "Disposable document store for agents (MongoDB wire protocol compatible). An independent project, not affiliated with, endorsed by, or sponsored by MongoDB, Inc.; MongoDB is a registered trademark of MongoDB, Inc.",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/nhrbuilds/kryptondb/releases/download/v<VERSION>/kryptondb-v<VERSION>-x86_64-pc-windows-msvc.zip",
+      "hash": "<SHA256>"
+    }
+  },
+  "bin": [
+    [
+      "kryptondb.exe",
+      "kryptondb"
+    ]
+  ],
+  "notes": "Start a server with `kryptondb run`. KryptonDB is an independent project and is not affiliated with, endorsed by, or sponsored by MongoDB, Inc."
+}
