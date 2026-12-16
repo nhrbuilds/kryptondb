@@ -46,7 +46,11 @@ fn open_watch_err(router: &Router, body: Document) -> (i32, String) {
 }
 
 fn get_more(router: &Router, id: i64) -> Vec<Document> {
-    let resp = router.handle(op(doc! { "getMore": id, "batchSize": 1000_i32 }));
+    // Every stream in this file lives in database "t"; a getMore must
+    // still name its database, like any command.
+    let resp = router.handle(op(
+        doc! { "getMore": id, "batchSize": 1000_i32, "$db": "t" },
+    ));
     resp.body
         .get("cursor")
         .and_then(|v| v.as_document().cloned())
@@ -167,7 +171,7 @@ fn required_without_images_fails_loudly() {
         false,
     )
     .unwrap();
-    let resp = router.handle(op(doc! { "getMore": id }));
+    let resp = router.handle(op(doc! { "getMore": id, "$db": "t" }));
     let code = resp.body.get("code").and_then(|v| v.as_i32());
     assert_eq!(code, Some(47), "{:?}", resp.body);
     let msg = resp.body.get_str("errmsg").unwrap_or_default();

@@ -20,7 +20,7 @@ pub fn handle_drop_database(engine: &Engine, body: &Document) -> Document {
     // The drop is recorded durably before it takes effect, so one the log
     // cannot record fails here instead of being undone by a restart.
     match engine.drop_database(&db) {
-        Ok(dropped) => doc! { "ok": 1.0, "dropped": db, "droppedBool": dropped },
+        Ok(_) => doc! { "ok": 1.0 },
         Err(e) => map_engine_error(e),
     }
 }
@@ -149,7 +149,12 @@ fn name_and_type_matches(
     Ok(ok)
 }
 
+/// `listDatabases`: the catalog across every database, so it is an
+/// admin-database command and refused (code 13) anywhere else.
 pub fn handle_list_databases(engine: &Engine, body: &Document) -> Document {
+    if !super::meta::is_admin_db(body) {
+        return super::meta::admin_only_error("listDatabases");
+    }
     let filter = body.get_document("filter").ok();
     let name_only = matches!(body.get("nameOnly"), Some(Bson::Boolean(true)));
     let dbs = engine.list_databases();
@@ -204,7 +209,8 @@ pub fn handle_list_forks(engine: &Engine) -> Document {
 }
 
 /// Runtime status: databases with size/TTL, memory vs limits.
-pub fn handle_runtime_status(engine: &Engine) -> Document {
+pub fn handle_runtime_status(router: &crate::router::Router) -> Document {
+    let engine = router.engine();
     let forks = engine.list_forks();
     let now = std::time::Instant::now();
     let arr: Vec<Bson> = forks
@@ -241,6 +247,31 @@ pub fn handle_runtime_status(engine: &Engine) -> Document {
     out.insert(
         "runtimeOwnBytes",
         engine.estimate_runtime_own_bytes() as i64,
+    );
+    // What the runtime holds besides documents: the index structures, the
+    // text postings, and the per-connection/cursor/session resources an
+    // operator watches for a leak. Every figure here is a real counter — the
+    // index bytes walk the indexes (a cold-path cost) and the rest are O(1).
+    let (index_bytes, text_bytes) = engine.estimate_index_bytes();
+    let connections = engine.connections();
+    let active = connections.iter().filter(|c| c.running.is_some()).count();
+    out.insert("indexBytes", Bson::Int64(index_bytes as i64));
+    out.insert("textPostingsBytes", Bson::Int64(text_bytes as i64));
+    out.insert(
+        "resources",
+        Bson::Document(doc! {
+            "connections": connections.len() as i64,
+            "activeOps": active as i64,
+            "cursors": {
+                "open": router.cursor_count() as i64,
+                "max": router.cursor_capacity() as i64,
+            },
+            "sessions": {
+                "open": router.session_count() as i64,
+                "max": router.session_activity_cap() as i64,
+            },
+            "stageMemoryLimitBytes": crate::stage_memory::limit() as i64,
+        }),
     );
     out
 }
@@ -716,6 +747,19 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
         .map(|spec| matches!(spec.get("enabled"), Some(Bson::Boolean(true))))
         .unwrap_or(false);
     let is_ts = timeseries.is_some();
+    // The collection's DEFAULT collation: parsed before anything is created,
+    // so a bad spec leaves no collection behind (mongod parses the command
+    // first, then runs it), and stored on the collection after the create so
+    // every query and write that names no collation inherits it.
+    let default_collation = match body.get_document("collation").ok() {
+        Some(spec) => match kryptondb_core::collation::parse_collation(Some(spec)) {
+            Ok(c) => c,
+            Err(e) => {
+                return doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" };
+            }
+        },
+        None => None,
+    };
     match engine.create_collection_opts(
         &db,
         &coll,
@@ -727,6 +771,11 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
         images,
     ) {
         Ok(()) => {
+            if let Some(collator) = default_collation {
+                if let Err(e) = engine.set_default_collation(&db, &coll, collator) {
+                    return map_engine_error(e);
+                }
+            }
             // GridFS buckets are plain collections the DRIVER manages: probed on
             // live mongod 9.0.9, creating `fs.files` does NOT auto-create
             // `fs.chunks` or any index, the official driver does both itself
@@ -934,9 +983,15 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
     let mut created_specs: Vec<Document> = Vec::new();
     for (req, raw) in specs.into_iter().zip(raw_specs) {
         // A per-index collation is parsed like mongod: an invalid one fails
-        // the command loudly with BadValue.
+        // the command loudly with BadValue. An index that names none
+        // inherits the collection's default collation (mongod's rule), so
+        // the index keys and the queries that use it agree.
         let collation = match kryptondb_core::collation::parse_collation(req.collation.as_ref()) {
-            Ok(c) => c,
+            Ok(Some(c)) => Some(c),
+            Ok(None) if req.collation.is_none() => {
+                engine.collection_default_collation(&db, &coll, None)
+            }
+            Ok(None) => None,
             Err(e) => {
                 return doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" };
             }
@@ -1706,9 +1761,19 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
 /// `renameCollection`: within a database or across databases, with an
 /// optional `dropTarget`. The reply is a bare `{ok: 1}`, like mongod's.
 pub fn handle_rename_collection(engine: &Engine, body: &Document) -> Document {
-    // mongod runs the rename against the ADMIN database only (probed 9.0.9
-    // and 9.0.9: the code 13, Unauthorized, "renameCollection may only be
-    // run against the admin database."), and the check comes FIRST.
+    let Some(Bson::String(from)) = body.get("renameCollection") else {
+        return doc! { "ok": 0.0, "errmsg": "renameCollection requires a source namespace", "code": 2_i32, "codeName": "BadValue" };
+    };
+    // Validate required command fields before checking the target database:
+    // a missing `to` fails command parsing (40414) even on a non-admin db.
+    let Some(Bson::String(to)) = body.get("to") else {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": "BSON field 'renameCollection.to' is missing but a required field",
+            "code": 40414_i32,
+            "codeName": "IDLFailedToParse",
+        };
+    };
     let db = get_db_name(body);
     if db != "admin" {
         return doc! {
@@ -1718,12 +1783,6 @@ pub fn handle_rename_collection(engine: &Engine, body: &Document) -> Document {
             "codeName": "Unauthorized",
         };
     }
-    let Some(Bson::String(from)) = body.get("renameCollection") else {
-        return doc! { "ok": 0.0, "errmsg": "renameCollection requires a source namespace", "code": 2_i32, "codeName": "BadValue" };
-    };
-    let Some(Bson::String(to)) = body.get("to") else {
-        return doc! { "ok": 0.0, "errmsg": "renameCollection requires a 'to' namespace", "code": 2_i32, "codeName": "BadValue" };
-    };
     let drop_target = matches!(body.get("dropTarget"), Some(Bson::Boolean(true)));
     let split = |ns: &str| -> (String, String) {
         match ns.split_once('.') {
@@ -1990,6 +2049,12 @@ fn missing_field(field: &str) -> Document {
 /// error shape to match, because there is no server left to send one, so
 /// kryptondb answers the same way.
 pub fn handle_fsync(engine: &Engine, body: &Document) -> Document {
+    // Admin-database only, and the privilege check comes before the
+    // argument's type: a caller who may not lock writes is not told what
+    // shape the argument should have been.
+    if !super::meta::is_admin_db(body) {
+        return super::meta::admin_only_error("fsync");
+    }
     let lock = match body.get("lock") {
         None => false,
         Some(Bson::Boolean(b)) => *b,
@@ -2031,7 +2096,10 @@ pub fn handle_fsync(engine: &Engine, body: &Document) -> Document {
 
 /// `fsyncUnlock`: release one lock; mongod rejects an unlock when none is
 /// held (code 20, "fsyncUnlock called when not locked").
-pub fn handle_fsync_unlock(engine: &Engine) -> Document {
+pub fn handle_fsync_unlock(engine: &Engine, body: &Document) -> Document {
+    if !super::meta::is_admin_db(body) {
+        return super::meta::admin_only_error("fsyncUnlock");
+    }
     match engine.fsync_unlock() {
         Some(count) => doc! {
             "info": "fsyncUnlock completed",

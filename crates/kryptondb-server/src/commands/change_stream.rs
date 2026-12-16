@@ -310,7 +310,7 @@ pub fn start_change_stream(
         }
         stages.push(stage.clone());
     }
-    let id = store.store_change(
+    let Some(id) = store.store_change(
         ns,
         after_seq,
         after_fragment,
@@ -323,7 +323,9 @@ pub fn start_change_stream(
         split_large_events,
         show_raw_update_description,
         show_system_events,
-    );
+    ) else {
+        return Some(crate::commands::common::cursor_limit_reply());
+    };
     let cc = ChangeCursor {
         after_seq,
         after_fragment,

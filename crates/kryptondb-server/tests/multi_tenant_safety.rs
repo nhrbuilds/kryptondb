@@ -14,7 +14,7 @@ fn op(body: Document) -> OpMsg {
 #[test]
 fn hello_advertises_the_enforced_message_size() {
     let router = Router::new(Arc::new(Engine::new()));
-    let resp = router.handle(op(doc! { "hello": 1 }));
+    let resp = router.handle(op(doc! { "hello": 1, "$db": "admin" }));
     // Truthful like mongod 9.0.9: the enforced cap is 48 MB and the
     // handshake advertises exactly that.
     assert_eq!(
@@ -75,7 +75,7 @@ fn oversized_document_is_rejected_not_stored() {
 fn start_session_registers_and_kill_all_sessions_kills() {
     let engine = Arc::new(Engine::new());
     let router = Router::new(engine.clone());
-    let resp = router.handle(op(doc! { "startSession": 1 }));
+    let resp = router.handle(op(doc! { "startSession": 1, "$db": "admin" }));
     let id = match resp.body.get("id") {
         Some(Bson::Document(d)) => d.clone(),
         other => panic!("startSession must return an lsid document, got {other:?}"),
@@ -98,13 +98,13 @@ fn start_session_registers_and_kill_all_sessions_kills() {
 
     // refreshSessions honors its own field and keeps the session.
     let resp = router.handle(op(
-        doc! { "refreshSessions": [{ "lsid": id.clone() }], "hello": 1 },
+        doc! { "refreshSessions": [{ "lsid": id.clone() }], "hello": 1, "$db": "admin" },
     ));
     assert_eq!(resp.body.get_f64("ok").unwrap(), 1.0);
     assert!(engine.has_session(&sid));
 
     // killAllSessions ends every registered session.
-    let resp = router.handle(op(doc! { "killAllSessions": [] }));
+    let resp = router.handle(op(doc! { "killAllSessions": [], "$db": "admin" }));
     assert_eq!(resp.body.get_f64("ok").unwrap(), 1.0);
     assert!(
         !engine.has_session(&sid),
@@ -116,7 +116,7 @@ fn start_session_registers_and_kill_all_sessions_kills() {
 fn kill_all_sessions_by_pattern_kills_matching_sessions() {
     let engine = Arc::new(Engine::new());
     let router = Router::new(engine.clone());
-    let resp = router.handle(op(doc! { "startSession": 1 }));
+    let resp = router.handle(op(doc! { "startSession": 1, "$db": "admin" }));
     let id = match resp.body.get("id") {
         Some(Bson::Document(d)) => d.clone(),
         other => panic!("startSession must return an lsid document, got {other:?}"),
@@ -131,6 +131,7 @@ fn kill_all_sessions_by_pattern_kills_matching_sessions() {
     };
     let resp = router.handle(op(doc! {
         "killAllSessionsByPattern": [{ "lsid": id }],
+        "$db": "admin",
     }));
     assert_eq!(resp.body.get_f64("ok").unwrap(), 1.0);
     assert!(!engine.has_session(&sid));

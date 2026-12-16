@@ -117,11 +117,17 @@ fn cursor_cap_abuse() {
     let s = CursorStore::with_limits(Duration::from_secs(60), 5);
     for i in 0..20 {
         let docs: Vec<_> = (0..50).map(|j| doc! {"_id": 1000 + i * 100 + j}).collect();
-        s.store(docs);
+        let opened = s.store(docs);
+        assert_eq!(
+            opened.is_some(),
+            i < 5,
+            "store {i} must open below the cap and be refused at it"
+        );
     }
-    assert!(
-        s.len() <= 5,
-        "cursor store must never exceed cap 5, got {}",
+    assert_eq!(
+        s.len(),
+        5,
+        "cursor store must hold exactly its cap of 5, got {}",
         s.len()
     );
     // getMore on evicted ids -> None (handled as "cursor not found" upstream)

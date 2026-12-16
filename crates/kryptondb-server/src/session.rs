@@ -85,44 +85,42 @@ pub(crate) fn snapshot_for(
 /// transaction executes at most once, a driver retry after a network
 /// error replays the stored reply instead of re-executing the write.
 pub(crate) struct RetryCache {
-    entries: std::sync::Mutex<HashMap<(String, i64, i64), Document>>,
+    entries: parking_lot::RwLock<HashMap<String, (i64, i64, Document)>>,
 }
 
 impl RetryCache {
     pub(crate) fn new() -> Self {
         RetryCache {
-            entries: std::sync::Mutex::new(HashMap::new()),
+            entries: parking_lot::RwLock::new(HashMap::new()),
         }
-    }
-
-    fn key(lsid: &str, txn: i64, stmt: i64) -> (String, i64, i64) {
-        (lsid.to_string(), txn, stmt)
     }
 
     /// The cached reply for a retried statement, if any.
     pub(crate) fn get(&self, lsid: &str, txn: i64, stmt: i64) -> Option<Document> {
-        let guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        guard.get(&Self::key(lsid, txn, stmt)).cloned()
+        let guard = self.entries.read();
+        guard
+            .get(lsid)
+            .filter(|(t, s, _)| *t == txn && *s == stmt)
+            .map(|(_, _, doc)| doc.clone())
     }
 
-    /// Store a statement's reply. mongod retains only the most recent
-    /// statement per (lsid, txnNumber); matching that bound keeps the cache
-    /// O(1) per session, evict any other stmtId under the same txn.
+    /// Store a session's latest retryable write reply in O(1) time and O(1)
+    /// space per session.
     pub(crate) fn put(&self, lsid: &str, txn: i64, stmt: i64, reply: Document) {
-        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        // Evict every other stmtId under the same (lsid, txn).
-        guard.retain(|(l, t, s), _| !(*l == lsid && *t == txn && *s != stmt));
-        guard.insert(Self::key(lsid, txn, stmt), reply);
+        let mut guard = self.entries.write();
+        if let Some(slot) = guard.get_mut(lsid) {
+            *slot = (txn, stmt, reply);
+        } else {
+            guard.insert(lsid.to_string(), (txn, stmt, reply));
+        }
     }
 
     /// Drop every cached reply of one session, session expiry reaps the
     /// cache with the session (mongod's RetryableWriteCache is per session
     /// and expires with `logicalSessionTimeoutMinutes`).
     pub(crate) fn drop_session(&self, lsid: &str) -> usize {
-        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-        let before = guard.len();
-        guard.retain(|k, _| k.0 != lsid);
-        before - guard.len()
+        let mut guard = self.entries.write();
+        usize::from(guard.remove(lsid).is_some())
     }
 }
 

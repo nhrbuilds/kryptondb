@@ -25,10 +25,93 @@ pub(crate) fn get_batch_size(body: &Document) -> usize {
         .and_then(|v| v.as_document())
         .and_then(|d| d.get("batchSize"))
         .and_then(as_i64);
+    // `batchSize: 0` survives the clamp: mongod opens the cursor and returns
+    // an EMPTY first batch, it never answers with a document the client did
+    // not ask for. Any other value clamps into the reply budget.
     from_cursor
         .or_else(|| body.get("batchSize").and_then(as_i64))
         .unwrap_or(DEFAULT_BATCH as i64)
-        .clamp(1, MAX_BATCH as i64) as usize
+        .clamp(0, MAX_BATCH as i64) as usize
+}
+
+/// How many leading records a FIRST batch carries: the command's document
+/// cap, then the byte budget mongod applies to one batch.
+///
+/// A batch is bounded by bytes, not only by a document count: a `find` over
+/// three 16 MB documents would otherwise compose a reply past the 48 MB wire
+/// cap, which cannot be sent at all (the client waits forever, or reads an
+/// error). One record is always taken, so a single oversized document still
+/// makes progress and the reply stays under the wire cap.
+pub(crate) fn batch_len_records(
+    records: &[std::sync::Arc<kryptondb_core::raw::StoredDoc>],
+    max_docs: usize,
+) -> usize {
+    let cap = max_docs.min(records.len());
+    let mut bytes = 0usize;
+    for (i, record) in records.iter().take(cap).enumerate() {
+        bytes = bytes.saturating_add(record.as_bytes().len() + 16);
+        if bytes > crate::cursors::GET_MORE_BYTE_BUDGET {
+            return (i + 1).min(cap).max(1);
+        }
+    }
+    cap
+}
+
+/// [`batch_len_records`] for documents that are already BSON bytes.
+pub(crate) fn batch_len_bytes(docs: &[Vec<u8>], max_docs: usize) -> usize {
+    let cap = max_docs.min(docs.len());
+    let mut bytes = 0usize;
+    for (i, doc) in docs.iter().take(cap).enumerate() {
+        bytes = bytes.saturating_add(doc.len() + 16);
+        if bytes > crate::cursors::GET_MORE_BYTE_BUDGET {
+            return (i + 1).min(cap).max(1);
+        }
+    }
+    cap
+}
+
+/// A count or a byte size the way mongod writes it: Int32 when the value fits,
+/// Int64 when it does not.
+///
+/// mongod's stats and stage outputs use a narrow integer whenever the value
+/// fits in one (`count: 3`, not `count: NumberLong(3)`), and a driver that
+/// decodes replies into typed objects sees the difference.
+pub(crate) fn num(v: i64) -> Bson {
+    match i32::try_from(v) {
+        Ok(narrow) => Bson::Int32(narrow),
+        Err(_) => Bson::Int64(v),
+    }
+}
+
+/// The reply a command earns when the cursor store is full of cursors that
+/// are still alive.
+///
+/// The store used to evict its oldest cursor to make room, which ended
+/// another client's open iteration without a word: its next `getMore`
+/// answered CursorNotFound, and a paginating client could silently stop
+/// halfway through a collection. A refusal is visible to the caller, who can
+/// retry, and leaves every open cursor untouched. `10600` is this server's
+/// own identifier for the limit, not a vendor code.
+pub(crate) fn cursor_limit_reply() -> Document {
+    doc! {
+        "ok": 0.0,
+        "errmsg": "cannot open a cursor: the server is at its open-cursor limit",
+        "code": 10600_i32,
+        "codeName": "CursorLimitExceeded",
+    }
+}
+
+/// [`batch_len_records`] for parsed documents.
+pub(crate) fn batch_len_docs(docs: &[Document], max_docs: usize) -> usize {
+    let cap = max_docs.min(docs.len());
+    let mut bytes = 0usize;
+    for (i, doc) in docs.iter().take(cap).enumerate() {
+        bytes = bytes.saturating_add(kryptondb_core::collection::doc_bytes(doc) as usize + 16);
+        if bytes > crate::cursors::GET_MORE_BYTE_BUDGET {
+            return (i + 1).min(cap).max(1);
+        }
+    }
+    cap
 }
 
 pub(crate) fn get_db_from_body(body: &Document) -> String {
@@ -127,9 +210,27 @@ pub fn compose_cursor_batch(
     // where the previous shape built every projected document in a buffer of
     // its own and copied it twice.
     //
-    // An inclusion projection never grows a document, so the records' own
-    // byte total is a safe capacity for the batch.
-    let payload: usize = records.iter().map(|r| r.as_bytes().len()).sum();
+    // Size the output buffer accurately: for a flat inclusion projection over
+    // a large batch, sample the first document's projected size instead of
+    // over-allocating 4x the final reply bytes (and avoid an extra 10k-doc
+    // pre-pass).
+    let payload: usize = match (projection, records.first()) {
+        (Some(p), Some(first)) if p.is_flat_inclusion() && records.len() > 16 => {
+            let mut sample = Vec::with_capacity(first.as_bytes().len());
+            if kryptondb_core::collection::project_stored_bytes_into(
+                first.as_bytes(),
+                p,
+                &mut sample,
+            )
+            .is_some()
+            {
+                sample.len().saturating_add(8).saturating_mul(records.len())
+            } else {
+                records.iter().map(|r| r.as_bytes().len()).sum()
+            }
+        }
+        _ => records.iter().map(|r| r.as_bytes().len()).sum(),
+    };
     let mut out: Vec<u8> = Vec::with_capacity(
         4 + (1 + 6 + 1)
             + (1 + 3 + 8)

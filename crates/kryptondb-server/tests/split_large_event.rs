@@ -34,7 +34,10 @@ fn code(body: &Document) -> i32 {
 }
 
 fn batch(router: &Router, id: i64) -> Vec<Document> {
-    let resp = open(router, doc! { "getMore": id, "batchSize": 1000_i32 });
+    let resp = open(
+        router,
+        doc! { "getMore": id, "batchSize": 1000_i32, "$db": "t" },
+    );
     resp.get_document("cursor")
         .ok()
         .and_then(|c| c.get_array("nextBatch").ok())

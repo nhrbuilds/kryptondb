@@ -457,13 +457,14 @@ fn set_parameter_help_lists_what_can_be_set() {
 
 #[test]
 fn a_parameter_command_without_a_database_is_refused() {
-    // A privilege check must not default to admin.
+    // A privilege check must not default to admin: a command that names no
+    // database is the IDL's parse refusal.
     let r = router();
     let resp = call(
         &r,
         doc! { "getParameter": 1, "featureCompatibilityVersion": 1 },
     );
-    assert_eq!(code(&resp), 13, "{resp:?}");
+    assert_eq!(code(&resp), 40414, "{resp:?}");
 }
 
 #[test]

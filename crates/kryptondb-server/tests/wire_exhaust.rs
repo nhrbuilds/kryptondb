@@ -130,7 +130,12 @@ async fn awaitable_hello_streams_at_the_requested_interval_without_blocking_ping
         .await
         .map(|raw| decode(&raw))
         .expect("subsequent heartbeat");
-    assert_eq!(next.response_to, first.request_id);
+    // Every frame of an exhaust stream answers the CLIENT's request (id 2)
+    // and carries a request id of its own: a client correlates a stream by
+    // the pair, so a chained or zeroed pair is uncorrelatable.
+    assert_eq!(next.response_to, 2);
+    assert_ne!(next.request_id, 0, "an exhaust frame carries its own id");
+    assert_ne!(next.request_id, first.request_id);
     assert_eq!(next.flag_bits, FLAG_MORE_TO_COME);
     assert_eq!(
         next.body.get_i64("connectionId"),
@@ -337,11 +342,18 @@ async fn exhaust_get_more_streams_more_to_come_batches() {
 
     let mut seen = 0usize;
     let mut streamed_frames = 0usize;
+    let mut last_id: Option<i32> = None;
     loop {
         let raw = tokio::time::timeout(Duration::from_secs(5), read_raw(&mut s))
             .await
             .expect("exhaust reply timed out");
         let msg = decode(&raw);
+        // Every frame answers the getMore request (id 12) and names itself,
+        // so a client can place each batch of the stream.
+        assert_eq!(msg.response_to, 12, "an exhaust frame answers the request");
+        assert_ne!(msg.request_id, 0, "an exhaust frame carries its own id");
+        assert_ne!(Some(msg.request_id), last_id, "ids must not repeat");
+        last_id = Some(msg.request_id);
         let docs = batch(&msg.body);
         seen += docs.len();
         let more = msg.flag_bits & FLAG_MORE_TO_COME != 0;

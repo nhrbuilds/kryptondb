@@ -10,6 +10,16 @@ use kryptondb_protocol::OpMsg;
 use kryptondb_server::Router;
 use std::sync::Arc;
 
+/// A stats value read as an i64 whether it came back as Int32 or Int64: a
+/// size or a count that fits is written narrow (mongod's own shape).
+fn stat_i64(doc: &Document, field: &str) -> Option<i64> {
+    match doc.get(field) {
+        Some(Bson::Int32(n)) => Some(*n as i64),
+        Some(Bson::Int64(n)) => Some(*n),
+        _ => None,
+    }
+}
+
 fn op(body: Document) -> OpMsg {
     OpMsg::with_body(body, 1, 0)
 }
@@ -534,8 +544,10 @@ fn coll_stats_reports_measured_size() {
     let stats = router.handle(op(doc! { "collStats": "one", "$db": "sized" }));
     assert_eq!(stats.body.get_f64("ok").unwrap(), 1.0);
     assert_eq!(stats.body.get_str("ns").unwrap(), "sized.one");
-    assert_eq!(stats.body.get_i64("count").unwrap(), 1);
-    let size = stats.body.get_i64("size").unwrap();
+    // Sizes and counts are NARROW integers when they fit (mongod's shape):
+    // a small collection answers `count: 1`, not `NumberLong(1)`.
+    assert_eq!(stats.body.get_i32("count").unwrap(), 1);
+    let size = stat_i64(&stats.body, "size").unwrap();
     assert!(size > 500, "size should reflect the document, got {size}");
     assert_eq!(stats.body.get_i32("nindexes").unwrap(), 1); // _id only
 }
@@ -565,18 +577,18 @@ fn coll_stats_reports_capped_and_index_sizes() {
     assert_eq!(stats.get_bool("capped"), Ok(true));
     assert_eq!(stats.get_i64("max"), Ok(10));
     assert_eq!(stats.get_i64("maxSize"), Ok(4096));
-    assert_eq!(stats.get_i64("freeStorageSize"), Ok(0));
-    assert_eq!(stats.get_i64("numOrphanDocs"), Ok(0));
+    assert_eq!(stats.get_i32("freeStorageSize"), Ok(0));
+    assert_eq!(stats.get_i32("numOrphanDocs"), Ok(0));
     assert_eq!(stats.get_i32("scaleFactor"), Ok(1));
     assert_eq!(stats.get_array("indexBuilds").unwrap().len(), 0);
     let sizes = stats.get_document("indexSizes").expect("indexSizes");
-    assert!(sizes.get_i64("_id_").is_ok(), "_id_ size: {sizes:?}");
-    assert!(sizes.get_i64("a_1").is_ok(), "a_1 size: {sizes:?}");
-    let total: i64 = sizes.values().map(|v| v.as_i64().unwrap_or(0)).sum();
-    assert_eq!(stats.get_i64("totalIndexSize"), Ok(total));
+    assert!(stat_i64(sizes, "_id_").is_some(), "_id_ size: {sizes:?}");
+    assert!(stat_i64(sizes, "a_1").is_some(), "a_1 size: {sizes:?}");
+    let total: i64 = sizes.iter().filter_map(|(k, _)| stat_i64(sizes, k)).sum();
+    assert_eq!(stat_i64(&stats, "totalIndexSize"), Some(total));
     assert_eq!(
-        stats.get_i64("totalSize"),
-        Ok(stats.get_i64("size").unwrap() + total)
+        stat_i64(&stats, "totalSize"),
+        Some(stat_i64(&stats, "size").unwrap() + total)
     );
     assert_eq!(stats.get_i32("nindexes"), Ok(2));
 

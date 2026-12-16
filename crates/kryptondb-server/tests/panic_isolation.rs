@@ -61,6 +61,11 @@ fn hostile_bodies() -> Vec<Document> {
         doc! { "distinct": "c", "key": 42, "$db": "t" },
         doc! { "count": "c", "query": { "$bad": 1 }, "$db": "t" },
         doc! { "explain": { "find": "c", "filter": { "$bad": 1 } }, "$db": "t" },
+        // An empty accumulator object, and a $slice whose end is a client
+        // i64::MAX: both used to panic inside the command.
+        doc! { "aggregate": "c", "pipeline": [{ "$bucket": { "groupBy": "$v", "boundaries": [0_i32, 10_i32], "output": { "n": {} } } }], "$db": "t" },
+        doc! { "aggregate": "c", "pipeline": [{ "$project": { "s": { "$slice": ["$a", 0_i32, { "$literal": 9_223_372_036_854_775_807_i64 }] } } }], "$db": "t" },
+        doc! { "aggregate": "c", "pipeline": [{ "$project": { "s": { "$slice": ["$a", { "$literal": -9_223_372_036_854_775_808_i64 }, { "$literal": 9_223_372_036_854_775_807_i64 }] } } }], "$db": "t" },
     ]
 }
 

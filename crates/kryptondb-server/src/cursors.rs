@@ -199,29 +199,31 @@ impl CursorStore {
         *nid
     }
 
-    fn make_room(&self, map: &mut HashMap<i64, Entry>) {
+    /// Make room for one more cursor, answering whether there is any.
+    ///
+    /// Expired cursors are swept first. When the store is still at its cap
+    /// the answer is `false`: the caller REFUSES the command. Evicting the
+    /// oldest cursor instead would silently end another client's open
+    /// iteration, which it has no way to notice (its `getMore` would answer
+    /// CursorNotFound, or worse, a truncated result set). A
+    /// `noCursorTimeout` cursor counts against the cap like any other, it
+    /// is exempt from the TTL, not from the budget.
+    fn make_room(&self, map: &mut HashMap<i64, Entry>) -> bool {
         let now = Instant::now();
         map.retain(|_, e| e.no_timeout || now.duration_since(e.created) < self.ttl);
-        if self.max_cursors == 0 || map.len() < self.max_cursors {
-            return;
-        }
-        if let Some((oldest, _)) = map
-            .iter()
-            .min_by_key(|(_, e)| e.created)
-            .map(|(k, e)| (*k, e.created))
-        {
-            map.remove(&oldest);
-        }
+        self.max_cursors == 0 || map.len() < self.max_cursors
     }
 
-    fn insert_cursor(&self, cursor: Cursor) -> i64 {
+    fn insert_cursor(&self, cursor: Cursor) -> Option<i64> {
         self.insert_cursor_with_timeout(cursor, false)
     }
 
-    fn insert_cursor_with_timeout(&self, cursor: Cursor, no_timeout: bool) -> i64 {
-        let id = self.next_id();
+    fn insert_cursor_with_timeout(&self, cursor: Cursor, no_timeout: bool) -> Option<i64> {
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
-        self.make_room(&mut map);
+        if !self.make_room(&mut map) {
+            return None;
+        }
+        let id = self.next_id();
         map.insert(
             id,
             Entry {
@@ -232,7 +234,7 @@ impl CursorStore {
                 lsid: None,
             },
         );
-        id
+        Some(id)
     }
 
     /// Record the logical session that opened a cursor, so session expiry can
@@ -268,18 +270,18 @@ impl CursorStore {
         }
     }
 
-    pub fn store(&self, docs: Vec<Document>) -> i64 {
+    pub fn store(&self, docs: Vec<Document>) -> Option<i64> {
         self.store_in("", docs)
     }
 
-    pub fn store_in(&self, ns: &str, docs: Vec<Document>) -> i64 {
+    pub fn store_in(&self, ns: &str, docs: Vec<Document>) -> Option<i64> {
         self.insert_cursor(Cursor::Docs {
             remaining: docs,
             ns: ns.to_string(),
         })
     }
 
-    pub fn store_in_no_timeout(&self, ns: &str, docs: Vec<Document>) -> i64 {
+    pub fn store_in_no_timeout(&self, ns: &str, docs: Vec<Document>) -> Option<i64> {
         self.insert_cursor_with_timeout(
             Cursor::Docs {
                 remaining: docs,
@@ -295,7 +297,7 @@ impl CursorStore {
         &self,
         ns: &str,
         arcs: Vec<std::sync::Arc<kryptondb_core::raw::StoredDoc>>,
-    ) -> i64 {
+    ) -> Option<i64> {
         self.insert_cursor(Cursor::Arcs {
             remaining: arcs,
             ns: ns.to_string(),
@@ -311,7 +313,7 @@ impl CursorStore {
         ns: &str,
         arcs: Vec<std::sync::Arc<kryptondb_core::raw::StoredDoc>>,
         projection: std::sync::Arc<kryptondb_core::collection::ParsedProjection>,
-    ) -> i64 {
+    ) -> Option<i64> {
         self.insert_cursor(Cursor::Arcs {
             remaining: arcs,
             ns: ns.to_string(),
@@ -326,7 +328,7 @@ impl CursorStore {
         ns: &str,
         arcs: Vec<std::sync::Arc<kryptondb_core::raw::StoredDoc>>,
         projection: std::sync::Arc<kryptondb_core::collection::ParsedProjection>,
-    ) -> i64 {
+    ) -> Option<i64> {
         self.insert_cursor_with_timeout(
             Cursor::Arcs {
                 remaining: arcs,
@@ -341,7 +343,7 @@ impl CursorStore {
         &self,
         ns: &str,
         arcs: Vec<std::sync::Arc<kryptondb_core::raw::StoredDoc>>,
-    ) -> i64 {
+    ) -> Option<i64> {
         self.insert_cursor_with_timeout(
             Cursor::Arcs {
                 remaining: arcs,
@@ -362,7 +364,7 @@ impl CursorStore {
         after_seq: u64,
         await_data: bool,
         collation: Option<std::sync::Arc<kryptondb_core::collation::MongodCollator>>,
-    ) -> i64 {
+    ) -> Option<i64> {
         self.insert_cursor(Cursor::Tail {
             ns: ns.to_string(),
             coll_uuid: coll_uuid.to_string(),
@@ -459,7 +461,7 @@ impl CursorStore {
     }
 
     /// Store a cursor over already-encoded documents.
-    pub fn store_in_bytes(&self, ns: &str, docs: Vec<Vec<u8>>) -> i64 {
+    pub fn store_in_bytes(&self, ns: &str, docs: Vec<Vec<u8>>) -> Option<i64> {
         self.insert_cursor(Cursor::Bytes {
             remaining: docs,
             ns: ns.to_string(),
@@ -523,7 +525,7 @@ impl CursorStore {
         split_large_events: bool,
         show_raw_update_description: bool,
         show_system_events: bool,
-    ) -> i64 {
+    ) -> Option<i64> {
         self.insert_cursor(Cursor::Change {
             after_seq,
             after_fragment,
@@ -849,6 +851,12 @@ impl CursorStore {
             Some((sid, _)) => sid != session_id,
             None => true,
         });
+    }
+
+    /// The cap on open cursors (0 means unbounded), as `runtimeStatus`
+    /// reports it.
+    pub fn capacity(&self) -> usize {
+        self.max_cursors
     }
 
     pub fn len(&self) -> usize {

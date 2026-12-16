@@ -668,9 +668,10 @@ fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
                     ));
                 }
                 validate_percentile_specs(spec)?;
+                check_path_collisions("$project", obj)?;
             }
             "$set" | "$addFields" => {
-                if spec.as_document().is_none() {
+                let Some(obj) = spec.as_document() else {
                     return Err(stage_error(
                         40272,
                         "Location40272",
@@ -679,8 +680,9 @@ fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
                             bson_type_name(spec)
                         ),
                     ));
-                }
+                };
                 validate_percentile_specs(spec)?;
+                check_path_collisions(name, obj)?;
             }
             "$replaceWith" | "$replaceRoot" | "$bucket" | "$bucketAuto" | "$sortByCount" => {
                 validate_percentile_specs(spec)?;
@@ -911,6 +913,48 @@ fn validate_count_stage(stage: &str, spec: &Bson, code: i32) -> Result<(), Docum
 }
 
 /// `$unwind`'s specification: "$path" or {path, ...} (probed 9.0.9).
+/// Write one field of an unwound document, at a possibly dotted path. A path
+/// that cannot be written (it would have to pass through an array) is the
+/// executor's refusal: mongod reports the field it could not create.
+fn write_unwind_field(doc: &mut Document, path: &str, val: Bson) -> Result<(), Document> {
+    kryptondb_core::document::set_dotted(doc, path, val).map_err(|e| {
+        doc! {
+            "ok": 0.0,
+            "errmsg": e,
+            "code": 28_i32,
+            "codeName": "PathNotViable",
+        }
+    })
+}
+
+/// Two paths in one specification may not collide: `a` and `a.b` cannot both
+/// be written, because the second writes inside the first. mongod refuses the
+/// specification before it runs (Location31310).
+fn check_path_collisions(stage: &str, spec: &Document) -> Result<(), Document> {
+    let keys: Vec<&str> = spec.keys().map(|k| k.as_str()).collect();
+    for (i, a) in keys.iter().enumerate() {
+        for b in keys.iter().skip(i + 1) {
+            if is_dotted_prefix(a, b) || is_dotted_prefix(b, a) {
+                return Err(doc! {
+                    "ok": 0.0,
+                    "errmsg": format!(
+                        "Invalid {stage} :: caused by :: the specification names two paths that \
+                         cannot both be written, '{a}' and '{b}'"
+                    ),
+                    "code": 31310_i32,
+                    "codeName": "Location31310",
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Is `a` a strict dot-prefix of `b` (`a` / `a.b`, not `ab` / `a.b`)?
+fn is_dotted_prefix(a: &str, b: &str) -> bool {
+    b.len() > a.len() && b.starts_with(a) && b.as_bytes()[a.len()] == b'.'
+}
+
 fn validate_unwind_spec(spec: &Bson) -> Result<(), Document> {
     let path = match spec {
         Bson::String(s) => s.clone(),
@@ -1552,12 +1596,15 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
     } else {
         format!("{}.{}", db, coll)
     };
-    // `hint` is validated like mongod: an unknown index is a BadValue.
-    if !coll.is_empty() {
-        if let Err(reply) = crate::commands::crud::validate_hint(engine, &db, &coll, body) {
-            return reply;
+    // `hint` is validated and resolved like mongod: an unknown index is a BadValue.
+    let mut hint = if !coll.is_empty() {
+        match crate::commands::crud::resolve_hint(engine, &db, &coll, body) {
+            Ok(h) => h,
+            Err(reply) => return reply,
         }
-    }
+    } else {
+        None
+    };
     // mongod parses the whole pipeline before it runs any stage: a
     // malformed pipeline or stage is a loud error, never a silently
     // dropped stage (probed 9.0.9: a non-array pipeline and a non-object
@@ -1773,13 +1820,15 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
                     Err(_) => false,
                 };
             if planner_takes_it && collation.is_none() {
-                let n = match engine.count_matching_in(
+                let n = match engine.count_matching_collated_hinted_in(
                     &db,
                     &coll,
                     filter.as_ref(),
                     skip_n,
                     limit_n,
                     snapshot.as_deref(),
+                    None,
+                    hint.as_ref(),
                 ) {
                     Ok(n) => n.unwrap_or(0) as i64,
                     Err(e) => return map_engine_error(e),
@@ -1806,9 +1855,34 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
         }
     }
 
+    // `explain: true` is mongod's INLINE form of explain: the pipeline is
+    // parsed and validated exactly as usual (a bad stage is an error either
+    // way), but no stage runs and the reply is the plan the executor would
+    // have used. `explain: false` runs normally.
+    if matches!(body.get("explain"), Some(Bson::Boolean(true))) {
+        if let Err(reply) = validate_pipeline_stages(&pipeline) {
+            return reply;
+        }
+        return super::crud::explain_aggregate(engine, body, &db, &coll, &pipeline);
+    }
+    // Check any `$hint` stage in the pipeline so it takes effect at initial scan.
+    if !coll.is_empty() {
+        for st in &pipeline {
+            if let Some(spec) = st.get("$hint") {
+                match crate::commands::crud::resolve_hint_value(engine, &db, &coll, spec) {
+                    Ok(h) => {
+                        if hint.is_none() {
+                            hint = Some(h);
+                        }
+                    }
+                    Err(reply) => return reply,
+                }
+            }
+        }
+    }
     // Full pipeline execution via the shared executor (sub-pipelines from
     // $lookup/$unionWith/$facet/$graphLookup call the same function).
-    let mut docs = match run_pipeline(
+    let mut docs = match run_pipeline_hinted(
         engine,
         &db,
         &coll,
@@ -1816,6 +1890,7 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
         None,
         collation.as_deref(),
         snapshot.as_deref(),
+        hint.as_ref(),
     ) {
         Ok(d) => d,
         Err(reply) => return reply,
@@ -1823,9 +1898,15 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
     // Large results page through a stored cursor via getMore, like find,
     // an unbounded firstBatch would break drivers and memory bounds.
     let batch_size = get_batch_size(body);
-    if docs.len() > batch_size {
-        let rest = docs.split_off(batch_size);
-        let id = store.store_in(&ns, rest);
+    // The first batch is bounded by bytes too: a document-count batch of
+    // wide documents could compose a reply past the wire cap, which has no
+    // frame at all.
+    let take = super::common::batch_len_docs(&docs, batch_size);
+    if docs.len() > take {
+        let rest = docs.split_off(take);
+        let Some(id) = store.store_in(&ns, rest) else {
+            return super::common::cursor_limit_reply();
+        };
         // Session expiry kills this cursor (mongod's contract).
         if let Some(sid) = session_id(body) {
             store.tag_lsid(id, &sid);
@@ -1855,6 +1936,19 @@ pub fn run_pipeline(
     input: Option<Vec<Document>>,
     collation: Option<&MongodCollator>,
     snapshot: Option<&kryptondb_core::DatabaseState>,
+) -> Result<Vec<Document>, Document> {
+    run_pipeline_hinted(engine, db, coll, pipeline, input, collation, snapshot, None)
+}
+
+pub fn run_pipeline_hinted(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    pipeline: &[Document],
+    input: Option<Vec<Document>>,
+    collation: Option<&MongodCollator>,
+    snapshot: Option<&kryptondb_core::DatabaseState>,
+    hint: Option<&kryptondb_core::collection::IndexHint>,
 ) -> Result<Vec<Document>, Document> {
     // Sub-pipelines ($lookup/$unionWith/$facet/$graphLookup and views) run
     // through here too: validate every stage's spec before anything runs,
@@ -1981,7 +2075,22 @@ pub fn run_pipeline(
                                 // read, and each of them is re-checked with
                                 // the byte matcher. A collection scan answers
                                 // when no index applies.
-                                let records = c.matching_records(Some(f), None, collation, &extras);
+                                let records = c.matching_records_hinted(
+                                    Some(f),
+                                    None,
+                                    collation,
+                                    &extras,
+                                    hint,
+                                );
+                                execute_group_stage_from(
+                                    records.iter().map(|d| Src::Bytes(d.as_ref())),
+                                    gspec,
+                                    collation,
+                                )
+                            }
+                            (None, None) if hint.is_some() => {
+                                let records =
+                                    c.matching_records_hinted(None, None, collation, &extras, hint);
                                 execute_group_stage_from(
                                     records.iter().map(|d| Src::Bytes(d.as_ref())),
                                     gspec,
@@ -1998,7 +2107,8 @@ pub fn run_pipeline(
                             // bytes, so the record is never materialized
                             // and the group reads the projected fields.
                             (mf, Some(plan)) => {
-                                let records = c.matching_records(mf, None, collation, &extras);
+                                let records =
+                                    c.matching_records_hinted(mf, None, collation, &extras, hint);
                                 // The group's fields are resolved out of the
                                 // record's bytes, one by one: the projection
                                 // never builds a document. A group that needs
@@ -2078,8 +2188,8 @@ pub fn run_pipeline(
                     // parsed lane below takes those.
                     let page = match sort_head(pipeline) {
                         Some((mf, sort, skip, limit, project, consumed)) => {
-                            match engine.find_sorted_page_arcs_in(
-                                db, coll, mf, sort, skip, limit, snapshot, collation,
+                            match engine.find_sorted_page_arcs_hinted_in(
+                                db, coll, mf, sort, skip, limit, snapshot, collation, hint,
                             ) {
                                 Ok(Some(arcs)) => {
                                     let mut out: Vec<Document> =
@@ -2111,13 +2221,17 @@ pub fn run_pipeline(
                             // The `$match` head: the filter is answered by the
                             // collection's own planner, so only the matches
                             // are materialized.
-                            match match_head(engine, db, coll, pipeline, snapshot, collation, &ns) {
+                            match match_head(
+                                engine, db, coll, pipeline, snapshot, collation, &ns, hint,
+                            ) {
                                 Ok(Some((d, consumed))) => {
                                     skip_head = consumed;
                                     d
                                 }
                                 Ok(None) => {
-                                    match engine.find_all_documents_in(db, coll, None, snapshot) {
+                                    match engine.find_all_documents_collated_hinted_in(
+                                        db, coll, None, snapshot, None, hint,
+                                    ) {
                                         Ok(d) => d,
                                         Err(
                                             kryptondb_core::EngineError::DatabaseNotFound(_)
@@ -2238,7 +2352,11 @@ pub fn run_pipeline(
                         .is_none_or(|e| e.text.is_none() && e.geo.is_none());
                     let coll_ref = collation;
                     if plain {
-                        docs.retain(|d| kryptondb_core::document::matches_collated(d, m, coll_ref));
+                        kryptondb_core::js::with_where_scope(|| {
+                            docs.retain(|d| {
+                                kryptondb_core::document::matches_collated(d, m, coll_ref)
+                            });
+                        });
                         if let Some(err) = kryptondb_core::js::take_where_error() {
                             return Err(doc! {
                                 "ok": 0.0,
@@ -2251,8 +2369,12 @@ pub fn run_pipeline(
                         let extras = extras
                             .as_ref()
                             .expect("extras are planned whenever the collection is named");
-                        docs.retain(|d| {
-                            kryptondb_core::collection::filter_matches_extras(d, m, None, extras)
+                        kryptondb_core::js::with_where_scope(|| {
+                            docs.retain(|d| {
+                                kryptondb_core::collection::filter_matches_extras(
+                                    d, m, None, extras,
+                                )
+                            });
                         });
                         if let Some(err) = kryptondb_core::js::take_where_error() {
                             return Err(doc! {
@@ -2823,15 +2945,21 @@ pub fn run_pipeline(
                         "codeName": "Location28818",
                     });
                 }
+                // The path may be DOTTED (`$unwind: "$a.b"`), so both the
+                // read and every write go through the path helpers: a
+                // literal `"a.b"` key is never what the caller meant.
                 let mut out = Vec::new();
                 for mut d in docs {
-                    match d.remove(&field) {
+                    // Read first: a preserved null keeps its value.
+                    let current = kryptondb_core::document::get_nested(&d, &field).cloned();
+                    match current {
                         Some(Bson::Array(arr)) if !arr.is_empty() => {
+                            kryptondb_core::document::take_dotted(&mut d, &field);
                             for (i, v) in arr.into_iter().enumerate() {
                                 let mut nd = d.clone();
-                                nd.insert(field.clone(), v);
+                                write_unwind_field(&mut nd, &field, v)?;
                                 if let Some(idxf) = &index_field {
-                                    nd.insert(idxf.clone(), Bson::Int64(i as i64));
+                                    write_unwind_field(&mut nd, idxf, Bson::Int64(i as i64))?;
                                 }
                                 out.push(nd);
                             }
@@ -2839,30 +2967,33 @@ pub fn run_pipeline(
                         Some(Bson::Array(_)) => {
                             // Empty array: dropped unless preserved (and an
                             // included index field reads null).
+                            kryptondb_core::document::take_dotted(&mut d, &field);
                             if preserve {
                                 if let Some(idxf) = &index_field {
-                                    d.insert(idxf.clone(), Bson::Null);
+                                    write_unwind_field(&mut d, idxf, Bson::Null)?;
                                 }
                                 out.push(d);
                             }
                         }
                         Some(Bson::Null) | None => {
                             // Missing and null unwind only when preserved.
+                            kryptondb_core::document::take_dotted(&mut d, &field);
                             if preserve {
                                 if let Some(idxf) = &index_field {
-                                    d.insert(idxf.clone(), Bson::Null);
+                                    write_unwind_field(&mut d, idxf, Bson::Null)?;
                                 }
                                 out.push(d);
                             }
                         }
                         Some(v) => {
                             // A non-array value behaves like a one-element
-                            // array: mongod keeps the document with the
-                            // field unchanged (probed 9.0.9).
+                            // array: mongod keeps the document, with the
+                            // element written back as it was.
+                            kryptondb_core::document::take_dotted(&mut d, &field);
+                            write_unwind_field(&mut d, &field, v)?;
                             if let Some(idxf) = &index_field {
-                                d.insert(idxf.clone(), Bson::Int64(0));
+                                write_unwind_field(&mut d, idxf, Bson::Int64(0))?;
                             }
-                            d.insert(field.clone(), v);
                             out.push(d);
                         }
                     }
@@ -2877,10 +3008,12 @@ pub fn run_pipeline(
                         for (k, expr) in add {
                             match eval_agg_expr(&nd, expr) {
                                 Ok(Bson::MinKey) => {
-                                    nd.remove(k); // $$REMOVE
+                                    // $$REMOVE, at a path.
+                                    kryptondb_core::document::take_dotted(&mut nd, k);
                                 }
                                 Ok(v) => {
-                                    nd.insert(k.clone(), v);
+                                    // A dotted key writes a NESTED field.
+                                    write_unwind_field(&mut nd, k, v)?;
                                 }
                                 Err(e) => {
                                     // The failure is reported in the shape
@@ -3307,28 +3440,7 @@ pub fn run_pipeline(
                 });
             }
             "$hint" => {
-                // Plan hint: validated against the collection's indexes, then
-                // a no-op, a single-node in-memory engine has no planner
-                // knobs for it to turn beyond validation.
-                let ok = match spec {
-                    Bson::String(name) => engine
-                        .list_indexes(db, coll)
-                        .iter()
-                        .any(|i| &i.name == name),
-                    Bson::Document(key) => engine
-                        .list_indexes(db, coll)
-                        .iter()
-                        .any(|i| crate::commands::crud::index_key_matches(&i.key, key)),
-                    _ => false,
-                };
-                if !ok {
-                    return Err(doc! {
-                        "ok": 0.0,
-                        "errmsg": "hint provided does not correspond to an existing index",
-                        "code": 2_i32,
-                        "codeName": "BadValue",
-                    });
-                }
+                crate::commands::crud::resolve_hint_value(engine, db, coll, spec)?;
             }
             other => {
                 return Err(doc! {
@@ -3381,6 +3493,11 @@ pub(crate) fn expression_error_code(message: &str) -> Option<(i32, &'static str)
     }
     if message.starts_with("Unsupported $meta field: ") {
         return Some((17308, "Location17308"));
+    }
+    if message
+        == "$switch could not find a matching branch for an input, and no default was specified."
+    {
+        return Some((40066, "Location40066"));
     }
     if message == "query requires $search root document id metadata, but it is not available" {
         return Some((40218, "Location40218"));
@@ -4226,6 +4343,84 @@ fn lookup_join_values_into(doc: &Document, path: &str, out: &mut Vec<Bson>, is_f
     }
 }
 
+/// The value a `$expr` equality sees at `path`: the field's value whole (an
+/// array or a document is one value, not a bag of them), and null where the
+/// path resolves to nothing — an expression reads a missing field as null.
+fn expr_eq_value_into(doc: &Document, path: &str, out: &mut Vec<Bson>) {
+    out.clear();
+    let found = kryptondb_core::document::get_path_values(doc, path);
+    match found.len() {
+        0 => out.push(Bson::Null),
+        1 => out.push(nullish_join_value(found[0].clone())),
+        // A path through an array yields the values it reached, as an array.
+        _ => out.push(Bson::Array(
+            found
+                .iter()
+                .map(|v| nullish_join_value((*v).clone()))
+                .collect(),
+        )),
+    }
+}
+
+/// The equality join a pipeline-form `$lookup` performs, when its first stage
+/// is `{$match: {$expr: {$eq: [<foreign field>, "$$var"]}}}`: the foreign
+/// field, and the `let` variable its value is compared with.
+///
+/// Only the equality is read out of the pipeline; the sub-pipeline itself
+/// still runs over the probed candidates, so the probe only has to be a
+/// superset of it — which it is, because a document that passes the equality
+/// carries exactly that value.
+fn lookup_eq_join_field(
+    sub_pipeline: &[Document],
+    lets: Option<&Bson>,
+) -> Option<(String, String)> {
+    let first = sub_pipeline.first()?;
+    if first.len() != 1 {
+        return None;
+    }
+    let Bson::Document(m) = first.get("$match")? else {
+        return None;
+    };
+    if m.len() != 1 {
+        return None;
+    }
+    let Bson::Document(expr) = m.get("$expr")? else {
+        return None;
+    };
+    if expr.len() != 1 {
+        return None;
+    }
+    let Bson::Array(pair) = expr.get("$eq")? else {
+        return None;
+    };
+    let [Bson::String(a), Bson::String(b)] = pair.as_slice() else {
+        return None;
+    };
+    fn field_path(s: &str) -> Option<&str> {
+        let p = s.strip_prefix('$')?;
+        if p.is_empty() || p.starts_with('$') {
+            return None;
+        }
+        Some(p)
+    }
+    fn let_var(s: &str) -> Option<&str> {
+        let n = s.strip_prefix("$$")?;
+        if n.is_empty() || n.contains('.') || n.contains('$') {
+            return None;
+        }
+        Some(n)
+    }
+    let (field, name) = match (field_path(a), let_var(b)) {
+        (Some(f), Some(v)) => (f, v),
+        _ => (field_path(b)?, let_var(a)?),
+    };
+    let Bson::Document(bindings) = lets? else {
+        return None;
+    };
+    bindings.get(name)?;
+    Some((field.to_string(), name.to_string()))
+}
+
 /// $lookup: equality form (localField/foreignField), pipeline form (let +
 /// sub-pipeline), or both (equality pre-filter, then the sub-pipeline).
 /// What a `$lookup` specification resolves to once its shape is validated.
@@ -4433,6 +4628,24 @@ fn lookup_stage(
         }
     }
 
+    // The pipeline form's common shape joins on ONE value, so the foreign
+    // collection is indexed once here instead of being re-read and re-filtered
+    // for every local document. A pipeline the detector does not recognise
+    // keeps the whole-collection path below.
+    let eq_join: Option<(String, String)> = if local_field.is_none() && foreign_field.is_none() {
+        lookup_eq_join_field(&sub_pipeline, spec.get("let"))
+    } else {
+        None
+    };
+    if let Some((field, _)) = &eq_join {
+        for (pos, fd) in foreign_docs.iter().enumerate() {
+            expr_eq_value_into(fd, field, &mut values);
+            for v in &values {
+                by_key.insert(v, pos, collation);
+            }
+        }
+    }
+
     let mut out = Vec::with_capacity(docs.len());
     for d in docs {
         // maxTimeMS: stop joining once the deadline passed (the router
@@ -4517,7 +4730,39 @@ fn lookup_stage(
                     })
                     .collect()
             };
-            joined = if joined.is_empty() && local_field.is_none() {
+            // The equality fast path: one probe of the index over the value
+            // `let` bound, then the sub-pipeline runs over the candidates
+            // only. The probe has to be a superset of the equality (it is:
+            // every document that passes it carries that value), and the
+            // sub-pipeline still runs in full, so its remaining stages keep
+            // their meaning.
+            let probe = eq_join.as_ref().and_then(|(_, var)| {
+                if missing.iter().any(|m| m == var) {
+                    return None;
+                }
+                vars.get(var).map(|v| nullish_join_value(v.clone()))
+            });
+            joined = if let Some(value) = probe {
+                candidates.clear();
+                if let Some(positions) = by_key.positions(&value, collation) {
+                    candidates.extend_from_slice(positions);
+                }
+                candidates.sort_unstable();
+                candidates.dedup();
+                let matched: Vec<Document> = candidates
+                    .iter()
+                    .map(|p| foreign_docs[*p].clone())
+                    .collect();
+                run_pipeline(
+                    engine,
+                    db,
+                    from,
+                    &substituted,
+                    Some(matched),
+                    collation,
+                    snapshot,
+                )?
+            } else if joined.is_empty() && local_field.is_none() {
                 run_pipeline(engine, db, from, &substituted, None, collation, snapshot)?
             } else {
                 run_pipeline(
@@ -4748,13 +4993,15 @@ fn out_write(
             .map_err(map_engine_error)?;
         return Ok(());
     }
-    let _ = engine.drop_collection(db, coll);
+    // Stage-then-swap: the documents are validated and keyed against a
+    // private state first, and the live collection is replaced only once
+    // every one of them was accepted. A failing write used to leave the
+    // target dropped, with the pipeline's output nowhere.
     engine
-        .insert_documents(db, coll, docs)
+        .replace_collection_contents(db, coll, docs)
         .map_err(map_engine_error)?;
     Ok(())
 }
-
 /// $merge: upsert/replace/keep/merge/fail each pipeline doc into the target.
 fn merge_stage(
     engine: &Engine,
@@ -4902,6 +5149,14 @@ fn merge_stage(
         });
     }
 
+    // `on` must be backed by a UNIQUE index: the merge identifies a target
+    // document by those fields, and without the constraint the target could
+    // hold two documents with the same key, so `whenMatched` would have no
+    // single document to merge onto (mongod refuses the stage outright;
+    // `_id` always has its own unique index).
+    if on != ["_id".to_string()] {
+        check_merge_identity_index(engine, &tdb, &tcoll, &on)?;
+    }
     // Target index: composite on-key -> doc.
     let target_docs = run_pipeline(engine, &tdb, &tcoll, &[], None, None, None)?;
     let mut index: std::collections::HashMap<Vec<u8>, Document> = std::collections::HashMap::new();
@@ -5000,6 +5255,40 @@ fn merge_stage(
             .map_err(map_engine_error)?;
     }
     Ok(())
+}
+
+/// The unique index `$merge` needs behind its `on` fields, if the target has
+/// one: the index's key must name exactly those fields, in order, and be
+/// unique.
+fn check_merge_identity_index(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    on: &[String],
+) -> Result<(), Document> {
+    for index in engine.list_indexes(db, coll) {
+        if !index.unique {
+            continue;
+        }
+        let fields: Vec<&str> = index.key.keys().map(|f| f.as_str()).collect();
+        if fields.len() == on.len() && fields.iter().zip(on).all(|(a, b)| *a == b.as_str()) {
+            return Ok(());
+        }
+    }
+    let wanted: Vec<Bson> = on
+        .iter()
+        .map(|f| Bson::Document(doc! { f.as_str(): 1_i32 }))
+        .collect();
+    Err(doc! {
+        "ok": 0.0,
+        "errmsg": format!(
+            "cannot find a unique index on {{{}}} for $merge's 'on' fields",
+            on.join(", ")
+        ),
+        "code": 51183_i32,
+        "codeName": "Location51183",
+        "_wanted": Bson::Array(wanted),
+    })
 }
 
 /// Run a `$merge` `whenMatched` pipeline over the existing target document.
@@ -5243,8 +5532,8 @@ fn bucket_stage(
                 return Err(doc! {
                     "ok": 0.0,
                     "errmsg": "$bucket could not find a matching branch for an input, and no default was specified",
-                    "code": 40066_i32,
-                    "codeName": "Location40066",
+                    "code": 7158303_i32,
+                    "codeName": "Location7158303",
                 })
             }
         }
@@ -5257,7 +5546,6 @@ fn bucket_stage(
         }
         let mut row = Document::new();
         row.insert("_id", boundaries[i].clone());
-        row.insert("count", Bson::Int64(w.len() as i64));
         if let Some(output) = output {
             for (k, acc) in output {
                 let Bson::Document(acc_doc) = acc else {
@@ -5268,11 +5556,20 @@ fn bucket_stage(
                         "codeName": "Location40234",
                     });
                 };
-                let (op, arg) = acc_doc
-                    .iter()
-                    .next()
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .unwrap();
+                // An accumulator object names exactly one operator: an
+                // empty one is a malformed spec, never a panic.
+                let Some((op, arg)) = acc_doc.iter().next().map(|(k, v)| (k.clone(), v.clone()))
+                else {
+                    return Err(doc! {
+                        "ok": 0.0,
+                        "errmsg": format!(
+                            "$bucket output '{}' must name an accumulator operator",
+                            k
+                        ),
+                        "code": 40234_i32,
+                        "codeName": "Location40234",
+                    });
+                };
                 match accumulate(&op, &arg, &w, &boundaries[i]) {
                     Ok(v) => {
                         row.insert(k.clone(), v);
@@ -5287,6 +5584,8 @@ fn bucket_stage(
                     }
                 }
             }
+        } else {
+            row.insert("count", super::common::num(w.len() as i64));
         }
         out.push(row);
     }
@@ -5294,7 +5593,6 @@ fn bucket_stage(
         if !default_bucket.is_empty() {
             let mut row = Document::new();
             row.insert("_id", dk.clone());
-            row.insert("count", Bson::Int64(default_bucket.len() as i64));
             if let Some(output) = output {
                 for (k, acc) in output {
                     if let Bson::Document(acc_doc) = acc {
@@ -5315,6 +5613,8 @@ fn bucket_stage(
                         }
                     }
                 }
+            } else {
+                row.insert("count", super::common::num(default_bucket.len() as i64));
             }
             out.push(row);
         }
@@ -6082,11 +6382,15 @@ fn set_window_fields_stage(
             let Some((op, oparg)) = fdoc.iter().next() else {
                 continue;
             };
-            let window = parse_window(fdoc.get("window")).map_err(|(c, e)| {
-                doc! {
-                    "ok": 0.0, "errmsg": e, "code": c, "codeName": format!("Location{}", c),
-                }
-            })?;
+            let window = if fdoc.contains_key("window") {
+                parse_window(fdoc.get("window")).map_err(|(c, e)| {
+                    doc! {
+                        "ok": 0.0, "errmsg": e, "code": c, "codeName": format!("Location{}", c),
+                    }
+                })?
+            } else {
+                default_window(op)
+            };
             let values = match compute_special_window(
                 &rows,
                 &axis,
@@ -6147,6 +6451,21 @@ fn sort_documents_by(docs: &mut [Document], sort: &Document) {
         }
         std::cmp::Ordering::Equal
     });
+}
+
+/// The window an output field gets when its specification does not name one.
+///
+/// When `window` is omitted, standard window accumulators aggregate over the
+/// whole partition (`[unbounded, unbounded]`). Only operators whose own
+/// semantics require a preceding window (`$derivative` over `[current-1,
+/// current]` and `$integral` over `[unbounded, current]`) narrow it by
+/// default.
+fn default_window(op: &str) -> WindowKind {
+    match op {
+        "$derivative" => WindowKind::Documents(Some(-1), Some(0)),
+        "$integral" => WindowKind::Documents(None, Some(0)),
+        _ => WindowKind::Documents(None, None),
+    }
 }
 
 fn window_err(code: i32, code_name: &str, msg: String) -> Document {
@@ -6806,7 +7125,7 @@ fn compute_window_field(
             &[]
         };
         out.push(window_accumulate(
-            op, oparg, slice, i, lo, hi, rows, bounded,
+            op, oparg, slice, i, lo, hi, rows, bounded, axis,
         )?);
     }
     Ok(out)
@@ -7866,6 +8185,7 @@ fn match_head(
     snapshot: Option<&kryptondb_core::DatabaseState>,
     collation: Option<&MongodCollator>,
     ns: &str,
+    hint: Option<&kryptondb_core::collection::IndexHint>,
 ) -> Result<Option<(Vec<Document>, usize)>, Document> {
     let Some(first) = pipeline.first() else {
         return Ok(None);
@@ -7904,7 +8224,8 @@ fn match_head(
     {
         return Ok(None);
     }
-    match engine.find_all_documents_in(db, coll, Some(filter), snapshot) {
+    match engine.find_all_documents_collated_hinted_in(db, coll, Some(filter), snapshot, None, hint)
+    {
         Ok(docs) => Ok(Some((docs, 1))),
         Err(
             kryptondb_core::EngineError::DatabaseNotFound(_)
@@ -8514,6 +8835,8 @@ enum AccState {
     SelN {
         vals: Vec<Bson>,
         n: i64,
+        /// The retained values' running memory cost.
+        bytes: i64,
     },
     /// $top/$bottom: the best document so far and its sort key (the bounded
     /// form keeps one candidate).
@@ -8534,6 +8857,8 @@ enum AccState {
         pop: kryptondb_core::percentile::PercentileOp,
         ps: Vec<f64>,
         vals: Vec<Bson>,
+        /// The retained values' standing memory cost.
+        bytes: i64,
     },
     /// A scripted $accumulator: the per-document accumulateArgs, kept until
     /// the script runs at the end (the args are values, not documents).
@@ -8659,6 +8984,7 @@ impl AccState {
             "$firstN" | "$lastN" | "$minN" | "$maxN" => AccState::SelN {
                 vals: Vec::new(),
                 n: selection_size(op, arg)?,
+                bytes: 0,
             },
             "$top" | "$bottom" => AccState::TopBottom {
                 spec: TopBottomSpec::parse(op, arg)?,
@@ -8689,7 +9015,7 @@ impl AccState {
     /// document themselves; every other accumulator reads one value from it.
     fn take(&mut self, op: &str, arg: &Bson, doc: &Document) -> Result<(), GroupError> {
         match self {
-            AccState::SelN { vals, .. } => {
+            AccState::SelN { vals, bytes, .. } => {
                 let spec = arg.as_document().ok_or_else(|| {
                     (
                         5787901_i32,
@@ -8697,9 +9023,15 @@ impl AccState {
                     )
                 })?;
                 let input = spec.get("input").unwrap_or(&Bson::Null);
-                vals.push(value_or_null(
-                    eval_accum_arg(doc, input).map_err(wrap_accum_err)?,
-                ));
+                let value = value_or_null(eval_accum_arg(doc, input).map_err(wrap_accum_err)?);
+                // `$firstN`/`$lastN` with a large `n` hold every value they
+                // have seen until the group ends: the per-operation budget
+                // applies to what they RETAIN, and kryptondb never spills.
+                *bytes += crate::stage_memory::sbe_value_size(&value);
+                if *bytes >= crate::stage_memory::limit() as i64 {
+                    return Err(crate::stage_memory::group_budget_error());
+                }
+                vals.push(value);
                 Ok(())
             }
             AccState::TopBottom { spec, best } => {
@@ -8747,9 +9079,18 @@ impl AccState {
                 }
                 Ok(())
             }
-            AccState::Percentile { input, vals, .. } => {
+            AccState::Percentile {
+                input, vals, bytes, ..
+            } => {
                 let value = eval_accum_arg(doc, input).map_err(wrap_accum_err)?;
                 if numeric_of(&value).is_some() {
+                    // `$percentile`/`$median` keep every value in the group
+                    // to sort them at the end: that is materializing memory,
+                    // and it is bounded by the same 292 the sorter uses.
+                    *bytes += crate::stage_memory::sbe_value_size(&value);
+                    if *bytes >= crate::stage_memory::limit() as i64 {
+                        return Err(crate::stage_memory::group_budget_error());
+                    }
                     vals.push(value);
                 }
                 Ok(())
@@ -8963,7 +9304,7 @@ impl AccState {
             AccState::SetUnionConcat { out, .. } => Ok(Bson::Array(out)),
             AccState::MergeObjects(out) => Ok(Bson::Document(out)),
             AccState::StdDev(spread) => Ok(spread_answer(op, &spread, false)),
-            AccState::SelN { mut vals, n } => Ok(selection_answer(op, &mut vals, n)),
+            AccState::SelN { mut vals, n, .. } => Ok(selection_answer(op, &mut vals, n)),
             AccState::TopBottom { spec, best } => match best {
                 None => Ok(Bson::Null),
                 Some((_, doc)) => Ok(value_or_null(
@@ -9030,6 +9371,7 @@ fn percentiles(op: &str, arg: &Bson) -> Result<AccState, GroupError> {
         pop,
         ps: spec.ps,
         vals: Vec::new(),
+        bytes: 0,
     })
 }
 
@@ -9253,6 +9595,7 @@ fn window_accumulate(
     hi: usize,
     rows: &[Document],
     bounded: bool,
+    axis: &[Option<f64>],
 ) -> Result<Bson, String> {
     match op {
         "$sum" | "$avg" | "$count" | "$min" | "$max" | "$first" | "$last" | "$push"
@@ -9346,35 +9689,74 @@ fn window_accumulate(
             Ok(covariance.value(op == "$covarianceSamp"))
         }
         "$derivative" | "$integral" => {
-            // Numeric/time derivative and integral over the window slice, on
-            // the row spacing (one unit between rows).
+            // The argument is `{input: <expr>, unit?}`: the VALUE is its
+            // `input`, and evaluating the specification document itself (as
+            // this did) yields a document, so every row answered null.
+            let Some(spec) = oparg.as_document() else {
+                return Err(format!("{op} requires an object argument"));
+            };
+            let Some(input) = spec.get("input") else {
+                return Err(format!("{op} requires an input"));
+            };
             if slice.is_empty() {
                 return Ok(Bson::Null);
             }
             let numbers: Vec<f64> = slice
                 .iter()
-                .map(|doc| eval_agg_expr(doc, oparg).ok().and_then(|v| as_f64(&v)))
+                .map(|doc| eval_agg_expr(doc, input).ok().and_then(|v| as_f64(&v)))
                 .collect::<Option<Vec<_>>>()
                 .unwrap_or_default();
             if numbers.len() != slice.len() || numbers.is_empty() {
                 return Ok(Bson::Null);
             }
+            // How far apart two rows are along the sortBy axis, in the
+            // operator's `unit`: milliseconds for a Date axis divided by the
+            // unit, the value's own spacing for a number, and one per row
+            // when the axis cannot say.
+            let unit_millis = spec
+                .get("unit")
+                .and_then(|u| u.as_str())
+                .and_then(time_unit_millis);
+            let step = |from: usize, to: usize| -> f64 { axis_step(axis, from, to, unit_millis) };
             if op == "$integral" {
-                let trapezoids: f64 = numbers
-                    .windows(2)
-                    .map(|pair| (pair[0] + pair[1]) / 2.0)
-                    .sum();
-                return Ok(Bson::Double(trapezoids));
+                let mut total = 0.0;
+                for k in 0..numbers.len().saturating_sub(1) {
+                    total += (numbers[k] + numbers[k + 1]) / 2.0 * step(lo + k, lo + k + 1);
+                }
+                return Ok(Bson::Double(total));
             }
-            let span = (hi - lo) as f64;
-            if span == 0.0 {
+            if hi <= lo {
+                // A one-row window has no change to measure.
+                return Ok(Bson::Null);
+            }
+            let distance = step(hi - 1, hi);
+            if distance == 0.0 {
                 return Ok(Bson::Null);
             }
             Ok(Bson::Double(
-                (numbers[numbers.len() - 1] - numbers[0]) / span,
+                (numbers[numbers.len() - 1] - numbers[0]) / distance,
             ))
         }
         other => Err(format!("unsupported $setWindowFields operator {other}")),
+    }
+}
+
+/// The distance between two rows along the sortBy axis, in the operator's
+/// unit: a Date axis is millis, divided by the unit's own length when one is
+/// named; anything the axis cannot say counts as one row.
+fn axis_step(axis: &[Option<f64>], from: usize, to: usize, unit_millis: Option<f64>) -> f64 {
+    match (
+        axis.get(from).copied().flatten(),
+        axis.get(to).copied().flatten(),
+    ) {
+        (Some(a), Some(b)) => {
+            let delta = (b - a).abs();
+            match unit_millis {
+                Some(millis) if millis > 0.0 => delta / millis,
+                _ => delta,
+            }
+        }
+        _ => 1.0,
     }
 }
 

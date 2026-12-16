@@ -776,8 +776,7 @@ fn facet_runs_subpipelines() {
     assert_eq!(bucket_count(buckets[1].as_document().unwrap()), 360);
 }
 
-/// $bucket with the manual's boundaries; missing default → 40066 on
-/// out-of-range values.
+/// $bucket with boundaries; missing default → 7158303 on out-of-range values.
 #[test]
 fn bucket_boundaries_and_default_error() {
     let e = Arc::new(Engine::new());
@@ -812,12 +811,13 @@ fn bucket_boundaries_and_default_error() {
         batch
     );
     assert_eq!(batch[0].get("_id"), Some(&Bson::Int32(0)));
-    assert_eq!(batch[0].get_i64("count").ok(), Some(2));
-    assert_eq!(batch[1].get_i64("count").ok(), Some(2));
+    // A bucket's count is an INT32 when it fits, the shape mongod answers.
+    assert_eq!(batch[0].get_i32("count").ok(), Some(2));
+    assert_eq!(batch[1].get_i32("count").ok(), Some(2));
     assert_eq!(batch[2].get("_id"), Some(&Bson::String("huge".into())));
-    assert_eq!(batch[2].get_i64("count").ok(), Some(1));
+    assert_eq!(batch[2].get_i32("count").ok(), Some(1));
 
-    // No default + out-of-range → 40066.
+    // No default + out-of-range → 7158303.
     let resp = router.handle(op(doc! {
         "aggregate": "c",
         "pipeline": [{ "$bucket": { "groupBy": "$v", "boundaries": [0, 10] } }],
@@ -825,10 +825,34 @@ fn bucket_boundaries_and_default_error() {
     }));
     assert_eq!(
         resp.body.get("code"),
-        Some(&Bson::Int32(40066)),
+        Some(&Bson::Int32(7158303)),
         "{:?}",
         resp.body
     );
+
+    // Explicit output suppresses the default `count` field on both regular
+    // buckets and the default bucket.
+    let resp = router.handle(op(doc! {
+        "aggregate": "c",
+        "pipeline": [{ "$bucket": {
+            "groupBy": "$v",
+            "boundaries": [0, 10, 100],
+            "default": "huge",
+            "output": { "sum": { "$sum": "$v" } },
+        } }],
+        "$db": "t",
+    }));
+    let batch = first_batch(&resp.body);
+    assert_eq!(batch.len(), 3);
+    for row in &batch {
+        assert!(
+            row.get("count").is_none(),
+            "explicit output must not auto-add count: {row:?}"
+        );
+    }
+    assert_eq!(batch[0].get_i32("sum").ok(), Some(5));
+    assert_eq!(batch[1].get_i32("sum").ok(), Some(30));
+    assert_eq!(batch[2].get_i32("sum").ok(), Some(100));
 }
 
 /// $bucketAuto splits into approximately even groups without splitting ties.

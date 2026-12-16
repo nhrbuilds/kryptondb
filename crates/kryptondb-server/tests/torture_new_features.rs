@@ -439,13 +439,13 @@ fn watch_wire_end_to_end() {
     let token = cur.get("id").unwrap().as_i64().unwrap();
     assert!(token > 0, "change stream cursor must stay open");
     // Events that happened before the cursor opened are not replayed.
-    let resp2 = r.handle(op(doc! {"getMore": token, "batchSize": 10}));
+    let resp2 = r.handle(op(doc! {"getMore": token, "batchSize": 10, "$db": "t"}));
     let c2 = resp2.body.get("cursor").unwrap().as_document().unwrap();
     assert_eq!(c2.get("tailable"), Some(&Bson::Boolean(true)));
     assert!(c2.get("nextBatch").unwrap().as_array().unwrap().is_empty());
     // A new mutation arrives on the next getMore.
     e.insert_documents("t", "c", vec![doc! {"_id": 3}]).unwrap();
-    let resp3 = r.handle(op(doc! {"getMore": token, "batchSize": 10}));
+    let resp3 = r.handle(op(doc! {"getMore": token, "batchSize": 10, "$db": "t"}));
     let c3 = resp3.body.get("cursor").unwrap().as_document().unwrap();
     let batch = c3.get("nextBatch").unwrap().as_array().unwrap();
     assert_eq!(batch.len(), 1);

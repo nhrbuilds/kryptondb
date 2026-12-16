@@ -37,9 +37,9 @@ fn dispatch_skips_metadata_keys() {
 
     let resp2 = r.handle(op(doc! {"lsid": doc! {}, "find": "c", "filter": doc! {}}));
     assert_eq!(
-        first_batch(&resp2.body).len(),
-        2,
-        "lsid-first find must also dispatch"
+        resp2.body.get("code"),
+        Some(&Bson::Int32(40414)),
+        "a command with no $db is an IDL parse error, not a default database"
     );
 }
 
@@ -93,7 +93,7 @@ fn find_min_max_bounds_are_applied_and_need_hint() {
 #[test]
 fn unknown_command_is_59() {
     let r = Router::new(Arc::new(Engine::new()));
-    let resp = r.handle(op(doc! {"bogusCommandXYZ": 1}));
+    let resp = r.handle(op(doc! {"bogusCommandXYZ": 1, "$db": "test"}));
     assert_eq!(resp.body.get("ok"), Some(&Bson::Double(0.0)));
     assert_eq!(resp.body.get("code"), Some(&Bson::Int32(59)));
     assert_eq!(
@@ -128,7 +128,8 @@ fn lowercase_command_spellings_answer_like_the_canonical_form() {
 
     let collstats_lower = r.handle(op(doc! {"collstats": "t", "$db": "aliasdb"}));
     assert_eq!(collstats_lower.body.get("ok"), Some(&Bson::Double(1.0)));
-    assert_eq!(collstats_lower.body.get("count"), Some(&Bson::Int64(2)));
+    // A count that fits is an Int32, the shape mongod answers with.
+    assert_eq!(collstats_lower.body.get("count"), Some(&Bson::Int32(2)));
 
     let datasize_lower = r.handle(op(doc! {"datasize": "aliasdb.t", "$db": "aliasdb"}));
     assert_eq!(datasize_lower.body.get("ok"), Some(&Bson::Double(1.0)));
@@ -357,7 +358,6 @@ fn invalid_query_is_bad_value_not_empty_result() {
     for cmd in [
         doc! {"find": "c", "filter": {"v": {"$bogus": 1}}, "$db": "test"},
         doc! {"find": "c", "filter": {}, "sort": {"v": 2}, "$db": "test"},
-        doc! {"find": "c", "filter": {}, "projection": {"a": 1, "b": 0}, "$db": "test"},
     ] {
         let resp = r.handle(op(cmd.clone()));
         assert_eq!(
@@ -372,6 +372,17 @@ fn invalid_query_is_bad_value_not_empty_result() {
             Some(&Bson::String("BadValue".into()))
         );
     }
+
+    // A projection that mixes inclusion and exclusion is refused with
+    // mongod's own Location31254, naming the field that broke the mode.
+    let mixed = r.handle(op(
+        doc! {"find": "c", "filter": {}, "projection": {"a": 1, "b": 0}, "$db": "test"},
+    ));
+    assert_eq!(mixed.body.get("code"), Some(&Bson::Int32(31254)));
+    assert_eq!(
+        mixed.body.get("codeName"),
+        Some(&Bson::String("Location31254".into()))
+    );
 
     // A failing update STATEMENT is a per-statement write error: the
     // command itself succeeds (mongod's update command contract).
@@ -489,21 +500,33 @@ fn cursor_ttl_and_cap() {
     store.reap_expired();
     assert!(store.is_empty(), "expired cursors must be reaped");
 
-    // Cap: storing a third while two are live evicts the oldest.
+    // Cap: a third store while two cursors are LIVE is refused. The store
+    // used to evict the oldest, which ended another client's iteration
+    // without a word; now the caller is told (and can retry), and every
+    // open cursor keeps working.
     let store2 = CursorStore::with_limits(Duration::from_secs(600), 2);
-    let a = store2.store(vec![doc! {"_id": 10}]);
+    let a = store2
+        .store(vec![doc! {"_id": 10}])
+        .expect("first cursor fits");
     std::thread::sleep(Duration::from_millis(5));
-    let b = store2.store(vec![doc! {"_id": 11}]);
+    let b = store2
+        .store(vec![doc! {"_id": 11}])
+        .expect("second cursor fits");
     std::thread::sleep(Duration::from_millis(5));
-    let _c = store2.store(vec![doc! {"_id": 12}]);
-    assert_eq!(store2.len(), 2, "cap 2 must hold after 3 stores");
+    let c = store2.store(vec![doc! {"_id": 12}]);
+    assert!(c.is_none(), "a store at its cap must refuse, not evict");
+    assert_eq!(
+        store2.len(),
+        2,
+        "the refusal must leave the store as it was"
+    );
     assert!(
-        store2.get_more(a, 10).is_none(),
-        "oldest cursor 'a' must have been evicted"
+        store2.get_more(a, 10).is_some(),
+        "cursor 'a' must survive another client's refusal"
     );
     assert!(
         store2.get_more(b, 10).is_some(),
-        "newer cursor 'b' must survive"
+        "cursor 'b' must survive another client's refusal"
     );
     let _ = id1;
 }
@@ -1203,6 +1226,75 @@ fn an_id_range_answers_in_the_id_order() {
     assert_eq!(ids(doc! { "_id": { "$gt": "a" } }), vec!["abc"]);
     // A range that can hold no value holds none.
     assert!(ids(doc! { "_id": { "$gt": 9, "$lt": 5 } }).is_empty());
+}
+
+#[test]
+fn id_range_skips_lower_type_tags_like_null_and_minkey() {
+    let e = Arc::new(Engine::new());
+    e.insert_documents(
+        "test",
+        "c",
+        vec![
+            doc! { "_id": Bson::MinKey },
+            doc! { "_id": Bson::Null },
+            doc! { "_id": 1_i32 },
+            doc! { "_id": 2_i32 },
+            doc! { "_id": 3_i32 },
+            doc! { "_id": "alpha" },
+            doc! { "_id": "beta" },
+            doc! { "_id": true },
+            doc! { "_id": Bson::MaxKey },
+        ],
+    )
+    .unwrap();
+    let r = Router::new(e);
+    let ids = |filter: Document| -> Vec<Bson> {
+        let resp = r.handle(op(doc! { "$db": "test", "find": "c", "filter": filter }));
+        assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+        first_batch(&resp.body)
+            .iter()
+            .map(|d| d.as_document().unwrap().get("_id").unwrap().clone())
+            .collect()
+    };
+    let cnt = |filter: Document| -> i64 {
+        let resp = r.handle(op(doc! { "$db": "test", "count": "c", "query": filter }));
+        assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+        match resp.body.get("n").unwrap() {
+            Bson::Int32(n) => i64::from(*n),
+            Bson::Int64(n) => *n,
+            other => panic!("unexpected count: {other:?}"),
+        }
+    };
+
+    // Numeric $lt/$lte/$gt/$gte must skip MinKey and Null and stop before String.
+    assert_eq!(ids(doc! { "_id": { "$lt": 2 } }), vec![Bson::Int32(1)]);
+    assert_eq!(
+        ids(doc! { "_id": { "$lte": 2 } }),
+        vec![Bson::Int32(1), Bson::Int32(2)]
+    );
+    assert_eq!(ids(doc! { "_id": { "$gt": 2 } }), vec![Bson::Int32(3)]);
+    assert_eq!(
+        ids(doc! { "_id": { "$gte": 2 } }),
+        vec![Bson::Int32(2), Bson::Int32(3)]
+    );
+    assert_eq!(
+        ids(doc! { "_id": { "$gt": 0, "$lt": 3 } }),
+        vec![Bson::Int32(1), Bson::Int32(2)]
+    );
+    // String $lt/$lte must skip MinKey, Null, and numbers.
+    assert_eq!(
+        ids(doc! { "_id": { "$lt": "beta" } }),
+        vec![Bson::String("alpha".into())]
+    );
+    assert_eq!(
+        ids(doc! { "_id": { "$lte": "beta" } }),
+        vec![Bson::String("alpha".into()), Bson::String("beta".into())]
+    );
+    // Count path agrees with find path when Null/MinKey precede numeric keys.
+    assert_eq!(cnt(doc! { "_id": { "$lt": 2 } }), 1);
+    assert_eq!(cnt(doc! { "_id": { "$lte": 2 } }), 2);
+    assert_eq!(cnt(doc! { "_id": { "$gt": 2 } }), 1);
+    assert_eq!(cnt(doc! { "_id": { "$gte": 2 } }), 2);
 }
 
 #[test]

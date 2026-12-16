@@ -494,6 +494,7 @@ pub fn handle_list_commands() -> Document {
         "removeQuerySettings",
         "rotateCertificates",
         "rotateFTDC",
+        "runtimeStatus",
         "saslContinue",
         "saslStart",
         "refreshSessions",
@@ -698,7 +699,7 @@ fn parameter_value(engine: &Engine, name: &str) -> Option<Bson> {
 
 /// mongod's refusal for `getParameter` / `setParameter` outside the admin
 /// database (probed 9.0.9: 13 Unauthorized).
-fn admin_only_error(command: &str) -> Document {
+pub(crate) fn admin_only_error(command: &str) -> Document {
     doc! {
         "ok": 0.0,
         "errmsg": format!("{command} may only be run against the admin database."),
@@ -707,7 +708,7 @@ fn admin_only_error(command: &str) -> Document {
     }
 }
 
-fn is_admin_db(body: &Document) -> bool {
+pub(crate) fn is_admin_db(body: &Document) -> bool {
     // A missing or non-string `$db` is NOT admin. This is a privilege check, so
     // the safe direction is to refuse: the router always supplies `$db` for
     // OP_MSG and `connection.rs` injects one for OP_QUERY, so a command
@@ -851,11 +852,20 @@ pub fn handle_conn_pool_stats() -> Document {
     }
 }
 
-pub fn handle_current_op() -> Document {
+/// `currentOp` is an admin-database command: run against any other database
+/// it is refused (code 13), like every other admin-only command here.
+pub fn handle_current_op(body: &Document) -> Document {
+    if !is_admin_db(body) {
+        return admin_only_error("currentOp");
+    }
     doc! { "inprog": Bson::Array(vec![]), "ok": 1.0 }
 }
 
-pub fn handle_kill_op() -> Document {
+/// `killOp`, admin-database only, same contract as `currentOp`.
+pub fn handle_kill_op(body: &Document) -> Document {
+    if !is_admin_db(body) {
+        return admin_only_error("killOp");
+    }
     doc! { "info": "attempting to kill op", "ok": 1.0 }
 }
 
@@ -1037,7 +1047,12 @@ pub fn handle_clone_collection_as_capped(engine: &Engine, body: &Document) -> Do
     }
 }
 
-pub fn handle_shutdown() -> Document {
+/// `shutdown`: admin-database only. A refused shutdown must NOT stop the
+/// process, so the gate comes before anything else.
+pub fn handle_shutdown(body: &Document) -> Document {
+    if !is_admin_db(body) {
+        return admin_only_error("shutdown");
+    }
     // mongod's shutdown replies and then terminates. Give the reply time to
     // reach the socket, then exit the process.
     std::thread::spawn(|| {

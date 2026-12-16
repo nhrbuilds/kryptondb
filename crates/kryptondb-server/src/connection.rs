@@ -400,6 +400,51 @@ fn is_handshake_body(body: &Document) -> bool {
         || body.contains_key("helloOk")
 }
 
+/// Encode one reply as a wire frame, reporting failure instead of handing
+/// back an empty buffer: a zero-length message leaves a driver waiting on a
+/// reply that can never arrive.
+fn encode_frame(
+    msg: &kryptondb_protocol::OpMsg,
+    negotiated: Option<kryptondb_protocol::compression::Compressor>,
+) -> Option<Vec<u8>> {
+    if let Some(compressor) = negotiated {
+        if let Ok(bytes) = kryptondb_protocol::compression::encode_op_compressed(msg, compressor) {
+            return Some(bytes);
+        }
+    }
+    msg.try_encode_to_bytes().ok()
+}
+
+/// The frame the connection writes for `msg`.
+///
+/// A reply past the 48 MB message cap has no frame at all, so it is answered
+/// the way mongod answers a reply that cannot be a message: an error
+/// document naming the size limit (`10334 BSONObjectTooLarge`), which the
+/// client can act on. The alternative -- writing an empty frame -- leaves the
+/// driver waiting until it times out.
+fn wire_frame(
+    msg: &kryptondb_protocol::OpMsg,
+    negotiated: Option<kryptondb_protocol::compression::Compressor>,
+) -> Vec<u8> {
+    if let Some(frame) = encode_frame(msg, negotiated) {
+        return frame;
+    }
+    let too_large = kryptondb_protocol::OpMsg {
+        request_id: msg.request_id,
+        response_to: msg.response_to,
+        flag_bits: 0,
+        body: bson::doc! {
+            "ok": 0.0,
+            "errmsg": "BSONObjectTooLarge: the reply exceeds the maximum message size",
+            "code": 10334_i32,
+            "codeName": "BSONObjectTooLarge",
+        },
+        sequences: Vec::new(),
+        raw_body: None,
+    };
+    encode_frame(&too_large, negotiated).unwrap_or_default()
+}
+
 /// mongod answers every undecodable message loudly and keeps the connection
 /// alive (probed 9.0.9): over-deep BSON is `code 15 Overflow`, any other
 /// malformed body is `code 22 InvalidBSON`. kryptondb must never answer a
@@ -576,11 +621,14 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     let response_to = drain_pending_request(&mut stream).await;
-    let reply = kryptondb_protocol::op_msg::encode_to_bytes(&OpMsg::with_body(
-        over_budget_reply(),
-        SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
-        response_to.unwrap_or(0),
-    ));
+    let reply = wire_frame(
+        &OpMsg::with_body(
+            over_budget_reply(),
+            SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
+            response_to.unwrap_or(0),
+        ),
+        None,
+    );
     if tokio::time::timeout(Duration::from_secs(2), stream.write_all(&reply))
         .await
         .is_ok()
@@ -635,15 +683,16 @@ static NEXT_CONNECTION_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 static NEXT_OP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Note the command that is about to run, so `$currentOp` can answer with
-/// it.
-fn register_op(router: &Router, msg: &kryptondb_protocol::OpMsg, connection_id: u64) {
+/// it without cloning the full request BSON (such as bulk-insert arrays or
+/// large query documents) on every request. Returns an RAII guard that
+/// clears the in-flight op on every exit path.
+fn register_op<'a>(
+    conn: &'a kryptondb_core::active_ops::ConnGuard,
+    msg: &kryptondb_protocol::OpMsg,
+) -> kryptondb_core::active_ops::OpGuard<'a> {
     let command = msg.body.keys().next().cloned().unwrap_or_default();
-    let db = msg.body.get_str("$db").unwrap_or("admin").to_string();
-    let coll = msg
-        .body
-        .get_str(&command)
-        .map(|c| c.to_string())
-        .unwrap_or_default();
+    let db = msg.body.get_str("$db").unwrap_or("admin");
+    let coll = msg.body.get_str(&command).unwrap_or("");
     // mongod's namespace: the collection a CRUD command runs against, and
     // the command namespace for the rest.
     let ns = if coll.is_empty() {
@@ -651,15 +700,27 @@ fn register_op(router: &Router, msg: &kryptondb_protocol::OpMsg, connection_id: 
     } else {
         format!("{db}.{coll}")
     };
+    let mut summary = Document::new();
+    if !command.is_empty() {
+        if !coll.is_empty() {
+            summary.insert(command.clone(), Bson::String(coll.to_string()));
+        } else {
+            summary.insert(command.clone(), Bson::Int32(1));
+        }
+    }
+    summary.insert("$db", db);
+    if let Some(lsid) = msg.body.get("lsid") {
+        summary.insert("lsid", lsid.clone());
+    }
     let op = kryptondb_core::active_ops::RunningOp {
         command,
         ns,
-        body: msg.body.clone(),
+        body: summary,
         started: std::time::Instant::now(),
         started_at: std::time::SystemTime::now(),
         opid: NEXT_OP_ID.fetch_add(1, Ordering::Relaxed) + 1,
     };
-    router.engine().note_op(connection_id, op);
+    conn.begin_op(op)
 }
 
 async fn handle_conn<S>(
@@ -673,7 +734,11 @@ async fn handle_conn<S>(
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    let mut stream = BufReader::with_capacity(4096, stream);
+    let mut stream = BufReader::with_capacity(16 * 1024, stream);
+    // Single reusable frame buffer per connection: avoids allocating a
+    // separate `body` Vec and copying header + body into a second `raw` Vec
+    // on every request.
+    let mut raw: Vec<u8> = Vec::with_capacity(4096);
     // The compressor this connection negotiated through `hello`: every
     // reply after the negotiation is wrapped in OP_COMPRESSED with it.
     let mut negotiated: Option<kryptondb_protocol::compression::Compressor> = None;
@@ -698,7 +763,7 @@ async fn handle_conn<S>(
     let connection_id = NEXT_CONNECTION_ID.fetch_add(1, Ordering::Relaxed) + 1;
     // The connection is registered for as long as it lives, so `$currentOp`
     // can answer with the connections that are idle too.
-    let _conn = router.connect(
+    let conn = router.connect(
         connection_id,
         peer.map(|p| p.to_string()).unwrap_or_default(),
     );
@@ -740,14 +805,16 @@ async fn handle_conn<S>(
         if body_len == 0 {
             break;
         }
-        let mut body = vec![0u8; body_len];
-        match tokio::time::timeout(io_timeout, stream.read_exact(&mut body)).await {
+        let total_len = 16 + body_len;
+        if raw.capacity() > 64 * 1024 && total_len <= 4096 {
+            raw = Vec::with_capacity(4096);
+        }
+        raw.resize(total_len, 0);
+        raw[..16].copy_from_slice(&header);
+        match tokio::time::timeout(io_timeout, stream.read_exact(&mut raw[16..total_len])).await {
             Ok(Ok(_)) => {}
             _ => break,
         }
-        let mut raw = Vec::with_capacity(16 + body_len);
-        raw.extend_from_slice(&header);
-        raw.extend_from_slice(&body);
 
         match op_code {
             2013 | 2012 => match if op_code == 2013 {
@@ -796,7 +863,7 @@ async fn handle_conn<S>(
                                     SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
                                     request_id,
                                 );
-                                let out = kryptondb_protocol::op_msg::encode_to_bytes(&resp);
+                                let out = wire_frame(&resp, negotiated);
                                 let _ =
                                     tokio::time::timeout(io_timeout, stream.write_all(&out)).await;
                                 break;
@@ -806,8 +873,9 @@ async fn handle_conn<S>(
                     }
                     // The command is registered while it runs, so $currentOp
                     // answers with the operations that are in flight (the
-                    // way mongod does).
-                    register_op(&router, &msg, connection_id);
+                    // way mongod does). The RAII guard clears the op on every
+                    // exit path (including `moreToCome`, errors, and breaks).
+                    let _op_guard = register_op(&conn, &msg);
                     // The router's reply is kept whole: a byte-composed reply
                     // carries its batch in `raw_body` and nothing in `body`.
                     let reply = router.handle_async(msg).await;
@@ -887,15 +955,7 @@ async fn handle_conn<S>(
                             } else {
                                 0
                             };
-                        let out = match negotiated {
-                            Some(c) => {
-                                kryptondb_protocol::compression::encode_op_compressed(&current, c)
-                                    .unwrap_or_else(|_| {
-                                        kryptondb_protocol::op_msg::encode_to_bytes(&current)
-                                    })
-                            }
-                            None => kryptondb_protocol::op_msg::encode_to_bytes(&current),
-                        };
+                        let out = wire_frame(&current, negotiated);
                         if tokio::time::timeout(io_timeout, stream.write_all(&out))
                             .await
                             .map(|r| r.is_err())
@@ -908,7 +968,10 @@ async fn handle_conn<S>(
                         }
                         if let Some(delay) = stream_delay {
                             heartbeat_delay = delay;
-                            current.response_to = current.request_id;
+                            // Each heartbeat frame is a NEW reply to the
+                            // client's original request: a fresh request id,
+                            // and the client's id in responseTo.
+                            current.response_to = request_id;
                             current.request_id = SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed);
                             continue;
                         }
@@ -921,7 +984,13 @@ async fn handle_conn<S>(
                             SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
                             request_id,
                         );
-                        let next = router.handle_async(gm).await;
+                        let mut next = router.handle_async(gm).await;
+                        // Every exhaust frame answers the CLIENT's request and
+                        // carries its own request id: a client that correlates
+                        // batches reads both (the router builds its reply with
+                        // a 0/0 pair, which no client can place).
+                        next.request_id = SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed);
+                        next.response_to = request_id;
                         let empty = next
                             .body
                             .get_document("cursor")
@@ -932,15 +1001,7 @@ async fn handle_conn<S>(
                         current = next;
                         if empty {
                             current.flag_bits = base_flags;
-                            let out = match negotiated {
-                                Some(c) => kryptondb_protocol::compression::encode_op_compressed(
-                                    &current, c,
-                                )
-                                .unwrap_or_else(|_| {
-                                    kryptondb_protocol::op_msg::encode_to_bytes(&current)
-                                }),
-                                None => kryptondb_protocol::op_msg::encode_to_bytes(&current),
-                            };
+                            let out = wire_frame(&current, negotiated);
                             let _ = tokio::time::timeout(io_timeout, stream.write_all(&out)).await;
                             break;
                         }
@@ -954,13 +1015,7 @@ async fn handle_conn<S>(
                         break;
                     }
                     let reply = protocol_error_reply(&e, request_id);
-                    let out = match negotiated {
-                        Some(c) => kryptondb_protocol::compression::encode_op_compressed(&reply, c)
-                            .unwrap_or_else(|_| {
-                                kryptondb_protocol::op_msg::encode_to_bytes(&reply)
-                            }),
-                        None => kryptondb_protocol::op_msg::encode_to_bytes(&reply),
-                    };
+                    let out = wire_frame(&reply, negotiated);
                     if tokio::time::timeout(io_timeout, stream.write_all(&out))
                         .await
                         .map(|r| r.is_err())
@@ -987,11 +1042,26 @@ async fn handle_conn<S>(
                         let synthetic = OpMsg::with_body(body_doc, q.request_id, 0);
                         let resp_body = router.handle_async(synthetic).await.body;
                         tracing::debug!("OP_QUERY cmd={}", cmd_name);
-                        let out = op_query::encode_op_reply(
+                        let out = op_query::try_encode_op_reply_with_cursor(
                             SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
                             request_id,
-                            vec![resp_body],
-                        );
+                            0,
+                            0,
+                            std::slice::from_ref(&resp_body),
+                        )
+                        .unwrap_or_else(|_| {
+                            let too_large = bson::doc! {
+                                "ok": 0.0,
+                                "errmsg": "BSONObjectTooLarge: the reply exceeds the maximum message size",
+                                "code": 10334_i32,
+                                "codeName": "BSONObjectTooLarge",
+                            };
+                            op_query::encode_op_reply(
+                                SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
+                                request_id,
+                                vec![too_large],
+                            )
+                        });
                         if tokio::time::timeout(io_timeout, stream.write_all(&out))
                             .await
                             .map(|r| r.is_err())
@@ -1022,7 +1092,10 @@ async fn handle_conn<S>(
                 };
                 let resp = router
                     .handle_async(OpMsg::with_body(
-                        bson::doc! { "getMore": cursor_id, "batchSize": batch_size },
+                        // The legacy opcode carries no `$db`: the cursor
+                        // knows its namespace, and the command envelope
+                        // requires the field.
+                        bson::doc! { "getMore": cursor_id, "batchSize": batch_size, "$db": "admin" },
                         request_id,
                         0,
                     ))
@@ -1059,13 +1132,30 @@ async fn handle_conn<S>(
                     },
                 };
                 let final_cursor = cursor_id;
-                let out = op_query::encode_op_reply_with_cursor(
+                let out = op_query::try_encode_op_reply_with_cursor(
                     SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
                     request_id,
                     final_cursor,
                     0,
-                    docs,
-                );
+                    &docs,
+                )
+                .unwrap_or_else(|_| {
+                    // The legacy batch does not fit one reply: answer the
+                    // size error with the cursor still open, instead of
+                    // sending a frame the client can never use.
+                    op_query::encode_op_reply_with_cursor(
+                        SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
+                        request_id,
+                        final_cursor,
+                        0,
+                        vec![bson::doc! {
+                            "ok": 0.0,
+                            "errmsg": "BSONObjectTooLarge: the reply exceeds the maximum message size",
+                            "code": 10334_i32,
+                            "codeName": "BSONObjectTooLarge",
+                        }],
+                    )
+                });
                 if tokio::time::timeout(io_timeout, stream.write_all(&out))
                     .await
                     .map(|r| r.is_err())
@@ -1088,16 +1178,33 @@ async fn handle_conn<S>(
                 }
                 let resp = router
                     .handle_async(OpMsg::with_body(
-                        bson::doc! { "killCursors": "", "cursors": bson::Bson::Array(ids.iter().map(|id| bson::Bson::Int64(*id)).collect()) },
+                        // Legacy OP_KILL_CURSORS names no database: cursors
+                        // are killed by id, and the envelope still carries
+                        // the required `$db`.
+                        bson::doc! { "killCursors": "", "cursors": bson::Bson::Array(ids.iter().map(|id| bson::Bson::Int64(*id)).collect()), "$db": "admin" },
                         request_id,
                         0,
                     ))
                     .await;
-                let out = op_query::encode_op_reply(
+                let out = op_query::try_encode_op_reply_with_cursor(
                     SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
                     request_id,
-                    vec![resp.body],
-                );
+                    0,
+                    0,
+                    std::slice::from_ref(&resp.body),
+                )
+                .unwrap_or_else(|_| {
+                    op_query::encode_op_reply(
+                        SERVER_REQ_ID.fetch_add(1, Ordering::Relaxed),
+                        request_id,
+                        vec![bson::doc! {
+                            "ok": 0.0,
+                            "errmsg": "BSONObjectTooLarge: the reply exceeds the maximum message size",
+                            "code": 10334_i32,
+                            "codeName": "BSONObjectTooLarge",
+                        }],
+                    )
+                });
                 if tokio::time::timeout(io_timeout, stream.write_all(&out))
                     .await
                     .map(|r| r.is_err())

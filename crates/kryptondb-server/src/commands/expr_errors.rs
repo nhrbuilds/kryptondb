@@ -4,14 +4,14 @@
 //! (probed on mongod 9.0.9, 2026-12-07):
 //!
 //! * a SPEC failure -- the stage's specification is invalid -- is refused in
-//!   the stage's own shape, *"Invalid $project :: caused by :: <reason>"*,
+//!   the stage's own shape, `"Invalid $project :: caused by :: <reason>"`,
 //!   and bare in the stages mongod does not validate ("$match"'s "$expr",
 //!   "$replaceWith");
 //! * an OPTIMIZE failure -- the expression reads nothing from the document,
 //!   so mongod's optimizer folds it before the pipeline runs -- is reported
-//!   as *"Failed to optimize pipeline :: caused by :: <reason>"*;
-//! * a RUNTIME failure is the executor's: *"Executor error during aggregate
-//!   command on namespace: <ns> :: caused by :: <reason>"*;
+//!   as `"Failed to optimize pipeline :: caused by :: <reason>"`;
+//! * a RUNTIME failure is the executor's: `"Executor error during aggregate
+//!   command on namespace: <ns> :: caused by :: <reason>"`;
 //! * a missing metadata is bare.
 //!
 //! The measurement that fixes every shape is in

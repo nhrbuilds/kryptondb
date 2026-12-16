@@ -56,32 +56,98 @@ pub fn parse_collation(
     })
 }
 
-/// Validate the `hint` option like mongod: an index name or a key pattern
-/// that must exist on the collection (`_id_` included). An unknown hint is a
-/// BadValue error, never a silent plan choice.
+/// Resolve a raw `hint` BSON value (index name, key pattern including
+/// `{_id: 1}`, or `{$natural: 1|-1}`) into a concrete `IndexHint`.
+/// Returns BadValue (code 2) if the hinted index does not exist.
+pub fn resolve_hint_value(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    hint: &Bson,
+) -> Result<kryptondb_core::collection::IndexHint, Document> {
+    let bad = || {
+        doc! {
+            "ok": 0.0,
+            "errmsg": "hint provided does not correspond to an existing index",
+            "code": 2_i32,
+            "codeName": "BadValue",
+        }
+    };
+    if let Bson::Document(key) = hint {
+        if key.len() == 1 {
+            if let Some(dir) = key.get("$natural") {
+                let d = match dir {
+                    Bson::Int32(1) | Bson::Int64(1) => Some(false),
+                    Bson::Int32(-1) | Bson::Int64(-1) => Some(true),
+                    Bson::Double(v) if *v == 1.0 => Some(false),
+                    Bson::Double(v) if *v == -1.0 => Some(true),
+                    _ => None,
+                };
+                return match d {
+                    Some(descending) => {
+                        Ok(kryptondb_core::collection::IndexHint::Natural { descending })
+                    }
+                    None => Err(bad()),
+                };
+            }
+        }
+    }
+    let indexes = engine.list_indexes(db, coll);
+    match hint {
+        Bson::String(name) => {
+            if let Some(found) = indexes.iter().find(|i| &i.name == name) {
+                if found.name == "_id_" {
+                    Ok(kryptondb_core::collection::IndexHint::Id)
+                } else {
+                    Ok(kryptondb_core::collection::IndexHint::Named(
+                        found.name.clone(),
+                    ))
+                }
+            } else {
+                Err(bad())
+            }
+        }
+        Bson::Document(key) => {
+            if let Some(found) = indexes.iter().find(|i| index_key_matches(&i.key, key)) {
+                if found.name == "_id_" {
+                    Ok(kryptondb_core::collection::IndexHint::Id)
+                } else {
+                    Ok(kryptondb_core::collection::IndexHint::Named(
+                        found.name.clone(),
+                    ))
+                }
+            } else {
+                Err(bad())
+            }
+        }
+        _ => Err(bad()),
+    }
+}
+
+/// Resolve the `hint` field of a command body, returning `Ok(None)` when no
+/// hint was supplied or code 2 BadValue if the hint does not match an index.
+pub fn resolve_hint(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    body: &Document,
+) -> Result<Option<kryptondb_core::collection::IndexHint>, Document> {
+    match body.get("hint") {
+        None => Ok(None),
+        Some(h) => resolve_hint_value(engine, db, coll, h).map(Some),
+    }
+}
+
+/// Validate the `hint` option like mongod: an index name, a key pattern
+/// (`_id` included), or `{$natural: 1|-1}`. An unknown hint is a BadValue
+/// error, never a silent plan choice.
 pub fn validate_hint(
     engine: &Engine,
     db: &str,
     coll: &str,
     body: &Document,
 ) -> Result<(), Document> {
-    let hint = match body.get("hint") {
-        None => return Ok(()),
-        Some(h) => h,
-    };
-    let indexes = engine.list_indexes(db, coll);
-    let ok = match hint {
-        Bson::String(name) => indexes.iter().any(|i| &i.name == name),
-        Bson::Document(key) => indexes.iter().any(|i| index_key_matches(&i.key, key)),
-        _ => false,
-    };
-    if ok {
-        Ok(())
-    } else {
-        Err(
-            doc! { "ok": 0.0, "errmsg": "hint provided does not correspond to an existing index", "code": 2_i32, "codeName": "BadValue" },
-        )
-    }
+    resolve_hint(engine, db, coll, body).map(|_| ())
 }
 
 fn parse_find_bounds(
@@ -270,7 +336,18 @@ pub fn handle_insert(
     // carries `n` (documents written) and `writeErrors` (per-document
     // failures with their index in the batch).
     let ordered = !matches!(body.get("ordered"), Some(Bson::Boolean(false)));
-    match engine.insert_documents_reporting(&db, &coll, docs, ordered) {
+    match engine.insert_documents_reporting_gated(
+        &db,
+        &coll,
+        docs,
+        ordered,
+        // mongod's per-command `bypassDocumentValidation`: the validator is
+        // skipped for this batch (the size and depth limits still apply).
+        matches!(
+            body.get("bypassDocumentValidation"),
+            Some(Bson::Boolean(true))
+        ),
+    ) {
         Ok(outcome) => {
             let mut reply = doc! { "n": outcome.inserted as i32 };
             if !outcome.errors.is_empty() {
@@ -311,6 +388,29 @@ pub fn handle_insert(
 pub(crate) enum RawFind {
     Bytes(Vec<u8>),
     Doc(Document),
+}
+
+/// `find`'s projection refusal, worded and coded the way mongod words it: a
+/// mixed inclusion/exclusion projection names the field that contradicted the
+/// projection's mode, with a distinct code per direction, and an unsupported
+/// `$meta` field is Location17308. Anything else stays a plain BadValue.
+fn projection_error_reply(e: String) -> Document {
+    if let Some(field) = e.strip_prefix("Unsupported $meta field: ") {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": format!("Unsupported $meta field: {field}"),
+            "code": 17308_i32,
+            "codeName": "Location17308",
+        };
+    }
+    let (code, code_name) = if e.starts_with("Cannot do exclusion on field ") {
+        (31254, "Location31254")
+    } else if e.starts_with("Cannot do inclusion on field ") {
+        (31253, "Location31253")
+    } else {
+        (2, "BadValue")
+    };
+    doc! { "ok": 0.0, "errmsg": e, "code": code, "codeName": code_name }
 }
 
 /// The find byte lane, tried before `handle_find` on the wire: the result is
@@ -417,9 +517,7 @@ pub(crate) fn find_batch(
     let db = get_db_from_body(body);
     // The full validation pass runs in handle_find; an invalid query must
     // fall through to it so the reply carries mongod's error.
-    if validate_hint(engine, &db, &coll, body).is_err() {
-        return None;
-    }
+    let hint = resolve_hint(engine, &db, &coll, body).ok()?;
     let vars = let_bindings(body);
     let filter = body.get("filter").and_then(|v| {
         if let Bson::Document(d) = v {
@@ -477,7 +575,7 @@ pub(crate) fn find_batch(
     // A sort is the sort's business, not the index walk's: a covered lane
     // answers in index order, so a sorted query stays on the fetch lane.
     if let (Some(f), Some(p)) = (filter.as_ref(), projection.as_deref()) {
-        if let Ok(Some((docs, _counts))) = engine.find_covered_bytes_in(
+        if let Ok(Some((docs, _counts))) = engine.find_covered_bytes_hinted_in(
             &db,
             &coll,
             f,
@@ -486,6 +584,7 @@ pub(crate) fn find_batch(
             skip,
             sort.as_ref(),
             snapshot.as_deref(),
+            hint.as_ref(),
         ) {
             record_find_shape(
                 engine,
@@ -503,9 +602,15 @@ pub(crate) fn find_batch(
             let batch_size = get_batch_size(body);
             let covered_ns = format!("{db}.{coll}");
             let mut docs = docs;
-            if !single_batch && docs.len() > batch_size {
-                let rest = docs.split_off(batch_size);
-                let id = store.store_in_bytes(&covered_ns, rest);
+            // The first batch is bounded by bytes as well as by the
+            // document cap: a batch that composed a reply past the wire cap
+            // could not be sent at all.
+            let take = super::common::batch_len_bytes(&docs, batch_size);
+            if !single_batch && docs.len() > take {
+                let rest = docs.split_off(take);
+                let Some(id) = store.store_in_bytes(&covered_ns, rest) else {
+                    return Some(RawFind::Doc(super::common::cursor_limit_reply()));
+                };
                 if let Some(sid) = session_id(body).as_deref() {
                     store.tag_lsid(id, sid);
                 }
@@ -528,7 +633,7 @@ pub(crate) fn find_batch(
         }
     }
     let mut arcs = engine
-        .find_arcs_in(
+        .find_arcs_hinted_in(
             &db,
             &coll,
             filter.as_ref(),
@@ -536,6 +641,7 @@ pub(crate) fn find_batch(
             lane_skip,
             sort.as_ref(),
             snapshot.as_deref(),
+            hint.as_ref(),
         )
         .ok()??;
     if lane_limit.is_none() {
@@ -560,22 +666,28 @@ pub(crate) fn find_batch(
         arcs.len(),
         lane_started,
     );
-    if !single_batch && arcs.len() > get_batch_size(body) {
-        let batch_size = get_batch_size(body);
+    // The first batch is bounded by bytes as well as by the document cap
+    // (see the covered lane above): what does not fit rides the cursor.
+    let batch_size = get_batch_size(body);
+    let take = super::common::batch_len_records(&arcs, batch_size);
+    if !single_batch && arcs.len() > take {
         let no_cursor_timeout = matches!(body.get("noCursorTimeout"), Some(Bson::Boolean(true)));
         if byte_lane {
             // The cursor keeps the records themselves: the next batch is
             // composed from their bytes too, the way mongod writes a batch
             // it already holds. A projection rides along, so each drained
             // batch is projected as it is composed.
-            let rest = arcs.split_off(batch_size);
-            let id = match &projection {
+            let rest = arcs.split_off(take);
+            let stored = match &projection {
                 Some(p) if no_cursor_timeout => {
                     store.store_in_arcs_projected_no_timeout(&ns, rest, p.clone())
                 }
                 Some(p) => store.store_in_arcs_projected(&ns, rest, p.clone()),
                 None if no_cursor_timeout => store.store_in_arcs_no_timeout(&ns, rest),
                 None => store.store_in_arcs(&ns, rest),
+            };
+            let Some(id) = stored else {
+                return Some(RawFind::Doc(super::common::cursor_limit_reply()));
             };
             if let Some(sid) = session_id(body).as_deref() {
                 store.tag_lsid(id, sid);
@@ -750,9 +862,10 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
             };
         }
     }
-    if let Err(reply) = validate_hint(engine, &db, &coll, body) {
-        return reply;
-    }
+    let hint = match resolve_hint(engine, &db, &coll, body) {
+        Ok(h) => h,
+        Err(reply) => return reply,
+    };
     let vars = let_bindings(body);
     let mut filter = body.get("filter").and_then(|v| {
         if let Bson::Document(d) = v {
@@ -889,16 +1002,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
     }
     if let Some(p) = &projection {
         if let Err(e) = kryptondb_core::document::validate_projection(p) {
-            // An unsupported `$meta` field is mongod's Location17308.
-            if let Some(field) = e.strip_prefix("Unsupported $meta field: ") {
-                return doc! {
-                    "ok": 0.0,
-                    "errmsg": format!("Unsupported $meta field: {field}"),
-                    "code": 17308_i32,
-                    "codeName": "Location17308",
-                };
-            }
-            return doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" };
+            return projection_error_reply(e);
         }
         // The text score only exists when the query searches for it.
         if projection_needs_text_score(p) && !filter.as_ref().map(filter_has_text).unwrap_or(false)
@@ -962,11 +1066,121 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
     }
     // The query's collation wins; the collection's default applies otherwise.
     let effective = engine.effective_collation(&db, &coll, snapshot.as_deref(), collation.as_ref());
+    // A projection carrying AGGREGATION EXPRESSIONS (`{s: {$add: ["$a","$b"]}}`)
+    // is COMPUTED per document, from the source document, and only then
+    // projected. mongod accepts the form in a find; this server refused it
+    // outright ("projection value for s must be 0/1"), which broke real
+    // driver code. The general lanes take a 0/1 projection (and the indexed
+    // lane applies it inside the engine), so this shape rides a dedicated
+    // path: read, sort, page, compute, project.
+    if let Some(raw) = projection.as_ref() {
+        let computed = kryptondb_core::document::projection_expressions(raw);
+        if !computed.is_empty() {
+            let mut plain = raw.clone();
+            for (path, _) in &computed {
+                plain.insert(path.clone(), Bson::Int32(1));
+            }
+            let natural = sort
+                .as_ref()
+                .filter(|s| s.len() == 1 && s.contains_key("$natural"));
+            let fetched = match engine.find_all_documents_collated_hinted_in(
+                &db,
+                &coll,
+                filter.as_ref(),
+                snapshot.as_deref(),
+                effective.as_ref(),
+                hint.as_ref(),
+            ) {
+                Ok(d) => d,
+                Err(
+                    kryptondb_core::EngineError::DatabaseNotFound(_)
+                    | kryptondb_core::EngineError::CollectionNotFound(_, _),
+                ) => Vec::new(),
+                Err(e) => return map_engine_error(e),
+            };
+            // A blocking sort over the whole match set is bounded by the
+            // same per-operation budget the aggregation stages use (292),
+            // because this engine never spills to disk.
+            if sort.is_some() && natural.is_none() {
+                if let Err(e) = check_blocking_sort_budget(&fetched) {
+                    return map_engine_error(e);
+                }
+            }
+            let ordered = match natural {
+                Some(s) => engine.sort_natural(
+                    &db,
+                    &coll,
+                    fetched,
+                    kryptondb_core::collection::natural_dir_is_negative(s.get("$natural")),
+                    snapshot.as_deref(),
+                ),
+                None => kryptondb_core::collection::apply_sort_collated(
+                    fetched,
+                    sort.as_ref(),
+                    effective.as_deref(),
+                ),
+            };
+            let skip_n = skip.unwrap_or(0).clamp(0, 1_000_000) as usize;
+            let mut docs: Vec<Document> = ordered.into_iter().skip(skip_n).collect();
+            if let Some(l) = limit.filter(|l| *l > 0) {
+                docs.truncate(l as usize);
+            }
+            for d in docs.iter_mut() {
+                for (path, expr) in &computed {
+                    let value = match kryptondb_core::expression::eval_expression(d, expr) {
+                        Ok(v) => v,
+                        Err(message) => {
+                            let (code, code_name) =
+                                match super::aggregation::expression_error_code(&message) {
+                                    Some((c, n)) => (c, n),
+                                    None => (168, "Location168"),
+                                };
+                            return doc! {
+                                "ok": 0.0,
+                                "errmsg": format!(
+                                    "Executor error during find command :: caused by :: {message}"
+                                ),
+                                "code": code,
+                                "codeName": code_name,
+                            };
+                        }
+                    };
+                    if let Err(message) = kryptondb_core::document::set_dotted(d, path, value) {
+                        return doc! {
+                            "ok": 0.0,
+                            "errmsg": format!(
+                                "Executor error during find command :: caused by :: {message}"
+                            ),
+                            "code": 2_i32,
+                            "codeName": "BadValue",
+                        };
+                    }
+                }
+            }
+            let projected = match &projection {
+                Some(_) => kryptondb_core::collection::project_docs_with_filter(
+                    docs,
+                    &plain,
+                    filter.as_ref(),
+                ),
+                None => docs,
+            };
+            return build_find_reply(
+                projected,
+                single_batch,
+                batch_size,
+                &ns,
+                store,
+                no_cursor_timeout,
+                session_id(body).as_deref(),
+            );
+        }
+    }
     // A find without an explicit limit must still return every match across
     // getMore batches, so materialize the full result set (engine's find caps a
     // single batch at 10k). With a small limit the indexed path stays in use.
     let docs_res = match limit {
-        Some(l) if l > 0 && l as usize <= MAX_BATCH => engine.find_with_opts_in(
+        Some(l) if l > 0 && l as usize <= MAX_BATCH => engine.find_with_opts_hinted_in(
             &db,
             &coll,
             filter.as_ref(),
@@ -979,7 +1193,8 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                 projection.as_ref()
             },
             snapshot.as_deref(),
-            collation.as_ref(),
+            effective.as_ref(),
+            hint.as_ref(),
         ),
         _ => {
             // mongod serves a sorted find from the index itself (a backward
@@ -988,7 +1203,10 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
             // stable in-memory sort reproduces. Ride the ordered walk when
             // one can serve the whole query (skip included); only a sort no
             // index can serve materializes and sorts in memory.
-            let served_by_index = match sort.as_ref().filter(|s| !s.contains_key("$natural")) {
+            let served_by_index = match sort
+                .as_ref()
+                .filter(|s| hint.is_none() && !s.contains_key("$natural"))
+            {
                 Some(sort_doc) => engine
                     .find_sorted_via_index_in(
                         &db,
@@ -997,7 +1215,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                         skip,
                         sort_doc,
                         snapshot.as_deref(),
-                        collation.as_ref(),
+                        effective.as_ref(),
                     )
                     .ok()
                     .flatten()
@@ -1018,7 +1236,10 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                     // Document to compare one. A collation (query or
                     // collection default), a `$meta` term and `$natural`
                     // stay on the parsed path below.
-                    let byte_lane = match sort.as_ref().filter(|s| !s.contains_key("$natural")) {
+                    let byte_lane = match sort
+                        .as_ref()
+                        .filter(|s| hint.is_none() && !s.contains_key("$natural"))
+                    {
                         Some(s) => engine
                             .find_sorted_arcs_in(
                                 &db,
@@ -1045,44 +1266,56 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                         Ok(paged)
                     } else {
                         engine
-                            .find_all_documents_collated_in(
+                            .find_all_documents_collated_hinted_in(
                                 &db,
                                 &coll,
                                 filter.as_ref(),
                                 snapshot.as_deref(),
-                                collation.as_ref(),
+                                effective.as_ref(),
+                                hint.as_ref(),
                             )
-                            .map(|all| {
-                                // {$natural: 1|-1} orders by the insertion sequence,
-                                // resolved through the collection's sequence map, like the
-                                // engine's own find paths.
-                                let natural = sort
-                                    .as_ref()
-                                    .filter(|s| s.len() == 1 && s.contains_key("$natural"));
-                                let sorted = match natural {
-                                    Some(s) => engine.sort_natural(
-                                        &db,
-                                        &coll,
-                                        all,
-                                        kryptondb_core::collection::natural_dir_is_negative(
-                                            s.get("$natural"),
+                            .and_then(
+                                |all| -> Result<Vec<Document>, kryptondb_core::EngineError> {
+                                    // {$natural: 1|-1} orders by the insertion sequence,
+                                    // resolved through the collection's sequence map, like the
+                                    // engine's own find paths.
+                                    let natural = sort
+                                        .as_ref()
+                                        .filter(|s| s.len() == 1 && s.contains_key("$natural"));
+                                    // A blocking in-memory sort on a large candidate
+                                    // set is bounded by the same per-operation
+                                    // budget the aggregation stages use: kryptondb
+                                    // never spills, so an unindexed sort that would
+                                    // not fit fails with the sorter's 292 instead of
+                                    // exhausting memory.
+                                    if sort.is_some() && natural.is_none() {
+                                        crate::commands::crud::check_blocking_sort_budget(&all)?;
+                                    }
+                                    let sorted = match natural {
+                                        Some(s) => engine.sort_natural(
+                                            &db,
+                                            &coll,
+                                            all,
+                                            kryptondb_core::collection::natural_dir_is_negative(
+                                                s.get("$natural"),
+                                            ),
+                                            snapshot.as_deref(),
                                         ),
-                                        snapshot.as_deref(),
-                                    ),
-                                    None => kryptondb_core::collection::apply_sort_collated(
-                                        all,
-                                        sort.as_ref(),
-                                        effective.as_deref(),
-                                    ),
-                                };
-                                let skip_n = skip.unwrap_or(0).clamp(0, 1_000_000) as usize;
-                                let mut paged: Vec<Document> =
-                                    sorted.into_iter().skip(skip_n).collect();
-                                if let Some(l) = limit.filter(|l| *l > 0) {
-                                    paged.truncate(l as usize);
-                                }
-                                paged
-                            })
+                                        None => kryptondb_core::collection::apply_sort_collated(
+                                            all,
+                                            sort.as_ref(),
+                                            effective.as_deref(),
+                                        ),
+                                    };
+                                    let skip_n = skip.unwrap_or(0).clamp(0, 1_000_000) as usize;
+                                    let mut paged: Vec<Document> =
+                                        sorted.into_iter().skip(skip_n).collect();
+                                    if let Some(l) = limit.filter(|l| *l > 0) {
+                                        paged.truncate(l as usize);
+                                    }
+                                    Ok(paged)
+                                },
+                            )
                     }
                 }
             }
@@ -1152,7 +1385,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
             (docs.as_slice(), &[][..])
         };
         let hi = engine.insert_high_water(&db, &coll).unwrap_or(0);
-        let id = store.store_tail(
+        let Some(id) = store.store_tail(
             &ns,
             engine
                 .collection_uuid(&db, &coll)
@@ -1163,7 +1396,9 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
             hi,
             await_data,
             effective.clone(),
-        );
+        ) else {
+            return super::common::cursor_limit_reply();
+        };
         let batch: Vec<Bson> = first.iter().cloned().map(Bson::Document).collect();
         return doc! {
             "cursor": { "id": id, "ns": ns, "firstBatch": Bson::Array(batch) },
@@ -1218,12 +1453,18 @@ fn build_find_reply(
         let batch: Vec<Bson> = docs.into_iter().map(Bson::Document).collect();
         return doc! { "cursor": { "id": 0_i64, "ns": ns, "firstBatch": Bson::Array(batch) }, "ok": 1.0 };
     }
-    if docs.len() > batch_size {
-        let first: Vec<Document> = docs.drain(..batch_size).collect();
-        let id = if no_cursor_timeout {
+    // The batch is bounded by bytes as well as by the document cap, so the
+    // reply can always be encoded (a batch past the wire cap has no frame).
+    let take = super::common::batch_len_docs(&docs, batch_size);
+    if docs.len() > take {
+        let first: Vec<Document> = docs.drain(..take).collect();
+        let stored = if no_cursor_timeout {
             store.store_in_no_timeout(ns, docs)
         } else {
             store.store_in(ns, docs)
+        };
+        let Some(id) = stored else {
+            return super::common::cursor_limit_reply();
         };
         // Session expiry kills this cursor even with noCursorTimeout.
         if let Some(sid) = lsid {
@@ -1654,6 +1895,46 @@ pub(crate) fn parse_array_filters(body: &Document) -> Document {
     out
 }
 
+/// The collation a write STATEMENT runs under.
+///
+/// mongod puts `collation` on the statement (`updates[].collation`,
+/// `deletes[].collation`), not on the command, so a driver's per-statement
+/// collation is resolved here and the collection's default collation
+/// applies when neither names one.
+fn statement_collation(
+    engine: &Engine,
+    db: &str,
+    coll: &str,
+    command_collation: &Option<std::sync::Arc<kryptondb_core::collation::MongodCollator>>,
+    statement: &Document,
+) -> Result<Option<std::sync::Arc<kryptondb_core::collation::MongodCollator>>, Document> {
+    let own = match statement.get("collation") {
+        Some(Bson::Document(spec)) => {
+            match kryptondb_core::collation::parse_collation(Some(spec)) {
+                Ok(c) => c,
+                Err(e) => {
+                    return Err(doc! {
+                        "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue"
+                    })
+                }
+            }
+        }
+        Some(other) => {
+            return Err(doc! {
+                "ok": 0.0,
+                "errmsg": format!(
+                    "BSON field 'collation' is the wrong type '{}', expected type 'object'",
+                    super::admin::bson_type_label(other)
+                ),
+                "code": 14_i32,
+                "codeName": "TypeMismatch",
+            })
+        }
+        None => command_collation.clone(),
+    };
+    Ok(engine.effective_collation(db, coll, None, own.as_ref()))
+}
+
 /// Sort via the engine's single total-ordering implementation.
 pub fn handle_update(
     engine: &Engine,
@@ -1673,16 +1954,29 @@ pub fn handle_update(
         return reply;
     }
     let mut updates: Vec<Document> = match body.get("updates") {
-        Some(Bson::Array(arr)) => arr
-            .iter()
-            .filter_map(|v| {
-                if let Bson::Document(d) = v {
-                    Some(d.clone())
-                } else {
-                    None
+        // mongod refuses a non-object statement rather than skipping it:
+        // the array's shape is part of the command's contract (code 14,
+        // naming the position).
+        Some(Bson::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for (i, v) in arr.iter().enumerate() {
+                match v {
+                    Bson::Document(d) => out.push(d.clone()),
+                    other => {
+                        return doc! {
+                            "ok": 0.0,
+                            "errmsg": format!(
+                                "BSON field 'update.updates.{i}' is the wrong type '{}', expected type 'object'",
+                                super::admin::bson_type_label(other)
+                            ),
+                            "code": 14_i32,
+                            "codeName": "TypeMismatch",
+                        }
+                    }
                 }
-            })
-            .collect(),
+            }
+            out
+        }
         _ => Vec::new(),
     };
     if updates.is_empty() {
@@ -1736,6 +2030,9 @@ pub fn handle_update(
     // first failing statement; `false` runs them all. Either way the reply
     // carries the per-statement failures as `writeErrors`.
     let ordered = !matches!(body.get("ordered"), Some(Bson::Boolean(false)));
+    let is_retryable_write = body.contains_key("lsid")
+        && body.contains_key("txnNumber")
+        && !matches!(body.get("autocommit"), Some(Bson::Boolean(false)));
     let mut n_matched = 0usize;
     let mut n_modified = 0usize;
     let mut upserted: Vec<Bson> = Vec::new();
@@ -1763,6 +2060,20 @@ pub fn handle_update(
         };
         let multi = matches!(u.get("multi"), Some(Bson::Boolean(true)));
         let upsert = matches!(u.get("upsert"), Some(Bson::Boolean(true)));
+        if is_retryable_write && multi {
+            write_errors.push(Bson::Document(write_error_entry(
+                index as i32,
+                doc! {
+                    "code": 72_i32,
+                    "codeName": "InvalidOptions",
+                    "errmsg": "retryable writes are not supported with multi: true",
+                },
+            )));
+            if ordered {
+                break;
+            }
+            continue;
+        }
         let array_filters = parse_array_filters(&u);
         // 8.0's update `sort`: only a single-document update may sort.
         let sort = match u.get("sort") {
@@ -1788,6 +2099,11 @@ pub fn handle_update(
                 "codeName": "FailedToParse",
             };
         }
+        // The statement's own collation, then the collection's default.
+        let stmt_collation = match statement_collation(engine, &db, &coll, &collation, &u) {
+            Ok(c) => c,
+            Err(reply) => return reply,
+        };
         let mut stmt = kryptondb_core::query_stats::Sample::default();
         match engine.update_documents_with_pipeline_sorted(
             &db,
@@ -1801,8 +2117,14 @@ pub fn handle_update(
             // from the command: a top-level `arrayFilters` is not a field of
             // the update command's IDL (probed 9.0.9).
             &array_filters,
-            collation.as_ref(),
+            stmt_collation.as_ref(),
             sort.as_ref(),
+            // mongod's per-statement `bypassDocumentValidation`: the
+            // collection's validator does not apply to these writes.
+            matches!(
+                body.get("bypassDocumentValidation"),
+                Some(Bson::Boolean(true))
+            ),
         ) {
             Ok((_, _, Some(id))) => {
                 // MongoDB counts an inserted upsert in `n`, not `nModified`,
@@ -1883,16 +2205,27 @@ pub fn handle_delete(
         return reply;
     }
     let mut deletes: Vec<Document> = match body.get("deletes") {
-        Some(Bson::Array(arr)) => arr
-            .iter()
-            .filter_map(|v| {
-                if let Bson::Document(d) = v {
-                    Some(d.clone())
-                } else {
-                    None
+        // A non-object statement is a command error, never a silent skip.
+        Some(Bson::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for (i, v) in arr.iter().enumerate() {
+                match v {
+                    Bson::Document(d) => out.push(d.clone()),
+                    other => {
+                        return doc! {
+                            "ok": 0.0,
+                            "errmsg": format!(
+                                "BSON field 'delete.deletes.{i}' is the wrong type '{}', expected type 'object'",
+                                super::admin::bson_type_label(other)
+                            ),
+                            "code": 14_i32,
+                            "codeName": "TypeMismatch",
+                        }
+                    }
                 }
-            })
-            .collect(),
+            }
+            out
+        }
         _ => Vec::new(),
     };
     if deletes.is_empty() {
@@ -1937,17 +2270,43 @@ pub fn handle_delete(
             })
             .collect();
     }
+    // Validate every delete statement before mutating: each requires a
+    // document `q` and a `limit` in {0, 1}.
+    for d in &deletes {
+        if !matches!(d.get("q"), Some(Bson::Document(_))) {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "delete requires q",
+                "code": 9_i32,
+                "codeName": "FailedToParse",
+            };
+        }
+        if let Some(l) = d.get("limit").and_then(as_i64) {
+            if l != 0 && l != 1 {
+                return doc! {
+                    "ok": 0.0,
+                    "errmsg": format!("delete limit must be 0 or 1, got {l}"),
+                    "code": 9_i32,
+                    "codeName": "FailedToParse",
+                };
+            }
+        }
+    }
     let mut n = 0usize;
     for (index, d) in deletes.into_iter().enumerate() {
-        let filter = match d.get("q") {
-            Some(Bson::Document(x)) => x.clone(),
-            _ => {
-                return doc! { "ok": 0.0, "errmsg": "delete requires q", "code": 9_i32, "codeName": "FailedToParse" }
-            }
+        let Some(Bson::Document(filter)) = d.get("q") else {
+            return doc! { "ok": 0.0, "errmsg": "delete requires q", "code": 9_i32, "codeName": "FailedToParse" };
         };
+        let filter = filter.clone();
         let limit = d.get("limit").and_then(as_i64);
+        // The statement's own collation, then the collection's default.
+        let stmt_collation = match statement_collation(engine, &db, &coll, &collation, &d) {
+            Ok(c) => c,
+            Err(reply) => return reply,
+        };
         let mut stmt = kryptondb_core::query_stats::Sample::default();
-        match engine.delete_documents_collated(&db, &coll, &filter, limit, collation.as_ref()) {
+        match engine.delete_documents_collated(&db, &coll, &filter, limit, stmt_collation.as_ref())
+        {
             Ok(deleted) => {
                 n += deleted;
                 stmt.n_deleted = deleted as u64;
@@ -1989,9 +2348,10 @@ pub fn handle_count(engine: &Engine, body: &Document) -> Document {
         Ok(c) => c,
         Err(reply) => return reply,
     };
-    if let Err(reply) = validate_hint(engine, &db, &coll, body) {
-        return reply;
-    }
+    let hint = match resolve_hint(engine, &db, &coll, body) {
+        Ok(h) => h,
+        Err(reply) => return reply,
+    };
     let vars = let_bindings(body);
     let query = body.get("query").and_then(|v| {
         if let Bson::Document(d) = v {
@@ -2036,7 +2396,7 @@ pub fn handle_count(engine: &Engine, body: &Document) -> Document {
         }
         Ok(None) => {}
     }
-    match engine.count_matching_collated_in(
+    match engine.count_matching_collated_hinted_in(
         &db,
         &coll,
         query.as_ref(),
@@ -2044,6 +2404,7 @@ pub fn handle_count(engine: &Engine, body: &Document) -> Document {
         limit,
         snapshot.as_deref(),
         collation.as_ref(),
+        hint.as_ref(),
     ) {
         Ok(Some(n)) => doc! { "n": n as i32, "ok": 1.0 },
         Ok(None) => doc! { "n": 0_i32, "ok": 1.0 },
@@ -2068,6 +2429,9 @@ pub fn handle_find_and_modify(engine: &Engine, body: &Document) -> Document {
         Ok(c) => c,
         Err(reply) => return reply,
     };
+    // The query's collation wins; the collection's default applies when the
+    // command names none (a write path must match the way its reads do).
+    let collation = engine.effective_collation(&db, &coll, None, collation.as_ref());
     if let Err(reply) = validate_hint(engine, &db, &coll, body) {
         return reply;
     }
@@ -2123,16 +2487,7 @@ pub fn handle_find_and_modify(engine: &Engine, body: &Document) -> Document {
     }
     if let Some(p) = &projection {
         if let Err(e) = kryptondb_core::document::validate_projection(p) {
-            // An unsupported `$meta` field is mongod's Location17308.
-            if let Some(field) = e.strip_prefix("Unsupported $meta field: ") {
-                return doc! {
-                    "ok": 0.0,
-                    "errmsg": format!("Unsupported $meta field: {field}"),
-                    "code": 17308_i32,
-                    "codeName": "Location17308",
-                };
-            }
-            return doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" };
+            return projection_error_reply(e);
         }
         // The text score only exists when the query searches for it.
         if projection_needs_text_score(p) && !filter_has_text(&filter) {
@@ -2156,6 +2511,10 @@ pub fn handle_find_and_modify(engine: &Engine, body: &Document) -> Document {
         return_new,
         &parse_array_filters(body),
         collation.as_ref(),
+        matches!(
+            body.get("bypassDocumentValidation"),
+            Some(Bson::Boolean(true))
+        ),
     ) {
         Ok(v) => v,
         // mongod names the findAndModify plan executor in the validation
@@ -2205,9 +2564,10 @@ pub fn handle_distinct(engine: &Engine, body: &Document) -> Document {
         Ok(c) => c,
         Err(reply) => return reply,
     };
-    if let Err(reply) = validate_hint(engine, &db, &coll, body) {
-        return reply;
-    }
+    let hint = match resolve_hint(engine, &db, &coll, body) {
+        Ok(h) => h,
+        Err(reply) => return reply,
+    };
     let vars = let_bindings(body);
     let query = body.get("query").and_then(|v| {
         if let Bson::Document(d) = v {
@@ -2251,13 +2611,14 @@ pub fn handle_distinct(engine: &Engine, body: &Document) -> Document {
         }
         Ok(None) => {}
     }
-    match engine.distinct_in(
+    match engine.distinct_hinted_in(
         &db,
         &coll,
         &key,
         query.as_ref(),
         snapshot.as_deref(),
         collation.as_ref(),
+        hint.as_ref(),
     ) {
         Ok(values) => doc! { "values": Bson::Array(values), "ok": 1.0 },
         Err(
@@ -2511,10 +2872,11 @@ fn count_input_stage(
     coll: &str,
     ns: &str,
     filter: Option<&Document>,
+    hint: Option<&kryptondb_core::collection::IndexHint>,
     snapshot: Option<&kryptondb_core::DatabaseState>,
 ) -> Result<Document, EngineError> {
     // Plan ONCE: the fallback used to re-plan the identical query.
-    let plan = engine.explain_find_in(db, coll, filter, snapshot)?;
+    let plan = engine.explain_find_hinted_in(db, coll, filter, hint, snapshot)?;
     if let (Some(name), Some(key)) = (&plan.index_name, &plan.index_key) {
         if plan.residual_filter.is_none() {
             // mongod's COUNT_SCAN names the same index fields as IXSCAN and
@@ -2542,15 +2904,43 @@ fn base_read_stage(
     coll: &str,
     ns: &str,
     filter: Option<&Document>,
+    hint: Option<&kryptondb_core::collection::IndexHint>,
     snapshot: Option<&kryptondb_core::DatabaseState>,
 ) -> Result<Document, EngineError> {
-    let plan = engine.explain_find_in(db, coll, filter, snapshot)?;
+    let plan = engine.explain_find_hinted_in(db, coll, filter, hint, snapshot)?;
     Ok(read_stage_from_plan(&plan, ns))
 }
 
 /// The read stage a plan describes: an IXSCAN under a FETCH when an index
-/// serves the filter, a COLLSCAN otherwise.
+/// serves the filter, an OR union of IXSCAN stages under FETCH when every
+/// branch of a `$or` is indexed, or a COLLSCAN otherwise.
 fn read_stage_from_plan(plan: &kryptondb_core::collection::FindPlan, ns: &str) -> Document {
+    if let Some(branches) = &plan.or_branches {
+        let inputs: Vec<Bson> = branches
+            .iter()
+            .map(|b| {
+                Bson::Document(ixscan_stage(
+                    ns,
+                    &b.index_name,
+                    b.index_key.clone(),
+                    b.index_shape.as_ref(),
+                    "forward",
+                    b.index_bounds.clone(),
+                ))
+            })
+            .collect();
+        let or_stage = doc! {
+            "stage": "OR",
+            "inputStages": Bson::Array(inputs),
+        };
+        let mut stage = doc! { "stage": "FETCH" };
+        if let Some(f) = &plan.residual_filter {
+            stage.insert("filter", f.clone());
+        }
+        stage.insert("nss", ns.to_string());
+        stage.insert("inputStage", or_stage);
+        return stage;
+    }
     match (&plan.index_name, &plan.index_key) {
         (Some(name), Some(key)) => {
             let ixscan = ixscan_stage(
@@ -2570,7 +2960,11 @@ fn read_stage_from_plan(plan: &kryptondb_core::collection::FindPlan, ns: &str) -
             stage
         }
         _ => {
-            let mut s = doc! { "stage": "COLLSCAN", "nss": ns.to_string(), "direction": "forward" };
+            let mut s = doc! {
+                "stage": "COLLSCAN",
+                "nss": ns.to_string(),
+                "direction": plan.direction,
+            };
             if let Some(f) = &plan.residual_filter {
                 s.insert("filter", f.clone());
             }
@@ -2673,10 +3067,54 @@ fn explain_non_find(
             "codeName": "IllegalOperation",
         });
     }
+    // Resolve hint on the inner command (or outer explain wrapper, e.g. aggregate explain: true)
+    // and any leading `$hint` stage in an aggregate pipeline.
+    let mut hint = match resolve_hint(engine, db, &coll, inner) {
+        Ok(Some(h)) => Some(h),
+        Ok(None) => match resolve_hint(engine, db, &coll, body) {
+            Ok(h) => h,
+            Err(reply) => return Some(reply),
+        },
+        Err(reply) => return Some(reply),
+    };
+    if name == "aggregate" {
+        if let Some(Bson::Array(stages)) = inner.get("pipeline") {
+            for st in stages {
+                if let Some(d) = st.as_document() {
+                    if let Some(spec) = d.get("$hint") {
+                        match resolve_hint_value(engine, db, &coll, spec) {
+                            Ok(h) => {
+                                if hint.is_none() {
+                                    hint = Some(h);
+                                }
+                            }
+                            Err(reply) => return Some(reply),
+                        }
+                    }
+                }
+            }
+        }
+    }
     let base = if name == "count" {
-        count_input_stage(engine, db, &coll, &ns, filter.as_ref(), snapshot.as_deref())
+        count_input_stage(
+            engine,
+            db,
+            &coll,
+            &ns,
+            filter.as_ref(),
+            hint.as_ref(),
+            snapshot.as_deref(),
+        )
     } else {
-        base_read_stage(engine, db, &coll, &ns, filter.as_ref(), snapshot.as_deref())
+        base_read_stage(
+            engine,
+            db,
+            &coll,
+            &ns,
+            filter.as_ref(),
+            hint.as_ref(),
+            snapshot.as_deref(),
+        )
     };
     // Propagate the planner's own error: a malformed filter must answer the
     // filter error, not a fabricated "CollectionNotFound".
@@ -2728,6 +3166,65 @@ fn explain_non_find(
     Some(out)
 }
 
+/// The reply `aggregate` gives when the command itself carries
+/// `explain: true`: the same plan shape `explain: {aggregate: ...}` answers
+/// with, built from the pipeline that was just validated.
+/// Refuse a blocking in-memory sort whose candidate set would not fit the
+/// per-operation memory budget (mongod's 292
+/// `QueryExceededMemoryLimitNoDiskUseAllowed`).
+///
+/// kryptondb never spills to disk, so an unindexed sort over a huge
+/// collection is the one path that could exhaust memory: the sorter has to
+/// hold every candidate at once. The server checks the same budget the
+/// aggregation stages do and answers the sorter's own error, which is the
+/// documented difference from a server that spills.
+pub(crate) fn check_blocking_sort_budget(
+    candidates: &[Document],
+) -> Result<(), kryptondb_core::EngineError> {
+    let budget = crate::stage_memory::limit();
+    if budget == 0 {
+        return Ok(());
+    }
+    let mut bytes: i64 = 0;
+    for d in candidates {
+        bytes = bytes.saturating_add(crate::stage_memory::sbe_doc_size(d));
+        if bytes >= budget as i64 {
+            return Err(kryptondb_core::EngineError::QueryPlan {
+                code: 292,
+                message: crate::stage_memory::sort_budget_error(budget).1,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn explain_aggregate(
+    engine: &Engine,
+    body: &Document,
+    db: &str,
+    coll: &str,
+    pipeline: &[Document],
+) -> Document {
+    let inner = doc! {
+        "aggregate": if coll.is_empty() {
+            Bson::Int32(1)
+        } else {
+            Bson::String(coll.to_string())
+        },
+        "pipeline": Bson::Array(pipeline.iter().cloned().map(Bson::Document).collect::<Vec<_>>()),
+        "cursor": {},
+    };
+    let mut synthetic = doc! { "explain": inner, "$db": db };
+    // The command's own `let` bindings and collation belong to the plan.
+    for key in ["let", "collation", "hint", "comment", "maxTimeMS"] {
+        if let Some(v) = body.get(key) {
+            synthetic.insert(key, v.clone());
+        }
+    }
+    handle_explain(engine, &synthetic)
+}
+
+/// `explain`: the plan a command WOULD run, never the results.
 pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
     // explain: { explain: { find: coll, filter, sort, ... }, verbosity }.
     // The reported plan comes from the engine's planner, so it always
@@ -2906,7 +3403,17 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
         }
         Ok(None) => {}
     }
-    let plan = match engine.explain_find_in(&db, &coll, filter.as_ref(), snapshot.as_deref()) {
+    let hint = match resolve_hint(engine, &db, &coll, inner) {
+        Ok(h) => h,
+        Err(reply) => return reply,
+    };
+    let plan = match engine.explain_find_hinted_in(
+        &db,
+        &coll,
+        filter.as_ref(),
+        hint.as_ref(),
+        snapshot.as_deref(),
+    ) {
         Ok(p) => p,
         Err(e) => return map_engine_error(e),
     };
@@ -2977,7 +3484,7 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
         engine.effective_collation(&db, &coll, snapshot.as_deref(), query_collation.as_ref());
     let sort_plan = match sort.as_ref() {
         Some(sort_doc) => {
-            match engine.explain_sort_plan_in(
+            match engine.explain_sort_plan_hinted_in(
                 &db,
                 &coll,
                 filter.as_ref(),
@@ -2985,6 +3492,7 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
                 skip,
                 limit,
                 effective.as_ref(),
+                hint.as_ref(),
                 snapshot.as_deref(),
             ) {
                 Ok(p) => p,
@@ -2995,38 +3503,7 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
     };
     // The engine sorts in memory after fetching, so a sort request surfaces
     // as a SORT stage over whichever plan fetches the documents.
-    let fetch_stage = match (&plan.index_name, &plan.index_key) {
-        (Some(name), Some(key)) => {
-            // A hashed index reports its bounds like mongod's explain.
-            let ixscan = ixscan_stage(
-                &ns,
-                name,
-                key.clone(),
-                plan.index_shape.as_ref(),
-                "forward",
-                plan.index_bounds.clone(),
-            );
-            // mongod's FETCH names the residual predicate right after the
-            // stage, before the namespace: the part the bounds leave to the
-            // matcher, in its normalized form.
-            let mut stage = doc! { "stage": "FETCH" };
-            if let Some(f) = &plan.residual_filter {
-                stage.insert("filter", f.clone());
-            }
-            stage.insert("nss", ns.clone());
-            stage.insert("inputStage", ixscan);
-            stage
-        }
-        _ => {
-            let mut s = doc! { "stage": "COLLSCAN", "nss": ns.clone(), "direction": "forward" };
-            // A scan runs the whole predicate; mongod serializes it in the
-            // matcher's normalized form, and omits an empty one.
-            if let Some(f) = &plan.residual_filter {
-                s.insert("filter", f.clone());
-            }
-            s
-        }
-    };
+    let fetch_stage = read_stage_from_plan(&plan, &ns);
     // A projection is a stage of its own in mongod's plan, above the fetch
     // (probed 9.0.9): `PROJECTION_SIMPLE` when the records are fetched,
     // `PROJECTION_COVERED` when the index answers every projected field.
@@ -3037,8 +3514,8 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
     // A covered / index-only find answers from the index's keys: the plan
     // has no FETCH at all and `totalDocsExamined` is 0. The lane declines
     // for anything it cannot answer exactly, and the fetch plan stands.
-    let covered = match (filter.as_ref(), projection.as_ref()) {
-        (Some(f), Some(p)) => {
+    let covered = match (filter.as_ref(), projection.as_ref(), hint.as_ref()) {
+        (Some(f), Some(p), None) => {
             let parsed = kryptondb_core::collection::parse_projection(p);
             engine
                 .find_covered_in(
@@ -3285,17 +3762,19 @@ pub fn handle_coll_stats(engine: &Engine, body: &Document) -> Document {
     let total_index_size: i64 = index_sizes.iter().map(|(_, bytes)| *bytes).sum();
     let mut sizes_doc = Document::new();
     for (name, bytes) in &index_sizes {
-        sizes_doc.insert(name.clone(), Bson::Int64(*bytes));
+        sizes_doc.insert(name.clone(), super::common::num(*bytes));
     }
     let nindexes = engine.list_indexes(&db, &coll).len() as i32;
+    // Sizes and counts are narrow integers when they fit, the way mongod
+    // writes them: a small collection answers `count: 3`, not a NumberLong.
     let mut out = doc! {
         "ns": format!("{}.{}", db, coll),
-        "size": size,
-        "count": count,
-        "avgObjSize": avg_obj,
-        "numOrphanDocs": 0_i64,
-        "storageSize": size,
-        "freeStorageSize": 0_i64,
+        "size": super::common::num(size),
+        "count": super::common::num(count),
+        "avgObjSize": super::common::num(avg_obj),
+        "numOrphanDocs": super::common::num(0),
+        "storageSize": super::common::num(size),
+        "freeStorageSize": super::common::num(0),
         "capped": engine.is_capped(&db, &coll),
     };
     if let Some((max_size, max_docs)) = engine.capped_options(&db, &coll) {
@@ -3306,11 +3785,11 @@ pub fn handle_coll_stats(engine: &Engine, body: &Document) -> Document {
     }
     out.insert("nindexes", Bson::Int32(nindexes));
     out.insert("indexBuilds", Bson::Array(Vec::new()));
-    out.insert("totalIndexSize", Bson::Int64(total_index_size));
+    out.insert("totalIndexSize", super::common::num(total_index_size));
     out.insert("indexSizes", Bson::Document(sizes_doc));
     out.insert(
         "totalSize",
-        Bson::Int64(size.saturating_add(total_index_size)),
+        super::common::num(size.saturating_add(total_index_size)),
     );
     out.insert("scaleFactor", Bson::Int32(1));
     out.insert("ok", Bson::Double(1.0));

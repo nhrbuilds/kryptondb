@@ -31,12 +31,27 @@ pub const SESSION_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// living out the branch's whole sliding TTL (2h).
 pub const DEFAULT_SESSION_GRACE: Duration = Duration::from_secs(60);
 
+/// How many logical sessions the router remembers at once.
+///
+/// A session is remembered only so the janitor can reap what it holds: its
+/// pinned snapshot, retryable-write cache, cursors and branches. A client
+/// that invents session ids (or a long-running fleet of short-lived ones)
+/// would otherwise grow the table until the process runs out of memory. At
+/// the cap the OLDEST idle session is reaped early: that is the janitor's own
+/// work brought forward, so nothing leaks, and the session that is being
+/// touched is never the one dropped.
+pub const DEFAULT_MAX_SESSIONS: usize = 100_000;
+
 pub struct Router {
     engine: Arc<Engine>,
     cursors: Arc<CursorStore>,
     retries: crate::session::RetryCache,
-    /// Last activity per logical session id, the reaping clock.
-    session_activity: std::sync::Mutex<HashMap<String, std::time::Instant>>,
+    /// Monotonic origin for per-session atomic activity timestamps.
+    session_base: std::time::Instant,
+    /// Last activity per logical session id (nanos since `session_base`), the
+    /// reaping clock. Uses RwLock + per-session AtomicU64 so concurrent
+    /// commands carrying `lsid` take only a shared read lock.
+    session_activity: parking_lot::RwLock<HashMap<String, Arc<std::sync::atomic::AtomicU64>>>,
     /// Filters set through `planCacheSetFilter`, per `"<db>.<coll>"`.
     plan_cache: admin::PlanCacheFilters,
     /// The `fsync` write-lock count, published whenever `fsync`/
@@ -46,6 +61,8 @@ pub struct Router {
     /// The grace a branch gets after the session that used it ends, before
     /// the janitor discards it.
     session_grace: Duration,
+    /// How many session ids the activity table holds at once.
+    session_cap: usize,
 }
 
 impl Router {
@@ -62,11 +79,40 @@ impl Router {
             engine,
             cursors: Arc::new(CursorStore::with_limits(cursor_ttl, max_cursors)),
             retries: crate::session::RetryCache::new(),
-            session_activity: std::sync::Mutex::new(HashMap::new()),
+            session_base: std::time::Instant::now(),
+            session_activity: parking_lot::RwLock::new(HashMap::new()),
             plan_cache: admin::PlanCacheFilters::default(),
             fsync_state: tokio::sync::watch::channel(0).0,
             session_grace: DEFAULT_SESSION_GRACE,
+            session_cap: DEFAULT_MAX_SESSIONS,
         }
+    }
+
+    /// Bound the session table (tests drive this down so the sweep is
+    /// reachable without inventing a hundred thousand sessions).
+    pub fn with_session_cap(mut self, cap: usize) -> Self {
+        self.session_cap = cap.max(1);
+        self
+    }
+
+    /// The session table's cap.
+    pub fn session_activity_cap(&self) -> usize {
+        self.session_cap
+    }
+
+    /// How many cursors are open right now.
+    pub fn cursor_count(&self) -> usize {
+        self.cursors.len()
+    }
+
+    /// The cap on open cursors (0 means unbounded).
+    pub fn cursor_capacity(&self) -> usize {
+        self.cursors.capacity()
+    }
+
+    /// How many sessions the router is tracking right now.
+    pub fn session_count(&self) -> usize {
+        self.session_activity.read().len()
     }
 
     /// Register a connection; the guard takes it out again when it drops.
@@ -82,14 +128,62 @@ impl Router {
         &self.engine
     }
 
+    fn session_nanos_now(&self) -> u64 {
+        self.session_base.elapsed().as_nanos().min(u64::MAX as u128) as u64
+    }
+
     /// Note a logical session's activity; the janitor reaps sessions whose
     /// last touch is older than the timeout (mongod's
     /// `logicalSessionTimeoutMinutes` contract).
     fn touch_session(&self, sid: &str) {
-        self.session_activity
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(sid.to_string(), std::time::Instant::now());
+        let now = self.session_nanos_now();
+        // Fast path: existing session takes only a shared read lock and one
+        // atomic store, with zero String allocation and zero cross-thread
+        // contention.
+        {
+            let map = self.session_activity.read();
+            if let Some(ts) = map.get(sid) {
+                ts.store(now, std::sync::atomic::Ordering::Relaxed);
+                return;
+            }
+        }
+        let overflow: Vec<String> = {
+            let mut map = self.session_activity.write();
+            if let Some(ts) = map.get(sid) {
+                ts.store(now, std::sync::atomic::Ordering::Relaxed);
+                return;
+            }
+            map.insert(
+                sid.to_string(),
+                Arc::new(std::sync::atomic::AtomicU64::new(now)),
+            );
+            if map.len() <= self.session_cap {
+                return;
+            }
+            // Oldest idle first, so the sweep touches the sessions the
+            // janitor would have reaped next anyway.
+            let mut by_age: Vec<(String, u64)> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), v.load(std::sync::atomic::Ordering::Relaxed)))
+                .collect();
+            by_age.sort_by_key(|(_, at)| *at);
+            let drop_count = map.len() - self.session_cap;
+            let victims: Vec<String> = by_age
+                .into_iter()
+                .take(drop_count)
+                .map(|(k, _)| k)
+                .collect();
+            for victim in &victims {
+                map.remove(victim);
+            }
+            victims
+        };
+        // Reap OUTSIDE the activity lock: this is the janitor's work, and it
+        // takes the engine's, the retry cache's and the cursor store's locks
+        // in turn.
+        for victim in &overflow {
+            self.reap_session(victim);
+        }
     }
 
     /// Drop one session's retryable-write cache entries (session expiry).
@@ -132,14 +226,14 @@ impl Router {
     /// caller (janitor) then reaps the session's engine state, retry cache
     /// and cursors. Returns ids in a stable order for tests.
     pub fn reap_idle_sessions(&self, ttl: Duration) -> Vec<String> {
-        let now = std::time::Instant::now();
-        let mut map = self
-            .session_activity
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let now = self.session_nanos_now();
+        let ttl_ns = ttl.as_nanos().min(u64::MAX as u128) as u64;
+        let mut map = self.session_activity.write();
         let expired: Vec<String> = map
             .iter()
-            .filter(|(_, last)| now.duration_since(**last) >= ttl)
+            .filter(|(_, last)| {
+                now.saturating_sub(last.load(std::sync::atomic::Ordering::Relaxed)) >= ttl_ns
+            })
             .map(|(sid, _)| sid.clone())
             .collect();
         for sid in &expired {
@@ -210,9 +304,32 @@ impl Router {
         kryptondb_core::deadline::set(
             (max_ms > 0).then(|| std::time::Instant::now() + Duration::from_millis(max_ms as u64)),
         );
-        let response_body = match self.dispatch(body, seqs, byte_lane, &mut raw_out) {
-            Ok(doc) => doc,
-            Err(doc) => doc,
+        // A panic inside a command is the connection's, not the process's:
+        // the dispatch runs under a catch so an unexpected unwrap answers a
+        // shaped internal error instead of unwinding the connection task
+        // (mongod answers `InternalError` and keeps serving).
+        let dispatched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.dispatch(body, seqs, byte_lane, &mut raw_out)
+        }));
+        let response_body = match dispatched {
+            Ok(Ok(doc)) => doc,
+            Ok(Err(doc)) => doc,
+            Err(panic) => {
+                // The panic payload carries the message of a `panic!`/unwrap.
+                let detail = panic
+                    .downcast_ref::<&str>()
+                    .map(|s| (*s).to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unknown panic".to_string());
+                eprintln!("KryptonDB: command '{}' panicked: {}", key, detail);
+                raw_out = None;
+                doc! {
+                    "ok": 0.0,
+                    "errmsg": format!("InternalError: the command failed unexpectedly: {detail}"),
+                    "code": 1_i32,
+                    "codeName": "InternalError",
+                }
+            }
         };
         let expired = kryptondb_core::deadline::exceeded();
         kryptondb_core::deadline::clear();
@@ -249,7 +366,10 @@ impl Router {
     /// also stops the I/O driver it owns, which made the listener stop
     /// accepting while one write waited (probed against the live server).
     async fn wait_for_fsync_async(&self) {
-        // Subscribe before the first check so a release that lands between
+        if self.engine.fsync_lock_count() == 0 {
+            return;
+        }
+        // Subscribe before re-checking so a release that lands between
         // the check and the await is never missed.
         let mut changed = self.fsync_state.subscribe();
         while self.engine.fsync_lock_count() > 0 {
@@ -302,7 +422,7 @@ impl Router {
     fn replay_retry(&self, body: &Document) -> Option<Document> {
         let (lsid, txn) = (session_id(body)?, txn_number(body)?);
         // Single-statement form (findAndModify, write commands with one stmt).
-        if let Some(stmt) = stmt_ids(body).first() {
+        if let Some(stmt) = stmt_ids(body, write_statement_count(body, &[])).first() {
             if let Some(reply) = self.retries.get(&lsid, txn, *stmt) {
                 return Some(reply);
             }
@@ -314,7 +434,7 @@ impl Router {
         let (Some(lsid), Some(txn)) = (session_id(body), txn_number(body)) else {
             return response;
         };
-        let stmt_ids = stmt_ids(body);
+        let stmt_ids = stmt_ids(body, write_statement_count(body, &[]));
         if stmt_ids.is_empty() {
             return response;
         }
@@ -348,6 +468,33 @@ impl Router {
         byte_lane: bool,
         raw_out: &mut Option<Vec<u8>>,
     ) -> Result<Document, Document> {
+        // mongod's command envelope REQUIRES `$db`: a command that omits it
+        // is refused by the IDL parse, it never runs against an implied
+        // database. Answering `ok:1` for a command aimed at no database
+        // made a client's mistake look like a successful write somewhere
+        // else.
+        match body.get("$db") {
+            Some(Bson::String(_)) => {}
+            None => {
+                return Ok(doc! {
+                    "ok": 0.0,
+                    "errmsg": "BSON field '$db' is missing but a required field",
+                    "code": 40414_i32,
+                    "codeName": "IDLFailedToParse",
+                })
+            }
+            Some(other) => {
+                return Ok(doc! {
+                    "ok": 0.0,
+                    "errmsg": format!(
+                        "BSON field '$db' is the wrong type '{}', expected type 'string'",
+                        crate::commands::admin::bson_type_label(other)
+                    ),
+                    "code": 14_i32,
+                    "codeName": "TypeMismatch",
+                })
+            }
+        }
         // Mint on connect: the first command aimed at
         // `<template>__<token>` forks that database from the existing
         // `<template>` at O(1) cost. Reconnecting is idempotent.
@@ -469,7 +616,12 @@ impl Router {
                 }
                 // The body moves into the handler (documents are not cloned
                 // off it); the retry-cache keys are pulled out first.
-                let retry_keys = (session_id(&body), txn_number(&body), stmt_ids(&body));
+                let statements = write_statement_count(&body, &seqs);
+                let retry_keys = (
+                    session_id(&body),
+                    txn_number(&body),
+                    stmt_ids(&body, statements),
+                );
                 let response = crud::handle_insert(engine, body, seqs);
                 return Ok(self.record_retry_keys(retry_keys, response));
             }
@@ -540,7 +692,11 @@ impl Router {
                 return Ok(self.record_retry(&body, response));
             }
             "findAndModify" | "findandmodify" => {
-                return Ok(crud::handle_find_and_modify(engine, &body))
+                if let Some(cached) = self.replay_retry(&body) {
+                    return Ok(cached);
+                }
+                let response = crud::handle_find_and_modify(engine, &body);
+                return Ok(self.record_retry(&body, response));
             }
             "startSession" => {
                 let id = new_session_id();
@@ -718,14 +874,14 @@ impl Router {
             "profile" => return Ok(meta::handle_profile(&body)),
             "lockInfo" => return Ok(meta::handle_lock_info()),
             "connPoolStats" => return Ok(meta::handle_conn_pool_stats()),
-            "currentOp" => return Ok(meta::handle_current_op()),
-            "killOp" => return Ok(meta::handle_kill_op()),
+            "currentOp" => return Ok(meta::handle_current_op(&body)),
+            "killOp" => return Ok(meta::handle_kill_op(&body)),
             "getDefaultRWConcern" => return Ok(meta::handle_get_default_rw_concern()),
             "setDefaultRWConcern" => return Ok(meta::handle_set_default_rw_concern()),
             "setFeatureCompatibilityVersion" => return Ok(meta::handle_set_fcv(&body)),
             "setIndexCommitQuorum" => return Ok(meta::handle_set_index_commit_quorum(&body)),
             "fsync" => return Ok(admin::handle_fsync(&self.engine, &body)),
-            "fsyncUnlock" => return Ok(admin::handle_fsync_unlock(&self.engine)),
+            "fsyncUnlock" => return Ok(admin::handle_fsync_unlock(&self.engine, &body)),
             "dropConnections" => return Ok(admin::handle_drop_connections(&body)),
             "logRotate" => return Ok(admin::handle_log_rotate(&body)),
             "rotateCertificates" => return Ok(admin::handle_rotate_certificates()),
@@ -780,8 +936,8 @@ impl Router {
             "cloneCollectionAsCapped" => {
                 return Ok(meta::handle_clone_collection_as_capped(engine, &body))
             }
-            "shutdown" => return Ok(meta::handle_shutdown()),
-            "runtimeStatus" => return Ok(admin::handle_runtime_status(engine)),
+            "shutdown" => return Ok(meta::handle_shutdown(&body)),
+            "runtimeStatus" => return Ok(admin::handle_runtime_status(self)),
             "dropDatabase" => return Ok(admin::handle_drop_database(engine, &body)),
             "forkDatabase" => return Ok(admin::handle_fork_database(engine, &body)),
             "pinDatabase" | "unpinDatabase" => {
@@ -1143,9 +1299,62 @@ pub(crate) fn is_metadata_key(k: &str) -> bool {
 /// Find the operational command name in `body`, skipping metadata keys
 /// (`$db`, `lsid`, `$clusterTime`, …) wherever they appear. Falls back to the
 /// first key for backwards compat.
+/// How many statements the command carries: the length of its `updates`,
+/// `deletes` or `documents` array (a document sequence adds the rest), and 1
+/// for the single-statement commands (`findAndModify`).
+fn write_statement_count(
+    body: &Document,
+    seqs: &[(String, Vec<kryptondb_core::raw::StoredDoc>)],
+) -> i64 {
+    let array_len = |field: &str| match body.get(field) {
+        Some(Bson::Array(a)) => a.len() as i64,
+        _ => 0,
+    };
+    let mut n = array_len("documents")
+        .max(array_len("updates"))
+        .max(array_len("deletes"));
+    for (name, docs) in seqs {
+        if matches!(name.as_str(), "documents" | "updates" | "deletes") {
+            n += docs.len() as i64;
+        }
+    }
+    n.max(1)
+}
+
 /// The statement ids of a retryable write: top-level `stmtId`, or a batch
-/// `stmtIds` array (drivers send it for insert/update/delete).
-fn stmt_ids(body: &Document) -> Vec<i64> {
+/// `stmtIds` array when the client sends them.
+///
+/// A driver's retryable write normally carries ONLY `lsid` + `txnNumber`: the
+/// statement index is then the statement's position in the batch (0..N), so
+/// the cache still keys on (lsid, txnNumber, stmtIndex) and a retry of the
+/// same command finds its reply. Without this the cache never matched a real
+/// driver's request and a retried `$inc` applied twice.
+///
+/// INSIDE A TRANSACTION the default does not apply: every statement of one
+/// transaction shares its `txnNumber`, so statement 0 of the second command
+/// would key exactly like statement 0 of the first and REPLAY it -- a
+/// transaction's `delete` followed by an `update` answered the delete's
+/// `{n: 1}` to the update. A statement without an id of its own is not
+/// deduped; the driver retries the transaction, not one statement of it.
+fn stmt_ids(body: &Document, statements: i64) -> Vec<i64> {
+    let explicit = explicit_stmt_ids(body);
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    if in_transaction(body) {
+        return Vec::new();
+    }
+    (0..statements).collect()
+}
+
+/// Is this command a statement of an open transaction (`startTransaction`
+/// opens it, `autocommit: false` marks every later statement in it)?
+fn in_transaction(body: &Document) -> bool {
+    matches!(body.get("startTransaction"), Some(Bson::Boolean(true)))
+        || matches!(body.get("autocommit"), Some(Bson::Boolean(false)))
+}
+
+fn explicit_stmt_ids(body: &Document) -> Vec<i64> {
     if let Some(v) = body.get("stmtId") {
         if let Some(n) = kryptondb_core::document::as_i64_exact(v) {
             return vec![n];
@@ -1226,6 +1435,7 @@ fn code_name(code: i32) -> &'static str {
         26 => "NamespaceNotFound",
         27 => "IndexNotFound",
         28 => "PathNotViable",
+        40 => "ConflictingUpdateOperators",
         48 => "NamespaceExists",
         53 => "InvalidIdField",
         66 => "ImmutableField",
@@ -1236,6 +1446,7 @@ fn code_name(code: i32) -> &'static str {
         197 => "InvalidIndexSpecificationOption",
         241 => "ConversionFailure",
         291 => "NoQueryExecutionPlans",
+        292 => "QueryExceededMemoryLimitNoDiskUseAllowed",
         139 => "JSInterpreterFailure",
         40218 => "Location40218",
         31303 | 16764 | 16766 | 40324 => "Location",
@@ -1491,7 +1702,7 @@ pub fn map_engine_error(e: EngineError) -> Document {
 /// mongod's duplicate-key error, in the shape of the path that raised it.
 ///
 /// The insert path's error is bare: "E11000 duplicate key error
-/// collection: <ns> index: <name> dup key: { ... }". The paths that run
+/// collection: `<ns>` index: `<name>` dup key: { ... }". The paths that run
 /// a **plan executor** -- the update, its upsert and findAndModify --
 /// name the executor in front of the message (probed on 9.0.9 and
 /// 9.0.9): "Plan executor error during update :: caused by :: E11000 ...".
