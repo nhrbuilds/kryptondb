@@ -30,7 +30,8 @@
 //!
 //! `OP_COMPRESSED (2012)` wraps OP_MSG with snappy/zlib/zstd (negotiated
 //! through `hello`); legacy `OP_GET_MORE/OP_KILL_CURSORS` are handled as
-//! no-ops. Message cap is `16MB`.
+//! no-ops. Message cap is `MAX_MESSAGE_LEN` (48,000,000 bytes, the
+//! `maxMessageSizeBytes` the handshake advertises).
 
 pub mod compression;
 pub mod handshake;
@@ -47,6 +48,12 @@ pub use compression::{decode_op_compressed, encode_op_compressed, Compressor};
 pub use header::MsgHeader;
 pub use op_msg::{MsgCodec, OpMsg, OpMsgError};
 pub use op_query::{OpQuery, OP_QUERY, OP_REPLY};
+
+/// The protocol error type: an alias of [`OpMsgError`], the one error every
+/// wire codec in this crate reports. The explicit name reads better on the
+/// fallible encoders (`OpMsg::try_encode_to_bytes`,
+/// `op_query::try_encode_op_reply_with_cursor`).
+pub use op_msg::OpMsgError as ProtocolError;
 
 pub fn encode_to_bytes(msg: &OpMsg) -> Vec<u8> {
     op_msg::encode_to_bytes(msg)

@@ -8,7 +8,8 @@
 //! compressor both sides support and answers every request of that
 //! connection with the same one.
 
-use crate::op_msg::{decode_from_bytes, encode_to_bytes, OpMsg, OpMsgError};
+use crate::header::MAX_MESSAGE_LEN;
+use crate::op_msg::{decode_from_bytes, OpMsg, OpMsgError};
 
 pub const OP_COMPRESSED: i32 = 2012;
 
@@ -90,33 +91,87 @@ impl Compressor {
         }
     }
 
-    fn decompress(self, data: &[u8], uncompressed_size: usize) -> Result<Vec<u8>, String> {
+    /// Inflate `data`, producing at most `limit` bytes. Every codec is
+    /// bounded by a streaming read one byte past the limit: a crafted
+    /// frame that expands past the cap fails here with a size error, it
+    /// can never grow an unbounded buffer on the connection task before
+    /// the size check runs.
+    fn decompress(self, data: &[u8], limit: usize) -> Result<Vec<u8>, String> {
+        const TOO_LARGE: &str = "decompressed message exceeds the maximum message size";
         match self {
-            Compressor::NoOp => Ok(data.to_vec()),
+            Compressor::NoOp => {
+                if data.len() > limit {
+                    return Err(TOO_LARGE.into());
+                }
+                Ok(data.to_vec())
+            }
             Compressor::Snappy => {
-                // snap can size the buffer from the frame header itself.
+                // A raw snappy block opens with its uncompressed length as
+                // a base-128 varint, and the decoder sizes its output
+                // buffer from that field: decode it here first and refuse
+                // a block whose declared output is past the cap, before
+                // any buffer exists.
+                let declared = snappy_uncompressed_len(data)
+                    .ok_or_else(|| "snappy: truncated length header".to_string())?;
+                if declared > limit as u64 {
+                    return Err(TOO_LARGE.into());
+                }
                 snap::raw::Decoder::new()
                     .decompress_vec(data)
                     .map_err(|e| format!("snappy: {e}"))
             }
             Compressor::Zlib => {
-                let mut out = Vec::with_capacity(uncompressed_size);
+                // Stream at most one byte past the limit and never trust
+                // the caller's declared size for a capacity: a frame that
+                // inflates further fails the length test below.
+                let mut out = Vec::new();
                 flate2::read::ZlibDecoder::new(data)
+                    .take(limit as u64 + 1)
                     .read_to_end(&mut out)
                     .map_err(|e| format!("zlib: {e}"))?;
+                if out.len() > limit {
+                    return Err(TOO_LARGE.into());
+                }
                 Ok(out)
             }
-            Compressor::Zstd => zstd::decode_all(data).map_err(|e| format!("zstd: {e}")),
+            Compressor::Zstd => {
+                let mut out = Vec::new();
+                zstd::stream::read::Decoder::new(data)
+                    .map_err(|e| format!("zstd: {e}"))?
+                    .take(limit as u64 + 1)
+                    .read_to_end(&mut out)
+                    .map_err(|e| format!("zstd: {e}"))?;
+                if out.len() > limit {
+                    return Err(TOO_LARGE.into());
+                }
+                Ok(out)
+            }
         }
     }
 }
 
 use std::io::{Read, Write};
 
+/// The uncompressed length a raw snappy block declares in its leading
+/// base-128 varint, or `None` when the header is truncated or longer than
+/// any length a signed 4-byte message size could carry (a 5-byte varint
+/// already reaches 2^35).
+fn snappy_uncompressed_len(data: &[u8]) -> Option<u64> {
+    let mut len = 0u64;
+    for (i, &b) in data.iter().take(5).enumerate() {
+        len |= ((b & 0x7f) as u64) << (7 * i);
+        if b & 0x80 == 0 {
+            return Some(len);
+        }
+    }
+    None
+}
+
 /// Wrap an OP_MSG frame in OP_COMPRESSED. `msg.request_id` and
-/// `msg.response_to` carry over; the inner opcode is OP_MSG.
+/// `msg.response_to` carry over; the inner opcode is OP_MSG. Fails when
+/// the inner message cannot be encoded (too large) or compression errors.
 pub fn encode_op_compressed(msg: &OpMsg, compressor: Compressor) -> Result<Vec<u8>, String> {
-    let inner = encode_to_bytes(msg);
+    let inner = msg.try_encode_to_bytes().map_err(|e| e.to_string())?;
     let payload = compressor.compress(&inner)?;
     let mut out = Vec::with_capacity(16 + 9 + payload.len());
     let total = (16 + 9 + payload.len()) as i32;
@@ -142,7 +197,21 @@ pub fn decode_op_compressed(raw: &[u8]) -> Result<OpMsg, OpMsgError> {
             "OP_COMPRESSED carries opcode {original_opcode}, only OP_MSG is accepted"
         )));
     }
-    let uncompressed_size = i32::from_le_bytes(raw[20..24].try_into().unwrap()) as usize;
+    let uncompressed_size_field = i32::from_le_bytes(raw[20..24].try_into().unwrap());
+    // The declared size is a SIGNED i32, and this is the one place it must
+    // be refused before any buffer is sized: cast before the sign test, a
+    // negative value sign-extends into a huge `usize` and panicked the
+    // zlib path's capacity allocation, and an over-large value used to go
+    // straight to the decompressors with no cap at all. Cap it at the wire
+    // maximum; the decompressors then enforce the same cap again as a
+    // streaming limit, so even a frame that lies about its size cannot
+    // allocate past it.
+    if uncompressed_size_field < 0 || uncompressed_size_field as usize > MAX_MESSAGE_LEN {
+        return Err(OpMsgError::Io(format!(
+            "invalid uncompressedSize {uncompressed_size_field}"
+        )));
+    }
+    let uncompressed_size = uncompressed_size_field as usize;
     let compressor_id = raw[24];
     let compressor = match compressor_id {
         0 => Compressor::NoOp,

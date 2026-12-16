@@ -86,6 +86,18 @@ impl OpMsg {
     pub fn first_key(&self) -> String {
         self.body.keys().next().cloned().unwrap_or_default()
     }
+
+    /// Encode this message to a complete wire frame, reporting size and
+    /// serialization failures to the caller. The send path must prefer
+    /// this over [`encode_to_bytes`], which swallows the error and returns
+    /// an empty frame: a driver that reads a zero-length message waits on
+    /// it forever. An accepted frame never exceeds `MAX_MESSAGE_LEN`
+    /// bytes.
+    pub fn try_encode_to_bytes(&self) -> Result<Vec<u8>, OpMsgError> {
+        let mut out = Vec::new();
+        encode_op_msg(self, &mut out)?;
+        Ok(out)
+    }
 }
 
 #[derive(Debug, Error)]
@@ -116,6 +128,28 @@ pub enum OpMsgError {
     BsonDepth(String),
 }
 
+/// Validate the length prefix of the BSON document that starts at
+/// `offset` and return it as a byte count. The prefix is a SIGNED i32:
+/// cast to `usize` before the sign test, a negative value sign-extends
+/// past every later bound check, and `offset + len` then wraps (release)
+/// or overflows (debug) — a ~25-byte frame could panic the slice below.
+/// A well-formed document is at least 5 bytes (itself plus the trailing
+/// terminator) and must end inside `bytes`.
+fn bson_doc_len(bytes: &[u8], offset: usize) -> Result<usize, OpMsgError> {
+    if offset.checked_add(4).is_none_or(|h| h > bytes.len()) {
+        return Err(OpMsgError::Io("short doc header".into()));
+    }
+    let len = i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+    if len < 5
+        || offset
+            .checked_add(len as usize)
+            .is_none_or(|e| e > bytes.len())
+    {
+        return Err(OpMsgError::Io("invalid doc length".into()));
+    }
+    Ok(len as usize)
+}
+
 /// Read one sequence record: the document's own bytes, validated and owned,
 /// no parse. A refused buffer gets mongod's dotted-path depth error when
 /// nesting is the problem (the scan runs on this error path only); anything
@@ -124,13 +158,7 @@ fn read_bson_record(
     bytes: &[u8],
     offset: usize,
 ) -> Result<(kryptondb_core::raw::StoredDoc, usize), OpMsgError> {
-    if offset + 4 > bytes.len() {
-        return Err(OpMsgError::Io("short doc header".into()));
-    }
-    let len = i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
-    if len < 5 || offset + len > bytes.len() {
-        return Err(OpMsgError::Io("invalid doc length".into()));
-    }
+    let len = bson_doc_len(bytes, offset)?;
     let slice = &bytes[offset..offset + len];
     match kryptondb_core::raw::StoredDoc::from_raw_bytes(slice.to_vec()) {
         Some(stored) => Ok((stored, len)),
@@ -155,13 +183,7 @@ fn read_bson_record(
 
 // helpers for parsing BSON from a slice, using length prefix.
 fn read_bson_doc(bytes: &[u8], offset: usize) -> Result<(Document, usize), OpMsgError> {
-    if offset + 4 > bytes.len() {
-        return Err(OpMsgError::Io("short doc header".into()));
-    }
-    let len = i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
-    if len < 5 || offset + len > bytes.len() {
-        return Err(OpMsgError::Io("invalid doc length".into()));
-    }
+    let len = bson_doc_len(bytes, offset)?;
     // The direct decoder reads the bytes once; the crate's serde path is the
     // fallback for the types it does not cover (the deprecated
     // code/symbol/dbPointer family).
@@ -248,15 +270,30 @@ fn parse_op_msg(raw: &[u8]) -> Result<OpMsg, OpMsgError> {
         let skind = raw[offset];
         offset += 1;
         if skind == 1 {
-            // Document sequence layout (empirical from drivers):
-            // int32 sequenceSize (incl. itself) + cstring identifier + docs
-            if offset + 4 > end {
+            // Document sequence layout (public wire framing):
+            // int32 sequenceSize (counting from the size field itself) +
+            // cstring identifier + sequence documents.
+            if offset.checked_add(4).is_none_or(|s| s > end) {
                 return Err(OpMsgError::Io("short sequence length".into()));
             }
             let len_pos = offset;
-            let seq_len = i32::from_le_bytes(raw[offset..offset + 4].try_into().unwrap()) as usize;
+            let seq_len = i32::from_le_bytes(raw[offset..offset + 4].try_into().unwrap());
             offset += 4;
-            let seq_end = len_pos + seq_len;
+            // The size is signed and counts itself, so it must be at least
+            // the size field and the identifier terminator, and the whole
+            // sequence must end inside THIS frame's section area. Cast
+            // before either check, a negative value sign-extends past both
+            // and `len_pos + seq_len` wraps, which made the identifier scan
+            // below index out of bounds: a ~40-byte frame killed the
+            // connection task.
+            if seq_len < 4
+                || len_pos
+                    .checked_add(seq_len as usize)
+                    .is_none_or(|e| e > end)
+            {
+                return Err(OpMsgError::Io("invalid sequence length".into()));
+            }
+            let seq_end = len_pos + seq_len as usize;
             // identifier cstring after size
             let start = offset;
             while offset < seq_end && raw[offset] != 0 {
@@ -384,7 +421,10 @@ impl Encoder<OpMsg> for MsgCodec {
     }
 }
 
-/// Encode a single OpMsg to bytes (for tests / raw client).
+/// Encode a single OpMsg to bytes (for tests / raw client). Errors are
+/// swallowed and a minimal (empty) frame is returned on failure — callers
+/// on the connection path need [`OpMsg::try_encode_to_bytes`], which
+/// reports them instead.
 pub fn encode_to_bytes(msg: &OpMsg) -> Vec<u8> {
     let mut out = Vec::new();
     // On error return minimal header-only frame to avoid panic; callers check via decode path.
