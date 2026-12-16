@@ -28,7 +28,7 @@ object, used for minutes, and discarded.
 
 ## Current state
 
-`1.1.1` is the current release. The workspace holds a MongoDB wire
+`1.2.0` is the current release. The workspace holds a MongoDB wire
 protocol server, a copy-on-write document engine, a CLI, document-only BSON
 and JSON seeding, branch commands, in-process idle TTL cleanup, the
 `kryptondb agent` surface, and a supported durable store: a server started

@@ -12,7 +12,7 @@ KryptonDB runs on your computer and accepts MongoDB-compatible clients. Start wi
 
 [Install](#install) · [Try it](#try-it) · [How it compares](#how-it-compares-with-mongodb) · [User guide](docs/using-kryptondb.md) · [What to know](#what-to-know-before-you-use-it)
 
-<p><sub>Open source · v1.1.1 · For disposable development data</sub></p>
+<p><sub>Open source · v1.2.0 · For disposable development data</sub></p>
 
 </div>
 

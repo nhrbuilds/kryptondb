@@ -3,6 +3,105 @@
 All notable changes to KryptonDB are documented here. This file starts at
 the first public release, 1.0.0.
 
+## [1.2.0] - 2026-12-16
+
+KryptonDB 1.2.0 delivers O(write-set) multi-document transaction commits,
+multi-client concurrency and non-blocking online index builds, accelerated
+`$lookup` joins and raw-BSON indexed projections, a standalone OP_MSG CLI
+binary with zero shipped `mongodb` crate dependencies (-17.2% smaller
+release binary), offline store verification via `kryptondb fsck`, hardened
+`KDBCKPT3` checkpoint pagination and crash recovery, streaming Canonical
+Extended JSON seeding, and broad wire-protocol and aggregation parity verified
+against a live **mongod 9.0.9** (694/694 differential cases clean in both
+in-memory and durable modes; 1,513 workspace tests across 189 suites).
+
+### Engine performance & concurrency
+
+- **O(write-set) multi-document transaction commits.** Transaction commits now
+  apply only the keys touched by the transaction rather than diffing full
+  collections. Across 1,000 / 10,000 / 100,000 documents, single-document
+  transaction commit latency stays flat at **0.253 / 0.222 / 0.405 ms** versus
+  mongod 9.0.9's **0.388 / 0.397 / 0.966 ms** (**1.53× / 1.79× / 2.39× faster**,
+  3-run medians).
+- **Concurrency & hot-path lock elimination.** Replaced global active-operation
+  lock churn with per-connection atomic slots, reused per-connection wire frame
+  buffers, switched session activity and retryable-write caches to O(1)
+  per-session locks, and guarded optional lifecycle checks behind atomic flags.
+  3-run medians: 4-thread mixed concurrency **1.02×** (6,121 vs 5,994 ops/s, up
+  from 0.65× in 1.1.1); 4-process mixed concurrency **1.16×** (25,366 vs
+  21,822 ops/s).
+- **Online CoW index builds & off-lock checkpoints.** `createIndexes` now
+  builds index levels off the write lock and catches up concurrent mutations via
+  `OrdMap::diff`, while durable checkpoint snapshots run off the write lock
+  and skip unchanged databases.
+- **`$lookup` join acceleration & raw-BSON projections.** Added hash/index
+  join execution for both `localField`/`foreignField` and pipeline
+  `$lookup` (**3.41× faster** on 10k×10k pipeline `$lookup`, **3.85×** with
+  `$count`, **1.18×** on `localField`/`foreignField`, 3-run medians) and a
+  zero-parse byte-slice projection fast lane (`huge | project {g,s}` at
+  **1.64×**, all **64/64** per-operation matrix rows at or above 1.1×, median
+  **1.63×**).
+- **`$or` multi-branch index union, `hint` enforcement, and memory accounting.**
+  Planned multi-branch `$or` index unions and `hint` across `find`,
+  `count`, `distinct`, `aggregate`, and `explain`; tracked O(1) index
+  and text-postings bytes under `--mem-limit-db`; stabilized 500k-doc marginal
+  RSS at **334 B/doc** (down from 530 B/doc in 1.1.1) with 30-branch CoW
+  fan-out **1.39× faster**.
+- **Stack-scoped compile-once `$where`.** Compiles `$where` JavaScript once
+  per query into a stack-owned Boa context that tears down cleanly when the
+  query finishes while preserving the loop-iteration deadline.
+
+### Standalone CLI, durability & packaging
+
+- **Standalone OP_MSG CLI (zero shipped `mongodb` crate deps).** Replaced the
+  `mongodb` driver dependency in `kryptondb-cli` with a clean-room
+  `kryptondb-protocol` OP_MSG client supporting `hello` handshake
+  negotiation, `requestID`/`responseTo` correlation, TCP (IPv4/IPv6), and
+  percent-encoded Unix domain sockets. Removed `mongodb`, `rustls`,
+  `ring`, `hickory-resolver`, and `webpki-roots` from the shipped binary
+  (**-17.2% smaller**, 91 fewer bundled third-party packages).
+- **`kryptondb fsck --data-dir [--json]` and `KDBCKPT3` checkpoints.** Added
+  offline store verification covering WAL framing, checkpoint integrity, and
+  fork-base offsets, alongside paginated `KDBCKPT3` index-level checkpoints
+  that handle arbitrarily tall index levels without exceeding frame caps.
+- **Streaming Canonical Extended JSON `--seed`.** Streams large JSON and BSON
+  fixtures (>100k docs) in batches without building a full in-memory value tree,
+  seeds 32-bit JSON integers as BSON `Int32`, and preserves all binary
+  subtypes.
+- **Structured stderr logging & operator DX.** Diagnostic logs now write
+  strictly to `stderr` with `--log-format text|json`, `--max-cursors`
+  returns code `10600` (`CursorLimitExceeded`) instead of evicting live
+  cursors, `runtimeStatus` is advertised in `listCommands`, and
+  `kryptondb agent setup` handles linked git worktrees cleanly.
+- **Container & package-manager templates.** Added root `Dockerfile` and
+  `.dockerignore` (verified container healthcheck + wire round trip) plus
+  Homebrew formula and Scoop manifest templates under `packaging/`.
+
+### Correctness, wire safety & parity fixes
+
+- Enforced single-document targeting for `updateOne`/`multi: false`,
+  type-gated TTL expiration (only expired `Date` values are swept),
+  commit-time unique-index conflict detection (`112 WriteConflict`),
+  type-bracketed covered `$lt`/`$lte` projections and `_id` ranges with
+  `{_id: null}`/`MinKey`, collation-aware unique indexes, and per-statement
+  write collations.
+- Hardened wire framing and codec bounds: `>48 MB` reply refusal
+  (`10334 BSONObjectTooLarge`), strict `$db` requirement (`40414`),
+  `delete` `limit` outside `{0, 1}` command-level refusal (`9`),
+  retryable `update` with `multi: true` refusal (`72 InvalidOptions`),
+  atomic stage-then-swap `$out`, and codec fuzz/boundary tests.
+- Closed aggregation, sort, and command parity gaps: `$setWindowFields`
+  whole-partition default window, `$bucket` custom `output` and
+  out-of-boundaries code `7158303`, missing-vs-null natural-order sort ties,
+  `renameCollection` `to` validation (`40414`) before admin-db gate
+  (`13`), `dropDatabase` `{ ok: 1.0 }` reply, expression projections in
+  `find`, dotted `$unwind`/`$set`/`$project`, and `>1,000`-element
+  `$in` lists.
+- Updated documentation (`README.md`, `docs/using-kryptondb.md`,
+  `docs/perf-campaign.md`, `docs/readiness.md`, `docs/roadmap.md`,
+  `docs/agent-surface.md`, `docs/dependency-and-data-inventory.md`,
+  `NOTICE`) and completed a clean-room IP/license/trademark audit.
+
 ## [1.1.1] - 2026-12-13
 
 KryptonDB 1.1.1 makes the durable mode a supported one: `--data-dir <path>`

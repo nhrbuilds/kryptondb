@@ -1,6 +1,6 @@
 # KryptonDB readiness
 
-This page states where KryptonDB 1.1.1 stands, which claims are measured, and
+This page states where KryptonDB 1.2.0 stands, which claims are measured, and
 what is still open. Every number here is a measurement; the record behind it
 is linked.
 
@@ -13,7 +13,7 @@ lists the limits.
 
 ## Current assessment
 
-**Stable for the supported local disposable workflow.** KryptonDB 1.1.1 is a
+**Stable for the supported local disposable workflow.** KryptonDB 1.2.0 is a
 single-process, loopback-bound document database with copy-on-write branches,
 an idle time limit on each branch, and a CLI that creates, lists and removes
 them. The default is in memory: a server started with no flags writes nothing
@@ -22,7 +22,7 @@ branches are disposable by design. Keeping the data is the supported opt-in
 mode: `--data-dir <path>` keeps a store and restores it on the next start, and
 `kryptondb reset --data-dir <path>` removes it.
 
-The version is `1.1.1`, the licence is Apache-2.0, and the reference server
+The version is `1.2.0`, the licence is Apache-2.0, and the reference server
 every compatibility measurement is taken against is **mongod 9.0.9**.
 
 The workspace builds and tests clean: `cargo fmt --all --check`,
