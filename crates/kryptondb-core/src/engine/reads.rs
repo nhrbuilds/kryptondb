@@ -129,6 +129,20 @@ impl Engine {
         snapshot: Option<&DatabaseState>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Result<Vec<Document>, EngineError> {
+        self.find_all_documents_collated_hinted_in(
+            db_name, coll_name, filter, snapshot, collation, None,
+        )
+    }
+
+    pub fn find_all_documents_collated_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: Option<&crate::collection::IndexHint>,
+    ) -> Result<Vec<Document>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         if let Some(f) = filter {
@@ -158,7 +172,9 @@ impl Engine {
             .cloned()
             .or_else(|| coll.default_collation.clone());
         let extras = coll_ref.plan_extras(filter)?;
-        let docs = coll_ref.find_all_extras(filter, effective.as_ref(), &extras);
+        let docs = crate::js::with_where_scope(|| {
+            coll_ref.find_all_extras_hinted(filter, effective.as_ref(), &extras, hint)
+        });
         if let Some(err) = crate::js::take_where_error() {
             return Err(EngineError::QueryPlan {
                 code: 139,
@@ -269,6 +285,23 @@ impl Engine {
         snapshot: Option<&DatabaseState>,
         collation: Option<&MongodCollator>,
     ) -> Result<Option<Vec<std::sync::Arc<crate::raw::StoredDoc>>>, EngineError> {
+        self.find_sorted_page_arcs_hinted_in(
+            db_name, coll_name, filter, sort, skip, limit, snapshot, collation, None,
+        )
+    }
+
+    pub fn find_sorted_page_arcs_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        sort: &Document,
+        skip: usize,
+        limit: Option<usize>,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&MongodCollator>,
+        hint: Option<&crate::collection::IndexHint>,
+    ) -> Result<Option<Vec<std::sync::Arc<crate::raw::StoredDoc>>>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         if let Some(f) = filter {
@@ -309,7 +342,20 @@ impl Engine {
         // takes the filter's index instead (mongod's blocking-sort plan).
         let limit_i64 = limit.map(|l| l as i64);
         let skip_i64 = Some(skip as i64);
-        if let Some((arcs, _)) = coll.find_sorted_arcs_planned(filter, sort, skip_i64, limit_i64) {
+        if let Some(h) = hint {
+            if let Some((arcs, _)) = coll.find_arcs_counted_hinted(
+                filter,
+                limit_i64,
+                skip_i64,
+                Some(sort),
+                None,
+                Some(h),
+            ) {
+                return Ok(Some(arcs));
+            }
+        } else if let Some((arcs, _)) =
+            coll.find_sorted_arcs_planned(filter, sort, skip_i64, limit_i64)
+        {
             return Ok(Some(arcs));
         }
         let Some(arcs) = coll.page_sorted_handles(filter, sort, &extras, skip, limit) else {
@@ -384,6 +430,24 @@ impl Engine {
         snapshot: Option<&DatabaseState>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Result<Vec<Document>, EngineError> {
+        self.find_with_opts_hinted_in(
+            db_name, coll_name, filter, limit, skip, sort, projection, snapshot, collation, None,
+        )
+    }
+
+    pub fn find_with_opts_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        projection: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: Option<&crate::collection::IndexHint>,
+    ) -> Result<Vec<Document>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         if let Some(f) = filter {
@@ -422,15 +486,18 @@ impl Engine {
         // collection's indexes: mongod fails the query when the index it
         // requires is missing.
         let extras = coll_ref.plan_extras(filter)?;
-        let docs = coll_ref.find_with_opts_extras(
-            filter,
-            limit,
-            skip,
-            sort,
-            projection,
-            effective.as_ref(),
-            &extras,
-        );
+        let docs = crate::js::with_where_scope(|| {
+            coll_ref.find_with_opts_extras_hinted(
+                filter,
+                limit,
+                skip,
+                sort,
+                projection,
+                effective.as_ref(),
+                &extras,
+                hint,
+            )
+        });
         // A `$where` script that throws for any document fails the whole
         // query (mongod code 139), never a silent partial result.
         if let Some(err) = crate::js::take_where_error() {
@@ -463,6 +530,22 @@ impl Engine {
         sort: Option<&Document>,
         snapshot: Option<&DatabaseState>,
     ) -> Result<Option<Vec<Arc<crate::raw::StoredDoc>>>, EngineError> {
+        self.find_arcs_hinted_in(
+            db_name, coll_name, filter, limit, skip, sort, snapshot, None,
+        )
+    }
+
+    pub fn find_arcs_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+        hint: Option<&crate::collection::IndexHint>,
+    ) -> Result<Option<Vec<Arc<crate::raw::StoredDoc>>>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         if let Some(f) = filter {
@@ -490,7 +573,9 @@ impl Engine {
         if coll.options.timeseries.is_some() || coll.default_collation.is_some() {
             return Ok(None);
         }
-        let Some((arcs, _counts)) = coll.find_arcs_counted(filter, limit, skip, sort, None) else {
+        let Some((arcs, _counts)) = crate::js::with_where_scope(|| {
+            coll.find_arcs_counted_hinted(filter, limit, skip, sort, None, hint)
+        }) else {
             return Ok(None);
         };
         // A `$where` script that throws for any document fails the whole
@@ -574,6 +659,23 @@ impl Engine {
         sort: Option<&Document>,
         snapshot: Option<&DatabaseState>,
     ) -> Result<Option<CountedBytes>, EngineError> {
+        self.find_covered_bytes_hinted_in(
+            db_name, coll_name, filter, projection, limit, skip, sort, snapshot, None,
+        )
+    }
+
+    pub fn find_covered_bytes_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        projection: &crate::collection::ParsedProjection,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+        hint: Option<&crate::collection::IndexHint>,
+    ) -> Result<Option<CountedBytes>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         validate_filter(filter).map_err(EngineError::InvalidQuery)?;
@@ -594,7 +696,7 @@ impl Engine {
         if coll.options.timeseries.is_some() || coll.default_collation.is_some() {
             return Ok(None);
         }
-        Ok(coll.find_covered_bytes(filter, projection, limit, skip, sort))
+        Ok(coll.find_covered_bytes_hinted(filter, projection, limit, skip, sort, hint))
     }
     /// The covered / index-only find: the projected documents built from the
     /// index's own keys, with no record fetched (mongod's
@@ -777,6 +879,17 @@ impl Engine {
         filter: Option<&Document>,
         snapshot: Option<&DatabaseState>,
     ) -> Result<FindPlan, EngineError> {
+        self.explain_find_hinted_in(db_name, coll_name, filter, None, snapshot)
+    }
+
+    pub fn explain_find_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        hint: Option<&crate::collection::IndexHint>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<FindPlan, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         if let Some(f) = filter {
@@ -796,7 +909,7 @@ impl Engine {
                 })?
             }
         };
-        Ok(coll.find_plan(filter))
+        Ok(coll.find_plan_hinted(filter, hint))
     }
 
     /// The index walk a sorted find rides, the way mongod plans it: the
@@ -813,6 +926,23 @@ impl Engine {
         skip: Option<i64>,
         limit: Option<i64>,
         collation: Option<&Arc<MongodCollator>>,
+        snapshot: Option<&DatabaseState>,
+    ) -> Result<Option<crate::collection::SortPlan>, EngineError> {
+        self.explain_sort_plan_hinted_in(
+            db_name, coll_name, filter, sort, skip, limit, collation, None, snapshot,
+        )
+    }
+
+    pub fn explain_sort_plan_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        sort: &Document,
+        skip: Option<i64>,
+        limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: Option<&crate::collection::IndexHint>,
         snapshot: Option<&DatabaseState>,
     ) -> Result<Option<crate::collection::SortPlan>, EngineError> {
         validate_db_name(db_name)?;
@@ -835,7 +965,7 @@ impl Engine {
                 })?
             }
         };
-        Ok(coll.sort_plan(filter, sort, skip, limit, collation))
+        Ok(coll.sort_plan_hinted(filter, sort, skip, limit, collation, hint))
     }
 
     /// Exact live bytes for one collection. 0 when the namespace is absent.

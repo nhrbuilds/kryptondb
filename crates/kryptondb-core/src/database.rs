@@ -145,6 +145,16 @@ pub struct DatabaseState {
     /// Wired by the engine; `None` keeps the pre-reaper inline free (tests,
     /// transaction-private states).
     pub retire: Option<Arc<RetireQueue<CollectionState>>>,
+    /// Set only on a transaction's private engine databases: lazily attaches
+    /// a per-collection write-set tracker when a collection is mutated.
+    pub(crate) txn_writes: Option<(
+        String,
+        Arc<parking_lot::Mutex<crate::transaction::WriteSet>>,
+    )>,
+    /// Monotonic mutation counter bumped on every collection mutation, used by
+    /// off-lock CoW checkpointing to detect concurrent writes during snapshot
+    /// serialization and skip unchanged databases without holding a write lock.
+    pub(crate) generation: u64,
 }
 
 impl DatabaseState {
@@ -152,6 +162,8 @@ impl DatabaseState {
         Self {
             collections: OrdMap::new(),
             retire: None,
+            txn_writes: None,
+            generation: 0,
         }
     }
 
@@ -159,6 +171,8 @@ impl DatabaseState {
         Self {
             collections: OrdMap::new(),
             retire: Some(retire),
+            txn_writes: None,
+            generation: 0,
         }
     }
 
@@ -197,7 +211,14 @@ impl DatabaseState {
     /// pattern freed the previous 500k-entry forest inline per call (~600µs,
     /// P0 measurement).
     pub fn collection_mut(&mut self, name: &str) -> Option<&mut CollectionState> {
-        self.collections.get_mut(name).map(Arc::make_mut)
+        let state = self.collections.get_mut(name).map(Arc::make_mut)?;
+        self.generation = self.generation.wrapping_add(1);
+        if let Some((db_name, ws)) = &self.txn_writes {
+            if state.txn_write_set.is_none() {
+                state.txn_write_set = Some(ws.lock().tracker_for(db_name, name));
+            }
+        }
+        Some(state)
     }
 
     pub fn ensure_collection_mut(&mut self, name: &str) -> &mut CollectionState {
@@ -205,14 +226,25 @@ impl DatabaseState {
             self.collections
                 .insert(name.to_string(), Arc::new(CollectionState::new()));
         }
+        self.generation = self.generation.wrapping_add(1);
         let arc = self
             .collections
             .get_mut(name)
             .expect("collection was just inserted");
-        Arc::make_mut(arc)
+        let state = Arc::make_mut(arc);
+        if let Some((db_name, ws)) = &self.txn_writes {
+            if state.txn_write_set.is_none() {
+                state.txn_write_set = Some(ws.lock().tracker_for(db_name, name));
+            }
+        }
+        state
     }
 
     pub fn set_collection(&mut self, name: &str, coll: Arc<CollectionState>) {
+        self.generation = self.generation.wrapping_add(1);
+        if let Some((db_name, ws)) = &self.txn_writes {
+            ws.lock().mark_whole(db_name, name);
+        }
         let old = self.collections.insert(name.to_string(), coll);
         // Mongod's rule: replaced storage is freed off the write path. A state
         // no fork or snapshot holds is uniquely owned here, so its whole
@@ -235,6 +267,7 @@ impl DatabaseState {
     pub fn remove_collection(&mut self, name: &str) -> bool {
         match self.collections.remove(&name.to_string()) {
             Some(old) => {
+                self.generation = self.generation.wrapping_add(1);
                 match Arc::try_unwrap(old) {
                     Ok(state) => {
                         if let Some(q) = &self.retire {

@@ -10,7 +10,7 @@
 //! implements. The relative units were measured the same way, in
 //! `scripts/probes/dateparse-units/`: mongod reads a relative
 //! expression only when the string carries a date of its own, so every
-//! word was handed over in a string like "2026-01-02 1 <word> ago" and the
+//! word was handed over in a string like `"2026-01-02 1 <word> ago"` and the
 //! distance the answer moved from the bare date was recorded. The grammar
 //! mongod uses internally is deliberately *not* reproduced here: only the
 //! behaviour that was observed is.

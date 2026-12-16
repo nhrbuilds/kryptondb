@@ -34,10 +34,11 @@ use bson::Document;
 use im::HashMap as ImHashMap;
 use parking_lot::RwLock;
 
-use crate::collection::{doc_bytes, CollectionState};
+use crate::collection::CollectionState;
 use crate::database::DatabaseState;
 use crate::engine::{Engine, EngineError};
 use crate::idkey::IdKey;
+use crate::raw::StoredDoc;
 
 /// Abandoned transactions are aborted by the janitor after this long.
 pub const DEFAULT_TRANSACTION_LIFETIME: Duration = Duration::from_secs(60);
@@ -97,6 +98,53 @@ impl ReadSet {
     }
 }
 
+/// Documents a transaction has written (inserted, updated, replaced, or
+/// deleted), per namespace. Allows commit delta computation in O(|write_set|)
+/// with zero iteration over untouched documents in `id_index`.
+#[derive(Default)]
+pub(crate) struct WriteSet {
+    /// `(db, collection)` -> per-collection set of touched encoded `_id` keys.
+    per_coll: StdHashMap<(String, String), Arc<parking_lot::Mutex<StdHashSet<IdKey>>>>,
+    /// Collections replaced wholesale (e.g., via `set_collection`), which
+    /// require a full diff against `base`.
+    whole: StdHashSet<(String, String)>,
+}
+
+impl WriteSet {
+    pub(crate) fn tracker_for(
+        &mut self,
+        db_name: &str,
+        coll_name: &str,
+    ) -> Arc<parking_lot::Mutex<StdHashSet<IdKey>>> {
+        let key = (db_name.to_string(), coll_name.to_string());
+        self.per_coll
+            .entry(key)
+            .or_insert_with(|| Arc::new(parking_lot::Mutex::new(StdHashSet::new())))
+            .clone()
+    }
+
+    pub(crate) fn mark_whole(&mut self, db_name: &str, coll_name: &str) {
+        let key = (db_name.to_string(), coll_name.to_string());
+        self.per_coll.remove(&key);
+        self.whole.insert(key);
+    }
+
+    fn is_whole(&self, db_name: &str, coll_name: &str) -> bool {
+        self.whole
+            .contains(&(db_name.to_string(), coll_name.to_string()))
+    }
+
+    fn get_tracker(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+    ) -> Option<Arc<parking_lot::Mutex<StdHashSet<IdKey>>>> {
+        self.per_coll
+            .get(&(db_name.to_string(), coll_name.to_string()))
+            .cloned()
+    }
+}
+
 /// What a transaction changed in one collection, relative to its starting
 /// snapshot.
 ///
@@ -118,9 +166,9 @@ enum CollWrite {
     Documents(DocDelta),
 }
 
-/// One collection's document delta: encoded `_id` -> the new document, or
+/// One collection's document delta: encoded `_id` -> the new stored record, or
 /// `None` for a document that went away.
-type DocDelta = StdHashMap<IdKey, Option<Document>>;
+type DocDelta = StdHashMap<IdKey, Option<Arc<StoredDoc>>>;
 
 /// Namespace-keyed map of everything a transaction changed.
 type CollWrites = StdHashMap<(String, String), CollWrite>;
@@ -145,6 +193,11 @@ pub struct Transaction {
     base_databases: StdHashMap<String, usize>,
     /// Documents read through the private engine, shared with it.
     reads: Arc<parking_lot::Mutex<ReadSet>>,
+    /// Documents written through the private engine, shared with it.
+    writes: Arc<parking_lot::Mutex<WriteSet>>,
+    /// Serializes concurrent commit retries of the same session without
+    /// holding the global `txns` table write lock during commit.
+    commit_lock: parking_lot::Mutex<()>,
     started: Instant,
 }
 
@@ -203,7 +256,7 @@ impl Engine {
                 txns.remove(&id);
             }
         }
-        let (engine, reads, base, base_databases) = self.transaction_snapshot();
+        let (engine, reads, writes, base, base_databases) = self.transaction_snapshot();
         let txn = Arc::new(Transaction {
             session_id: session_id.to_string(),
             number,
@@ -211,6 +264,8 @@ impl Engine {
             base,
             base_databases,
             reads,
+            writes,
+            commit_lock: parking_lot::Mutex::new(()),
             started: Instant::now(),
         });
         txns.insert(session_id.to_string(), TxnRecord::Active(txn.clone()));
@@ -246,20 +301,36 @@ impl Engine {
     /// conflict or memory rejection aborts the transaction (the driver retries
     /// the whole transaction), so the session's next command starts fresh.
     pub fn commit_transaction(&self, session_id: &str, number: i64) -> Result<(), EngineError> {
-        let mut txns = self.txns.write();
-        let txn = match txns.get(session_id) {
-            Some(TxnRecord::Committed {
-                number: committed, ..
-            }) if *committed == number => return Ok(()),
-            Some(TxnRecord::Active(txn)) if txn.number == number => txn.clone(),
-            _ => return Err(EngineError::NoSuchTransaction),
+        let txn = {
+            let txns = self.txns.read();
+            match txns.get(session_id) {
+                Some(TxnRecord::Committed {
+                    number: committed, ..
+                }) if *committed == number => return Ok(()),
+                Some(TxnRecord::Active(txn)) if txn.number == number => txn.clone(),
+                _ => return Err(EngineError::NoSuchTransaction),
+            }
         };
+        // Serialize retries for THIS transaction without holding the global
+        // `txns` write lock across diffing and database application.
+        let _commit_guard = txn.commit_lock.lock();
+        {
+            let txns = self.txns.read();
+            match txns.get(session_id) {
+                Some(TxnRecord::Committed {
+                    number: committed, ..
+                }) if *committed == number => return Ok(()),
+                Some(TxnRecord::Active(cur)) if Arc::ptr_eq(cur, &txn) => {}
+                _ => return Err(EngineError::NoSuchTransaction),
+            }
+        }
         let diff = txn.diff();
         let result = if diff.is_empty() {
             Ok(())
         } else {
             self.apply_transaction(&txn, &diff)
         };
+        let mut txns = self.txns.write();
         match result {
             Ok(()) => {
                 txns.insert(
@@ -272,7 +343,10 @@ impl Engine {
                 Ok(())
             }
             Err(error) => {
-                txns.remove(session_id);
+                if matches!(txns.get(session_id), Some(TxnRecord::Active(cur)) if Arc::ptr_eq(cur, &txn))
+                {
+                    txns.remove(session_id);
+                }
                 Err(error)
             }
         }
@@ -313,7 +387,21 @@ impl Engine {
                         out.insert((db_name.clone(), coll.clone()), CollWrite::Catalog { docs });
                     }
                     Some(base) if !Arc::ptr_eq(base, arc) => {
-                        if let Some(write) = classify_collection_write(base, arc) {
+                        let writes_guard = txn.writes.lock();
+                        let whole = writes_guard.is_whole(db_name, coll);
+                        let tracker = (!whole)
+                            .then(|| writes_guard.get_tracker(db_name, coll))
+                            .flatten();
+                        drop(writes_guard);
+                        let docs = if whole {
+                            doc_delta(base, arc)
+                        } else if let Some(tracker) = tracker {
+                            let touched = tracker.lock();
+                            doc_delta_from_write_set(base, arc, &touched)
+                        } else {
+                            DocDelta::new()
+                        };
+                        if let Some(write) = classify_collection_write_with_docs(base, arc, docs) {
                             out.insert((db_name.clone(), coll.clone()), write);
                         }
                     }
@@ -357,34 +445,61 @@ impl Engine {
         names.extend(txn.reads.lock().all_dbs());
         names.sort();
         names.dedup();
-        let mut global = self.databases.write();
-        // A database that existed at transaction start must still be the same
-        // handle: a concurrent drop (or drop + recreate) is a write conflict,
-        // never a resurrection of a dropped branch.
-        for name in &names {
-            if let Some(base) = txn.base_databases.get(name) {
-                let unchanged = global
-                    .get(name)
-                    .is_some_and(|handle| Arc::as_ptr(handle) as usize == *base);
-                if !unchanged {
-                    return Err(EngineError::WriteConflict);
-                }
-            }
-        }
+        // Single-DB existing-database fast path: avoid acquiring the global
+        // `databases.write()` lock when committing against a single already-
+        // existing database so unrelated databases do not serialize behind it.
+        // Multi-DB transactions and database-creating commits still take
+        // `databases.write()` for cross-DB atomicity and rollback safety.
+        let mut global_guard = None;
         let mut handles: Vec<(String, Arc<RwLock<DatabaseState>>)> =
             Vec::with_capacity(names.len());
         let mut created: Vec<String> = Vec::new();
-        for name in &names {
-            match global.get(name) {
-                Some(handle) => handles.push((name.clone(), handle.clone())),
-                None => {
-                    // A transaction may create a database by inserting into it.
-                    let handle = Arc::new(RwLock::new(DatabaseState::new()));
-                    global.insert(name.clone(), handle.clone());
-                    created.push(name.clone());
-                    handles.push((name.clone(), handle));
+        let single_existing = if names.len() == 1 {
+            let name = &names[0];
+            let g = self.databases.read();
+            if let Some(handle) = g.get(name) {
+                if let Some(base) = txn.base_databases.get(name) {
+                    if Arc::as_ptr(handle) as usize != *base {
+                        return Err(EngineError::WriteConflict);
+                    }
+                }
+                handles.push((name.clone(), handle.clone()));
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !single_existing {
+            let mut global = self.databases.write();
+            // A database that existed at transaction start must still be the
+            // same handle: a concurrent drop (or drop + recreate) is a write
+            // conflict, never a resurrection of a dropped branch.
+            for name in &names {
+                if let Some(base) = txn.base_databases.get(name) {
+                    let unchanged = global
+                        .get(name)
+                        .is_some_and(|handle| Arc::as_ptr(handle) as usize == *base);
+                    if !unchanged {
+                        return Err(EngineError::WriteConflict);
+                    }
                 }
             }
+            for name in &names {
+                match global.get(name) {
+                    Some(handle) => handles.push((name.clone(), handle.clone())),
+                    None => {
+                        // A transaction may create a database by inserting into it.
+                        let handle =
+                            Arc::new(RwLock::new(DatabaseState::with_retire(self.retire.clone())));
+                        global.insert(name.clone(), handle.clone());
+                        created.push(name.clone());
+                        handles.push((name.clone(), handle));
+                    }
+                }
+            }
+            global_guard = Some(global);
         }
         let mut guards: Vec<_> = handles.iter().map(|(_, handle)| handle.write()).collect();
 
@@ -409,27 +524,61 @@ impl Engine {
                         };
                         if !unchanged {
                             drop(guards);
-                            rollback_created(&mut global, &created);
+                            rollback_created_opt(&mut global_guard, &created);
                             return Err(EngineError::WriteConflict);
                         }
                     }
                     CollWrite::Documents(docs) => {
                         let Some(current) = db.get_collection(coll) else {
                             drop(guards);
-                            rollback_created(&mut global, &created);
+                            rollback_created_opt(&mut global_guard, &created);
                             return Err(EngineError::WriteConflict);
                         };
+                        // A UNIQUE secondary key the live collection already
+                        // holds under another `_id` is a conflict with
+                        // whoever wrote it, not a duplicate to install: the
+                        // commit refuses with mongod's WriteConflict (112,
+                        // retryable) instead of leaving two documents under
+                        // one unique key.
+                        //
+                        // A key this same statement FREES is not a conflict:
+                        // deleting a document and inserting another under its
+                        // unique key is legal inside one transaction, because
+                        // the merge installs both and no reader can observe
+                        // the intermediate state.
+                        let specs: Vec<crate::collection::IndexSpec> =
+                            current.index_specs.values().cloned().collect();
+                        let mut freed: std::collections::HashSet<u64> =
+                            std::collections::HashSet::new();
+                        for (dk, change) in docs {
+                            if change.is_none() {
+                                if let Some(&rid) = current.id_index.get(dk) {
+                                    freed.insert(rid);
+                                }
+                            }
+                        }
+                        for (dk, change) in docs {
+                            let Some(stored) = change else { continue };
+                            let self_rid = current.id_index.get(dk).copied();
+                            if let Some(holder) =
+                                current.first_unique_conflict_rid(self_rid, stored, &specs)
+                            {
+                                if !freed.contains(&holder) {
+                                    drop(guards);
+                                    rollback_created_opt(&mut global_guard, &created);
+                                    return Err(EngineError::WriteConflict);
+                                }
+                            }
+                        }
                         if let Some(base) = txn.base.get(&(name.clone(), coll.clone())) {
                             if !Arc::ptr_eq(base, &current) {
                                 // The collection moved under us: only the
                                 // documents this transaction actually wrote
                                 // may have changed.
                                 for dk in docs.keys() {
-                                    if base.get_by_dk(dk.as_bytes())
-                                        != current.get_by_dk(dk.as_bytes())
-                                    {
+                                    if !docs_equal_at_dk(base, &current, dk.as_bytes()) {
                                         drop(guards);
-                                        rollback_created(&mut global, &created);
+                                        rollback_created_opt(&mut global_guard, &created);
                                         return Err(EngineError::WriteConflict);
                                     }
                                 }
@@ -439,9 +588,13 @@ impl Engine {
                         // measured against the live state we merge onto.
                         for (dk, change) in docs {
                             let (before, after) = &mut per_db_delta[index];
-                            *before += current.get_by_dk(dk.as_bytes()).map(doc_bytes).unwrap_or(0)
-                                as usize;
-                            *after += change.as_ref().map(doc_bytes).unwrap_or(0) as usize;
+                            *before += current
+                                .id_index
+                                .get(dk)
+                                .and_then(|rid| current.documents.get(rid))
+                                .map(|d| d.wire_len())
+                                .unwrap_or(0);
+                            *after += change.as_ref().map(|d| d.wire_len()).unwrap_or(0);
                         }
                     }
                 }
@@ -472,9 +625,9 @@ impl Engine {
                 match (base, current) {
                     (Some(base), Some(current)) if !Arc::ptr_eq(base, &current) => {
                         for dk in set {
-                            if base.get_by_dk(dk) != current.get_by_dk(dk) {
+                            if !docs_equal_at_dk(base, &current, dk) {
                                 drop(guards);
-                                rollback_created(&mut global, &created);
+                                rollback_created_opt(&mut global_guard, &created);
                                 return Err(EngineError::WriteConflict);
                             }
                         }
@@ -483,7 +636,7 @@ impl Engine {
                     // but not in our snapshot (created concurrently).
                     (Some(_), None) | (None, Some(_)) => {
                         drop(guards);
-                        rollback_created(&mut global, &created);
+                        rollback_created_opt(&mut global_guard, &created);
                         return Err(EngineError::WriteConflict);
                     }
                     _ => {}
@@ -508,7 +661,7 @@ impl Engine {
                 };
                 if changed {
                     drop(guards);
-                    rollback_created(&mut global, &created);
+                    rollback_created_opt(&mut global_guard, &created);
                     return Err(EngineError::WriteConflict);
                 }
             }
@@ -531,10 +684,10 @@ impl Engine {
                     .get(name)
                     .and_then(|h| h.read().get_collection(coll));
                 if let Some(base) = txn.base.get(&(name.clone(), coll.clone())) {
-                    before += base.estimated_bytes();
+                    before += base.total_enforced_bytes();
                 }
                 if let Some(arc) = private {
-                    after += arc.estimated_bytes();
+                    after += arc.total_enforced_bytes();
                 }
             }
             runtime_delta += after as i128 - before as i128;
@@ -549,12 +702,12 @@ impl Engine {
                 // inherited collection to buy headroom the per-write ceiling
                 // would not grant, and stale bases would inflate the credit.
                 let projected = self
-                    .own_bytes_of_state(name, db)
+                    .own_enforced_bytes_of_state(name, db)
                     .saturating_sub(before)
                     .saturating_add(after);
                 if projected > db_limit {
                     drop(guards);
-                    rollback_created(&mut global, &created);
+                    rollback_created_opt(&mut global_guard, &created);
                     return Err(EngineError::OutOfMemory(format!(
                         "database {} memory limit exceeded on commit ({} > {})",
                         name, projected, db_limit
@@ -567,7 +720,7 @@ impl Engine {
             && rss_before as i128 + runtime_delta > limit_runtime as i128
         {
             drop(guards);
-            rollback_created(&mut global, &created);
+            rollback_created_opt(&mut global_guard, &created);
             return Err(EngineError::OutOfMemory(
                 "runtime memory limit exceeded on commit".into(),
             ));
@@ -578,7 +731,7 @@ impl Engine {
             let watermark = (rss_limit * 3 / 4) as i128;
             if rss > 0 && rss as i128 + runtime_delta > watermark {
                 drop(guards);
-                rollback_created(&mut global, &created);
+                rollback_created_opt(&mut global_guard, &created);
                 return Err(EngineError::OutOfMemory(
                     "RSS limit exceeded on commit".into(),
                 ));
@@ -607,10 +760,12 @@ impl Engine {
                                     // writes never reached it.
                                     self.log_delta(name, coll, Some(&arc), None, docs);
                                     let mut arc = arc;
-                                    // The live collection carries the log handle,
-                                    // so the writes that follow are recorded too.
-                                    Arc::make_mut(&mut arc).log =
+                                    // The live collection carries the log handle
+                                    // and must not retain the transaction's write tracker.
+                                    let live_coll = Arc::make_mut(&mut arc);
+                                    live_coll.log =
                                         self.log.as_ref().map(|log| log.collection(name, coll));
+                                    live_coll.txn_write_set = None;
                                     db.set_collection(coll, arc);
                                 }
                             }
@@ -640,8 +795,9 @@ impl Engine {
                             let before = db.get_collection(coll);
                             self.log_delta(name, coll, Some(&arc), before.as_deref(), docs);
                             let mut arc = arc;
-                            Arc::make_mut(&mut arc).log =
-                                self.log.as_ref().map(|log| log.collection(name, coll));
+                            let live_coll = Arc::make_mut(&mut arc);
+                            live_coll.log = self.log.as_ref().map(|log| log.collection(name, coll));
+                            live_coll.txn_write_set = None;
                             db.set_collection(coll, arc);
                         }
                     }
@@ -659,25 +815,38 @@ impl Engine {
                         // collection's own handle would otherwise record the
                         // merge a second time.
                         merged.log = None;
+                        merged.txn_write_set = None;
+                        let specs: Vec<crate::collection::IndexSpec> =
+                            merged.index_specs.values().cloned().collect();
                         for (dk, change) in docs {
                             match change {
-                                Some(doc) => {
+                                Some(stored) => {
                                     // Replace at the live record's id when the
                                     // document is still there (mongod preserves
                                     // RecordId on update); a record removed
                                     // under us re-inserts at a fresh id.
                                     if let Some(&rid) = current.id_index.get(dk) {
-                                        merged.replace_at_rid(rid, doc.clone());
-                                    } else if let Some(id) = doc.get("_id").cloned() {
-                                        merged.insert(id, doc.clone());
+                                        merged.store_arc_at_rid(
+                                            rid,
+                                            dk.as_bytes(),
+                                            Arc::clone(stored),
+                                            stored.wire_len() as u64,
+                                            &specs,
+                                        );
+                                    } else if let Some(id) =
+                                        stored.id_element().and_then(|e| e.to_bson())
+                                    {
+                                        merged.insert_inner(
+                                            dk.clone(),
+                                            id,
+                                            (**stored).clone(),
+                                            stored.wire_len() as u64,
+                                            &specs,
+                                        );
                                     }
                                 }
                                 None => {
-                                    if let Some(existing) = current.get_by_dk(dk.as_bytes()) {
-                                        if let Some(id) = existing.get("_id").cloned() {
-                                            merged.remove(&id);
-                                        }
-                                    }
+                                    merged.remove_by_dk(dk.as_bytes());
                                 }
                             }
                         }
@@ -808,26 +977,41 @@ fn lsid_for_session(session_hex: &str) -> Option<Document> {
     })
 }
 
-/// Remove databases this commit created before it failed, so a rejected
-/// transaction leaves no trace.
-fn rollback_created(
-    global: &mut ImHashMap<String, Arc<RwLock<DatabaseState>>>,
-    created: &[String],
-) {
-    for name in created {
-        global.remove(name);
+/// Fast equality check for one `_id` across two collection states: short-
+/// circuits on identical `Arc` pointers without parsing either document.
+fn docs_equal_at_dk(a: &CollectionState, b: &CollectionState, dk: &[u8]) -> bool {
+    match (a.id_index.get(dk), b.id_index.get(dk)) {
+        (None, None) => true,
+        (Some(arid), Some(brid)) => match (a.documents.get(arid), b.documents.get(brid)) {
+            (Some(ad), Some(bd)) => Arc::ptr_eq(ad, bd) || ad.parse() == bd.parse(),
+            (None, None) => true,
+            _ => false,
+        },
+        _ => false,
     }
 }
 
-/// Classify one collection's changes against its starting snapshot. `None`
-/// means only bookkeeping moved (counters, byte totals), nothing to check,
-/// nothing to install.
-///
-/// The document delta is computed even when the collection's options or
-/// indexes changed: the durable log needs it, because the commit installs
-/// the whole collection in that case.
-fn classify_collection_write(base: &CollectionState, new: &CollectionState) -> Option<CollWrite> {
-    let docs = doc_delta(base, new);
+/// Remove databases this commit created before it failed, so a rejected
+/// transaction leaves no trace.
+type DbMapWriteGuard<'a> =
+    parking_lot::RwLockWriteGuard<'a, ImHashMap<String, Arc<RwLock<DatabaseState>>>>;
+
+fn rollback_created_opt(global: &mut Option<DbMapWriteGuard<'_>>, created: &[String]) {
+    if let Some(global) = global.as_mut() {
+        for name in created {
+            global.remove(name);
+        }
+    }
+}
+
+/// Classify one collection's changes against its starting snapshot using a
+/// precomputed document delta. `None` means only bookkeeping moved, nothing to
+/// check, nothing to install.
+fn classify_collection_write_with_docs(
+    base: &CollectionState,
+    new: &CollectionState,
+    docs: DocDelta,
+) -> Option<CollWrite> {
     if base.index_specs != new.index_specs || base.options != new.options {
         return Some(CollWrite::Structural { docs });
     }
@@ -838,21 +1022,88 @@ fn classify_collection_write(base: &CollectionState, new: &CollectionState) -> O
     }
 }
 
-/// The document-level difference between two collection states: the
-/// documents that were added or changed, and the ones that went away.
-///
-/// Keyed by the encoded `_id`, the document's identity, not its record id.
-fn doc_delta(base: &CollectionState, new: &CollectionState) -> DocDelta {
-    let mut docs: DocDelta = StdHashMap::new();
-    for (dk, rid) in new.id_index.iter() {
-        let doc = &new.documents[rid];
-        if base.get_by_dk(dk.as_bytes()) != Some(doc.parse()) {
-            docs.insert(dk.clone(), Some(doc.parse().clone()));
+/// True O(|write_set|) document delta: examines ONLY the `_id` keys recorded
+/// in the transaction's write set, with zero iteration over untouched
+/// documents in `id_index`.
+fn doc_delta_from_write_set(
+    base: &CollectionState,
+    new: &CollectionState,
+    touched: &StdHashSet<IdKey>,
+) -> DocDelta {
+    let mut docs: DocDelta = StdHashMap::with_capacity(touched.len());
+    for dk in touched {
+        match (base.id_index.get(dk), new.id_index.get(dk)) {
+            (None, None) => {
+                // Inserted and then deleted inside the same transaction.
+            }
+            (Some(_), None) => {
+                docs.insert(dk.clone(), None);
+            }
+            (None, Some(nrid)) => {
+                if let Some(doc) = new.documents.get(nrid) {
+                    docs.insert(dk.clone(), Some(Arc::clone(doc)));
+                }
+            }
+            (Some(brid), Some(nrid)) => {
+                let unchanged = brid == nrid
+                    && base
+                        .documents
+                        .get(brid)
+                        .zip(new.documents.get(nrid))
+                        .is_some_and(|(b, n)| Arc::ptr_eq(b, n));
+                if !unchanged {
+                    if let Some(doc) = new.documents.get(nrid) {
+                        docs.insert(dk.clone(), Some(Arc::clone(doc)));
+                    }
+                }
+            }
         }
     }
-    for dk in base.id_index.keys() {
-        if !new.id_index.contains_key(dk) {
-            docs.insert(dk.clone(), None);
+    docs
+}
+
+/// Full-collection document delta used only for wholesale catalog operations
+/// (collection create/drop or wholesale `set_collection` replacement).
+fn doc_delta(base: &CollectionState, new: &CollectionState) -> DocDelta {
+    let mut docs: DocDelta = StdHashMap::new();
+    let mut base_iter = base.id_index.iter();
+    let mut new_iter = new.id_index.iter();
+    let mut pending_base = base_iter.next();
+    let mut pending_new = new_iter.next();
+    loop {
+        match (pending_base, pending_new) {
+            (None, None) => break,
+            (None, Some((dk, rid))) => {
+                docs.insert(dk.clone(), Some(Arc::clone(&new.documents[rid])));
+                pending_new = new_iter.next();
+            }
+            (Some((dk, _)), None) => {
+                docs.insert(dk.clone(), None);
+                pending_base = base_iter.next();
+            }
+            (Some((bdk, brid)), Some((ndk, nrid))) => match ndk.as_bytes().cmp(bdk.as_bytes()) {
+                std::cmp::Ordering::Less => {
+                    docs.insert(ndk.clone(), Some(Arc::clone(&new.documents[nrid])));
+                    pending_new = new_iter.next();
+                }
+                std::cmp::Ordering::Greater => {
+                    docs.insert(bdk.clone(), None);
+                    pending_base = base_iter.next();
+                }
+                std::cmp::Ordering::Equal => {
+                    let unchanged = brid == nrid
+                        && base
+                            .documents
+                            .get(brid)
+                            .zip(new.documents.get(nrid))
+                            .is_some_and(|(b, n)| Arc::ptr_eq(b, n));
+                    if !unchanged {
+                        docs.insert(ndk.clone(), Some(Arc::clone(&new.documents[nrid])));
+                    }
+                    pending_base = base_iter.next();
+                    pending_new = new_iter.next();
+                }
+            },
         }
     }
     docs

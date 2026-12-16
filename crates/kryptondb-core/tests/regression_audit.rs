@@ -402,11 +402,16 @@ fn unsupported_operators_are_rejected() {
         }
         other => panic!("expected an unknown-modifier refusal, got {:?}", other),
     }
-    let too_many_in = doc! {"v": doc! {"$in": (0..1001).map(Bson::from).collect::<Vec<_>>()}};
-    assert!(matches!(
-        e.find_documents("t", "c", Some(&too_many_in), None, None),
-        Err(kryptondb_core::EngineError::InvalidQuery(_))
-    ));
+    // A large `$in` is an ordinary query: the list cap was a kryptondb-only
+    // limit, and the only bound is the 16 MiB BSON query document.
+    let many_in = doc! {"v": doc! {"$in": (0..1001).map(Bson::from).collect::<Vec<_>>()}};
+    assert_eq!(
+        e.find_documents("t", "c", Some(&many_in), None, None)
+            .unwrap()
+            .len(),
+        1,
+        "an $in over a thousand values answers, it does not refuse"
+    );
 }
 
 #[test]

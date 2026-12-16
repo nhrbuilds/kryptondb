@@ -71,6 +71,10 @@ fn random_update(rng: &mut Lcg, doc: &Document) -> Document {
     // stands down for those.
     let fields = ["a", "b", "c", "d", "e", "a[]", "a$b"];
     let mut update = Document::new();
+    // One path per update: two operators writing the same path is the
+    // statement-level conflict mongod refuses with code 40, before any
+    // document is touched (covered by step1_data_integrity).
+    let mut written: Vec<&str> = Vec::new();
     let ops = 1 + rng.below(2) as usize;
     for _ in 0..ops {
         let op = *rng.pick(&["$set", "$unset", "$inc"]);
@@ -78,6 +82,10 @@ fn random_update(rng: &mut Lcg, doc: &Document) -> Document {
         let n = 1 + rng.below(2) as usize;
         for _ in 0..n {
             let field = *rng.pick(&fields);
+            if written.contains(&field) {
+                continue;
+            }
+            written.push(field);
             let value = match op {
                 "$set" => random_bson(rng),
                 "$unset" => Bson::Int32(1),

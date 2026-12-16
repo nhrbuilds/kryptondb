@@ -314,8 +314,19 @@ impl CollectionState {
         // documents). The scan's first round reads skip+limit entries and
         // reads on with a bigger round while the page is not full.
         let mut scan = IndexScan::new(entry, &constraints, &dirs, bounded.first_cap());
-        let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
+        let reserve = limit
+            .filter(|&l| l > 0)
+            .map(|l| (l as usize).min(16_384))
+            .unwrap_or(0);
+        let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::with_capacity(reserve);
+        // Non-multikey indexes without `$in` (`OneOf`) visit every record id at
+        // most once, so we skip allocating and hashing into a `HashSet<u64>`.
+        let needs_dedupe = spec.multikey
+            || constraints
+                .iter()
+                .any(|c| matches!(c, ComponentConstraint::OneOf(_)));
         let mut seen: HashSet<u64> = HashSet::new();
+        let mut keys_examined = 0usize;
         let mut fetched = 0usize;
         // When the index's bounds answer the WHOLE predicate, a key IS a
         // match and the walk never has to fetch a document to decide one.
@@ -331,13 +342,33 @@ impl CollectionState {
             }
             _ => false,
         };
+        // Skip per-document `filter_matches_bytes` re-check when the index
+        // bounds are 100% lossless (no fallback keys, no hash collisions, no
+        // collation, no unbounded lower numeric bracket that could admit NaN).
+        let exact_no_recheck = exact
+            && !spec.fallback_keys
+            && spec.hashed_field.is_none()
+            && spec.collation.is_none()
+            && spec.wildcard_prefix.is_none()
+            && !constraints.is_empty()
+            && constraints.iter().all(|c| match c {
+                ComponentConstraint::Exact(_) => true,
+                ComponentConstraint::Range { lower, .. } => match lower {
+                    Bound::Included(k) | Bound::Excluded(k) => {
+                        !(k.len() == 1 && k[0] == crate::document::TAG_NUMBER)
+                    }
+                    Bound::Unbounded => false,
+                },
+                ComponentConstraint::OneOf(_) => false,
+            });
         while !bounded.is_full() {
             let Some((_key, rid)) = scan.next() else {
                 break;
             };
-            if !seen.insert(rid) {
+            if needs_dedupe && !seen.insert(rid) {
                 continue;
             }
+            keys_examined += 1;
             if exact && bounded.skips_next() {
                 // The key answers the predicate, so this entry is a match the
                 // skip drops: read, never fetched.
@@ -348,9 +379,11 @@ impl CollectionState {
                 continue;
             };
             fetched += 1;
-            if let Some(f) = filter {
-                if !filter_matches_bytes(doc.as_bytes(), f, spec.collation.as_deref(), None) {
-                    continue;
+            if !exact_no_recheck {
+                if let Some(f) = filter {
+                    if !filter_matches_bytes(doc.as_bytes(), f, spec.collation.as_deref(), None) {
+                        continue;
+                    }
                 }
             }
             if bounded.keep() {
@@ -365,7 +398,7 @@ impl CollectionState {
         // The index ended or the page is full: the result is what matched,
         // mongod returns what matched, too.
         let counts = WalkCounts {
-            keys_examined: seen.len(),
+            keys_examined,
             docs_examined: fetched,
             n_returned: out.len(),
         };
@@ -419,6 +452,22 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
         extras: &QueryExtras,
     ) -> Vec<Document> {
+        self.find_with_opts_extras_hinted(
+            filter, limit, skip, sort, projection, collation, extras, None,
+        )
+    }
+
+    pub fn find_with_opts_extras_hinted(
+        &self,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        projection: Option<&Document>,
+        collation: Option<&Arc<MongodCollator>>,
+        extras: &QueryExtras,
+        hint: Option<&IndexHint>,
+    ) -> Vec<Document> {
         // A pure include/exclude projection lifts the kept paths off the
         // record bytes as each lane materializes, so a document the
         // projection trims never parses whole. A `$slice`/`$elemMatch`/
@@ -427,7 +476,8 @@ impl CollectionState {
         let pure = parsed_proj
             .as_ref()
             .filter(|p| p.specials.is_empty() && !p.has_positional);
-        let mut out = self.find_filtered(filter, limit, skip, sort, collation, extras, pure);
+        let mut out =
+            self.find_filtered_hinted(filter, limit, skip, sort, collation, extras, pure, hint);
         if let Some(p) = projection {
             let metas = projection_metas(p);
             if metas.has_sort_key {
@@ -541,6 +591,22 @@ impl CollectionState {
         skip: Option<i64>,
         sort: Option<&Document>,
     ) -> Option<(Vec<Vec<u8>>, WalkCounts)> {
+        self.find_covered_bytes_hinted(filter, projection, limit, skip, sort, None)
+    }
+
+    pub(crate) fn find_covered_bytes_hinted(
+        &self,
+        filter: &Document,
+        projection: &ParsedProjection,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        hint: Option<&IndexHint>,
+    ) -> Option<(Vec<Vec<u8>>, WalkCounts)> {
+        // An explicit $natural or _id hint never rides a secondary covered index.
+        if matches!(hint, Some(IndexHint::Natural { .. }) | Some(IndexHint::Id)) {
+            return None;
+        }
         // One field, one predicate: a second field's predicate is not this
         // index's business.
         if filter.len() != 1 {
@@ -553,10 +619,24 @@ impl CollectionState {
         }
         // The planner's own winner, chosen the way the planner chooses it:
         // a sorted query rides the index that serves its sort, an unsorted
-        // one the planner's own choice.
+        // one the planner's own choice. When hinted to a named index, only
+        // that exact index may cover the query.
         let mut backward = false;
-        let spec = match sort {
-            Some(s) => {
+        let spec = match (hint, sort) {
+            (Some(IndexHint::Named(name)), Some(s)) => {
+                let spec = self.index_specs.get(name)?;
+                if !self.spec_serves_sort(spec, s, None) || spec.fields.len() != 1 {
+                    return None;
+                }
+                backward = !is_ascending(s.get(&spec.fields[0].0).unwrap_or(&Bson::Int32(1)));
+                spec
+            }
+            (Some(IndexHint::Named(name)), None) => {
+                let spec = self.index_specs.get(name)?;
+                self.plan_depth(spec, filter)?;
+                spec
+            }
+            (None, Some(s)) => {
                 let spec = self.index_matching_sort(s, None)?;
                 if spec.fields.len() != 1 {
                     return None;
@@ -564,7 +644,8 @@ impl CollectionState {
                 backward = !is_ascending(s.get(&spec.fields[0].0).unwrap_or(&Bson::Int32(1)));
                 spec
             }
-            None => self.best_spec_depth(filter, None)?.1,
+            (None, None) => self.best_spec_depth(filter, None)?.1,
+            _ => return None,
         };
         if spec.fields.len() != 1 || spec.fields[0].0 != *field {
             return None;
@@ -693,6 +774,18 @@ impl CollectionState {
         sort: Option<&Document>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
+        self.find_arcs_counted_hinted(filter, limit, skip, sort, collation, None)
+    }
+
+    pub(crate) fn find_arcs_counted_hinted(
+        &self,
+        filter: Option<&Document>,
+        limit: Option<i64>,
+        skip: Option<i64>,
+        sort: Option<&Document>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: Option<&IndexHint>,
+    ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
         if collation.is_some() {
             return None;
         }
@@ -713,6 +806,241 @@ impl CollectionState {
         let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
 
         let skip_count = skip_n(skip);
+        let want = match limit {
+            Some(l) if l > 0 => Some(l as usize),
+            _ => None,
+        };
+
+        // Explicit hint lane: enforce the caller's exact index choice before
+        // running the default planner.
+        if let Some(h) = hint {
+            match h {
+                IndexHint::Natural { descending } => {
+                    if let Some(sort_doc) = sort {
+                        return self
+                            .page_sorted_handles(filter, sort_doc, &extras, skip_count, want)
+                            .map(|arcs| {
+                                let n = arcs.len();
+                                (
+                                    arcs,
+                                    WalkCounts {
+                                        keys_examined: 0,
+                                        docs_examined: self.documents.len(),
+                                        n_returned: n,
+                                    },
+                                )
+                            });
+                    }
+                    let mut out: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
+                    let mut skipped = 0usize;
+                    let mut docs_examined = 0usize;
+                    let iter: Box<dyn Iterator<Item = &Arc<crate::raw::StoredDoc>> + '_> =
+                        if *descending {
+                            Box::new(self.documents.values().rev())
+                        } else {
+                            Box::new(self.documents.values())
+                        };
+                    for doc in iter {
+                        if crate::deadline::exceeded() {
+                            break;
+                        }
+                        docs_examined += 1;
+                        if let Some(f) = filter {
+                            if !filter_matches_extras_bytes(
+                                doc.as_bytes(),
+                                f,
+                                None,
+                                &extras,
+                                compiled_exprs.as_ref(),
+                            ) {
+                                continue;
+                            }
+                        }
+                        if skipped < skip_count {
+                            skipped += 1;
+                            continue;
+                        }
+                        out.push(doc.clone());
+                        if let Some(w) = want {
+                            if out.len() >= w {
+                                break;
+                            }
+                        }
+                    }
+                    let n_returned = out.len();
+                    return Some((
+                        out,
+                        WalkCounts {
+                            keys_examined: 0,
+                            docs_examined,
+                            n_returned,
+                        },
+                    ));
+                }
+                IndexHint::Id => {
+                    if sort.is_none() {
+                        if let Some(f) = filter {
+                            if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
+                                let n = arcs.len();
+                                return Some((
+                                    arcs,
+                                    WalkCounts {
+                                        keys_examined: n + skip_count,
+                                        docs_examined: n,
+                                        n_returned: n,
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                    let (_, _, mut ids) = self.plan_with_hint(filter, None, h)?;
+                    let mut seen: HashSet<u64> = HashSet::new();
+                    ids.retain(|k| seen.insert(*k));
+                    let mut matched_arcs: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
+                    let mut matched = 0usize;
+                    let mut keys_examined = 0usize;
+                    let mut docs_examined = 0usize;
+                    for rid in ids {
+                        if crate::deadline::exceeded() {
+                            break;
+                        }
+                        keys_examined += 1;
+                        let Some(doc) = self.documents.get(&rid) else {
+                            continue;
+                        };
+                        docs_examined += 1;
+                        if let Some(f) = filter {
+                            if !filter_matches_bytes(
+                                doc.as_bytes(),
+                                f,
+                                None,
+                                compiled_exprs.as_ref(),
+                            ) {
+                                continue;
+                            }
+                        }
+                        if sort.is_some() {
+                            matched_arcs.push(doc.clone());
+                        } else {
+                            matched += 1;
+                            if matched > skip_count {
+                                matched_arcs.push(doc.clone());
+                                if let Some(w) = want {
+                                    if matched_arcs.len() >= w {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let out = match sort {
+                        Some(sort_doc) => {
+                            sorted_page(matched_arcs.iter(), sort_doc, skip_count, want)?
+                        }
+                        None => matched_arcs,
+                    };
+                    let n_returned = out.len();
+                    return Some((
+                        out,
+                        WalkCounts {
+                            keys_examined,
+                            docs_examined,
+                            n_returned,
+                        },
+                    ));
+                }
+                IndexHint::Named(name) => {
+                    let spec = self.index_specs.get(name)?;
+                    if let Some(sort_doc) = sort {
+                        if self.spec_serves_sort(spec, sort_doc, None)
+                            && !self.incomplete_indexes.contains_key(&spec.name)
+                        {
+                            if let Some(hit) = self.find_via_ordered_index_arcs(
+                                filter,
+                                spec,
+                                Some(sort_doc),
+                                limit,
+                                skip,
+                                None,
+                            ) {
+                                return Some(hit);
+                            }
+                        }
+                    } else if let Some(f) = filter {
+                        if !self.incomplete_indexes.contains_key(&spec.name)
+                            && self.plan_depth(spec, f).is_some()
+                        {
+                            if let Some(hit) = self.find_via_ordered_index_arcs(
+                                Some(f),
+                                spec,
+                                None,
+                                limit,
+                                skip,
+                                None,
+                            ) {
+                                return Some(hit);
+                            }
+                        }
+                    }
+                    let (_, _, mut ids) = self.plan_with_hint(filter, None, h)?;
+                    let mut seen: HashSet<u64> = HashSet::new();
+                    ids.retain(|k| seen.insert(*k));
+                    let mut matched_arcs: Vec<Arc<crate::raw::StoredDoc>> = Vec::new();
+                    let mut matched = 0usize;
+                    let mut keys_examined = 0usize;
+                    let mut docs_examined = 0usize;
+                    for rid in ids {
+                        if crate::deadline::exceeded() {
+                            break;
+                        }
+                        keys_examined += 1;
+                        let Some(doc) = self.documents.get(&rid) else {
+                            continue;
+                        };
+                        docs_examined += 1;
+                        if let Some(f) = filter {
+                            if !filter_matches_bytes(
+                                doc.as_bytes(),
+                                f,
+                                None,
+                                compiled_exprs.as_ref(),
+                            ) {
+                                continue;
+                            }
+                        }
+                        if sort.is_some() {
+                            matched_arcs.push(doc.clone());
+                        } else {
+                            matched += 1;
+                            if matched > skip_count {
+                                matched_arcs.push(doc.clone());
+                                if let Some(w) = want {
+                                    if matched_arcs.len() >= w {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let out = match sort {
+                        Some(sort_doc) => {
+                            sorted_page(matched_arcs.iter(), sort_doc, skip_count, want)?
+                        }
+                        None => matched_arcs,
+                    };
+                    let n_returned = out.len();
+                    return Some((
+                        out,
+                        WalkCounts {
+                            keys_examined,
+                            docs_examined,
+                            n_returned,
+                        },
+                    ));
+                }
+            }
+        }
+
         if sort.is_none() {
             if let Some(f) = filter {
                 if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
@@ -731,10 +1059,6 @@ impl CollectionState {
                 }
             }
         }
-        let want = match limit {
-            Some(l) if l > 0 => Some(l as usize),
-            _ => None,
-        };
         // 1) A sort a selective filter leaves alone orders the matches by
         // their encoded keys; a sort an index serves IS that walk
         // (`find_filtered`'s first gate). Whichever the planner weighs
@@ -865,7 +1189,7 @@ impl CollectionState {
         ))
     }
 
-    fn find_filtered(
+    fn find_filtered_hinted(
         &self,
         filter: Option<&Document>,
         limit: Option<i64>,
@@ -874,6 +1198,7 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
         extras: &QueryExtras,
         proj: Option<&ParsedProjection>,
+        hint: Option<&IndexHint>,
     ) -> Vec<Document> {
         // `{$natural: 1|-1}` orders by the insertion sequence (or its
         // reverse). No index can serve it, so it is resolved from sequence
@@ -926,41 +1251,14 @@ impl CollectionState {
         // Full-text and geospatial predicates are not btree predicates, so
         // they never take the index paths.
         let plain = extras.text.is_none() && extras.geo.is_none();
-        if collation.is_none() && plain {
-            if let Some(sort) = sort {
-                if let Some((arcs, _)) = self.find_sorted_arcs_planned(filter, sort, skip, limit) {
-                    return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
-                }
-            }
-        }
-        // The streaming range lane: a filter an index constrains, without a
-        // sort, reads the index in its own order and fetches as it goes,
-        // stopping once the page is full, so a range over 250k keys that
-        // wants 10k documents reads 10k entries, not the whole index (the
-        // candidates lane below enumerates every candidate before the first
-        // document materializes). Same re-verify contract: the matcher
-        // answers every fetch, so the result set is the candidates lane's.
-        if plain && coll.is_none() && sort.is_none() && !near && natural.is_none() {
-            if let Some(f) = filter {
-                if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
-                    return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
-                }
-                if let Some((_depth, spec)) = self.best_spec_depth(f, collation) {
-                    if let Some((arcs, _)) =
-                        self.find_via_ordered_index_arcs(filter, spec, None, limit, skip, None)
-                    {
-                        return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
-                    }
-                }
-            }
-        }
-        // Index fast path: candidate generation only. Every candidate is
-        // re-checked with the full matcher so indexed and non-indexed results
-        // are identical (arrays, missing fields, cross-type numbers).
-        if plain {
-            if let Some(f) = filter {
-                if let Some(mut ids) = self.index_candidates(f, collation) {
-                    // De-duplicate multikey/$in candidates.
+        // Explicit hint overrides default planner selection on the parsed lane too.
+        let hint_natural_desc = match hint {
+            Some(IndexHint::Natural { descending }) => Some(*descending),
+            _ => None,
+        };
+        if let Some(h @ (IndexHint::Id | IndexHint::Named(_))) = hint {
+            if plain {
+                if let Some((_, _, mut ids)) = self.plan_with_hint(filter, collation, h) {
                     let mut seen: HashSet<u64> = HashSet::new();
                     ids.retain(|k| seen.insert(*k));
                     let mut docs = Vec::with_capacity(ids.len());
@@ -969,12 +1267,16 @@ impl CollectionState {
                             break;
                         }
                         if let Some(doc) = self.documents.get(&rid) {
-                            if filter_matches_bytes(
-                                doc.as_bytes(),
-                                f,
-                                coll,
-                                compiled_exprs.as_ref(),
-                            ) {
+                            let matched = match filter {
+                                Some(f) => filter_matches_bytes(
+                                    doc.as_bytes(),
+                                    f,
+                                    coll,
+                                    compiled_exprs.as_ref(),
+                                ),
+                                None => true,
+                            };
+                            if matched {
                                 docs.push(materialize_stored(doc, proj));
                             }
                         }
@@ -984,6 +1286,71 @@ impl CollectionState {
                         return page_docs(ordered, limit, skip, None, coll);
                     }
                     return page_docs(docs, limit, skip, sort, coll);
+                }
+            }
+        }
+        if hint.is_none() {
+            if collation.is_none() && plain {
+                if let Some(sort) = sort {
+                    if let Some((arcs, _)) =
+                        self.find_sorted_arcs_planned(filter, sort, skip, limit)
+                    {
+                        return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
+                    }
+                }
+            }
+            // The streaming range lane: a filter an index constrains, without a
+            // sort, reads the index in its own order and fetches as it goes,
+            // stopping once the page is full, so a range over 250k keys that
+            // wants 10k documents reads 10k entries, not the whole index (the
+            // candidates lane below enumerates every candidate before the first
+            // document materializes). Same re-verify contract: the matcher
+            // answers every fetch, so the result set is the candidates lane's.
+            if plain && coll.is_none() && sort.is_none() && !near && natural.is_none() {
+                if let Some(f) = filter {
+                    if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
+                        return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
+                    }
+                    if let Some((_depth, spec)) = self.best_spec_depth(f, collation) {
+                        if let Some((arcs, _)) =
+                            self.find_via_ordered_index_arcs(filter, spec, None, limit, skip, None)
+                        {
+                            return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
+                        }
+                    }
+                }
+            }
+            // Index fast path: candidate generation only. Every candidate is
+            // re-checked with the full matcher so indexed and non-indexed results
+            // are identical (arrays, missing fields, cross-type numbers).
+            if plain {
+                if let Some(f) = filter {
+                    if let Some(mut ids) = self.index_candidates(f, collation) {
+                        // De-duplicate multikey/$in candidates.
+                        let mut seen: HashSet<u64> = HashSet::new();
+                        ids.retain(|k| seen.insert(*k));
+                        let mut docs = Vec::with_capacity(ids.len());
+                        for rid in ids {
+                            if crate::deadline::exceeded() {
+                                break;
+                            }
+                            if let Some(doc) = self.documents.get(&rid) {
+                                if filter_matches_bytes(
+                                    doc.as_bytes(),
+                                    f,
+                                    coll,
+                                    compiled_exprs.as_ref(),
+                                ) {
+                                    docs.push(materialize_stored(doc, proj));
+                                }
+                            }
+                        }
+                        if let Some(desc) = natural {
+                            let ordered = natural_order(self, docs, desc);
+                            return page_docs(ordered, limit, skip, None, coll);
+                        }
+                        return page_docs(docs, limit, skip, sort, coll);
+                    }
                 }
             }
         }
@@ -1001,6 +1368,7 @@ impl CollectionState {
                         .and_then(|rid| self.documents.get(rid))
                 }))
             }
+            _ if hint_natural_desc == Some(true) => Box::new(self.documents.values().rev()),
             _ => Box::new(self.documents.values()),
         };
         let sorting = sort.is_some() || natural.is_some() || near;
@@ -1054,7 +1422,7 @@ impl CollectionState {
                     .collect()
             })
             .unwrap_or_default();
-        let mut topk: Vec<(Vec<(bool, Bson)>, Document)> = Vec::new();
+        let mut topk: Vec<(Vec<(crate::collection::KeyShape, Bson)>, Document)> = Vec::new();
         let mut out = Vec::new();
         // The distance of every collected document, measured on the STORED
         // document: a projection that drops the geo field cannot lose the
@@ -1191,6 +1559,16 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
         extras: &QueryExtras,
     ) -> Vec<Document> {
+        self.find_all_extras_hinted(filter, collation, extras, None)
+    }
+
+    pub fn find_all_extras_hinted(
+        &self,
+        filter: Option<&Document>,
+        collation: Option<&Arc<MongodCollator>>,
+        extras: &QueryExtras,
+        hint: Option<&IndexHint>,
+    ) -> Vec<Document> {
         // The index-candidates lane filters with the ORIGINAL filter, so
         // its `$expr` predicates are compiled from it.
         let compiled_original = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
@@ -1200,30 +1578,39 @@ impl CollectionState {
         // is NOT capped at one batch: aggregation sources and distinct read
         // everything. Only text/geo queries keep the full scan.
         if extras.text.is_none() && extras.geo.is_none() {
-            if let Some(f) = filter {
-                if let Some(mut ids) = self.index_candidates(f, collation) {
-                    let mut seen: HashSet<u64> = HashSet::new();
-                    ids.retain(|k| seen.insert(*k));
-                    let coll = collation.map(|c| c.as_ref());
-                    let mut out = Vec::with_capacity(ids.len());
-                    for rid in ids {
-                        if crate::deadline::exceeded() {
-                            break;
-                        }
-                        if let Some(doc) = self.documents.get(&rid) {
-                            if filter_matches_extras_bytes(
+            let hinted_ids = match hint {
+                Some(IndexHint::Natural { .. }) => None,
+                Some(h @ (IndexHint::Id | IndexHint::Named(_))) => self
+                    .plan_with_hint(filter, collation, h)
+                    .map(|(_, _, ids)| ids),
+                None => filter.and_then(|f| self.index_candidates(f, collation)),
+            };
+            if let Some(mut ids) = hinted_ids {
+                let mut seen: HashSet<u64> = HashSet::new();
+                ids.retain(|k| seen.insert(*k));
+                let coll = collation.map(|c| c.as_ref());
+                let mut out = Vec::with_capacity(ids.len());
+                for rid in ids {
+                    if crate::deadline::exceeded() {
+                        break;
+                    }
+                    if let Some(doc) = self.documents.get(&rid) {
+                        let matched = match filter {
+                            Some(f) => filter_matches_extras_bytes(
                                 doc.as_bytes(),
                                 f,
                                 coll,
                                 extras,
                                 compiled_original.as_ref(),
-                            ) {
-                                out.push(doc.parse().clone());
-                            }
+                            ),
+                            None => true,
+                        };
+                        if matched {
+                            out.push(doc.parse().clone());
                         }
                     }
-                    return out;
                 }
+                return out;
             }
         }
         let coll = collation.map(|c| c.as_ref());
@@ -1251,6 +1638,9 @@ impl CollectionState {
                         .get(dk.as_slice())
                         .and_then(|rid| self.documents.get(rid))
                 }))
+            }
+            _ if matches!(hint, Some(IndexHint::Natural { descending: true })) => {
+                Box::new(self.documents.values().rev())
             }
             _ => Box::new(self.documents.values()),
         };
@@ -1318,6 +1708,17 @@ impl CollectionState {
         match_collation: Option<&MongodCollator>,
         extras: &QueryExtras,
     ) -> Vec<std::sync::Arc<crate::raw::StoredDoc>> {
+        self.matching_records_hinted(filter, index_collation, match_collation, extras, None)
+    }
+
+    pub fn matching_records_hinted(
+        &self,
+        filter: Option<&Document>,
+        index_collation: Option<&Arc<MongodCollator>>,
+        match_collation: Option<&MongodCollator>,
+        extras: &QueryExtras,
+        hint: Option<&IndexHint>,
+    ) -> Vec<std::sync::Arc<crate::raw::StoredDoc>> {
         // The index-candidates lane filters with the ORIGINAL filter, so
         // its `$expr` predicates are compiled from it.
         let compiled_original = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
@@ -1330,36 +1731,49 @@ impl CollectionState {
         // A text or geo plan has its own candidate set, and the planner's
         // index lane does not carry it: the scan below answers those.
         if index_ok && extras.text.is_none() && extras.geo.is_none() {
-            if let Some(f) = filter {
-                // The exact lane comes first: when the winning index's
-                // bounds answer the predicate, the records under those keys
-                // ARE the matches, and the record's bytes are never read to
-                // decide it.
-                if let Some(out) = self.matching_records_by_exact_index(f, index_collation, coll) {
-                    return out;
-                }
-                if let Some(mut ids) = self.index_candidates(f, index_collation) {
-                    let mut seen: HashSet<u64> = HashSet::new();
-                    ids.retain(|k| seen.insert(*k));
-                    let mut out = Vec::with_capacity(ids.len());
-                    for rid in ids {
-                        if crate::deadline::exceeded() {
-                            break;
+            let hinted_ids = match hint {
+                Some(IndexHint::Natural { .. }) => None,
+                Some(h @ (IndexHint::Id | IndexHint::Named(_))) => self
+                    .plan_with_hint(filter, index_collation, h)
+                    .map(|(_, _, ids)| ids),
+                None => {
+                    if let Some(f) = filter {
+                        if let Some(out) =
+                            self.matching_records_by_exact_index(f, index_collation, coll)
+                        {
+                            return out;
                         }
-                        if let Some(doc) = self.documents.get(&rid) {
-                            if filter_matches_extras_bytes(
+                        self.index_candidates(f, index_collation)
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(mut ids) = hinted_ids {
+                let mut seen: HashSet<u64> = HashSet::new();
+                ids.retain(|k| seen.insert(*k));
+                let mut out = Vec::with_capacity(ids.len());
+                for rid in ids {
+                    if crate::deadline::exceeded() {
+                        break;
+                    }
+                    if let Some(doc) = self.documents.get(&rid) {
+                        let matched = match filter {
+                            Some(f) => filter_matches_extras_bytes(
                                 doc.as_bytes(),
                                 f,
                                 coll,
                                 extras,
                                 compiled_original.as_ref(),
-                            ) {
-                                out.push(doc.clone());
-                            }
+                            ),
+                            None => true,
+                        };
+                        if matched {
+                            out.push(doc.clone());
                         }
                     }
-                    return out;
                 }
+                return out;
             }
         }
         let mut out = Vec::new();
@@ -1371,6 +1785,9 @@ impl CollectionState {
                         .get(dk.as_slice())
                         .and_then(|rid| self.documents.get(rid))
                 }))
+            }
+            _ if matches!(hint, Some(IndexHint::Natural { descending: true })) => {
+                Box::new(self.documents.values().rev())
             }
             _ => Box::new(self.documents.values()),
         };
@@ -1578,20 +1995,46 @@ impl CollectionState {
         skip: Option<i64>,
         limit: Option<i64>,
     ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
-        let (_depth, spec) = self.best_spec_depth(filter, None)?;
-        // Every candidate the filter's index admits, in its own order: the
-        // blocking sort needs them all before it can name a page.
-        let (candidates, counts) =
-            self.find_via_ordered_index_arcs(Some(filter), spec, None, None, None, None)?;
+        if let Some((_depth, spec)) = self.best_spec_depth(filter, None) {
+            // Every candidate the filter's index admits, in its own order: the
+            // blocking sort needs them all before it can name a page.
+            let (candidates, counts) =
+                self.find_via_ordered_index_arcs(Some(filter), spec, None, None, None, None)?;
+            let arcs = sorted_page(candidates.iter(), sort, skip_n(skip), want_count(limit))?;
+            let n_returned = arcs.len();
+            return Some((
+                arcs,
+                WalkCounts {
+                    keys_examined: counts.keys_examined,
+                    docs_examined: counts.docs_examined,
+                    n_returned,
+                },
+            ));
+        }
+        // Multi-branch `$or` index union followed by an in-memory sort over
+        // only the union's deduplicated matches.
+        let (_, ids, raw_keys) = self.plan_or_union(filter, None)?;
+        let compiled = crate::compiled_expr::CompiledExprs::for_filter(filter);
+        let mut candidates: Vec<Arc<crate::raw::StoredDoc>> = Vec::with_capacity(ids.len());
+        let mut docs_examined = 0usize;
+        for rid in ids {
+            if crate::deadline::exceeded() {
+                break;
+            }
+            if let Some(doc) = self.documents.get(&rid) {
+                docs_examined += 1;
+                if filter_matches_bytes(doc.as_bytes(), filter, None, compiled.as_ref()) {
+                    candidates.push(doc.clone());
+                }
+            }
+        }
         let arcs = sorted_page(candidates.iter(), sort, skip_n(skip), want_count(limit))?;
-        // Every match is fetched and sorted; the limit is what the plan
-        // returns, mongod's `nReturned`.
         let n_returned = arcs.len();
         Some((
             arcs,
             WalkCounts {
-                keys_examined: counts.keys_examined,
-                docs_examined: counts.docs_examined,
+                keys_examined: raw_keys,
+                docs_examined,
                 n_returned,
             },
         ))
@@ -1772,11 +2215,14 @@ impl CollectionState {
     ///   document;
     /// - range constraints stand down once the index ever held a
     ///   fallback-encoded key (raw BSON bytes that can start with any byte).
-    fn count_via_index(&self, filter: &Document) -> Option<usize> {
+    fn count_via_index_hinted(&self, filter: &Document, hint: Option<&IndexHint>) -> Option<usize> {
+        if matches!(hint, Some(IndexHint::Natural { .. })) {
+            return None;
+        }
         // The implicit `_id_` index, the store itself. Never multikey
         // (mongod rejects an array `_id`); ranges stand down once a
         // fallback-encoded `_id` entered the store.
-        if filter.len() == 1 {
+        if !matches!(hint, Some(IndexHint::Named(_))) && filter.len() == 1 {
             if let Some(predicate) = filter.get("_id") {
                 if let Some(constraint) = Self::count_constraint(predicate) {
                     match constraint {
@@ -1801,10 +2247,17 @@ impl CollectionState {
                 }
             }
         }
+        if matches!(hint, Some(IndexHint::Id)) {
+            return None;
+        }
         let mut best: Option<(usize, usize)> = None;
         for spec in self.index_specs.values() {
+            let explicit_named = matches!(hint, Some(IndexHint::Named(n)) if n == &spec.name);
+            if matches!(hint, Some(IndexHint::Named(_))) && !explicit_named {
+                continue;
+            }
             if self.incomplete_indexes.contains_key(&spec.name)
-                || spec.hidden
+                || (spec.hidden && !explicit_named)
                 || spec.collation.is_some()
                 || spec.sparse
                 || spec.partial_filter.is_some()
@@ -2126,22 +2579,9 @@ impl CollectionState {
                     | Bson::DateTime(_)
             )
         }
-        // The tag a range bound brackets to. NaN and Decimal128 bounds stay
-        // off ranges (a NaN bound matches nothing in the matcher but would
-        // bracket every numeric here; decimal NaN is not worth detecting).
-        fn range_tag(v: &Bson) -> Option<u8> {
-            match v {
-                Bson::Double(d) if d.is_nan() => None,
-                Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) => {
-                    Some(crate::document::TAG_NUMBER)
-                }
-                Bson::String(_) => Some(crate::document::TAG_STRING),
-                Bson::ObjectId(_) => Some(crate::document::TAG_OBJECT_ID),
-                Bson::Boolean(_) => Some(crate::document::TAG_BOOLEAN),
-                Bson::DateTime(_) => Some(crate::document::TAG_DATE),
-                _ => None,
-            }
-        }
+        // The tag a range bound brackets to comes from the shared
+        // constructor: one definition of mongod's type bracketing, so the
+        // count lane, the planner and the covered lane cannot drift apart.
         match predicate {
             Bson::Document(d) => {
                 if d.len() == 1 && d.contains_key("$in") {
@@ -2177,7 +2617,7 @@ impl CollectionState {
                                 return None;
                             }
                             "$gt" | "$gte" | "$lt" | "$lte" => {
-                                let t = range_tag(v)?;
+                                let t = super::range_type_tag(v)?;
                                 // Bounds of different types AND to an empty
                                 // match in the matcher (type bracketing);
                                 // fall back rather than reason about it.
@@ -2215,19 +2655,7 @@ impl CollectionState {
                         }
                     }
                     let tag = tag?;
-                    // Any key of this tag sorts before `vec![tag + 1]` and
-                    // after `vec![tag]`, so the tag itself brackets the
-                    // unbounded side.
-                    let lower = match lo {
-                        Some((k, true)) => Bound::Included(k),
-                        Some((k, false)) => Bound::Excluded(k),
-                        None => Bound::Included(vec![tag]),
-                    };
-                    let upper = match hi {
-                        Some((k, true)) => Bound::Included(k),
-                        Some((k, false)) => Bound::Excluded(k),
-                        None => Bound::Excluded(vec![tag + 1]),
-                    };
+                    let (lower, upper) = super::bracketed_range(lo, hi, tag);
                     return Some(ComponentConstraint::Range { lower, upper });
                 }
                 None
@@ -2326,6 +2754,19 @@ impl CollectionState {
         extras: &QueryExtras,
         want_reads: bool,
     ) -> (Vec<Bson>, Vec<u64>) {
+        self.distinct_scan_borrowed_hinted(key, filter, None, coll, extras, want_reads, None)
+    }
+
+    pub fn distinct_scan_borrowed_hinted(
+        &self,
+        key: &str,
+        filter: Option<&Document>,
+        index_collation: Option<&Arc<MongodCollator>>,
+        coll: Option<&MongodCollator>,
+        extras: &QueryExtras,
+        want_reads: bool,
+        hint: Option<&IndexHint>,
+    ) -> (Vec<Bson>, Vec<u64>) {
         // The filter's `$expr` predicates, compiled once for this scan.
         let compiled_exprs = filter.and_then(crate::compiled_expr::CompiledExprs::for_filter);
         let mut seen_keys: HashSet<Vec<u8>> = HashSet::new();
@@ -2338,7 +2779,46 @@ impl CollectionState {
         let top_level = !key.contains('.');
         // The values of one document, read out of the stored bytes.
         let mut buf: Vec<Bson> = Vec::new();
-        for (rid, doc) in self.documents.iter() {
+        let index_ok = match (index_collation, coll) {
+            (None, None) => true,
+            (Some(i), Some(m)) => i.as_ref() == m,
+            _ => false,
+        };
+        let candidate_ids: Option<Vec<u64>> =
+            if index_ok && extras.text.is_none() && extras.geo.is_none() {
+                match hint {
+                    Some(IndexHint::Natural { .. }) => None,
+                    Some(h @ (IndexHint::Id | IndexHint::Named(_))) => self
+                        .plan_with_hint(filter, index_collation, h)
+                        .map(|(_, _, mut ids)| {
+                            let mut dedup: HashSet<u64> = HashSet::new();
+                            ids.retain(|k| dedup.insert(*k));
+                            ids
+                        }),
+                    None => filter.and_then(|f| {
+                        self.index_candidates(f, index_collation).map(|mut ids| {
+                            let mut dedup: HashSet<u64> = HashSet::new();
+                            ids.retain(|k| dedup.insert(*k));
+                            ids
+                        })
+                    }),
+                }
+            } else {
+                None
+            };
+        let iter: Box<dyn Iterator<Item = (u64, &Arc<crate::raw::StoredDoc>)> + '_> =
+            if let Some(ids) = candidate_ids {
+                Box::new(
+                    ids.into_iter()
+                        .filter_map(|rid| self.documents.get(&rid).map(|d| (rid, d))),
+                )
+            } else if matches!(hint, Some(IndexHint::Natural { descending: true })) {
+                Box::new(self.documents.iter().rev().map(|(rid, d)| (*rid, d)))
+            } else {
+                Box::new(self.documents.iter().map(|(rid, d)| (*rid, d)))
+            };
+        for (rid, doc) in iter {
+            let rid = &rid;
             if crate::deadline::exceeded() {
                 break;
             }
@@ -2436,6 +2916,18 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
         extras: &QueryExtras,
     ) -> usize {
+        self.count_matching_extras_hinted(filter, skip, limit, collation, extras, None)
+    }
+
+    pub fn count_matching_extras_hinted(
+        &self,
+        filter: Option<&Document>,
+        skip: Option<i64>,
+        limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
+        extras: &QueryExtras,
+        hint: Option<&IndexHint>,
+    ) -> usize {
         let coll = collation.map(|c| c.as_ref());
         let normalized;
         let filter = match (filter, coll) {
@@ -2458,7 +2950,7 @@ impl CollectionState {
         // record id.
         if collation.is_none() && extras.text.is_none() && extras.geo.is_none() {
             if let Some(f) = filter {
-                if let Some(n) = self.count_via_index(f) {
+                if let Some(n) = self.count_via_index_hinted(f, hint) {
                     let n = n.saturating_sub(skip_n);
                     return want.map_or(n, |l| n.min(l));
                 }
@@ -2469,35 +2961,42 @@ impl CollectionState {
         // Same candidate set as find; verify with the matcher so `$ne`, arrays
         // and multikey buckets cannot inflate or deflate the count.
         if extras.text.is_none() && extras.geo.is_none() {
-            if let Some(f) = filter {
-                if let Some(ids) = self.index_candidates(f, collation) {
-                    let mut seen: HashSet<u64> = HashSet::new();
-                    for rid in ids {
-                        if crate::deadline::exceeded() {
-                            return count;
-                        }
-                        if !seen.insert(rid) {
-                            continue;
-                        }
-                        let Some(doc) = self.documents.get(&rid) else {
-                            continue;
-                        };
+            let hinted_ids = match hint {
+                Some(IndexHint::Natural { .. }) => None,
+                Some(h @ (IndexHint::Id | IndexHint::Named(_))) => self
+                    .plan_with_hint(filter, collation, h)
+                    .map(|(_, _, ids)| ids),
+                None => filter.and_then(|f| self.index_candidates(f, collation)),
+            };
+            if let Some(ids) = hinted_ids {
+                let mut seen: HashSet<u64> = HashSet::new();
+                for rid in ids {
+                    if crate::deadline::exceeded() {
+                        return count;
+                    }
+                    if !seen.insert(rid) {
+                        continue;
+                    }
+                    let Some(doc) = self.documents.get(&rid) else {
+                        continue;
+                    };
+                    if let Some(f) = filter {
                         if !filter_matches_bytes(doc.as_bytes(), f, coll, compiled_exprs.as_ref()) {
                             continue;
                         }
-                        if skipped < skip_n {
-                            skipped += 1;
-                            continue;
-                        }
-                        count += 1;
-                        if let Some(l) = want {
-                            if count >= l {
-                                return count;
-                            }
+                    }
+                    if skipped < skip_n {
+                        skipped += 1;
+                        continue;
+                    }
+                    count += 1;
+                    if let Some(l) = want {
+                        if count >= l {
+                            return count;
                         }
                     }
-                    return count;
                 }
+                return count;
             }
         }
         // The full-scan fallback. This used to parse every record and run the

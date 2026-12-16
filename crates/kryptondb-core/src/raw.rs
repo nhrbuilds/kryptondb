@@ -48,6 +48,15 @@ pub struct StoredDoc {
     depth: Option<u16>,
 }
 
+impl PartialEq for StoredDoc {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes
+    }
+}
+
+impl Eq for StoredDoc {}
+
 impl StoredDoc {
     /// Encode a parsed document into its stored form, with the parsed view
     /// already cached (the caller already owns it, keeping it is free).
@@ -427,6 +436,56 @@ impl<'a> Iterator for RawIter<'a> {
             value,
             offset,
         })
+    }
+}
+
+/// Fast single-pass raw-byte element iterator over already-validated
+/// [`StoredDoc`] BSON bytes: skips per-element UTF-8 validation and yields
+/// `(name_bytes, full_element_bytes)` so pure byte projections copy each
+/// kept field with one contiguous slice copy.
+pub struct RawBytesIter<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    end: usize,
+}
+
+impl<'a> RawBytesIter<'a> {
+    /// Walk a validated BSON document buffer.
+    #[inline]
+    pub fn new(bytes: &'a [u8]) -> Self {
+        let len = bytes
+            .first_chunk::<4>()
+            .map(|b| i32::from_le_bytes(*b) as usize)
+            .unwrap_or(0);
+        let end = len.min(bytes.len()).saturating_sub(1);
+        Self { bytes, pos: 4, end }
+    }
+}
+
+impl<'a> Iterator for RawBytesIter<'a> {
+    type Item = (&'a [u8], &'a [u8]);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.pos >= self.end {
+            return None;
+        }
+        let el_start = self.pos;
+        let ty = *self.bytes.get(self.pos)?;
+        if ty == 0 {
+            self.pos = self.end;
+            return None;
+        }
+        self.pos += 1;
+        let name_start = self.pos;
+        let nul = self.bytes[name_start..self.end]
+            .iter()
+            .position(|&b| b == 0)?
+            + name_start;
+        let name = &self.bytes[name_start..nul];
+        self.pos = nul + 1;
+        element_value(self.bytes, &mut self.pos, ty)?;
+        Some((name, &self.bytes[el_start..self.pos]))
     }
 }
 

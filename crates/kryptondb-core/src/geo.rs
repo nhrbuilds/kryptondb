@@ -2224,8 +2224,8 @@ pub enum GeoWriteFailure {
         reason: String,
         code: Option<u32>,
         index_layer: bool,
-        /// The message is mongod's older form -- *"Can't extract geo keys:
-        /// <reason>"*, without the path and the document -- and carries no
+        /// The message is mongod's older form -- `"Can't extract geo keys:
+        /// <reason>"`, without the path and the document -- and carries no
         /// `errInfo`. The time-series path's own bounds refusal uses it.
         legacy_message: bool,
     },

@@ -14,6 +14,9 @@
 //! script runs in a fresh [`Context`], which is also what keeps one query's
 //! script from leaking state into the next.
 
+use std::cell::Cell;
+use std::collections::HashMap;
+
 use boa_engine::object::builtins::{JsArray, JsDate};
 use boa_engine::property::PropertyKey;
 use boa_engine::{Context, JsObject, JsString, JsValue, Source};
@@ -73,9 +76,105 @@ fn record_where_error(message: String) {
 /// Evaluate a `$where` expression against a document. The document is bound
 /// to `this` (and to `obj`, mongod's older spelling). The result must be
 /// truthy for the document to match.
+/// How many interpreter loop iterations one `$where` document may take.
+///
+/// A `$where` script is arbitrary code, and a scan runs it once per
+/// document: `while (true) {}` used to hang the query (and the thread under
+/// it) forever. The limit turns that into a script failure, which the engine
+/// reports as mongod's 139, so an accidental loop is loud instead of fatal.
+const WHERE_LOOP_ITERATIONS: u64 = 10_000_000;
+
+/// Stack-owned per-query `$where` evaluator.
+///
+/// The Boa `Context` and compiled wrapper functions live strictly on the query
+/// caller's stack frame and are dropped before `with_where_scope` returns —
+/// never stored in a long-lived `thread_local!` whose destructor runs during
+/// thread exit after Boa's internal GC state has torn down.
+#[derive(Default)]
+struct WhereSession {
+    context: Option<Context>,
+    compiled: HashMap<String, Result<JsObject, String>>,
+}
+
+impl WhereSession {
+    fn eval(&mut self, doc: &Document, expression: &str) -> Result<bool, String> {
+        let context = self.context.get_or_insert_with(|| {
+            let mut ctx = Context::default();
+            ctx.runtime_limits_mut()
+                .set_loop_iteration_limit(WHERE_LOOP_ITERATIONS);
+            ctx
+        });
+        let func = if let Some(entry) = self.compiled.get(expression) {
+            match entry {
+                Ok(f) => f.clone(),
+                Err(e) => return Err(e.clone()),
+            }
+        } else {
+            let compiled = compile_where_fn(context, expression);
+            let res = compiled.clone();
+            self.compiled.insert(expression.to_string(), compiled);
+            res?
+        };
+        eval_where_fn(context, &func, doc)
+    }
+}
+
+thread_local! {
+    static ACTIVE_WHERE_SESSION: Cell<*mut WhereSession> = const { Cell::new(std::ptr::null_mut()) };
+}
+
+/// Run a query scan with a stack-scoped `$where` compilation cache.
+///
+/// Queries that never evaluate `$where` pay zero heap allocations: the Boa
+/// `Context` is created lazily on the first `$where` call and dropped on this
+/// exact stack frame when the scope exits (including on panic).
+pub fn with_where_scope<R>(f: impl FnOnce() -> R) -> R {
+    struct Guard(*mut WhereSession);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ACTIVE_WHERE_SESSION.with(|slot| slot.set(self.0));
+        }
+    }
+
+    let mut session = WhereSession::default();
+    let prev = ACTIVE_WHERE_SESSION.with(|slot| {
+        let prev = slot.get();
+        slot.set(&mut session as *mut WhereSession);
+        prev
+    });
+    let _guard = Guard(prev);
+    f()
+}
+
+/// Evaluate one `$where` script against one document.
+///
+/// Inside [`with_where_scope`], reuses the query's stack-local Boa `Context`
+/// and pre-compiled function across all documents in the scan. Outside a
+/// scope, uses a fresh stack-local `Context` for the call.
 pub fn eval_where(doc: &Document, expression: &str) -> Result<bool, String> {
+    let ptr = ACTIVE_WHERE_SESSION.with(Cell::get);
+    if !ptr.is_null() {
+        // SAFETY: `ptr` points to a `WhereSession` owned on an active
+        // `with_where_scope` stack frame on this thread, and `Guard::drop`
+        // clears the pointer before that frame drops. `eval_where` is not
+        // re-entrant because JS has no host callbacks back into the engine.
+        let session = unsafe { &mut *ptr };
+        return session.eval(doc, expression);
+    }
     let mut context = Context::default();
-    let value = match bson_to_js(&Bson::Document(doc.clone()), &mut context, 0) {
+    context
+        .runtime_limits_mut()
+        .set_loop_iteration_limit(WHERE_LOOP_ITERATIONS);
+    let func = compile_where_fn(&mut context, expression)?;
+    eval_where_fn(&mut context, &func, doc)
+}
+
+/// Bind one document and invoke a pre-compiled `$where` wrapper function.
+fn eval_where_fn(context: &mut Context, func: &JsObject, doc: &Document) -> Result<bool, String> {
+    context
+        .runtime_limits_mut()
+        .set_loop_iteration_limit(WHERE_LOOP_ITERATIONS);
+    let value = match bson_to_js(&Bson::Document(doc.clone()), context, 0) {
         Ok(v) => v,
         Err(e) => {
             record_where_error(e);
@@ -85,72 +184,60 @@ pub fn eval_where(doc: &Document, expression: &str) -> Result<bool, String> {
     let global = context.global_object();
     global
         .set(
-            PropertyKey::from(JsString::from(THIS_BINDING)),
+            PropertyKey::from(JsString::from("obj")),
             value.clone(),
             false,
-            &mut context,
+            context,
         )
         .map_err(|e| format!("{e}"))?;
-    global
-        .set(
-            PropertyKey::from(JsString::from("obj")),
-            value,
-            false,
-            &mut context,
-        )
-        .map_err(|e| format!("{e}"))?;
-    // The expression runs with the document as `this`; `obj` is the older
-    // spelling mongod still accepts.
-    let result = match eval_where_script(&mut context, expression) {
-        Ok(v) => v,
+    let result = match func.call(&value, &[], context) {
+        Ok(v) => {
+            if let Some(inner) = v.as_callable() {
+                match inner.call(&value, &[], context) {
+                    Ok(res) => res,
+                    Err(e) => {
+                        record_where_error(format!("{e}"));
+                        return Ok(false);
+                    }
+                }
+            } else {
+                v
+            }
+        }
         Err(e) => {
-            // mongod fails the whole query with code 139 (JSInterpreterFailure) when a
-            // script throws for any document; record it for the engine.
-            record_where_error(e);
+            record_where_error(format!("{e}"));
             return Ok(false);
         }
     };
     Ok(js_truthy(&result))
 }
 
-/// Compile and run a `$where` script the way mongod does (probed 9.0.9):
-/// the code is compiled as an EXPRESSION first, and an expression that
-/// evaluates to a function is CALLED with the document as `this`, and a
-/// code that does not parse as an expression is compiled as a function
-/// BODY instead ("return this.x > 5" is the common shape). A code that
-/// fails both ways reports the expression's parse error.
-fn eval_where_script(context: &mut Context, code: &str) -> Result<JsValue, String> {
-    let expression_script = format!(
-        "(function() {{ var obj = {THIS_BINDING}; return ({code}); }}).call({THIS_BINDING})"
-    );
-    let body_script =
-        format!("(function() {{ var obj = {THIS_BINDING}; {code} }}).call({THIS_BINDING})");
-    let result = match context.eval(Source::from_bytes(expression_script.as_bytes())) {
-        Ok(v) => Ok(v),
+/// Compile a `$where` script once into a callable wrapper function.
+///
+/// The code is parsed as an EXPRESSION first; if that fails with a syntax
+/// error it is parsed as a function BODY instead ("return this.x > 5").
+fn compile_where_fn(context: &mut Context, code: &str) -> Result<JsObject, String> {
+    let expression_src = format!("(function() {{ var obj = this; return ({code}); }})");
+    let body_src = format!("(function() {{ var obj = this; {code} }})");
+    let script = match boa_engine::Script::parse(
+        Source::from_bytes(expression_src.as_bytes()),
+        None,
+        context,
+    ) {
+        Ok(script) => script,
         Err(e) => {
             let expression_error = format!("{e}");
-            // Only a parse error falls back to the body form; a runtime
-            // error (a throw) is the script's answer.
             if !is_syntax_error(&expression_error) {
                 return Err(expression_error);
             }
-            match context.eval(Source::from_bytes(body_script.as_bytes())) {
-                Ok(v) => Ok(v),
-                // mongod reports the expression's parse error.
-                Err(_) => Err(expression_error),
-            }
+            boa_engine::Script::parse(Source::from_bytes(body_src.as_bytes()), None, context)
+                .map_err(|_| expression_error)?
         }
-    }?;
-    // A `$where` that evaluates to a function is called with the document
-    // as `this` (mongod's "function() { return ...; }" shape).
-    if let Some(func) = result.as_callable() {
-        let this = context
-            .global_object()
-            .get(PropertyKey::from(JsString::from(THIS_BINDING)), context)
-            .map_err(|e| format!("{e}"))?;
-        return func.call(&this, &[], context).map_err(|e| format!("{e}"));
-    }
-    Ok(result)
+    };
+    let value = script.evaluate(context).map_err(|e| format!("{e}"))?;
+    value
+        .as_callable()
+        .ok_or_else(|| "compiled $where wrapper is not callable".to_string())
 }
 
 /// Is this error a JavaScript SYNTAX error (as opposed to a runtime one)?
@@ -539,4 +626,48 @@ pub fn js_to_bson(value: &JsValue, context: &mut Context, depth: usize) -> Resul
         doc.insert(name, js_to_bson(&item, context, depth + 1)?);
     }
     Ok(Bson::Document(doc))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bson::doc;
+
+    #[test]
+    fn where_scope_compiles_once_and_tears_down_cleanly_across_threads() {
+        let handles: Vec<_> = (0..4)
+            .map(|tid| {
+                std::thread::spawn(move || {
+                    let matched = with_where_scope(|| {
+                        let mut hits = 0usize;
+                        for i in 0..200_i32 {
+                            let d = doc! { "_id": i, "v": i + tid };
+                            if eval_where(&d, "this.v >= 100 && obj.v < 150").unwrap() {
+                                hits += 1;
+                            }
+                        }
+                        hits
+                    });
+                    assert_eq!(matched, 50);
+                    assert!(take_where_error().is_none());
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join()
+                .expect("worker thread must exit without Boa teardown crash");
+        }
+    }
+
+    #[test]
+    fn where_scope_enforces_loop_iteration_limit() {
+        let _ = take_where_error();
+        let matched = with_where_scope(|| {
+            let d = doc! { "_id": 1_i32 };
+            eval_where(&d, "while (true) {} return true;").unwrap()
+        });
+        assert!(!matched);
+        let err = take_where_error().expect("infinite loop must record a JS error");
+        assert!(!err.is_empty());
+    }
 }

@@ -27,7 +27,7 @@ impl CollectionState {
     ///
     /// The `_id` key rides along because the `_id` index maps that key to
     /// the record id, and a replay has to rebuild it.
-    fn record_insert(&self, rid: u64, id_key: &[u8], bytes: &[u8]) {
+    pub(crate) fn record_insert(&self, rid: u64, id_key: &[u8], bytes: &[u8]) {
         let Some(log) = &self.log else {
             return;
         };
@@ -62,6 +62,20 @@ impl CollectionState {
             rid,
             id_key: id_key.to_vec(),
         });
+    }
+
+    #[inline]
+    fn note_txn_write(&self, dk: &IdKey) {
+        if let Some(ws) = &self.txn_write_set {
+            ws.lock().insert(dk.clone());
+        }
+    }
+
+    #[inline]
+    fn note_txn_write_bytes(&self, dk: &[u8]) {
+        if let Some(ws) = &self.txn_write_set {
+            ws.lock().insert(IdKey::from_bytes(dk));
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -101,7 +115,13 @@ impl CollectionState {
             self.id_keys_simple = false;
         }
         let bytes = stored.wire_len() as u64;
-        self.id_index.insert(IdKey::from_bytes(id_key), rid);
+        if self
+            .id_index
+            .insert(IdKey::from_bytes(id_key), rid)
+            .is_none()
+        {
+            self.index_bytes = self.index_bytes.saturating_add((id_key.len() + 8) as u64);
+        }
         if let Some(old) = self.documents.insert(rid, Arc::new(stored)) {
             self.total_bytes = self.total_bytes.saturating_sub(old.wire_len() as u64);
         }
@@ -126,7 +146,9 @@ impl CollectionState {
         if let Some(old) = self.documents.remove(&rid) {
             self.total_bytes = self.total_bytes.saturating_sub(old.wire_len() as u64);
         }
-        self.id_index.remove(id_key);
+        if self.id_index.remove(id_key).is_some() {
+            self.index_bytes = self.index_bytes.saturating_sub((id_key.len() + 8) as u64);
+        }
     }
     pub fn contains_id(&self, id: &Bson) -> bool {
         self.id_index.contains_key(&IdKey::of(id))
@@ -172,14 +194,19 @@ impl CollectionState {
         dk: &[u8],
         doc: &Document,
     ) {
+        let mut added: usize = 0;
+        let posting_bytes = dk.len() + 16;
         match self.text_postings.get_mut(name) {
             Some(terms) => {
                 for (term, score) in Self::text_term_scores(tspec, doc) {
                     match terms.get_mut(&term) {
                         Some(posting) => {
-                            posting.insert(dk.to_vec(), score);
+                            if posting.insert(dk.to_vec(), score).is_none() {
+                                added += posting_bytes;
+                            }
                         }
                         None => {
+                            added += term.len() + 8 + posting_bytes;
                             let mut posting = OrdMap::new();
                             posting.insert(dk.to_vec(), score);
                             terms.insert(term, posting);
@@ -190,6 +217,7 @@ impl CollectionState {
             None => {
                 let mut terms = OrdMap::new();
                 for (term, score) in Self::text_term_scores(tspec, doc) {
+                    added += term.len() + 8 + posting_bytes;
                     let mut posting = OrdMap::new();
                     posting.insert(dk.to_vec(), score);
                     terms.insert(term, posting);
@@ -197,6 +225,7 @@ impl CollectionState {
                 self.text_postings.insert(name.to_string(), terms);
             }
         }
+        self.text_postings_bytes = self.text_postings_bytes.saturating_add(added as u64);
     }
 
     /// Remove one document's text postings from a text index (the OLD
@@ -212,18 +241,24 @@ impl CollectionState {
         let Some(terms_map) = self.text_postings.get_mut(name) else {
             return;
         };
+        let mut removed: usize = 0;
+        let posting_bytes = dk.len() + 16;
         for term in terms {
             let empty = match terms_map.get_mut(&term) {
                 Some(posting) => {
-                    posting.remove(dk);
+                    if posting.remove(dk).is_some() {
+                        removed += posting_bytes;
+                    }
                     posting.is_empty()
                 }
                 None => false,
             };
             if empty {
+                removed += term.len() + 8;
                 terms_map.remove(&term);
             }
         }
+        self.text_postings_bytes = self.text_postings_bytes.saturating_sub(removed as u64);
     }
 
     /// Add a document to an index at the given path.
@@ -235,9 +270,12 @@ impl CollectionState {
     /// in place, touching only the affected pages).
     fn add_index_entry(&mut self, name: &str, path: &[Vec<u8>], rid: u64) {
         if self.indexes.contains_key(name) {
-            if let Some(entry) = self.indexes.get_mut(name) {
-                entry.insert_path(path, rid);
-            }
+            let delta = self
+                .indexes
+                .get_mut(name)
+                .map(|entry| entry.insert_path(path, rid))
+                .unwrap_or(0);
+            self.adjust_index_bytes(delta);
             return;
         }
         // A fresh index entry: the shape its spec dictates (an index exists
@@ -247,15 +285,19 @@ impl CollectionState {
             Some(true) => IndexEntry::Flat(FlatIndex::empty()),
             _ => IndexEntry::Tree(IndexTree::default()),
         };
-        entry.insert_path(path, rid);
+        let delta = entry.insert_path(path, rid);
         self.indexes.insert(name.to_string(), entry);
+        self.adjust_index_bytes(delta);
     }
 
     /// Remove a document from an index at the given path.
     fn remove_index_entry(&mut self, name: &str, path: &[Vec<u8>], rid: u64) {
-        if let Some(entry) = self.indexes.get_mut(name) {
-            entry.remove_path(path, rid);
-        }
+        let delta = self
+            .indexes
+            .get_mut(name)
+            .map(|entry| entry.remove_path(path, rid))
+            .unwrap_or(0);
+        self.adjust_index_bytes(delta);
     }
 
     /// Insert or replace a document, maintaining indexes, FIFO order and size.
@@ -357,8 +399,12 @@ impl CollectionState {
                 }
                 continue;
             }
+            self.index_bytes = self
+                .index_bytes
+                .saturating_add((dk.as_bytes().len() + 8) as u64);
             self.total_bytes = self.total_bytes.saturating_add(bytes);
             self.documents.insert(rid, Arc::clone(&arc));
+            self.note_txn_write(&dk);
             // The log records the DOCUMENT, not the batch (mongod's journal is
             // per-document, probed). The bytes are the record's own, so a
             // replay restores exactly what the store holds.
@@ -394,24 +440,14 @@ impl CollectionState {
             None => {
                 self.next_rid += 1;
                 let r = self.next_rid;
+                self.index_bytes = self
+                    .index_bytes
+                    .saturating_add((dk.as_bytes().len() + 8) as u64);
                 self.id_index.insert(dk.clone(), r);
                 r
             }
         };
         self.insert_at_rid(rid, dk.as_bytes(), stored, bytes, specs);
-    }
-
-    /// Replace the document at `rid` with `doc` (same `_id`), preserving the
-    /// record id and the FIFO position, the transaction commit's update
-    /// replaces a record in place, like mongod.
-    pub(crate) fn replace_at_rid(&mut self, rid: u64, doc: Document) {
-        let bytes = doc_bytes(&doc);
-        let dk = IdKey::of(doc.get("_id").unwrap_or(&Bson::Null));
-        let Some(stored) = crate::raw::StoredDoc::from_document(doc) else {
-            return;
-        };
-        let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
-        self.insert_at_rid(rid, dk.as_bytes(), stored, bytes, &specs);
     }
 
     /// Write a document at a KNOWN record id, maintaining indexes, FIFO order
@@ -445,6 +481,7 @@ impl CollectionState {
         self.total_bytes = self.total_bytes.saturating_add(bytes);
         let arc = Arc::new(stored);
         self.documents.insert(rid, Arc::clone(&arc));
+        self.note_txn_write_bytes(dk);
         if existed {
             self.record_replace(rid, arc.as_bytes());
         } else {
@@ -470,6 +507,16 @@ impl CollectionState {
             self.total_bytes = self.total_bytes.saturating_sub(b);
         }
         self.total_bytes = self.total_bytes.saturating_add(bytes);
+        if let Some(ws) = &self.txn_write_set {
+            let key = if !dk.is_empty() {
+                IdKey::from_bytes(dk)
+            } else if let Some(id) = stored.id_element().and_then(|e| e.to_bson()) {
+                IdKey::of(&id)
+            } else {
+                IdKey::from_bytes(dk)
+            };
+            ws.lock().insert(key);
+        }
         self.documents.insert(rid, stored);
         // The update path always replaces an existing record (the record id
         // came out of the store), so this is a REPLACE: the `_id` index entry
@@ -613,6 +660,48 @@ impl CollectionState {
         }
     }
 
+    /// The first unique-index conflict a record would create when written at
+    /// `self_rid`, across every unique index the collection carries.
+    ///
+    /// This is THE duplicate check for a record about to be installed: the
+    /// bulk insert's fresh batch, the transaction commit's merge and the
+    /// other write paths all ask it, and it asks the one per-index primitive
+    /// ([`CollectionState::unique_conflict_raw`]), so a unique index cannot
+    /// end up holding two documents under one key whichever path wrote them.
+    /// A record replacing itself (`self_rid`) is not its own conflict; a
+    /// fresh insert passes `None`.
+    pub(crate) fn first_unique_conflict(
+        &self,
+        self_rid: Option<u64>,
+        stored: &crate::raw::StoredDoc,
+        specs: &[IndexSpec],
+    ) -> Option<BatchConflict> {
+        for spec in specs.iter().filter(|spec| spec.unique) {
+            if let Some(key) = self.unique_conflict_raw(spec, stored.as_bytes(), self_rid) {
+                return Some(BatchConflict::Unique {
+                    index: spec.name.clone(),
+                    key,
+                });
+            }
+        }
+        None
+    }
+
+    /// [`Self::first_unique_conflict`] answering the RECORD ID that holds the
+    /// claimed key, for a caller that must know who holds it (the commit
+    /// merge, which ignores a holder the same statement deletes).
+    pub(crate) fn first_unique_conflict_rid(
+        &self,
+        self_rid: Option<u64>,
+        stored: &crate::raw::StoredDoc,
+        specs: &[IndexSpec],
+    ) -> Option<u64> {
+        specs
+            .iter()
+            .filter(|spec| spec.unique)
+            .find_map(|spec| self.unique_conflict_rid(spec, stored.as_bytes(), self_rid))
+    }
+
     /// Insert a fresh record's secondary index entries without constructing
     /// the old-state vector used by updates. A bulk insert always has a new
     /// RecordId, so there is no prior key set to diff against.
@@ -638,27 +727,12 @@ impl CollectionState {
             .iter()
             .map(|spec| index_paths_checked_raw(spec, stored.as_bytes()))
             .collect();
-        // The duplicate check, before anything is written. The index's own
-        // entries are the answer: the first document with the key put them
-        // there, whether it came from an earlier batch or from this one.
-        for (spec, keys) in specs.iter().zip(keys.iter()) {
-            if !spec.unique {
-                continue;
-            }
-            let Ok(Some(paths)) = keys else {
-                continue;
-            };
-            let Some(entry) = self.indexes.get(&spec.name) else {
-                continue;
-            };
-            for path in paths {
-                if !entry.ids_at_path(path).is_empty() {
-                    return Err(BatchConflict::Unique {
-                        index: spec.name.clone(),
-                        key: dup_key_document(spec, stored.parse()),
-                    });
-                }
-            }
+        // The duplicate check, before anything is written, through the one
+        // shared primitive: the index's own entries are the answer, the
+        // first document with the key put them there, whether it came from
+        // an earlier batch or from this one.
+        if let Some(conflict) = self.first_unique_conflict(None, stored, specs) {
+            return Err(conflict);
         }
         for (spec, keys) in specs.iter().zip(keys.iter()) {
             if let Some(text) = &spec.text {
@@ -708,12 +782,18 @@ impl CollectionState {
         let Some(capped) = self.options.capped.clone() else {
             return 0;
         };
-        let mut evicted = 0usize;
         // Oldest-first is RecordId order, the record store IS the insertion
         // order (mongod's capped record stores evict from the front the same
         // way). No side FIFO, no scan of dead ids.
-        let victims: Vec<u64> = self.documents.keys().copied().collect();
-        for rid in victims {
+        //
+        // The loop takes the smallest live record id as it goes: the old
+        // form COLLECTED every record id into a `Vec` on every insert, so a
+        // capped collection of 100k documents allocated and filled a 100k
+        // element vector whenever one document arrived, in order to evict
+        // one. The index catalogue is read once here instead of per eviction.
+        let specs: Vec<IndexSpec> = self.index_specs.values().cloned().collect();
+        let mut evicted = 0usize;
+        loop {
             let over_bytes = self.total_bytes as usize > capped.max_bytes;
             let over_docs = capped
                 .max_docs
@@ -722,7 +802,10 @@ impl CollectionState {
             if !over_bytes && !over_docs {
                 break;
             }
-            self.remove_by_rid(rid);
+            let Some(oldest) = self.documents.keys().next().copied() else {
+                break;
+            };
+            self.remove_by_rid_with(oldest, &specs);
             evicted += 1;
         }
         evicted
@@ -752,7 +835,25 @@ impl CollectionState {
         let Some(stored) = self.documents.get(&rid).cloned() else {
             return false;
         };
+        // The encoded `_id` key the text postings are keyed by, computed
+        // before the record goes away.
+        let id_key = stored
+            .id_element()
+            .and_then(|e| e.to_bson())
+            .map(|id| IdKey::of(&id));
         for spec in specs {
+            // A TEXT index keeps its entries as term -> {document key: score}
+            // postings, which `index_paths_raw` does not describe: without
+            // this a deleted document left every term it held behind, so a
+            // `$text` search kept matching (and scoring) a document that no
+            // longer existed.
+            if let Some(tspec) = &spec.text {
+                if let Some(dk) = id_key.as_ref() {
+                    let scores = Self::text_term_scores(tspec, stored.parse());
+                    self.remove_text_posting_terms(&spec.name, scores.into_keys(), dk.as_bytes());
+                }
+                continue;
+            }
             if let Some(paths) = index_paths_raw(spec, stored.as_bytes()) {
                 for path in &paths {
                     self.remove_index_entry(&spec.name, path, rid);
@@ -766,7 +867,12 @@ impl CollectionState {
             // way the insert path computes it, so the replay drops exactly
             // the entry the insert added.
             let dk = IdKey::of(&id);
-            self.id_index.remove(&dk);
+            if self.id_index.remove(&dk).is_some() {
+                self.index_bytes = self
+                    .index_bytes
+                    .saturating_sub((dk.as_bytes().len() + 8) as u64);
+            }
+            self.note_txn_write(&dk);
             self.record_delete(rid, dk.as_bytes());
         } else {
             // A stored document always carries an `_id` (kryptondb stamps one on
@@ -802,18 +908,22 @@ impl CollectionState {
     /// `cutoff_ms`, read straight off the TTL index: O(expired), not
     /// O(collection).
     ///
-    /// Date keys encode with tag 0x09 and order-preserving milliseconds, and
-    /// every other type's tag falls outside the date span, so one byte range
-    /// selects exactly the expired dates, missing fields (null) and mixed
-    /// types cannot leak in. `None` = no usable TTL index; the caller falls
-    /// back to a scan.
+    /// Only DATE values expire: the walk spans the date tag's own bracket of
+    /// the key space, `[TAG_DATE] .. cutoff`, because a key of another BSON
+    /// type sorts outside it (every tag sorts before the next). An ObjectId,
+    /// a boolean, a number or a string in the field therefore never enters
+    /// the range, and a missing field (keyed as null) stays out too, so the
+    /// index answers exactly what the scan fallback's `Bson::DateTime` test
+    /// answers. `None` = no usable TTL index; the caller falls back to a scan.
     pub fn expired_ids_via_index(&self, spec: &IndexSpec, cutoff_ms: i64) -> Option<Vec<u64>> {
         if spec.fields.len() != 1 || self.incomplete_indexes.contains_key(&spec.name) {
             return None;
         }
         let entry = self.indexes.get(&spec.name)?;
         let cutoff = encoded_key(&Bson::DateTime(bson::DateTime::from_millis(cutoff_ms)));
-        let earliest: Vec<u8> = vec![0x09, 0, 0, 0, 0, 0, 0, 0, 0];
+        // The date tag alone is the lower bound: `[0x0B]` sorts below every
+        // date key, and every other type's tag sorts below `[0x0B]`.
+        let earliest: Vec<u8> = vec![crate::document::TAG_DATE];
         let mut ids = Vec::new();
         for (_ek, leaf) in entry.level_range(Bound::Included(earliest), Bound::Excluded(cutoff)) {
             ids.extend(leaf.keys());

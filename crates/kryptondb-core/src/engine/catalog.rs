@@ -259,17 +259,177 @@ impl Engine {
                 });
             }
         }
-        let handle = self.get_or_create_handle(db_name);
-        let mut db = handle.write();
-        // In-place mutation (DatabaseState::collection_mut): no clone-and-swap.
-        let new_state = db.ensure_collection_mut(coll_name);
         // `_id` already has its own index.
         if spec.fields.len() == 1 && spec.fields[0].0 == "_id" {
+            // Ensure the collection exists (matches pre-existing behaviour).
+            let handle = self.get_or_create_handle(db_name);
+            let mut db = handle.write();
+            let _ = db.ensure_collection_mut(coll_name);
             return Ok(false);
         }
+
+        let handle = self.get_or_create_handle(db_name);
+
+        // Phase 1 (brief read lock): grab a cheap CoW `Arc<CollectionState>`
+        // snapshot of the collection and validate obvious catalog conflicts
+        // before doing any build work.
+        let snapshot = {
+            let db = handle.read();
+            match db.get_collection(coll_name) {
+                Some(snap) => {
+                    if !Self::check_index_catalog_conflicts(
+                        &snap,
+                        key_doc,
+                        &spec,
+                        unique,
+                        sparse,
+                        expire_after_seconds,
+                        raw_spec,
+                    )? {
+                        return Ok(false);
+                    }
+                    Some(snap)
+                }
+                None => None,
+            }
+        };
+
+        // Phase 2 (completely OFF any database lock): build the index entries
+        // from the CoW snapshot so concurrent reads and writes on this
+        // database proceed without stalling behind the O(N log N) sort/build.
+        let built = snapshot
+            .as_ref()
+            .map(|snap| snap.build_index_artifact(&spec));
+
+        // Phase 3 (brief write lock): re-verify catalog conflicts, catch up
+        // any concurrent mutations committed during Phase 2, verify uniqueness
+        // and hashed-key constraints, and install the finished index.
+        let mut db = handle.write();
+        let live_before = db.get_collection(coll_name);
+        let same_as_snap = match (&snapshot, &live_before) {
+            (Some(s), Some(l)) => Arc::ptr_eq(s, l),
+            _ => false,
+        };
+        let same_uuid = match (&snapshot, &live_before) {
+            (Some(s), Some(l)) => s.uuid == l.uuid,
+            _ => false,
+        };
+        drop(live_before);
+        let cur_enforced_own = self.own_enforced_bytes_locked(db_name, &db, None, 0);
+
+        let new_state = db.ensure_collection_mut(coll_name);
+        if !Self::check_index_catalog_conflicts(
+            new_state,
+            key_doc,
+            &spec,
+            unique,
+            sparse,
+            expire_after_seconds,
+            raw_spec,
+        )? {
+            return Ok(false);
+        }
+
+        let (mut artifact, touched_rids) = match (snapshot, built) {
+            (Some(snap), Some(art)) if same_as_snap => {
+                if let Some((_, code, message)) = art.snap_hashed_err_rids.first() {
+                    return Err(EngineError::QueryPlan {
+                        code: *code,
+                        message: message.clone(),
+                    });
+                }
+                drop(snap);
+                (art, Vec::new())
+            }
+            (Some(snap), Some(mut art)) if same_uuid => {
+                let touched = new_state
+                    .catch_up_built_index(&snap, &mut art)
+                    .map_err(|(code, message)| EngineError::QueryPlan { code, message })?;
+                drop(snap);
+                (art, touched)
+            }
+            _ => {
+                // Collection did not exist in Phase 1 (typically empty) or was
+                // dropped and recreated concurrently during Phase 2.
+                let art = new_state.build_index_artifact(&spec);
+                if let Some((_, code, message)) = art.snap_hashed_err_rids.first() {
+                    return Err(EngineError::QueryPlan {
+                        code: *code,
+                        message: message.clone(),
+                    });
+                }
+                (art, Vec::new())
+            }
+        };
+
+        let check_unique_rids: Vec<u64> = if spec.unique {
+            let mut rids = std::mem::take(&mut artifact.snap_dup_rids);
+            rids.extend(touched_rids);
+            rids
+        } else {
+            Vec::new()
+        };
+
+        // Enforce --mem-limit-db against the new index + text postings bytes
+        // before installing the artifact into live state.
+        let added_index_bytes = artifact.entry.estimated_bytes().saturating_add(
+            artifact
+                .text_postings
+                .as_ref()
+                .map(crate::collection::CollectionState::text_postings_entry_bytes)
+                .unwrap_or(0),
+        );
+        self.check_db_memory(db_name, cur_enforced_own.saturating_add(added_index_bytes))?;
+
+        new_state.install_built_index(artifact);
+
+        // Verify uniqueness over any snapshot duplicate candidates and every
+        // document added/updated during the online build window.
+        if spec.unique && !check_unique_rids.is_empty() {
+            let installed_spec = new_state
+                .index_specs
+                .get(&spec.name)
+                .cloned()
+                .unwrap_or_else(|| spec.clone());
+            let conflict = check_unique_rids.into_iter().find_map(|rid| {
+                let doc = new_state.documents.get(&rid)?;
+                new_state
+                    .unique_conflict_raw(&installed_spec, doc.as_bytes(), Some(rid))
+                    .map(|key| (rid, key))
+            });
+            if let Some((_, key)) = conflict {
+                new_state.remove_index_state(&spec.name);
+                return Err(EngineError::DuplicateKeyIndex {
+                    collection: format!("{db_name}.{coll_name}"),
+                    index: spec.name.clone(),
+                    key: crate::collection::render_dup_key(&key),
+                    key_pattern: Box::new(crate::collection::spec_key_pattern(&spec.fields)),
+                    key_value: Box::new(key),
+                });
+            }
+        }
+        // The catalog changed: the index is part of it, and the catalog
+        // has to survive a restart.
+        self.record_catalog(db_name, coll_name, new_state)?;
+        Ok(true)
+    }
+
+    /// Check index-catalog conflicts against `state`. Returns `Ok(false)` when
+    /// an identical index already exists (idempotent no-op), `Ok(true)` when
+    /// clear to build, or `Err` on conflict codes 67/85/86.
+    #[allow(clippy::too_many_arguments)]
+    fn check_index_catalog_conflicts(
+        state: &crate::collection::CollectionState,
+        key_doc: &Document,
+        spec: &crate::collection::IndexSpec,
+        unique: bool,
+        sparse: bool,
+        expire_after_seconds: Option<i64>,
+        raw_spec: Option<&Document>,
+    ) -> Result<bool, EngineError> {
         // mongod allows one text index per collection.
         if spec.text.is_some() {
-            if let Some(existing) = new_state.text_index() {
+            if let Some(existing) = state.text_index() {
                 if existing.name != spec.name {
                     return Err(EngineError::QueryPlan {
                         code: 67,
@@ -283,7 +443,7 @@ impl Engine {
         }
         // An index under an existing NAME: identical (modulo the name) is
         // idempotent; anything else is mongod's IndexKeySpecsConflict (86).
-        if let Some(existing) = new_state.index_specs.get(&spec.name) {
+        if let Some(existing) = state.index_specs.get(&spec.name) {
             let same = existing.expire_after_seconds == spec.expire_after_seconds
                 && existing.collation == spec.collation
                 && existing.unique == spec.unique
@@ -291,11 +451,10 @@ impl Engine {
                 && existing.partial_filter == spec.partial_filter
                 && existing.key_document() == spec.key_document();
             if same {
-                // mongod: "all indexes already exist", nothing to build.
                 return Ok(false);
             }
             let requested = raw_spec.cloned().unwrap_or_else(|| {
-                Self::echo_spec_from_parts(key_doc, &spec, unique, sparse, expire_after_seconds)
+                Self::echo_spec_from_parts(key_doc, spec, unique, sparse, expire_after_seconds)
             });
             let existing_echo = Self::echo_spec_from_parts(
                 &existing.key_document(),
@@ -315,7 +474,7 @@ impl Engine {
         // "Index already exists with a different name" (85). A differing new
         // UNIQUE index may coexist (mongod allows the pair); any other
         // option difference is the "equivalent index" conflict.
-        if let Some(existing) = new_state
+        if let Some(existing) = state
             .index_specs
             .values()
             .find(|e| e.key_document() == spec.key_document())
@@ -336,7 +495,7 @@ impl Engine {
             }
             if !spec.unique {
                 let requested = raw_spec.cloned().unwrap_or_else(|| {
-                    Self::echo_spec_from_parts(key_doc, &spec, unique, sparse, expire_after_seconds)
+                    Self::echo_spec_from_parts(key_doc, spec, unique, sparse, expire_after_seconds)
                 });
                 let existing_echo = Self::echo_spec_from_parts(
                     &existing.key_document(),
@@ -353,46 +512,6 @@ impl Engine {
                 });
             }
         }
-        new_state.create_index_with_options(&spec);
-        // A hashed index whose build hits an array value fails the build,
-        // like mongod's IndexBuildFailed, and leaves no index behind.
-        if spec.hashed_field.is_some() {
-            for doc in new_state.documents.values() {
-                if let Err((code, message)) =
-                    crate::collection::index_paths_checked_raw(&spec, doc.as_bytes())
-                {
-                    new_state.indexes.remove(&spec.name);
-                    new_state.index_specs.remove(&spec.name);
-                    new_state.incomplete_indexes.remove(&spec.name);
-                    return Err(EngineError::QueryPlan { code, message });
-                }
-            }
-        }
-        // A unique index over existing data that already violates it fails
-        // the build, like mongod's IndexBuildFailed, and leaves no index
-        // behind.
-        if spec.unique {
-            let conflict = new_state.documents.iter().find_map(|(rid, doc)| {
-                new_state
-                    .unique_conflict_raw(&spec, doc.as_bytes(), Some(*rid))
-                    .map(|key| (*rid, key))
-            });
-            if let Some((_, key)) = conflict {
-                new_state.indexes.remove(&spec.name);
-                new_state.index_specs.remove(&spec.name);
-                new_state.incomplete_indexes.remove(&spec.name);
-                return Err(EngineError::DuplicateKeyIndex {
-                    collection: format!("{db_name}.{coll_name}"),
-                    index: spec.name.clone(),
-                    key: crate::collection::render_dup_key(&key),
-                    key_pattern: Box::new(crate::collection::spec_key_pattern(&spec.fields)),
-                    key_value: Box::new(key.clone()),
-                });
-            }
-        }
-        // The catalog changed: the index is part of it, and the catalog
-        // has to survive a restart.
-        self.record_catalog(db_name, coll_name, new_state)?;
         Ok(true)
     }
 
@@ -650,6 +769,39 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Attach a default collation to a collection: the `create` command's
+    /// `collation` document, which every query and every write on that
+    /// collection inherits when it names none of its own.
+    ///
+    /// The collection's indexes inherit it too, mongod's rule for an index
+    /// created without a collation, so index keys and query values encode
+    /// through the same collator and an index scan can answer a collated
+    /// equality. The option is part of the catalog and survives a restart.
+    pub fn set_default_collation(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        collation: Arc<MongodCollator>,
+    ) -> Result<(), EngineError> {
+        let handle = self
+            .get_handle(db_name)
+            .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+        let mut db = handle.write();
+        let state = db.collection_mut(coll_name).ok_or_else(|| {
+            EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
+        })?;
+        state.default_collation = Some(Arc::clone(&collation));
+        let names: Vec<String> = state.index_specs.keys().cloned().collect();
+        for name in names {
+            if let Some(spec) = state.index_specs.get_mut(&name) {
+                if spec.collation.is_none() {
+                    spec.collation = Some(Arc::clone(&collation));
+                }
+            }
+        }
+        self.record_catalog(db_name, coll_name, state)
     }
 
     /// `collMod`: change the validator, its level/action, the pre/post-image
@@ -1238,7 +1390,13 @@ impl Engine {
         let handle = self.get_handle(db_name)?;
         let guard = handle.read();
         let collection = guard.get_collection(coll_name)?;
-        Some(crate::catalog::options_echo(&collection.options))
+        let mut echo = crate::catalog::options_echo(&collection.options);
+        // A collection created with a default collation echoes it: drivers
+        // read the option back off listCollections.
+        if let Some(coll) = &collection.default_collation {
+            echo.insert("collation", coll.spec.to_document());
+        }
+        Some(echo)
     }
 
     pub fn timeseries_options(
@@ -1503,10 +1661,7 @@ impl Engine {
             }
         }
         for name in to_drop {
-            state.indexes.remove(&name);
-            state.index_specs.remove(&name);
-            state.incomplete_indexes.remove(&name);
-            state.text_postings.remove(&name);
+            state.remove_index_state(&name);
         }
         self.record_catalog(db_name, coll_name, &state)?;
         let n = state.index_specs.len() + 1; // plus the _id index

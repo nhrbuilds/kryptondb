@@ -3391,7 +3391,10 @@ fn eval_switch(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     }
     match spec.get("default") {
         Some(d) => eval_expression_ctx(ctx, d),
-        None => Err("$switch matched no branch and has no default".into()),
+        None => Err(
+            "$switch could not find a matching branch for an input, and no default was specified."
+                .into(),
+        ),
     }
 }
 
@@ -4201,14 +4204,13 @@ fn eval_date_to_string(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String
         None => return Err("$dateToString requires a date".into()),
     };
     let tz = optional_timezone(ctx, spec, "$dateToString")?;
+    // No `format` means mongod's own default string, which carries the
+    // MILLISECONDS and a trailing `Z`: a bare RFC 3339 stamp (whole seconds,
+    // no millis) lost the sub-second part of every date it rendered.
     let format = match spec.get("format") {
         Some(Bson::String(f)) => f.clone(),
-        None => {
-            return match date.try_to_rfc3339_string() {
-                Ok(s) => Ok(Bson::String(s)),
-                Err(_) => Err("$dateToString could not render the date".into()),
-            }
-        }
+        Some(Bson::Null) => "%Y-%m-%dT%H:%M:%S.%LZ".to_string(),
+        None => "%Y-%m-%dT%H:%M:%S.%LZ".to_string(),
         _ => return Err("$dateToString format must be a string".into()),
     };
     let nd = local_parts(&date, tz.as_ref());
@@ -4285,10 +4287,30 @@ fn eval_date_from_string(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, Stri
             }
         }
         Bson::DateTime(d) => Some(Ok(d)),
-        Bson::String(s) => match crate::dateparse::parse_date_string_fields(&s) {
-            Ok(parsed) => Some(Ok(date_from_parsed(parsed, tz.as_ref()))),
-            Err(e) => Some(Err(e.message)),
-        },
+        Bson::String(s) => {
+            // `format` switches the reading to the format's own specifiers;
+            // without one the string is read the way the date-string parser
+            // reads it.
+            let formatted = match spec.get("format") {
+                None | Some(Bson::Null) => None,
+                Some(expr) => match eval_expression_ctx(ctx, expr)? {
+                    Bson::Null => None,
+                    Bson::String(f) => Some(parse_date_with_format(&s, &f, tz.as_ref())),
+                    other => Some(Err(format!(
+                        "$dateFromString format must be a string, found: {}",
+                        type_name(&other)
+                    ))),
+                },
+            };
+            Some(match formatted {
+                Some(Ok(d)) => Ok(d),
+                Some(Err(message)) => Err(message),
+                None => match crate::dateparse::parse_date_string_fields(&s) {
+                    Ok(parsed) => Ok(date_from_parsed(parsed, tz.as_ref())),
+                    Err(e) => Err(e.message),
+                },
+            })
+        }
         _ => None,
     };
     match parsed {
@@ -4308,6 +4330,235 @@ fn eval_date_from_string(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, Stri
 
 /// The date a parsed string carries: a string with a zone of its own wins,
 /// and a string without one is read in the timezone (UTC when absent).
+/// Read `input` against an explicit `format`, mongod's `$dateFromString`
+/// contract: the format's specifiers say which field each run of characters
+/// is, literal text must match exactly, and every field the format leaves
+/// out falls back to its default (1970-01-01T00:00:00.000Z).
+///
+/// The refusal is the date-string parser's own (code 241, "Error parsing
+/// date string ..."), because that is the failure a caller sees either way.
+fn parse_date_with_format(
+    input: &str,
+    format: &str,
+    tz: Option<&TzSpec>,
+) -> Result<DateTime, String> {
+    #[derive(Default)]
+    struct Fields {
+        year: Option<i32>,
+        month: Option<i32>,
+        day: Option<i32>,
+        hour: Option<i32>,
+        minute: Option<i32>,
+        second: Option<i32>,
+        millis: Option<i32>,
+        day_of_year: Option<i32>,
+        iso_year: Option<i32>,
+        iso_week: Option<i32>,
+        iso_day: Option<i32>,
+        offset_minutes: Option<i32>,
+    }
+    let refuse = |what: &str| -> String {
+        format!(
+            "Error parsing date string '{input}'; 0: {}: '{}'",
+            what, input
+        )
+    };
+    // Read a fixed-width run of digits, or as many as the input has when the
+    // format has no fixed width (mongod reads %m/%d/%H as one or two).
+    fn take_digits(input: &mut &str, width: usize) -> Option<i32> {
+        let mut taken = 0usize;
+        for c in input.chars() {
+            if c.is_ascii_digit() && (width == 0 || taken < width) {
+                taken += 1;
+            } else {
+                break;
+            }
+        }
+        if taken == 0 {
+            return None;
+        }
+        let (head, tail) = input.split_at(taken);
+        *input = tail;
+        head.parse::<i32>().ok()
+    }
+    let mut rest = input;
+    let mut f = Fields::default();
+    let mut fmt = format.chars().peekable();
+    while let Some(c) = fmt.next() {
+        if c != '%' {
+            // Literal text: one character of the input, or a mismatch.
+            let Some(next) = rest.chars().next() else {
+                return Err(refuse("input ran out"));
+            };
+            if next != c {
+                return Err(refuse("literal mismatch"));
+            }
+            rest = &rest[next.len_utf8()..];
+            continue;
+        }
+        let Some(spec) = fmt.next() else {
+            return Err("$dateFromString format ends with '%'".to_string());
+        };
+        match spec {
+            'Y' => f.year = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%Y"))?),
+            'm' => f.month = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%m"))?),
+            'd' => f.day = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%d"))?),
+            'H' => f.hour = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%H"))?),
+            'M' => f.minute = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%M"))?),
+            'S' => f.second = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%S"))?),
+            'L' => f.millis = Some(take_digits(&mut rest, 3).ok_or_else(|| refuse("%L"))?),
+            'j' => f.day_of_year = Some(take_digits(&mut rest, 3).ok_or_else(|| refuse("%j"))?),
+            'G' => f.iso_year = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%G"))?),
+            'V' => f.iso_week = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%V"))?),
+            'u' => f.iso_day = Some(take_digits(&mut rest, 0).ok_or_else(|| refuse("%u"))?),
+            'z' => {
+                // ±[hh][mm] or ±[hh]: the offset the string carries wins
+                // over the `timezone` operand.
+                let sign = match rest.chars().next() {
+                    Some('+') => 1,
+                    Some('-') => -1,
+                    _ => return Err(refuse("%z")),
+                };
+                rest = &rest[1..];
+                let hour = take_digits(&mut rest, 2).ok_or_else(|| refuse("%z"))?;
+                let minute = if rest.starts_with(':') {
+                    rest = &rest[1..];
+                    take_digits(&mut rest, 2).unwrap_or(0)
+                } else {
+                    take_digits(&mut rest, 2).unwrap_or(0)
+                };
+                f.offset_minutes = Some(sign * (hour * 60 + minute));
+            }
+            'Z' => {
+                // A zone abbreviation: the longest known one that matches.
+                let zone = crate::zone_abbreviations::ZONE_ABBREVIATIONS
+                    .iter()
+                    .filter(|(name, _)| rest.starts_with(*name))
+                    .max_by_key(|(name, _)| name.len())
+                    .map(|(name, minutes)| {
+                        rest = &rest[name.len()..];
+                        *minutes
+                    })
+                    .ok_or_else(|| refuse("%Z"))?;
+                f.offset_minutes = Some(zone);
+            }
+            '%' => {
+                if !rest.starts_with('%') {
+                    return Err(refuse("%"));
+                }
+                rest = &rest[1..];
+            }
+            other => {
+                return Err(format!(
+                    "$dateFromString does not support the format specifier '%{other}'"
+                ))
+            }
+        }
+    }
+    impl FieldsView for Fields {
+        fn hour(&self) -> Option<i32> {
+            self.hour
+        }
+        fn minute(&self) -> Option<i32> {
+            self.minute
+        }
+        fn second(&self) -> Option<i32> {
+            self.second
+        }
+        fn millis(&self) -> Option<i32> {
+            self.millis
+        }
+        fn offset(&self) -> Option<i32> {
+            self.offset_minutes
+        }
+    }
+    if !rest.is_empty() {
+        // mongod refuses trailing characters rather than ignoring them.
+        return Err(refuse("trailing characters"));
+    }
+    let base = match (f.iso_year, f.iso_week, f.iso_day) {
+        (None, None, None) => {
+            let year = f.year.unwrap_or(1970);
+            let month = f.month.unwrap_or(1);
+            let day = match (f.day_of_year, f.day) {
+                (Some(n), _) => {
+                    let jan1 = chrono::NaiveDate::from_ymd_opt(year, 1, 1)
+                        .ok_or_else(|| refuse("day of year"))?;
+                    let date = jan1
+                        .checked_add_days(chrono::Days::new((n.max(1) - 1) as u64))
+                        .ok_or_else(|| refuse("day of year"))?;
+                    return finish(date, &f, tz, refuse);
+                }
+                (None, Some(d)) => d,
+                (None, None) => 1,
+            };
+            chrono::NaiveDate::from_ymd_opt(
+                year,
+                month.clamp(1, 12) as u32,
+                day.clamp(1, 31) as u32,
+            )
+            .ok_or_else(|| refuse("calendar date"))?
+        }
+        (iso_year, iso_week, iso_day) => {
+            let year = iso_year.unwrap_or(1970);
+            let jan4 =
+                chrono::NaiveDate::from_ymd_opt(year, 1, 4).ok_or_else(|| refuse("iso year"))?;
+            let week1_monday =
+                jan4 - chrono::Days::new(jan4.weekday().num_days_from_monday() as u64);
+            week1_monday
+                .checked_add_days(chrono::Days::new(
+                    ((iso_week.unwrap_or(1) - 1).max(0) as u64) * 7
+                        + (iso_day.unwrap_or(1) - 1).max(0) as u64,
+                ))
+                .ok_or_else(|| refuse("iso week"))?
+        }
+    };
+    finish(base, &f, tz, refuse)
+}
+
+/// The wall-clock time a parsed date carries, resolved through the string's
+/// own offset when it has one and through the `timezone` operand otherwise.
+fn finish(
+    date: chrono::NaiveDate,
+    f: &impl FieldsView,
+    tz: Option<&TzSpec>,
+    refuse: impl Fn(&str) -> String,
+) -> Result<DateTime, String> {
+    let local = date
+        .and_hms_milli_opt(
+            f.hour().unwrap_or(0).clamp(0, 23) as u32,
+            f.minute().unwrap_or(0).clamp(0, 59) as u32,
+            f.second().unwrap_or(0).clamp(0, 59) as u32,
+            f.millis().unwrap_or(0).clamp(0, 999) as u32,
+        )
+        .ok_or_else(|| refuse("time"))?;
+    match f.offset() {
+        // The string carried its own offset: it wins over `timezone`.
+        Some(minutes) => {
+            use chrono::TimeZone;
+            let offset =
+                chrono::FixedOffset::east_opt(minutes * 60).ok_or_else(|| refuse("offset"))?;
+            Ok(DateTime::from_chrono(
+                offset
+                    .from_local_datetime(&local)
+                    .single()
+                    .ok_or_else(|| refuse("offset"))?
+                    .with_timezone(&chrono::Utc),
+            ))
+        }
+        None => Ok(date_from_local(local, tz)),
+    }
+}
+
+/// The fields a format-driven read collected, as `finish` needs them.
+trait FieldsView {
+    fn hour(&self) -> Option<i32>;
+    fn minute(&self) -> Option<i32>;
+    fn second(&self) -> Option<i32>;
+    fn millis(&self) -> Option<i32>;
+    fn offset(&self) -> Option<i32>;
+}
+
 fn date_from_parsed(parsed: crate::dateparse::ParsedDate, tz: Option<&TzSpec>) -> DateTime {
     match (parsed.zone_minutes, tz) {
         (Some(_), _) => DateTime::from_millis(parsed.millis),
@@ -4706,43 +4957,69 @@ fn eval_date_from_parts(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, Strin
     let is_iso = spec.contains_key("isoWeek")
         || spec.contains_key("isoWeekYear")
         || spec.contains_key("isoDayOfWeek");
+    // Every part CARRIES into the next one when it is out of range: month 13
+    // is January of the next year, day 0 is the last day of the previous
+    // month, hour 25 is the next day's 01:00. Clamping instead (which this
+    // did) silently returned a date the caller did not ask for.
+    let hour = part("hour", 0)?;
+    let minute = part("minute", 0)?;
+    let second = part("second", 0)?;
+    let millis = part("millisecond", 0)?;
+    let time = chrono::TimeDelta::try_milliseconds(
+        (hour as i64) * 3_600_000
+            + (minute as i64) * 60_000
+            + (second as i64) * 1_000
+            + millis as i64,
+    )
+    .ok_or_else(|| "date out of range".to_string())?;
     let local = if is_iso {
-        // ISO week 1 contains January 4; week 1's Monday is the anchor.
+        // ISO week 1 contains January 4; week 1's Monday is the anchor, and
+        // the time parts carry on top of the day the ISO fields name.
         let year = part("isoWeekYear", 1970)?;
         let week = part("isoWeek", 1)?;
         let day = part("isoDayOfWeek", 1)?;
         let jan4 = chrono::NaiveDate::from_ymd_opt(year, 1, 4)
             .ok_or_else(|| "date out of range".to_string())?;
         let week1_monday = jan4 - chrono::Days::new(jan4.weekday().num_days_from_monday() as u64);
-        let target = week1_monday
-            .checked_add_days(chrono::Days::new(
-                ((week - 1).max(0) as u64) * 7 + (day - 1).max(0) as u64,
-            ))
-            .ok_or_else(|| "date out of range".to_string())?;
+        let day_offset = (week as i64 - 1) * 7 + (day as i64 - 1);
+        let target = if day_offset >= 0 {
+            week1_monday.checked_add_days(chrono::Days::new(day_offset as u64))
+        } else {
+            week1_monday.checked_sub_days(chrono::Days::new((-day_offset) as u64))
+        }
+        .ok_or_else(|| "date out of range".to_string())?;
         target
             .and_hms_opt(0, 0, 0)
+            .ok_or_else(|| "date out of range".to_string())?
+            .checked_add_signed(time)
             .ok_or_else(|| "date out of range".to_string())?
     } else {
         let year = part("year", 1970)?;
         let month = part("month", 1)?;
         let day = part("day", 1)?;
-        let hour = part("hour", 0)?;
-        let minute = part("minute", 0)?;
-        let second = part("second", 0)?;
-        let millis = part("millisecond", 0)?;
-        let date = chrono::NaiveDate::from_ymd_opt(
-            year,
-            month.clamp(1, 12) as u32,
-            day.clamp(1, 31) as u32,
+        // The month carries first: total months since year 0, normalised.
+        let total_months = year as i64 * 12 + (month as i64 - 1);
+        let norm_year = total_months.div_euclid(12);
+        let norm_month = total_months.rem_euclid(12) + 1;
+        let first = chrono::NaiveDate::from_ymd_opt(
+            i32::try_from(norm_year).map_err(|_| "date out of range".to_string())?,
+            norm_month as u32,
+            1,
         )
         .ok_or_else(|| "date out of range".to_string())?;
-        date.and_hms_micro_opt(
-            hour.clamp(0, 23) as u32,
-            minute.clamp(0, 59) as u32,
-            second.clamp(0, 59) as u32,
-            (millis.clamp(0, 999) * 1000) as u32,
-        )
-        .ok_or_else(|| "date out of range".to_string())?
+        // Then the day, which carries through month and year boundaries in
+        // both directions (day 0 is the day before the first).
+        let day_offset = day as i64 - 1;
+        let date = if day_offset >= 0 {
+            first.checked_add_days(chrono::Days::new(day_offset as u64))
+        } else {
+            first.checked_sub_days(chrono::Days::new((-day_offset) as u64))
+        }
+        .ok_or_else(|| "date out of range".to_string())?;
+        date.and_hms_opt(0, 0, 0)
+            .ok_or_else(|| "date out of range".to_string())?
+            .checked_add_signed(time)
+            .ok_or_else(|| "date out of range".to_string())?
     };
     Ok(Bson::DateTime(date_from_local(local, tz.as_ref())))
 }
@@ -4780,6 +5057,21 @@ fn compile_regex(pattern: &str, options: Option<&str>) -> Result<CompiledRegex, 
     fancy_regex::Regex::new(&pattern)
         .map(CompiledRegex)
         .map_err(|e| format!("Regular expression is invalid: {e}"))
+}
+
+/// The offset `$regexFind`/`$regexFindAll` reports for a match that starts
+/// at UTF-8 byte offset `start`: the count of UTF-16 CODE UNITS before it,
+/// which is what the reference server reports (its strings are UTF-16).
+///
+/// The byte offset agrees with that count only while the input is ASCII: an
+/// accent is two UTF-8 bytes but one UTF-16 unit, so a match after it was
+/// reported one position too far for every such character.
+fn regex_index(input: &str, start: usize) -> i32 {
+    let end = start.min(input.len());
+    input[..end]
+        .chars()
+        .map(|c| c.len_utf16() as i32)
+        .sum::<i32>()
 }
 
 fn eval_regex_match(ctx: &EvalContext<'_>, arg: &Bson, captures: bool) -> Result<Bson, String> {
@@ -4830,7 +5122,7 @@ fn eval_regex_match(ctx: &EvalContext<'_>, arg: &Bson, captures: bool) -> Result
                 .collect();
             Ok(doc! {
                 "match": whole.as_str(),
-                "idx": whole.start() as i32,
+                "idx": regex_index(s, whole.start()),
                 "captures": Bson::Array(groups),
             }
             .into())
@@ -4876,7 +5168,7 @@ fn eval_regex_find_all(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String
         out.push(
             doc! {
                 "match": whole.as_str(),
-                "idx": whole.start() as i32,
+                "idx": regex_index(s, whole.start()),
                 "captures": Bson::Array(groups),
             }
             .into(),
@@ -5158,7 +5450,11 @@ fn eval_slice(ctx: &EvalContext<'_>, arg: &Bson) -> Result<Bson, String> {
     } else {
         second.min(len)
     };
-    let end = (start + third).min(len);
+    // `start + third` is a CLIENT-supplied addition: a third argument of
+    // i64::MAX used to wrap it negative and panic in the slice. Saturating
+    // math clamps the end at the array's own length, which is what mongod
+    // answers.
+    let end = start.saturating_add(third).min(len);
     Ok(Bson::Array(array[start as usize..end as usize].to_vec()))
 }
 

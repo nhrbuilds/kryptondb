@@ -8,40 +8,61 @@ impl CollectionState {
     /// Mirrors the decision `find_filtered` makes, so an
     /// explain never disagrees with what a query actually does.
     pub fn find_plan(&self, filter: Option<&Document>) -> FindPlan {
+        self.find_plan_hinted(filter, None)
+    }
+
+    /// The plan `find` would follow for this filter under an optional explicit
+    /// `IndexHint`, without executing the query.
+    pub fn find_plan_hinted(
+        &self,
+        filter: Option<&Document>,
+        hint: Option<&IndexHint>,
+    ) -> FindPlan {
         let total = self.documents.len();
         let mut plan = FindPlan {
             index_name: None,
             index_key: None,
             index_bounds: None,
             index_shape: None,
+            or_branches: None,
+            direction: "forward",
             keys_examined: total,
             docs_examined: total,
             n_returned: 0,
             total_docs: total,
             residual_filter: None,
         };
-        if let Some(f) = filter {
-            // Plans describe collation-less queries: a collated index is
-            // invisible to `explain` unless it also answers the simple query.
-            if let Some((name, key, ids)) = self.plan_best(f, None) {
+        let populate_single_index =
+            |plan: &mut FindPlan, name: String, key: Document, ids: Vec<u64>| {
                 let spec = self.index_specs.get(&name);
-                // A wildcard index is keyed by (path, value): its key
-                // pattern names the queried path beside `$_path`, and its
-                // bounds name both intervals (probed 9.0.9).
-                let wildcard = spec
-                    .filter(|s| s.wildcard_prefix.is_some())
-                    .and_then(|s| self.wildcard_plan_parts(s, f));
-                plan.index_bounds = match &wildcard {
-                    Some((_key, bounds, _shape)) => Some(bounds.clone()),
-                    // The `_id_` index reports the bounds of the range the
-                    // predicate names (probed 9.0.9).
-                    None if name == "_id_" => id_index_explain_bounds(f),
-                    None => spec.and_then(|s| {
-                        // A hashed index reports its hash bounds; a plain
-                        // single-field index reports the range the filter asks
-                        // for, in the scan's order.
-                        hashed_explain_bounds(s, f).or_else(|| self.explain_index_bounds(s, f))
+                let wildcard = filter.and_then(|f| {
+                    spec.filter(|s| s.wildcard_prefix.is_some())
+                        .and_then(|s| self.wildcard_plan_parts(s, f))
+                });
+                plan.index_bounds = match (&wildcard, filter) {
+                    (Some((_key, bounds, _shape)), _) => Some(bounds.clone()),
+                    (None, Some(f)) if name == "_id_" => id_index_explain_bounds(f).or_else(|| {
+                        let mut b = Document::new();
+                        b.insert(
+                            "_id",
+                            Bson::Array(vec![Bson::String("[MinKey, MaxKey]".into())]),
+                        );
+                        Some(b)
                     }),
+                    (None, None) if name == "_id_" => {
+                        let mut b = Document::new();
+                        b.insert(
+                            "_id",
+                            Bson::Array(vec![Bson::String("[MinKey, MaxKey]".into())]),
+                        );
+                        Some(b)
+                    }
+                    (None, Some(f)) => spec.and_then(|s| {
+                        hashed_explain_bounds(s, f)
+                            .or_else(|| self.explain_index_bounds(s, f))
+                            .or_else(|| self.explain_walk_bounds(None, s, false))
+                    }),
+                    (None, None) => spec.and_then(|s| self.explain_walk_bounds(None, s, false)),
                 };
                 let mut seen: HashSet<u64> = HashSet::new();
                 let mut docs_examined = 0usize;
@@ -52,7 +73,11 @@ impl CollectionState {
                     }
                     if let Some(doc) = self.documents.get(rid) {
                         docs_examined += 1;
-                        if filter_matches_bytes(doc.as_bytes(), f, None, None) {
+                        let matched = match filter {
+                            Some(f) => filter_matches_bytes(doc.as_bytes(), f, None, None),
+                            None => true,
+                        };
+                        if matched {
                             n_returned += 1;
                         }
                     }
@@ -65,8 +90,6 @@ impl CollectionState {
                 plan.index_shape = match (&wildcard, spec) {
                     (Some((_key, _bounds, shape)), _) => Some(shape.clone()),
                     (None, Some(s)) => Some(s.shape()),
-                    // The `_id_` index mongod creates for every collection:
-                    // unique, and never multikey.
                     (None, None) => Some(IndexShape {
                         multikey: false,
                         multikey_paths: {
@@ -82,20 +105,134 @@ impl CollectionState {
                 plan.keys_examined = ids.len();
                 plan.docs_examined = docs_examined;
                 plan.n_returned = n_returned;
-                // The FETCH stage names what the bounds leave unanswered.
-                let answered = match (name.as_str(), spec) {
-                    ("_id_", _) => match f.get("_id") {
-                        Some(v) if predicate_fully_answered(v) => vec!["_id".to_string()],
+                if let Some(f) = filter {
+                    let answered = match (name.as_str(), spec) {
+                        ("_id_", _) => match f.get("_id") {
+                            Some(v) if predicate_fully_answered(v) => vec!["_id".to_string()],
+                            _ => Vec::new(),
+                        },
+                        (_, Some(spec)) => self.explained_answered_fields(spec, f),
                         _ => Vec::new(),
-                    },
-                    (_, Some(spec)) => self.explained_answered_fields(spec, f),
-                    _ => Vec::new(),
+                    };
+                    plan.residual_filter = crate::explain_filter::residual_filter(
+                        f,
+                        &answered,
+                        spec.and_then(|s| s.hashed_field.as_deref()),
+                    );
+                }
+            };
+
+        if let Some(h) = hint {
+            match h {
+                IndexHint::Natural { descending } => {
+                    plan.direction = if *descending { "backward" } else { "forward" };
+                    plan.keys_examined = 0;
+                    plan.docs_examined = total;
+                    if let Some(f) = filter {
+                        plan.n_returned = self
+                            .documents
+                            .values()
+                            .filter(|doc| filter_matches_bytes(doc.as_bytes(), f, None, None))
+                            .count();
+                        plan.residual_filter = crate::explain_filter::normalize_filter(f);
+                    } else {
+                        plan.n_returned = total;
+                    }
+                    return plan;
+                }
+                IndexHint::Id | IndexHint::Named(_) => {
+                    if let Some((name, key, ids)) = self.plan_with_hint(filter, None, h) {
+                        populate_single_index(&mut plan, name, key, ids);
+                        return plan;
+                    }
+                }
+            }
+        }
+
+        if let Some(f) = filter {
+            // Plans describe collation-less queries: a collated index is
+            // invisible to `explain` unless it also answers the simple query.
+            if let Some((name, key, ids)) = self.plan_best(f, None) {
+                populate_single_index(&mut plan, name, key, ids);
+                return plan;
+            }
+            if let Some((branch_specs, ids, raw_keys)) = self.plan_or_union(f, None) {
+                let mut branches = Vec::with_capacity(branch_specs.len());
+                let mut all_answered = f.len() == 1 && f.contains_key("$or");
+                for (name, key, bdoc) in branch_specs {
+                    let spec = self.index_specs.get(&name);
+                    let wildcard = spec
+                        .filter(|s| s.wildcard_prefix.is_some())
+                        .and_then(|s| self.wildcard_plan_parts(s, &bdoc));
+                    let bounds = match &wildcard {
+                        Some((_, bounds, _)) => Some(bounds.clone()),
+                        None if name == "_id_" => id_index_explain_bounds(&bdoc),
+                        None => spec.and_then(|s| {
+                            hashed_explain_bounds(s, &bdoc)
+                                .or_else(|| self.explain_index_bounds(s, &bdoc))
+                        }),
+                    };
+                    let shape = match (&wildcard, spec) {
+                        (Some((_, _, shape)), _) => Some(shape.clone()),
+                        (None, Some(s)) => Some(s.shape()),
+                        (None, None) => Some(IndexShape {
+                            multikey: false,
+                            multikey_paths: {
+                                let mut paths = Document::new();
+                                paths.insert("_id", Bson::Array(Vec::new()));
+                                paths
+                            },
+                            unique: true,
+                            sparse: false,
+                            partial: false,
+                        }),
+                    };
+                    let answered = match (name.as_str(), spec) {
+                        ("_id_", _) => match bdoc.get("_id") {
+                            Some(v) if predicate_fully_answered(v) => vec!["_id".to_string()],
+                            _ => Vec::new(),
+                        },
+                        (_, Some(s)) => self.explained_answered_fields(s, &bdoc),
+                        _ => Vec::new(),
+                    };
+                    if crate::explain_filter::residual_filter(
+                        &bdoc,
+                        &answered,
+                        spec.and_then(|s| s.hashed_field.as_deref()),
+                    )
+                    .is_some()
+                    {
+                        all_answered = false;
+                    }
+                    branches.push(OrBranchPlan {
+                        index_name: name,
+                        index_key: match wildcard {
+                            Some((k, _, _)) => k,
+                            None => key,
+                        },
+                        index_bounds: bounds,
+                        index_shape: shape,
+                    });
+                }
+                let mut docs_examined = 0usize;
+                let mut n_returned = 0usize;
+                for rid in &ids {
+                    if let Some(doc) = self.documents.get(rid) {
+                        docs_examined += 1;
+                        if filter_matches_bytes(doc.as_bytes(), f, None, None) {
+                            n_returned += 1;
+                        }
+                    }
+                }
+                plan.or_branches = Some(branches);
+                plan.keys_examined = raw_keys;
+                plan.docs_examined = docs_examined;
+                plan.n_returned = n_returned;
+                plan.residual_filter = if all_answered {
+                    None
+                } else {
+                    crate::explain_filter::normalize_filter(f)
                 };
-                plan.residual_filter = crate::explain_filter::residual_filter(
-                    f,
-                    &answered,
-                    spec.and_then(|s| s.hashed_field.as_deref()),
-                );
                 return plan;
             }
             plan.n_returned = self
@@ -105,6 +242,8 @@ impl CollectionState {
                 .count();
             // A collection scan runs the whole predicate as its filter.
             plan.residual_filter = crate::explain_filter::normalize_filter(f);
+        } else {
+            plan.n_returned = total;
         }
         plan
     }
@@ -320,34 +459,43 @@ impl CollectionState {
     /// The index whose key is exactly this sort pattern (same fields in the
     /// same order with the same directions) and whose collation the query
     /// accepts. Walking that index yields the requested order directly.
+    pub(crate) fn spec_serves_sort(
+        &self,
+        spec: &IndexSpec,
+        sort: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> bool {
+        if spec.collation.as_ref() != collation
+            || spec.fields.len() != sort.len()
+            || spec
+                .fields
+                .iter()
+                .zip(sort.iter())
+                .any(|((sf, _), (k, _))| {
+                    // A hashed component's key order is the hash space, not the
+                    // value space: it can never serve a sort.
+                    sf != k || spec.hashed_field.as_deref() == Some(sf)
+                })
+        {
+            return false;
+        }
+        // mongod walks an index backwards for a fully inverted sort
+        // (`{i:-1}` over an `{i:1}` index); mixed directions need an index
+        // whose components run that way. The walk direction is the sort's.
+        let dirs: Vec<bool> = spec.fields.iter().map(|(_, a)| *a).collect();
+        let want: Vec<bool> = sort.iter().map(|(_, v)| is_ascending(v)).collect();
+        dirs.iter().zip(want.iter()).all(|(a, b)| a == b)
+            || dirs.iter().zip(want.iter()).all(|(a, b)| a != b)
+    }
+
     pub(crate) fn index_matching_sort(
         &self,
         sort: &Document,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<&IndexSpec> {
-        self.index_specs.values().find(|spec| {
-            if spec.collation.as_ref() != collation
-                || spec.fields.len() != sort.len()
-                || spec
-                    .fields
-                    .iter()
-                    .zip(sort.iter())
-                    .any(|((sf, _), (k, _))| {
-                        // A hashed component's key order is the hash space, not the
-                        // value space: it can never serve a sort.
-                        sf != k || spec.hashed_field.as_deref() == Some(sf)
-                    })
-            {
-                return false;
-            }
-            // mongod walks an index backwards for a fully inverted sort
-            // (`{i:-1}` over an `{i:1}` index); mixed directions need an index
-            // whose components run that way. The walk direction is the sort's.
-            let dirs: Vec<bool> = spec.fields.iter().map(|(_, a)| *a).collect();
-            let want: Vec<bool> = sort.iter().map(|(_, v)| is_ascending(v)).collect();
-            dirs.iter().zip(want.iter()).all(|(a, b)| a == b)
-                || dirs.iter().zip(want.iter()).all(|(a, b)| a != b)
-        })
+        self.index_specs
+            .values()
+            .find(|spec| !spec.hidden && self.spec_serves_sort(spec, sort, collation))
     }
 
     /// The index that answers `sort`, and the walk it would take: mongod
@@ -365,12 +513,49 @@ impl CollectionState {
         limit: Option<i64>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<SortPlan> {
-        let spec = self.ordered_walk_spec(filter, sort, collation)?;
-        // A selective filter takes its own index and a blocking sort, so the
-        // plan is that sort over the filter's scan, not this walk.
-        if !self.sort_walk_wins(filter, spec, skip, limit) {
-            return None;
-        }
+        self.sort_plan_hinted(filter, sort, skip, limit, collation, None)
+    }
+
+    /// Index-backed sort plan respecting an optional explicit `IndexHint`.
+    pub fn sort_plan_hinted(
+        &self,
+        filter: Option<&Document>,
+        sort: &Document,
+        skip: Option<i64>,
+        limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: Option<&IndexHint>,
+    ) -> Option<SortPlan> {
+        let spec = match hint {
+            Some(IndexHint::Natural { .. }) | Some(IndexHint::Id) => return None,
+            Some(IndexHint::Named(name)) => {
+                let s = self.index_specs.get(name)?;
+                if !self.spec_serves_sort(s, sort, collation) {
+                    return None;
+                }
+                if self.incomplete_indexes.contains_key(&s.name) {
+                    return None;
+                }
+                if s.multikey {
+                    let constrained = filter
+                        .map(|f| s.fields.iter().any(|(field, _)| f.contains_key(field)))
+                        .unwrap_or(false);
+                    if constrained {
+                        return None;
+                    }
+                }
+                s
+            }
+            None => {
+                let s = self.ordered_walk_spec(filter, sort, collation)?;
+                // A selective filter takes its own index and a blocking sort, so the
+                // plan is that sort over the filter's scan, not this walk.
+                if !self.sort_walk_wins(filter, s, skip, limit) {
+                    return None;
+                }
+                s
+            }
+        };
         let dirs: Vec<bool> = sort.iter().map(|(_, v)| is_ascending(v)).collect();
         let index_dirs: Vec<bool> = spec.fields.iter().map(|(_, a)| *a).collect();
         // mongod walks the index backwards when the sort is the index's

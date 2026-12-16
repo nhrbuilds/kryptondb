@@ -289,6 +289,7 @@ pub struct InsertOutcome {
 pub(crate) type TransactionSnapshot = (
     Engine,
     Arc<parking_lot::Mutex<ReadSet>>,
+    Arc<parking_lot::Mutex<crate::transaction::WriteSet>>,
     StdHashMap<(String, String), Arc<CollectionState>>,
     StdHashMap<String, usize>,
 );
@@ -298,6 +299,7 @@ pub(crate) type TransactionSnapshot = (
 /// command waits while it is non-zero. Reads never block, exactly like
 /// mongod's lock (probed 9.0.9: a read returns while an insert waits).
 pub struct FsyncState {
+    fast_count: std::sync::atomic::AtomicUsize,
     lock_count: parking_lot::Mutex<usize>,
     released: parking_lot::Condvar,
 }
@@ -305,6 +307,7 @@ pub struct FsyncState {
 impl FsyncState {
     fn new() -> Self {
         Self {
+            fast_count: std::sync::atomic::AtomicUsize::new(0),
             lock_count: parking_lot::Mutex::new(0),
             released: parking_lot::Condvar::new(),
         }
@@ -313,6 +316,7 @@ impl FsyncState {
     fn lock(&self) -> usize {
         let mut count = self.lock_count.lock();
         *count += 1;
+        self.fast_count.store(*count, Ordering::Release);
         *count
     }
 
@@ -322,6 +326,7 @@ impl FsyncState {
             return None;
         }
         *count -= 1;
+        self.fast_count.store(*count, Ordering::Release);
         if *count == 0 {
             self.released.notify_all();
         }
@@ -329,10 +334,13 @@ impl FsyncState {
     }
 
     fn count(&self) -> usize {
-        *self.lock_count.lock()
+        self.fast_count.load(Ordering::Acquire)
     }
 
     fn wait_until_unlocked(&self) {
+        if self.fast_count.load(Ordering::Acquire) == 0 {
+            return;
+        }
         let mut count = self.lock_count.lock();
         while *count > 0 {
             self.released.wait(&mut count);
@@ -345,12 +353,56 @@ impl FsyncState {
 /// The engine does not know how a checkpoint is written down, only that
 /// one has to be, and that a forked database's base has to be recorded
 /// with it.
+/// Handle returned by [`Storage::prepare_checkpoint`] after writing and
+/// verifying a checkpoint file off-lock.
+#[derive(Clone, Copy, Debug)]
+pub struct PreparedCheckpoint {
+    pub generation: u64,
+    pub bytes: u64,
+}
+
 pub trait Storage: Send + Sync {
     /// Write a checkpoint of a database, and return its generation.
     ///
     /// It is called with the database's write lock held, so the snapshot
     /// and the writes that follow it cannot disagree.
     fn checkpoint(&self, db: &str, snapshot: &DatabaseSnapshot) -> std::io::Result<u64>;
+
+    /// Fast pre-check before building a snapshot: returns `false` when the
+    /// database's last verified checkpoint still covers its durable log on
+    /// disk.
+    fn changed_since_checkpoint(&self, _db: &str) -> bool {
+        true
+    }
+
+    /// Phase 1 of an off-lock CoW checkpoint: write and verify the checkpoint
+    /// file outside any database lock. Returns `Ok(None)` when the existing
+    /// checkpoint already matches the snapshot. Defaults to `Unsupported` so
+    /// minimal implementations fall back to [`Storage::checkpoint`].
+    fn prepare_checkpoint(
+        &self,
+        _db: &str,
+        _snapshot: &DatabaseSnapshot,
+    ) -> std::io::Result<Option<PreparedCheckpoint>> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "off-lock checkpoint prepare not implemented",
+        ))
+    }
+
+    /// Phase 2 of an off-lock CoW checkpoint, called under a brief database
+    /// lock: clears the durable log only when `clear_log` is true (no
+    /// concurrent writes landed after the snapshot was taken), records the
+    /// stamp, and prunes unpinned older checkpoint generations.
+    fn finalize_checkpoint(
+        &self,
+        _db: &str,
+        _prepared: PreparedCheckpoint,
+        _snapshot: &DatabaseSnapshot,
+        _clear_log: bool,
+    ) -> std::io::Result<()> {
+        Ok(())
+    }
 
     /// A database's base: its latest checkpoint's generation, and how far
     /// its log has got. Both at the same instant.
@@ -397,6 +449,9 @@ fn ttl_nanos(duration: std::time::Duration) -> u64 {
     duration.as_nanos().min(u64::MAX as u128) as u64
 }
 
+/// Per-database fork base: `db_name -> coll_name -> (doc_bytes, index_and_text_bytes)`.
+type ForkBaseMap = StdHashMap<String, StdHashMap<String, (usize, usize)>>;
+
 pub struct Engine {
     pub(crate) databases: RwLock<HashMap<String, Arc<RwLock<DatabaseState>>>>,
     /// Each database's TTL deadline, in NANOS since `ttl_base`.
@@ -412,6 +467,7 @@ pub struct Engine {
     /// costs 127.5 ns on a database with no TTL and 280.4 ns on one with a
     /// TTL, and neither takes a write lock.
     ttl: RwLock<HashMap<String, Arc<AtomicU64>>>,
+    pub(crate) has_ttl: std::sync::atomic::AtomicBool,
     /// The engine's monotonic clock's zero point for the deadlines above.
     ttl_base: Instant,
     // The TTL duration each database was given, so activity can re-extend
@@ -433,6 +489,7 @@ pub struct Engine {
     // Sealing is therefore opt-in (the operator names the templates), and a
     // sealed database refuses writes with a MongoDB-shaped error.
     sealed: RwLock<HashSet<String>>,
+    pub(crate) has_sealed: std::sync::atomic::AtomicBool,
     // The databases each logical session touched, so a session's end can
     // release the branches it used.
     session_dbs: RwLock<HashMap<String, HashSet<String>>>,
@@ -444,11 +501,13 @@ pub struct Engine {
     // are discarded. Activity cancels the deadline; the janitor collects
     // the ones that pass it.
     grace_deadlines: RwLock<HashMap<String, std::time::Instant>>,
+    pub(crate) has_grace: std::sync::atomic::AtomicBool,
     /// A branch's own grace, when its project configured one.
     grace_overrides: RwLock<HashMap<String, std::time::Duration>>,
     // Per-database memory ceilings (bytes), overriding the engine default.
     // Minted branches carry their session's allowance here.
     db_limits: RwLock<HashMap<String, usize>>,
+    pub(crate) has_db_limits: std::sync::atomic::AtomicBool,
     // The fork source's per-collection logical sizes at the moment each branch
     // was forked: database -> collection -> bytes.
     //
@@ -462,7 +521,7 @@ pub struct Engine {
     //
     // Absent entry means "no fork base": a database created from scratch has a
     // base of 0, so its own bytes equal its logical bytes.
-    fork_base_bytes: RwLock<StdHashMap<String, StdHashMap<String, usize>>>,
+    fork_base_bytes: RwLock<ForkBaseMap>,
     // Memory limits: per-database and runtime caps. 0 = unlimited.
     //
     // The per-database cap bounds what a database added beyond its fork base.
@@ -477,7 +536,7 @@ pub struct Engine {
     pub(crate) watch: Arc<crate::watch::WatchRegistry>,
     /// The query analyzer behind MongoDB 9.0's $queryStats: the query
     /// shapes this engine served and the counters it kept for them.
-    pub(crate) query_stats: Arc<std::sync::Mutex<crate::query_stats::QueryStats>>,
+    pub(crate) query_stats: Arc<crate::query_stats::QueryStats>,
     /// The commands that are running right now, for `$currentOp`.
     pub(crate) active_ops: Arc<crate::active_ops::OpRegistry>,
     /// The process-wide `fsync` write lock, shared by every engine handle.
@@ -489,6 +548,9 @@ pub struct Engine {
     // Documents read inside a transaction. `Some` only on a transaction's
     // private engine; ordinary engines never record reads.
     pub(crate) read_log: Option<Arc<parking_lot::Mutex<ReadSet>>>,
+    // Documents written inside a transaction. `Some` only on a transaction's
+    // private engine; ordinary engines never record writes.
+    pub(crate) write_log: Option<Arc<parking_lot::Mutex<crate::transaction::WriteSet>>>,
     // `setParameter: trafficRecordingDirectory` and an active
     // `startTrafficRecording` session (mongod's 8.x diagnostics).
     traffic_dir: std::sync::Mutex<String>,
@@ -511,6 +573,10 @@ pub struct Engine {
     pub(crate) log: Option<Arc<dyn crate::journal::Log>>,
     /// Where a database's checkpoint is written, when the engine has one.
     pub(crate) storage: Option<Arc<dyn Storage>>,
+    /// Last cleanly-checkpointed `DatabaseState::generation` per database,
+    /// paired with `Storage::changed_since_checkpoint` to skip unchanged
+    /// databases without taking a write lock or building a snapshot.
+    pub(crate) checkpoint_gens: RwLock<StdHashMap<String, u64>>,
 }
 
 impl Engine {
@@ -540,26 +606,17 @@ impl Engine {
     /// SAMPLES: one query in a hundred (mongod 9.0's default), so a
     /// caller that is not sampled pays nothing but the test.
     pub fn query_stats_sampled(&self) -> bool {
-        self.query_stats
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .should_sample()
+        self.query_stats.should_sample()
     }
 
     /// Record one execution of a query shape in the analyzer.
     pub fn record_query_stats(&self, shape: bson::Document, sample: crate::query_stats::Sample) {
-        self.query_stats
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .record(shape, sample);
+        self.query_stats.record(shape, sample);
     }
 
     /// The analyzer's documents: the answer the queryStats stage gives.
     pub fn query_stats_documents(&self) -> Vec<bson::Document> {
-        self.query_stats
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .documents()
+        self.query_stats.documents()
     }
 
     pub fn new() -> Self {
@@ -578,24 +635,26 @@ impl Engine {
         Self {
             databases: RwLock::new(HashMap::new()),
             ttl: RwLock::new(HashMap::new()),
+            has_ttl: std::sync::atomic::AtomicBool::new(false),
             ttl_base: Instant::now(),
             ttl_durations: RwLock::new(HashMap::new()),
             ttl_persisted: RwLock::new(HashMap::new()),
             pins: RwLock::new(HashSet::new()),
             sealed: RwLock::new(HashSet::new()),
+            has_sealed: std::sync::atomic::AtomicBool::new(false),
             session_dbs: RwLock::new(HashMap::new()),
             db_sessions: RwLock::new(HashMap::new()),
             grace_deadlines: RwLock::new(HashMap::new()),
+            has_grace: std::sync::atomic::AtomicBool::new(false),
             grace_overrides: RwLock::new(HashMap::new()),
             db_limits: RwLock::new(HashMap::new()),
+            has_db_limits: std::sync::atomic::AtomicBool::new(false),
             fork_base_bytes: RwLock::new(StdHashMap::new()),
             mem_limit_db: mem_limit_per_db,
             mem_limit_runtime,
             rss_limit,
             watch: Arc::new(crate::watch::WatchRegistry::default()),
-            query_stats: Arc::new(std::sync::Mutex::new(
-                crate::query_stats::QueryStats::default(),
-            )),
+            query_stats: Arc::new(crate::query_stats::QueryStats::default()),
             active_ops: Arc::new(crate::active_ops::OpRegistry::default()),
             retire: Arc::new(crate::database::RetireQueue::new()),
             db_retire: Arc::new(crate::database::RetireQueue::new()),
@@ -603,10 +662,12 @@ impl Engine {
             sessions: RwLock::new(HashMap::new()),
             txns: RwLock::new(HashMap::new()),
             read_log: None,
+            write_log: None,
             traffic_dir: std::sync::Mutex::new(String::new()),
             traffic_recording: std::sync::Mutex::new(None),
             log: None,
             storage: None,
+            checkpoint_gens: RwLock::new(StdHashMap::new()),
         }
     }
 
@@ -821,18 +882,24 @@ impl Engine {
         let mut databases = HashMap::new();
         let mut base = StdHashMap::new();
         let mut base_databases = StdHashMap::new();
+        let writes = Arc::new(parking_lot::Mutex::new(
+            crate::transaction::WriteSet::default(),
+        ));
         for (name, handle) in g.iter() {
             base_databases.insert(name.clone(), Arc::as_ptr(handle) as usize);
             let db = handle.read();
             for (coll, arc) in db.collections.iter() {
                 base.insert((name.clone(), coll.clone()), arc.clone());
             }
-            databases.insert(name.clone(), Arc::new(RwLock::new(db.clone())));
+            let mut cloned = db.clone();
+            cloned.txn_writes = Some((name.clone(), writes.clone()));
+            databases.insert(name.clone(), Arc::new(RwLock::new(cloned)));
         }
         let reads = Arc::new(parking_lot::Mutex::new(ReadSet::default()));
         (
-            self.snapshot_engine(databases, Some(reads.clone())),
+            self.snapshot_engine(databases, Some(reads.clone()), Some(writes.clone())),
             reads,
+            writes,
             base,
             base_databases,
         )
@@ -842,10 +909,12 @@ impl Engine {
         &self,
         databases: HashMap<String, Arc<RwLock<DatabaseState>>>,
         read_log: Option<Arc<parking_lot::Mutex<ReadSet>>>,
+        write_log: Option<Arc<parking_lot::Mutex<crate::transaction::WriteSet>>>,
     ) -> Engine {
         Engine {
             databases: RwLock::new(databases),
             ttl: RwLock::new(HashMap::new()),
+            has_ttl: std::sync::atomic::AtomicBool::new(false),
             ttl_base: Instant::now(),
             ttl_durations: RwLock::new(HashMap::new()),
             ttl_persisted: RwLock::new(HashMap::new()),
@@ -855,14 +924,19 @@ impl Engine {
             // transaction could mutate a sealed template and merge the
             // result into the live engine.
             sealed: RwLock::new(self.sealed.read().clone()),
+            has_sealed: std::sync::atomic::AtomicBool::new(self.has_sealed.load(Ordering::Acquire)),
             // The session and grace bookkeeping is per-process, not per
             // engine: a transaction's private engine starts with none of
             // it, exactly like a fresh process would.
             session_dbs: RwLock::new(HashMap::new()),
             db_sessions: RwLock::new(HashMap::new()),
             grace_deadlines: RwLock::new(HashMap::new()),
+            has_grace: std::sync::atomic::AtomicBool::new(false),
             grace_overrides: RwLock::new(HashMap::new()),
             db_limits: RwLock::new(self.db_limits.read().clone()),
+            has_db_limits: std::sync::atomic::AtomicBool::new(
+                self.has_db_limits.load(Ordering::Acquire),
+            ),
             // A transaction's private engine must charge a branch for what it
             // ADDED, exactly like the live engine. Starting from empty maps
             // made every write inside a transaction see the template's full
@@ -873,9 +947,7 @@ impl Engine {
             mem_limit_runtime: self.mem_limit_runtime,
             rss_limit: self.rss_limit,
             watch: Arc::new(crate::watch::WatchRegistry::default()),
-            query_stats: Arc::new(std::sync::Mutex::new(
-                crate::query_stats::QueryStats::default(),
-            )),
+            query_stats: Arc::new(crate::query_stats::QueryStats::default()),
             active_ops: Arc::new(crate::active_ops::OpRegistry::default()),
             retire: self.retire.clone(),
             db_retire: self.db_retire.clone(),
@@ -883,6 +955,7 @@ impl Engine {
             sessions: RwLock::new(HashMap::new()),
             txns: RwLock::new(HashMap::new()),
             read_log,
+            write_log,
             traffic_dir: std::sync::Mutex::new(String::new()),
             traffic_recording: std::sync::Mutex::new(None),
             // A transaction's private engine has NO log: its writes reach
@@ -892,6 +965,7 @@ impl Engine {
             // A transaction's private engine never checkpoints: the
             // checkpoint belongs to the live database.
             storage: None,
+            checkpoint_gens: RwLock::new(StdHashMap::new()),
         }
     }
 
@@ -1004,16 +1078,28 @@ impl Engine {
             .read()
             .get(db_name)
             .and_then(|m| m.get(coll_name))
-            .copied()
+            .map(|(doc, _)| *doc)
+            .unwrap_or(0)
+    }
+
+    /// The fork source's combined `(doc_bytes + index_and_text_bytes)` for one
+    /// collection of one database, or 0 when created from scratch.
+    pub(crate) fn fork_enforced_base_of(&self, db_name: &str, coll_name: &str) -> usize {
+        self.fork_base_bytes
+            .read()
+            .get(db_name)
+            .and_then(|m| m.get(coll_name))
+            .map(|(doc, idx)| doc.saturating_add(*idx))
             .unwrap_or(0)
     }
 
     /// Record the fork base for a newly forked branch: the source's
-    /// per-collection logical sizes as they were at the fork moment.
+    /// per-collection `(doc_bytes, index_and_text_bytes)` as they were at the
+    /// fork moment.
     pub(crate) fn set_fork_base(
         &self,
         db_name: &str,
-        colls: impl IntoIterator<Item = (String, usize)>,
+        colls: impl IntoIterator<Item = (String, (usize, usize))>,
     ) {
         self.fork_base_bytes
             .write()
@@ -1051,11 +1137,16 @@ impl Engine {
         let Some(h) = self.databases.read().get(db_name).cloned() else {
             return;
         };
-        let bases: Vec<(String, usize)> = {
+        let bases: Vec<(String, (usize, usize))> = {
             let db = h.read();
             db.collections
                 .iter()
-                .map(|(name, c)| (name.clone(), c.estimated_bytes()))
+                .map(|(name, c)| {
+                    (
+                        name.clone(),
+                        (c.estimated_bytes(), c.index_and_text_bytes()),
+                    )
+                })
                 .collect()
         };
         self.set_fork_base(db_name, bases);
@@ -1133,7 +1224,10 @@ impl Engine {
                 }
                 _ => c.estimated_bytes(),
             };
-            let base = bases.and_then(|m| m.get(name)).copied().unwrap_or(0);
+            let base = bases
+                .and_then(|m| m.get(name))
+                .map(|(d, _)| *d)
+                .unwrap_or(0);
             total = total.saturating_add(logical.saturating_sub(base));
         }
         // A collection that does not exist YET contributes its whole projected
@@ -1148,11 +1242,67 @@ impl Engine {
         total
     }
 
-    /// Own bytes of every collection in `db` except `exclude`.
-    ///
-    /// Lets a caller that already holds a mutable borrow of one collection
-    /// still project the database total: add the collection's own bytes back
-    /// from the value it is about to reach.
+    /// Enforced own bytes for `--mem-limit-db`: counts document bytes PLUS
+    /// `indexBytes` and `textPostingsBytes` added by this database beyond its
+    /// fork base, clamped per collection.
+    pub(crate) fn own_enforced_bytes_locked(
+        &self,
+        db_name: &str,
+        db: &DatabaseState,
+        override_coll_doc: Option<(&str, usize)>,
+        extra_index_bytes: usize,
+    ) -> usize {
+        let bases = self.fork_base_bytes.read();
+        let bases = bases.get(db_name);
+        let mut total: usize = 0;
+        let mut saw_override = false;
+        for (name, c) in db.collections.iter() {
+            let doc_logical = match override_coll_doc {
+                Some((n, projected)) if n == name.as_str() => {
+                    saw_override = true;
+                    projected
+                }
+                _ => c.estimated_bytes(),
+            };
+            let logical = doc_logical.saturating_add(c.index_and_text_bytes());
+            let base = bases
+                .and_then(|m| m.get(name))
+                .map(|(d, i)| d.saturating_add(*i))
+                .unwrap_or(0);
+            total = total.saturating_add(logical.saturating_sub(base));
+        }
+        if let Some((_, projected)) = override_coll_doc {
+            if !saw_override {
+                total = total.saturating_add(projected);
+            }
+        }
+        total.saturating_add(extra_index_bytes)
+    }
+
+    /// Enforced own bytes of every collection in `db` except `exclude`.
+    pub(crate) fn own_enforced_bytes_excluding(
+        &self,
+        db_name: &str,
+        db: &DatabaseState,
+        exclude: &str,
+    ) -> usize {
+        let bases = self.fork_base_bytes.read();
+        let bases = bases.get(db_name);
+        db.collections
+            .iter()
+            .filter(|(name, _)| name.as_str() != exclude)
+            .map(|(name, c)| {
+                let base = bases
+                    .and_then(|m| m.get(name))
+                    .map(|(d, i)| d.saturating_add(*i))
+                    .unwrap_or(0);
+                c.total_enforced_bytes().saturating_sub(base)
+            })
+            .sum()
+    }
+
+    /// Own bytes of every collection in `db` except `exclude` (documents only).
+    #[allow(dead_code)]
     pub(crate) fn own_bytes_excluding(
         &self,
         db_name: &str,
@@ -1165,15 +1315,22 @@ impl Engine {
             .iter()
             .filter(|(name, _)| name.as_str() != exclude)
             .map(|(name, c)| {
-                let base = bases.and_then(|m| m.get(name)).copied().unwrap_or(0);
+                let base = bases
+                    .and_then(|m| m.get(name))
+                    .map(|(d, _)| *d)
+                    .unwrap_or(0);
                 c.estimated_bytes().saturating_sub(base)
             })
             .sum()
     }
 
-    /// A database's own bytes from a state the caller already holds, clamped
-    /// per collection. The transaction commit path projects a whole database
-    /// at once and needs the same arithmetic every other write path uses.
+    /// Enforced own bytes from a `DatabaseState` the caller already holds.
+    pub(crate) fn own_enforced_bytes_of_state(&self, db_name: &str, db: &DatabaseState) -> usize {
+        self.own_enforced_bytes_locked(db_name, db, None, 0)
+    }
+
+    /// A database's own document bytes from a state the caller already holds.
+    #[allow(dead_code)]
     pub(crate) fn own_bytes_of_state(&self, db_name: &str, db: &DatabaseState) -> usize {
         self.own_bytes_locked(db_name, db, None)
     }
@@ -1237,6 +1394,31 @@ impl Engine {
             .sum()
     }
 
+    /// Estimated index and text-posting bytes across the whole runtime: the
+    /// `_id` index, every secondary index, and the text postings.
+    ///
+    /// **Cost is O(index entries + text postings)** — a cold-path reporting
+    /// figure for `runtimeStatus`, never a write-path read. A branch that
+    /// shares a collection with its template is counted for each database
+    /// that holds it, the way `estimate_runtime_bytes` counts logical size.
+    pub fn estimate_index_bytes(&self) -> (usize, usize) {
+        let handles: Vec<Arc<RwLock<DatabaseState>>> = {
+            let g = self.databases.read();
+            g.values().cloned().collect()
+        };
+        let mut index_bytes = 0usize;
+        let mut text_bytes = 0usize;
+        for h in handles {
+            let db = h.read();
+            for coll in db.collections.values() {
+                let (i, t) = coll.index_footprint_bytes();
+                index_bytes += i;
+                text_bytes += t;
+            }
+        }
+        (index_bytes, text_bytes)
+    }
+
     /// Estimated **resident** document bytes: what the process actually holds,
     /// with copy-on-write structural sharing counted once.
     ///
@@ -1289,7 +1471,9 @@ impl Engine {
     /// Enforce the per-database ceiling against the bytes a mutation is about to
     /// leave the database holding beyond its fork base.
     fn check_db_memory(&self, db_name: &str, projected_own: usize) -> Result<(), EngineError> {
-        if self.mem_limit_db > 0 || !self.db_limits.read().is_empty() {
+        if self.mem_limit_db > 0
+            || (self.has_db_limits.load(Ordering::Acquire) && !self.db_limits.read().is_empty())
+        {
             let limit = self.db_memory_limit(db_name);
             if limit > 0 && projected_own > limit {
                 return Err(EngineError::OutOfMemory(format!(
@@ -1398,6 +1582,7 @@ impl Engine {
             state.insert("sealed", true);
         })?;
         self.sealed.write().insert(db_name.to_string());
+        self.has_sealed.store(true, Ordering::Release);
         Ok(true)
     }
 
@@ -1414,6 +1599,9 @@ impl Engine {
     }
 
     pub fn is_sealed(&self, db_name: &str) -> bool {
+        if !self.has_sealed.load(Ordering::Acquire) {
+            return false;
+        }
         self.sealed.read().contains(db_name)
     }
 
@@ -1555,6 +1743,7 @@ impl Engine {
         self.grace_deadlines
             .write()
             .insert(db_name.to_string(), deadline);
+        self.has_grace.store(true, Ordering::Release);
         Ok(())
     }
 
@@ -1583,6 +1772,9 @@ impl Engine {
     /// process-wide write lock here would be a global write lock on the
     /// per-command path (§6.4's acceptance row forbids exactly that).
     pub fn cancel_grace(&self, db_name: &str) {
+        if !self.has_grace.load(Ordering::Acquire) {
+            return;
+        }
         if !self.grace_deadlines.read().contains_key(db_name) {
             return;
         }
@@ -1616,6 +1808,9 @@ impl Engine {
     /// Extend a database's TTL deadline to `now + ttl`, but only for databases
     /// that actually carry a TTL (minted branches and explicit forks).
     fn touch_ttl(&self, name: &str) {
+        if !self.has_ttl.load(Ordering::Acquire) {
+            return;
+        }
         let deadline = {
             let m = self.ttl.read();
             m.get(name).cloned()
@@ -1648,7 +1843,11 @@ impl Engine {
         let mut g = self.databases.write();
         g.entry(name.to_string())
             .or_insert_with(|| {
-                Arc::new(RwLock::new(DatabaseState::with_retire(self.retire.clone())))
+                let mut db = DatabaseState::with_retire(self.retire.clone());
+                if let Some(ws) = &self.write_log {
+                    db.txn_writes = Some((name.to_string(), ws.clone()));
+                }
+                Arc::new(RwLock::new(db))
             })
             .clone()
     }
@@ -1723,6 +1922,22 @@ impl Engine {
         snapshot: Option<&DatabaseState>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Result<Option<usize>, EngineError> {
+        self.count_matching_collated_hinted_in(
+            db_name, coll_name, filter, skip, limit, snapshot, collation, None,
+        )
+    }
+
+    pub fn count_matching_collated_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: Option<&Document>,
+        skip: Option<i64>,
+        limit: Option<i64>,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: Option<&crate::collection::IndexHint>,
+    ) -> Result<Option<usize>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         if let Some(f) = filter {
@@ -1768,8 +1983,16 @@ impl Engine {
             );
             self.record_reads(db_name, coll_name, &docs);
         }
-        let count =
-            coll_ref.count_matching_extras(filter, skip, limit, effective.as_ref(), &extras);
+        let count = crate::js::with_where_scope(|| {
+            coll_ref.count_matching_extras_hinted(
+                filter,
+                skip,
+                limit,
+                effective.as_ref(),
+                &extras,
+                hint,
+            )
+        });
         if let Some(err) = crate::js::take_where_error() {
             return Err(EngineError::QueryPlan {
                 code: 139,
@@ -1788,7 +2011,11 @@ impl Engine {
         db_name: &str,
         coll_name: &str,
         key: &str,
+        hint: Option<&crate::collection::IndexHint>,
     ) -> Result<Option<Vec<Bson>>, EngineError> {
+        if matches!(hint, Some(crate::collection::IndexHint::Natural { .. })) {
+            return Ok(None);
+        }
         // _id: primary keys are already id_key-encoded; min/max = first/last.
         let h = match self.get_handle(db_name) {
             Some(h) => h,
@@ -1799,7 +2026,7 @@ impl Engine {
             Some(c) => c,
             None => return Ok(Some(Vec::new())),
         };
-        if key == "_id" {
+        if key == "_id" && !matches!(hint, Some(crate::collection::IndexHint::Named(_))) {
             // Each document IS one distinct value; read the `_id` element out
             // of the stored bytes instead of materializing the whole record.
             let mut out = Vec::with_capacity(coll.len());
@@ -1817,17 +2044,32 @@ impl Engine {
             }
             return Ok(Some(out));
         }
+        if matches!(hint, Some(crate::collection::IndexHint::Id)) {
+            return Ok(None);
+        }
         // A compound index cannot serve `distinct` on one of its components:
         // the joint ordering is not the component's own ordering. mongod
         // behaves the same way, so fall back to a scan.
-        let Some(spec) = coll.single_field_index(key) else {
-            return Ok(None);
+        let spec = match hint {
+            Some(crate::collection::IndexHint::Named(name)) => {
+                let Some(s) = coll.index_specs.get(name) else {
+                    return Ok(None);
+                };
+                if s.fields.len() != 1 || s.fields[0].0 != key {
+                    return Ok(None);
+                }
+                s
+            }
+            _ => match coll.single_field_index(key) {
+                Some(s) => s,
+                None => return Ok(None),
+            },
         };
         if coll.incomplete_indexes.contains_key(&spec.name) {
             return Ok(None);
         }
-        // A hidden index is invisible to the planner (mongod's rule).
-        if spec.hidden {
+        // A hidden index is invisible to the planner unless explicitly hinted.
+        if spec.hidden && hint.is_none() {
             return Ok(None);
         }
         // A collated index's byte order is its collation's, not the simple
@@ -1978,6 +2220,19 @@ impl Engine {
         snapshot: Option<&DatabaseState>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Result<Vec<Bson>, EngineError> {
+        self.distinct_hinted_in(db_name, coll_name, key, filter, snapshot, collation, None)
+    }
+
+    pub fn distinct_hinted_in(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        key: &str,
+        filter: Option<&Document>,
+        snapshot: Option<&DatabaseState>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: Option<&crate::collection::IndexHint>,
+    ) -> Result<Vec<Bson>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         if key.split('.').count() > 32 {
@@ -2002,7 +2257,7 @@ impl Engine {
             && effective.is_none()
             && self.timeseries_options(db_name, coll_name).is_none()
         {
-            if let Some(via) = self.distinct_via_index(db_name, coll_name, key)? {
+            if let Some(via) = self.distinct_via_index(db_name, coll_name, key, hint)? {
                 return Ok(via);
             }
         }
@@ -2094,13 +2349,17 @@ impl Engine {
                 message: err,
             });
         }
-        let (seen, reads) = coll.distinct_scan_borrowed(
-            key,
-            filter,
-            effective.as_deref(),
-            &extras,
-            self.read_log.is_some(),
-        );
+        let (seen, reads) = crate::js::with_where_scope(|| {
+            coll.distinct_scan_borrowed_hinted(
+                key,
+                filter,
+                effective.as_ref(),
+                effective.as_deref(),
+                &extras,
+                self.read_log.is_some(),
+                hint,
+            )
+        });
         if let Some(err) = crate::js::take_where_error() {
             return Err(EngineError::QueryPlan {
                 code: 139,
@@ -2852,6 +3111,12 @@ fn path_refusal(
     };
     Some(UpdateRefusal { code: 28, message })
 }
+/// The deepest update path the engine addresses, in dot-segments.
+///
+/// It matches the depth the writers below enforce; a deeper path is refused
+/// by [`apply_update_doc`] rather than silently skipped.
+const MAX_UPDATE_PATH_DEPTH: usize = 32;
+
 pub fn apply_update_doc(
     doc: &mut Document,
     original: Option<&Document>,
@@ -2860,6 +3125,22 @@ pub fn apply_update_doc(
     array_filters: &Document,
 ) -> Result<(), UpdateError> {
     for (key, value) in update {
+        // A path deeper than the writers below can address used to be
+        // DROPPED in silence: `$set`/`$inc` bail out past 32 segments and the
+        // update still answered success, which is data loss wearing the mask
+        // of a no-op. It is refused instead, naming the path.
+        if let Bson::Document(inner) = value {
+            for path in inner.keys() {
+                if !path.starts_with('$') && path.split('.').count() > MAX_UPDATE_PATH_DEPTH {
+                    return Err(UpdateError::Rejected(UpdateRefusal {
+                        code: 2,
+                        message: format!(
+                            "the update path {path} has more than {MAX_UPDATE_PATH_DEPTH} segments, which is more than the document can hold"
+                        ),
+                    }));
+                }
+            }
+        }
         match key.as_str() {
             "$set" => {
                 if let Bson::Document(inner) = value {

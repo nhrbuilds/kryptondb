@@ -353,11 +353,15 @@ pub fn parse_collation(
         true => CaseLevel::On,
         false => CaseLevel::Off,
     });
-    // mongod's "blanked" has no ICU4X equivalent; Shifted is the closest
+    // `alternate` defaults to non-ignorable, mongod's default: punctuation
+    // and whitespace carry their own weight, so `"a-b"` and `"ab"` are
+    // different values in equality, sort, `$group` keys and unique indexes.
+    // An explicit `shifted` demotes them below the compared levels, and
+    // mongod's `blanked` has no ICU4X equivalent, Shifted being the closest
     // available handling (both demote variable-weight characters).
     options.alternate_handling = match alternate.as_deref() {
-        Some("non-ignorable") => Some(AlternateHandling::NonIgnorable),
-        _ => Some(AlternateHandling::Shifted),
+        Some("shifted") | Some("blanked") => Some(AlternateHandling::Shifted),
+        _ => Some(AlternateHandling::NonIgnorable),
     };
     options.max_variable = match max_variable.as_deref() {
         Some("space") => Some(MaxVariable::Space),

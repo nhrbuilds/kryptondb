@@ -32,10 +32,15 @@ impl Engine {
         // out while the copy is made.
         let (src_state, src_bases) = {
             let db = src_handle.read();
-            let bases: Vec<(String, usize)> = db
+            let bases: Vec<(String, (usize, usize))> = db
                 .collections
                 .iter()
-                .map(|(name, c)| (name.clone(), c.estimated_bytes()))
+                .map(|(name, c)| {
+                    (
+                        name.clone(),
+                        (c.estimated_bytes(), c.index_and_text_bytes()),
+                    )
+                })
                 .collect();
             (db.clone(), bases)
         };
@@ -97,6 +102,7 @@ impl Engine {
         let deadline = self.ttl_nanos_now().saturating_add(ttl_nanos(ttl));
         let mut m = self.ttl.write();
         m.insert(db_name.clone(), Arc::new(AtomicU64::new(deadline)));
+        self.has_ttl.store(true, Ordering::Release);
         drop(m);
         self.ttl_persisted.write().insert(db_name, deadline);
         Ok(())
@@ -162,6 +168,7 @@ impl Engine {
             }
         })?;
         self.db_limits.write().insert(db_name.to_string(), limit);
+        self.has_db_limits.store(true, Ordering::Release);
         Ok(())
     }
 
@@ -323,7 +330,11 @@ impl Engine {
                     };
                     for spec in &ttl_specs {
                         let secs = spec.expire_after_seconds.unwrap_or(0);
-                        let cutoff_ms = now_ms - secs * 1000;
+                        // A huge `expireAfterSeconds` must clamp at the
+                        // representable floor, not wrap: an overflowed cutoff
+                        // lands in the FUTURE and would expire every date in
+                        // the collection.
+                        let cutoff_ms = now_ms.saturating_sub(secs.saturating_mul(1000));
                         let field = spec.fields.first().map(|(f, _)| f.clone());
                         match coll.expired_ids_via_index(spec, cutoff_ms) {
                             Some(rids) => expired_rids.extend(rids),
@@ -552,7 +563,11 @@ impl Engine {
     }
 
     /// Record a dropped collection in the durable log.
-    fn record_collection_drop(&self, db_name: &str, coll_name: &str) -> Result<(), EngineError> {
+    pub(crate) fn record_collection_drop(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+    ) -> Result<(), EngineError> {
         if let Some(log) = &self.log {
             log.drop_collection(db_name, coll_name)
                 .map_err(|e| EngineError::LogIo(e.to_string()))?;

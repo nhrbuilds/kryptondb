@@ -115,6 +115,7 @@ impl Engine {
         }
         if state.get_bool("sealed").unwrap_or(false) {
             self.sealed.write().insert(db_name.to_string());
+            self.has_sealed.store(true, Ordering::Release);
         }
         if let Some(limit) = state.get_i64("mem_limit").ok().filter(|l| *l > 0) {
             self.db_limits
@@ -138,6 +139,7 @@ impl Engine {
                 db_name.to_string(),
                 std::time::Instant::now() + std::time::Duration::from_millis(remaining),
             );
+            self.has_grace.store(true, Ordering::Release);
         }
     }
 
@@ -402,7 +404,14 @@ impl Engine {
         self.storage = storage;
     }
 
-    /// Write a checkpoint of one database.
+    /// Write a checkpoint of one database using an off-lock CoW snapshot.
+    ///
+    /// Takes only a brief read lock to clone the CoW `DatabaseState` and its
+    /// mutation generation, builds and streams/verifies the checkpoint file
+    /// completely outside the database write lock, and takes only a brief
+    /// write lock at the end to clear the WAL if no concurrent writes landed
+    /// during the snapshot window (otherwise leaving the WAL intact for
+    /// idempotent replay on top of the new verified checkpoint).
     ///
     /// `false` when there is no checkpointer, or no such database.
     pub fn checkpoint_database(&self, db_name: &str) -> std::io::Result<bool> {
@@ -412,12 +421,56 @@ impl Engine {
         let Some(handle) = self.get_handle(db_name) else {
             return Ok(false);
         };
-        // The write lock: no write to this database can happen while the
-        // snapshot is taken and the checkpoint is written.
-        let db = handle.write();
-        let snapshot = DatabaseSnapshot::of(&db);
-        storage.checkpoint(db_name, &snapshot)?;
-        Ok(true)
+        // Phase 1 (brief read lock): clone the CoW DatabaseState (O(1) pointer
+        // work) and record its mutation generation.
+        let (db_cow, db_gen) = {
+            let db = handle.read();
+            (db.clone(), db.generation)
+        };
+        // Fast skip when neither the in-memory database generation nor the
+        // durable log/checkpoint file changed since our last clean checkpoint.
+        if self.checkpoint_gens.read().get(db_name).copied() == Some(db_gen)
+            && !storage.changed_since_checkpoint(db_name)
+        {
+            return Ok(true);
+        }
+        // Phase 2 (completely OFF any database lock): materialize the flat
+        // snapshot and stream + verify the checkpoint file on disk.
+        let snapshot = DatabaseSnapshot::of(&db_cow);
+        match storage.prepare_checkpoint(db_name, &snapshot) {
+            Ok(None) => {
+                self.checkpoint_gens
+                    .write()
+                    .insert(db_name.to_string(), db_gen);
+                Ok(true)
+            }
+            Ok(Some(prepared)) => {
+                // Phase 3 (brief write lock): clear the WAL only if no
+                // concurrent write mutated the database during Phase 2.
+                let db = handle.write();
+                let clean = db.generation == db_gen;
+                storage.finalize_checkpoint(db_name, prepared, &snapshot, clean)?;
+                if clean {
+                    self.checkpoint_gens
+                        .write()
+                        .insert(db_name.to_string(), db_gen);
+                }
+                drop(db);
+                Ok(true)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                // Fallback for minimal Storage implementations that only
+                // implement `checkpoint()`.
+                let db = handle.write();
+                let live_snapshot = DatabaseSnapshot::of(&db);
+                storage.checkpoint(db_name, &live_snapshot)?;
+                self.checkpoint_gens
+                    .write()
+                    .insert(db_name.to_string(), db.generation);
+                Ok(true)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Write a checkpoint of every database. Returns how many were

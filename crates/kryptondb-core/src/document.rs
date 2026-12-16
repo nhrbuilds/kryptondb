@@ -61,6 +61,77 @@ pub fn get_nested<'a>(doc: &'a Document, path: &str) -> Option<&'a Bson> {
     None
 }
 
+/// The deepest path an update or an aggregation expression may address.
+pub const MAX_PATH_DEPTH: usize = 32;
+
+/// Write `val` at a dot-path with AGGREGATION semantics, the way `$set`,
+/// `$addFields` and `$unwind` write: a named segment that is missing is
+/// created as a document, a segment that holds something else is replaced by
+/// a document, and a segment that must pass THROUGH an array is refused --
+/// unlike an update path, an aggregation path has no way to name one array
+/// element, so mongod reports it rather than guessing.
+pub fn set_dotted(doc: &mut Document, path: &str, val: Bson) -> Result<(), String> {
+    let parts: Vec<&str> = path.split('.').collect();
+    if parts.len() > MAX_PATH_DEPTH {
+        return Err(format!(
+            "the path {path} is deeper than the maximum of {MAX_PATH_DEPTH} segments"
+        ));
+    }
+    if path.is_empty() || parts.iter().any(|p| p.is_empty()) {
+        return Err(format!("the path {path} has an empty segment"));
+    }
+    set_dotted_rec(doc, &parts, val)
+}
+
+fn set_dotted_rec(doc: &mut Document, parts: &[&str], val: Bson) -> Result<(), String> {
+    let head = parts[0];
+    if parts.len() == 1 {
+        doc.insert(head.to_string(), val);
+        return Ok(());
+    }
+    let tail = &parts[1..];
+    if !doc.contains_key(head) {
+        doc.insert(head.to_string(), Bson::Document(Document::new()));
+    }
+    match doc.get_mut(head) {
+        Some(Bson::Document(inner)) => set_dotted_rec(inner, tail, val),
+        Some(Bson::Array(_)) => Err(format!(
+            "cannot create field '{}' on the path {head}: it holds an array",
+            tail[0]
+        )),
+        Some(other) => {
+            *other = Bson::Document(Document::new());
+            match other {
+                Bson::Document(inner) => set_dotted_rec(inner, tail, val),
+                _ => unreachable!("just replaced by a document"),
+            }
+        }
+        None => unreachable!("just inserted"),
+    }
+}
+
+/// Remove the value at a dot-path and answer it. A segment that holds
+/// anything but a document on the way makes the path absent, which is what
+/// `$unwind` reads as missing.
+pub fn take_dotted(doc: &mut Document, path: &str) -> Option<Bson> {
+    let parts: Vec<&str> = path.split('.').collect();
+    if parts.len() > MAX_PATH_DEPTH || parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    take_dotted_rec(doc, &parts)
+}
+
+fn take_dotted_rec(doc: &mut Document, parts: &[&str]) -> Option<Bson> {
+    let head = parts[0];
+    if parts.len() == 1 {
+        return doc.remove(head);
+    }
+    match doc.get_mut(head) {
+        Some(Bson::Document(inner)) => take_dotted_rec(inner, &parts[1..]),
+        _ => None,
+    }
+}
+
 /// Resolve a dot-path the way MongoDB queries do: after an array, a segment
 /// descends into every document element of the array, and a numeric segment
 /// indexes the array. One path may therefore resolve to several values,
@@ -615,15 +686,27 @@ pub fn cmp_values(a: &Bson, b: &Bson) -> Option<Ordering> {
         (Bson::Boolean(x), Bson::Boolean(y)) => x.partial_cmp(y),
         (Bson::DateTime(x), Bson::DateTime(y)) => x.partial_cmp(&y),
         (Bson::ObjectId(x), Bson::ObjectId(y)) => x.bytes().partial_cmp(&y.bytes()),
-        (Bson::Binary(x), Bson::Binary(y)) => {
-            let xs: u8 = x.subtype.into();
-            let ys: u8 = y.subtype.into();
-            Some(xs.cmp(&ys).then_with(|| x.bytes.cmp(&y.bytes)))
-        }
+        (Bson::Binary(x), Bson::Binary(y)) => Some(
+            // Binary data orders by LENGTH first, then subtype, then bytes:
+            // a shorter value sorts before a longer one whatever its
+            // subtype. Comparing (subtype, bytes) first put a 1-byte
+            // subtype-0 value after a 100-byte subtype-0 one whenever the
+            // subtype differed, which is not the documented order.
+            x.bytes
+                .len()
+                .cmp(&y.bytes.len())
+                .then_with(|| u8::from(x.subtype).cmp(&u8::from(y.subtype)))
+                .then_with(|| x.bytes.cmp(&y.bytes)),
+        ),
         (Bson::Timestamp(x), Bson::Timestamp(y)) => {
             (x.time, x.increment).partial_cmp(&(y.time, y.increment))
         }
         (Bson::Document(x), Bson::Document(y)) => Some(
+            // A document compares by its ENCODED bytes, which is the order
+            // the index key gives it: the key must decode back into the value
+            // it was written from (a covered find reads the value out of it),
+            // and a field-by-field key is not self-delimiting. Parsed and
+            // byte lanes therefore agree on this one encoding.
             value_bytes(&Bson::Document(x.clone())).cmp(&value_bytes(&Bson::Document(y.clone()))),
         ),
         (Bson::Array(x), Bson::Array(y)) => {
@@ -1075,9 +1158,9 @@ fn op_matches_collated(
         }),
         "$in" => {
             if let Bson::Array(arr) = expected {
-                if arr.len() > 1000 {
-                    return false;
-                }
+                // No element cap: a query is bounded by the 16 MiB BSON
+                // document it arrives in, and refusing a large list here
+                // answered "no match" for a filter that does match.
                 scalar_or_array_any(actual, |a| {
                     arr.iter()
                         .any(|e| in_element_matches(a, e, |x, y| eq_coll(coll, x, y)))
@@ -1123,9 +1206,8 @@ fn op_matches_collated(
         },
         "$nin" => {
             if let Bson::Array(arr) = expected {
-                if arr.len() > 1000 {
-                    return true;
-                }
+                // Same bound as `$in`: the document size, not an element
+                // count (a capped list here made `$nin` match everything).
                 !scalar_or_array_any(actual, |a| {
                     arr.iter()
                         .any(|e| in_element_matches(a, e, bson_equal_ordered))
@@ -2037,9 +2119,6 @@ fn raw_string_match(
                     }
                     "$in" => {
                         let arr = val.as_array()?;
-                        if arr.len() > 1000 {
-                            return None;
-                        }
                         let mut any = false;
                         for e in arr {
                             // A regex in the list is a match expression,
@@ -2757,9 +2836,17 @@ pub fn decode_key_component(key: &[u8]) -> Option<Bson> {
             Some(Bson::Timestamp(bson::Timestamp { time, increment }))
         }
         TAG_BINARY => {
-            let (subtype, bytes) = rest.split_first()?;
+            // The key carries the LENGTH first (binary data orders by
+            // length, then subtype, then bytes), so the length is skipped
+            // before the subtype byte.
+            if rest.len() < 9 {
+                return None;
+            }
+            let len = u64::from_be_bytes(rest[0..8].try_into().ok()?) as usize;
+            let subtype = *rest.get(8)?;
+            let bytes = rest.get(9..9 + len)?;
             Some(Bson::Binary(bson::Binary {
-                subtype: bson::spec::BinarySubtype::from(*subtype),
+                subtype: bson::spec::BinarySubtype::from(subtype),
                 bytes: bytes.to_vec(),
             }))
         }
@@ -2827,8 +2914,11 @@ pub(crate) fn write_key(v: &Bson, out: &mut impl KeySink) {
             out.push(&t.increment.to_be_bytes());
         }
         Bson::Binary(b) => {
-            out.reserve(2 + b.bytes.len());
+            // Length first, then subtype, then bytes: the order
+            // [`cmp_values`] compares binary data in.
+            out.reserve(10 + b.bytes.len());
             out.push(&[TAG_BINARY]);
+            out.push(&(b.bytes.len() as u64).to_be_bytes());
             out.push(&[u8::from(b.subtype)]);
             out.push(&b.bytes);
         }
@@ -2840,6 +2930,8 @@ pub(crate) fn write_key(v: &Bson, out: &mut impl KeySink) {
             out.push(r.options.as_bytes());
         }
         Bson::Document(d) => {
+            // The document's own BSON bytes: the key must decode back into
+            // the value it was written from, so it stays a single BSON blob.
             out.reserve(1 + d.len());
             out.push(&[TAG_DOCUMENT]);
             out.push(&bson::to_vec(d).unwrap_or_default());
@@ -3591,9 +3683,9 @@ fn validate_field_ops(spec: &Document, depth: usize, path: &str) -> Result<(), S
                 let arr = arg
                     .as_array()
                     .ok_or_else(|| format!("{op} requires an array"))?;
-                if arr.len() > 1000 {
-                    return Err(format!("{op} exceeds 1000 values"));
-                }
+                // No element cap: the only bound on a query is the 16 MiB
+                // BSON document the command arrives in, so a batch lookup by
+                // a few thousand ids is an ordinary request here.
                 if arr.iter().any(|v| {
                     v.as_document()
                         .map(|d| d.keys().next().is_some_and(|k| k.starts_with('$')))
@@ -3951,7 +4043,56 @@ pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
     if update.keys().any(|k| k.starts_with('$')) && update.keys().any(|k| !k.starts_with('$')) {
         return Err("cannot mix update operators with replacement fields".into());
     }
+    // Two operators that write the same path, or one that writes a path
+    // inside another, cannot both apply: the update's own paths decide, so
+    // the statement is refused before any document is touched (code 40).
+    // Paths compare segment-wise, "a" and "ab" are different fields while
+    // "a" and "a.b" overlap.
+    let mut written: Vec<(&str, &str)> = Vec::new();
+    for (op, arg) in update.iter() {
+        if !op.starts_with('$') {
+            continue;
+        }
+        let Some(fields) = arg.as_document() else {
+            continue;
+        };
+        let mut targets: Vec<&str> = fields.keys().map(|k| k.as_str()).collect();
+        if op == "$rename" {
+            // A rename writes BOTH ends: the field it takes and the field it
+            // creates.
+            targets.extend(fields.values().filter_map(|v| match v {
+                Bson::String(to) => Some(to.as_str()),
+                _ => None,
+            }));
+        }
+        for path in targets {
+            if let Some((other_path, other_op)) =
+                written.iter().find(|(p, _)| update_paths_conflict(p, path))
+            {
+                return Err(UpdateValidationError::Code {
+                    code: 40,
+                    message: format!(
+                        "update paths conflict: {} writes '{path}', which overlaps '{other_path}' written by {}",
+                        op, other_op
+                    ),
+                });
+            }
+            written.push((path, op));
+        }
+    }
     Ok(())
+}
+
+/// Whether two update paths write overlapping fields: the same path, or one
+/// nested inside the other.
+fn update_paths_conflict(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    long.len() > short.len()
+        && long.starts_with(short)
+        && long.as_bytes().get(short.len()) == Some(&b'.')
 }
 
 pub fn validate_sort(sort: &Document) -> Result<(), String> {
@@ -3996,9 +4137,33 @@ pub fn validate_sort(sort: &Document) -> Result<(), String> {
     Ok(())
 }
 
+/// The computed fields of a find projection: entries whose value is a single
+/// aggregation operator (`{s: {$add: ["$a", "$b"]}}`). mongod evaluates them
+/// per document, so the caller computes the values before projecting.
+pub fn projection_expressions(projection: &Document) -> Vec<(String, Bson)> {
+    projection
+        .iter()
+        .filter(|(k, _)| k.as_str() != "_id")
+        .filter_map(|(k, v)| match v {
+            Bson::Document(d) if d.len() == 1 => {
+                let op = d.keys().next()?;
+                if op.starts_with('$') && !matches!(op.as_str(), "$slice" | "$elemMatch" | "$meta")
+                {
+                    Some((k.clone(), v.clone()))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn validate_projection(projection: &Document) -> Result<(), String> {
     let mut include = 0usize;
     let mut exclude = 0usize;
+    let mut inclusion_mode = false;
+    let mut exclusion_mode = false;
     for (field, v) in projection {
         if field.contains('\0') {
             return Err(format!("unsupported projection field {field}"));
@@ -4011,15 +4176,56 @@ pub fn validate_projection(projection: &Document) -> Result<(), String> {
             if !matches!(v, Bson::Int32(1) | Bson::Int64(1) | Bson::Boolean(true)) {
                 return Err(format!("positional projection on {field} must be 1"));
             }
+            if exclusion_mode {
+                return Err(format!(
+                    "Cannot do inclusion on field {field} in exclusion projection"
+                ));
+            }
+            inclusion_mode = true;
             include += 1;
             continue;
         }
         match v {
-            Bson::Int32(1) | Bson::Int64(1) | Bson::Boolean(true) => include += 1,
+            Bson::Int32(1) | Bson::Int64(1) | Bson::Boolean(true) => {
+                // A projection's mode comes from its FIRST ordinary field; a
+                // field that contradicts it is refused, and mongod names THAT
+                // field and the direction it broke (`_id` is exempt in both
+                // directions and never sets the mode).
+                if exclusion_mode {
+                    return Err(format!(
+                        "Cannot do inclusion on field {field} in exclusion projection"
+                    ));
+                }
+                inclusion_mode = true;
+                include += 1;
+            }
             Bson::Int32(0) | Bson::Int64(0) | Bson::Boolean(false) => {
                 if field != "_id" {
+                    if inclusion_mode {
+                        return Err(format!(
+                            "Cannot do exclusion on field {field} in inclusion projection"
+                        ));
+                    }
+                    exclusion_mode = true;
                     exclude += 1;
                 }
+            }
+            // An aggregation EXPRESSION is an inclusion: the field is
+            // computed per document (mongod accepts the form in a find).
+            Bson::Document(d)
+                if d.len() == 1
+                    && d.keys().next().is_some_and(|op| {
+                        op.starts_with('$')
+                            && !matches!(op.as_str(), "$slice" | "$elemMatch" | "$meta")
+                    }) =>
+            {
+                if exclusion_mode {
+                    return Err(format!(
+                        "Cannot do inclusion on field {field} in exclusion projection"
+                    ));
+                }
+                inclusion_mode = true;
+                include += 1;
             }
             Bson::Document(d) if d.len() == 1 => match d.keys().next().map(|s| s.as_str()) {
                 Some("$slice") => {

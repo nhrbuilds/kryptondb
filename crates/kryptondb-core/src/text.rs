@@ -17,7 +17,7 @@
 //! One string travels through four stages, in this order, and every stage is
 //! switchable by the index options:
 //!
-//! 1. **Split** on the delimiter set (see [`is_delimiter`]).
+//! 1. **Split** on the delimiter set (see `is_delimiter`).
 //! 2. **Lower-case** — with the dotted-I rule when the language is Turkish.
 //! 3. **Drop** the language's stop words.
 //! 4. **Stem** with the language's Snowball stemmer (`none` has none), then
@@ -29,7 +29,7 @@
 //! before folding (probed: a capitalised stop word is still dropped).
 //!
 //! A `$search` string is split into words, `"`-quoted phrases and `-`
-//! negations first (see [`scan_search`]); each word then goes through the
+//! negations first (see `scan_search`); each word then goes through the
 //! same pipeline, and so do the words inside a phrase.
 //!
 //! # The score

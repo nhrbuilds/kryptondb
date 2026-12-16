@@ -11,7 +11,7 @@
 //! # The regions
 //!
 //! Values are partitioned into regions, and the number of a region is what a
-//! value leads with ([`REGION_NUMBERS`]). Two facts fall out of that:
+//! value leads with (`REGION_NUMBERS`). Two facts fall out of that:
 //!
 //! * **every number is one region.** A number's region is a single 64-bit
 //!   integer, so `5`, `5.0`, `NumberLong(5)` and `NumberDecimal("5")` share
@@ -29,7 +29,7 @@
 //!
 //! # How the regions were recovered
 //!
-//! Every number in [`REGION_NUMBERS`] was recovered from a running server by
+//! Every number in `REGION_NUMBERS` was recovered from a running server by
 //! `scripts/probes/hashed/recover_canonical_types.py`, which builds one value of
 //! each type, asks the server for its key by two independent routes
 //! (`$toHashedIndexKey` and the bounds of a hashed index over the value), and

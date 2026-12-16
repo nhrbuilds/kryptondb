@@ -95,10 +95,11 @@ impl Engine {
             .as_ref()
             .map(|h| {
                 let db = h.read();
-                self.own_bytes_locked(
+                self.own_enforced_bytes_locked(
                     db_name,
                     &db,
                     Some((coll_name, cur_coll_logical.saturating_add(add))),
+                    0,
                 )
             })
             .unwrap_or(add.saturating_sub(coll_base));
@@ -163,7 +164,8 @@ impl Engine {
         }
         // Per-database ceiling. `own_bytes_locked` subtracts each collection's
         // base itself, so it is given the LOGICAL projected total here.
-        let projected_own = self.own_bytes_locked(db_name, db, Some((buckets_name, projected)));
+        let projected_own =
+            self.own_enforced_bytes_locked(db_name, db, Some((buckets_name, projected)), 0);
         self.check_db_memory(db_name, projected_own)?;
         // Runtime ceiling: real memory, not a sum of logical sizes.
         self.check_runtime_memory(add)
@@ -176,6 +178,110 @@ impl Engine {
         docs: Vec<Document>,
     ) -> Result<usize, EngineError> {
         self.insert_documents_checked(db_name, coll_name, docs)
+    }
+
+    /// Replace a collection's whole contents with `docs`, atomically: the
+    /// staging half of `$out`.
+    ///
+    /// Every document is prepared and keyed against a PRIVATE state first
+    /// (size, the `_id` shape, the depth limits and `_id` uniqueness), so a
+    /// refused document, a duplicate `_id` or a memory ceiling leaves the
+    /// live collection exactly as it was. Only a batch that passed every
+    /// check is installed, under one write lock, so a reader sees the old
+    /// contents or the new ones and never a collection that a failed write
+    /// emptied.
+    ///
+    /// The installed collection is a NEW one (mongod's `$out` stages into a
+    /// temporary namespace and renames it over the target): it carries its
+    /// `_id_` index and nothing else, and the target's validator does not
+    /// apply to the documents that replace it.
+    pub fn replace_collection_contents(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        docs: Vec<Document>,
+    ) -> Result<usize, EngineError> {
+        validate_db_name(db_name)?;
+        validate_coll_name(coll_name)?;
+        self.check_writable(db_name, coll_name)?;
+        let add: usize = docs
+            .iter()
+            .map(|d| crate::collection::doc_bytes(d) as usize + 64)
+            .sum();
+        self.check_insert_memory(db_name, coll_name, add)?;
+        let mut staged = CollectionState::new();
+        let mut accepted: Vec<(usize, IdKey, Bson, crate::raw::StoredDoc, u64)> =
+            Vec::with_capacity(docs.len());
+        for (index, doc) in docs.into_iter().enumerate() {
+            let size = crate::collection::doc_bytes(&doc);
+            let Some(mut stored) = crate::raw::StoredDoc::from_document(doc) else {
+                return Err(EngineError::DocTooLargeInsert { size });
+            };
+            let (key, id, bytes) =
+                self.prepare_stored(&staged, &mut stored, &[], &[], &[], true, index, false)?;
+            accepted.push((index, key, id, stored, bytes));
+        }
+        let batch = staged.insert_fresh_batch(accepted, true);
+        if let Some((_, conflict)) = batch.conflicts.first() {
+            if let crate::collection::BatchConflict::Id(rid) = conflict {
+                let stored_id = staged
+                    .documents
+                    .get(rid)
+                    .and_then(|doc| doc.id_element())
+                    .and_then(|e| e.to_bson())
+                    .unwrap_or(Bson::Null);
+                return Err(Self::duplicate_id_error(db_name, coll_name, stored_id));
+            }
+        }
+        let written = batch.written;
+        let handle = self.get_or_create_handle(db_name);
+        let mut db = handle.write();
+        let existed = db.get_collection(coll_name).is_some();
+        // The catalog records the replacement BEFORE the state changes: a
+        // drop the log refused must not be visible in memory.
+        if existed {
+            self.record_collection_drop(db_name, coll_name)?;
+            // A replaced collection is a DROP and a CREATE to a change
+            // stream: the old uuid's stream is invalidated, exactly as the
+            // previous drop-then-insert path did.
+            if let Some(old) = db.get_collection(coll_name) {
+                let ns = std::sync::Arc::<str>::from(format!("{}.{}", db_name, coll_name));
+                let uuid = std::sync::Arc::<str>::from(old.uuid.as_str());
+                self.watch.push(
+                    "drop",
+                    &ns,
+                    Some(uuid),
+                    None,
+                    crate::watch::DocumentKey::None,
+                    None,
+                    None,
+                    None,
+                );
+                self.watch.invalidate_collection(&ns);
+            }
+        }
+        staged.log = self
+            .log
+            .as_ref()
+            .map(|log| log.collection(db_name, coll_name));
+        // The catalog and the records are recorded BEFORE the state changes,
+        // the order every other write path uses: a log that refused one of
+        // them must leave the live collection untouched.
+        self.record_catalog(db_name, coll_name, &staged)?;
+        // The staged records are recorded as inserts now: the staging wrote
+        // them with no log attached, so the journal sees them exactly once.
+        for (id, rid, arc) in &written {
+            let dk = IdKey::of(id);
+            staged.record_insert(*rid, dk.as_bytes(), arc.as_bytes());
+        }
+        let staged = Arc::new(staged);
+        db.set_collection(coll_name, Arc::clone(&staged));
+        drop(db);
+        if !existed {
+            self.push_implicit_create(db_name, coll_name, &staged.uuid);
+        }
+        self.check_log(db_name)?;
+        Ok(written.len())
     }
 
     /// Insert a batch the way mongod's bulk write does: each document is
@@ -192,6 +298,20 @@ impl Engine {
         coll_name: &str,
         docs: Vec<crate::raw::StoredDoc>,
         ordered: bool,
+    ) -> Result<InsertOutcome, EngineError> {
+        self.insert_documents_reporting_gated(db_name, coll_name, docs, ordered, false)
+    }
+
+    /// [`Self::insert_documents_reporting`] with mongod's
+    /// `bypassDocumentValidation`: the collection's validator does not apply
+    /// to this batch (the size and depth limits still do).
+    pub fn insert_documents_reporting_gated(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        docs: Vec<crate::raw::StoredDoc>,
+        ordered: bool,
+        bypass_document_validation: bool,
     ) -> Result<InsertOutcome, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
@@ -296,6 +416,7 @@ impl Engine {
                     &geo_specs,
                     ordered,
                     index,
+                    bypass_document_validation,
                 ) {
                     Ok((key, id, bytes)) => {
                         accepted.push((index, key, id, stored, bytes));
@@ -439,6 +560,7 @@ impl Engine {
     ///
     /// The duplicate `_id` is NOT checked here: the insert into the unique
     /// index IS the check (mongod), and it happens in the write phase.
+    #[allow(clippy::too_many_arguments)]
     fn prepare_stored(
         &self,
         state: &CollectionState,
@@ -448,6 +570,7 @@ impl Engine {
         geo_specs: &[super::geowrite::GeoSpec],
         ordered: bool,
         insert_index: usize,
+        bypass_document_validation: bool,
     ) -> Result<(IdKey, Bson, u64), EngineError> {
         let bytes = stored.wire_len() as u64;
         if bytes > MAX_DOCUMENT_BYTES as u64 {
@@ -524,7 +647,13 @@ impl Engine {
         // copied into a per-batch set.
         // The collection validator and the depth limits apply per document,
         // off the bytes.
-        Self::check_write_doc_raw(state, stored.as_bytes(), stored.depth(), insert_index)?;
+        Self::check_write_doc_raw(
+            state,
+            stored.as_bytes(),
+            stored.depth(),
+            insert_index,
+            bypass_document_validation,
+        )?;
         // A geospatial index refuses a document it cannot key, and the
         // refusal is PER DOCUMENT: the earlier documents of the batch stay
         // written (probed 9.0.9).
@@ -559,6 +688,7 @@ impl Engine {
         bytes: &[u8],
         depth: Option<u16>,
         insert_index: usize,
+        bypass_document_validation: bool,
     ) -> Result<(), EngineError> {
         // The depth: the validator observed it when the record came from
         // the validating constructor, and the fast validator's ceiling
@@ -593,6 +723,9 @@ impl Engine {
         }
         if depth > crate::document::MAX_USER_DOC_DEPTH {
             return Err(EngineError::BsonDepthUserStorage);
+        }
+        if bypass_document_validation {
+            return Ok(());
         }
         let opts = &state.options;
         if opts.effective_validation_level() == crate::collection::ValidationLevel::Off {
@@ -703,6 +836,7 @@ impl Engine {
     /// the BSON user-storage depth limit and the collection validator
     /// (validationLevel `moderate` exempts updates of documents that were
     /// already invalid; validationAction `warn` accepts).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn check_write_doc(
         state: &CollectionState,
         original: &Document,
@@ -710,6 +844,7 @@ impl Engine {
         is_update: bool,
         insert_index: usize,
         server_built: bool,
+        bypass_document_validation: bool,
     ) -> Result<(), EngineError> {
         // mongod has two nesting limits (probed 9.0.9). A document carried
         // in an insert command parses only up to depth 199, deeper fails
@@ -736,6 +871,11 @@ impl Engine {
             } else {
                 EngineError::BsonDepthUserStorage
             });
+        }
+        // `bypassDocumentValidation` skips the validator, nothing else: the
+        // depth limits above still ran.
+        if bypass_document_validation {
+            return Ok(());
         }
         let opts = &state.options;
         if opts.effective_validation_level() == crate::collection::ValidationLevel::Off {
@@ -851,6 +991,7 @@ impl Engine {
         state: &CollectionState,
         original: &[u8],
         updated: &[u8],
+        bypass_document_validation: bool,
     ) -> Result<(), EngineError> {
         // The same bound as the insert path: a record that cannot nest
         // past the limit is never walked.
@@ -859,6 +1000,9 @@ impl Engine {
             if depth > crate::document::MAX_USER_DOC_DEPTH {
                 return Err(EngineError::BsonDepth(crate::document::MAX_USER_DOC_DEPTH));
             }
+        }
+        if bypass_document_validation {
+            return Ok(());
         }
         let opts = &state.options;
         if opts.effective_validation_level() == crate::collection::ValidationLevel::Off {
@@ -1031,7 +1175,7 @@ impl Engine {
                     }
                 }
                 let id = doc.get("_id").cloned().unwrap_or(Bson::Null);
-                Self::check_write_doc(view, &doc, &doc, false, 0, true)?;
+                Self::check_write_doc(view, &doc, &doc, false, 0, true, false)?;
                 // A geospatial index refuses a document it cannot key.
                 if !geo_specs.is_empty() {
                     Self::check_geo_write(&geo_specs, &doc, &id, false, None)?;

@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// `(branch_plans: (index_name, index_key, branch_filter), deduped_rids, raw_keys_examined)`.
+pub(super) type OrUnionResult = (Vec<(String, Document, Document)>, Vec<u64>, usize);
+
+/// Result of an off-lock CoW index build over a point-in-time collection
+/// snapshot, ready to catch up concurrent writes and install under a brief
+/// write lock.
+pub(crate) struct BuiltIndexArtifact {
+    pub(crate) entry: IndexEntry,
+    pub(crate) spec: IndexSpec,
+    pub(crate) complete: bool,
+    pub(crate) text_postings: Option<OrdMap<String, OrdMap<Vec<u8>, f64>>>,
+    pub(crate) snap_dup_rids: Vec<u64>,
+    pub(crate) snap_hashed_err_rids: Vec<(u64, i32, String)>,
+}
+
 impl CollectionState {
     /// Create a single-field secondary index (built from current docs).
     pub fn create_index(&mut self, field: &str, ascending: bool) {
@@ -12,40 +27,32 @@ impl CollectionState {
         }
     }
 
-    /// Create an index from its key specification (built from current docs).
-    ///
-    /// Rebuilding an existing index with the same name is a no-op, matching
-    /// mongod. A different key under an existing name is rejected by the
-    /// caller before it gets here.
-    pub fn create_index_with_options(&mut self, spec: &IndexSpec) {
-        if self.index_specs.contains_key(&spec.name) {
-            return;
-        }
-        // mongod's build shape: generate every (key, record id) pair, SORT
-        // the pairs (the Sorter stage), then bulk-load: each maximal run of
-        // equal keys becomes ONE tree insertion with a bulk-built leaf. One
-        // walk per distinct key, never the lookup-then-insert double walk
-        // the incremental path pays on every unique key.
+    /// Build an index artifact from a point-in-time read-only snapshot of this
+    /// collection, completely outside any database write lock.
+    pub(crate) fn build_index_artifact(&self, spec: &IndexSpec) -> BuiltIndexArtifact {
         let mut complete = true;
         let mut multikey = spec.multikey;
         let mut multikey_paths = spec.multikey_paths.clone();
         let mut fallback_keys = spec.fallback_keys;
-        // The numeric types this build keys, for the covered lane's mask.
         let mut numeric_types = spec.numeric_types;
+        let mut snap_dup_rids: Vec<u64> = Vec::new();
+        let mut snap_hashed_err_rids: Vec<(u64, i32, String)> = Vec::new();
+        let check_hashed = spec.hashed_field.is_some();
         let single = index_entry_is_flat(spec);
         let entry = if single {
-            // The overwhelmingly common shape (and the _id index): keys are
-            // the whole path, so pairs collect FLAT, one allocation per
-            // key, and the sort compares keys directly instead of chasing
-            // an arena of nested paths.
             let mut pairs: Vec<(Vec<u8>, u64)> = Vec::with_capacity(self.documents.len());
             for (rid, doc) in self.documents.iter() {
+                if check_hashed {
+                    if let Err((code, message)) = index_paths_checked_raw(spec, doc.as_bytes()) {
+                        snap_hashed_err_rids.push((*rid, code, message));
+                        continue;
+                    }
+                }
                 numeric_types |= crate::collection::index_numeric_type_bit(spec, doc.as_bytes());
                 match index_paths_raw(spec, doc.as_bytes()) {
                     Some(paths) => {
                         if paths.len() > 1 || doc_holds_indexed_array_raw(spec, doc.as_bytes()) {
                             multikey = true;
-                            // mongod names the component that expanded.
                             if let Some(field) = multikey_field_raw(spec, doc.as_bytes()) {
                                 if !multikey_paths.contains(&field) {
                                     multikey_paths.push(field);
@@ -66,9 +73,6 @@ impl CollectionState {
                 }
             }
             pairs.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            // The runs of equal keys are already in key order, so the leaves
-            // land in one ascending array as they are grouped: the level is
-            // built by writing it out, not by one map insertion per key.
             let mut leaves: Vec<(Vec<u8>, LeafIds)> = Vec::with_capacity(pairs.len());
             let mut i = 0;
             while i < pairs.len() {
@@ -77,25 +81,30 @@ impl CollectionState {
                     j += 1;
                 }
                 let rids: Vec<u64> = pairs[i..j].iter().map(|(_, r)| *r).collect();
+                if spec.unique && rids.len() > 1 {
+                    snap_dup_rids.push(rids[0]);
+                }
                 let key = std::mem::take(&mut pairs[i].0);
                 leaves.push((key, LeafIds::from_sorted_rids(&rids)));
                 i = j;
             }
             IndexEntry::Flat(FlatIndex::from_sorted(leaves))
         } else {
-            // Compound / wildcard / text builds: the generated key paths
-            // live in one arena Vec so the sort borrows them, no per-pair
-            // clone.
             let mut tree = IndexTree::default();
             let mut arena: Vec<Vec<Vec<u8>>> = Vec::with_capacity(self.documents.len());
             let mut flat: Vec<(u32, u64)> = Vec::with_capacity(self.documents.len());
             for (rid, doc) in self.documents.iter() {
+                if check_hashed {
+                    if let Err((code, message)) = index_paths_checked_raw(spec, doc.as_bytes()) {
+                        snap_hashed_err_rids.push((*rid, code, message));
+                        continue;
+                    }
+                }
                 numeric_types |= crate::collection::index_numeric_type_bit(spec, doc.as_bytes());
                 match index_paths_raw(spec, doc.as_bytes()) {
                     Some(paths) => {
                         if paths.len() > 1 || doc_holds_indexed_array_raw(spec, doc.as_bytes()) {
                             multikey = true;
-                            // mongod names the component that expanded.
                             if let Some(field) = multikey_field_raw(spec, doc.as_bytes()) {
                                 if !multikey_paths.contains(&field) {
                                     multikey_paths.push(field);
@@ -124,29 +133,22 @@ impl CollectionState {
                 for &(_, rid) in &flat[i..j] {
                     leaf.insert(rid);
                 }
+                if spec.unique && leaf.len() > 1 {
+                    if let Some(first_rid) = leaf.keys().next() {
+                        snap_dup_rids.push(first_rid);
+                    }
+                }
                 tree.insert_path_bulk(&arena[flat[i].0 as usize], leaf);
                 i = j;
             }
             IndexEntry::Tree(tree)
         };
-        if !complete {
-            // The initial build could not hold every document: the planner
-            // must not narrow queries with it until it is rebuilt whole.
-            self.incomplete_indexes.insert(spec.name.clone(), ());
-        } else {
-            self.incomplete_indexes.remove(&spec.name);
-        }
-        self.indexes.insert(spec.name.clone(), entry);
-        let mut spec = spec.clone();
-        spec.multikey = multikey;
-        spec.multikey_paths = multikey_paths;
-        spec.fallback_keys = fallback_keys;
-        spec.numeric_types = numeric_types;
-        let tspec = spec.text.clone();
-        let spec_name = spec.name.clone();
-        self.index_specs.insert(spec.name.clone(), spec);
-        // Text postings: the inverted term index the `$text` queries ride.
-        if let Some(tspec) = &tspec {
+        let mut built_spec = spec.clone();
+        built_spec.multikey = multikey;
+        built_spec.multikey_paths = multikey_paths;
+        built_spec.fallback_keys = fallback_keys;
+        built_spec.numeric_types = numeric_types;
+        let text_postings = built_spec.text.as_ref().map(|tspec| {
             let mut terms: OrdMap<String, OrdMap<Vec<u8>, f64>> = Default::default();
             for (_, doc) in self.documents.iter() {
                 let dk = id_key(
@@ -160,8 +162,187 @@ impl CollectionState {
                     terms.insert(term, posting);
                 }
             }
-            self.text_postings.insert(spec_name, terms);
+            terms
+        });
+        BuiltIndexArtifact {
+            entry,
+            spec: built_spec,
+            complete,
+            text_postings,
+            snap_dup_rids,
+            snap_hashed_err_rids,
         }
+    }
+
+    /// Catch up an off-lock built index artifact with mutations committed to
+    /// `self` since `snap` was taken, walking only changed `im::OrdMap`
+    /// subtrees via `OrdMap::diff`. Returns the list of added/updated record
+    /// ids that must be checked for unique conflicts after installation.
+    pub(crate) fn catch_up_built_index(
+        &self,
+        snap: &CollectionState,
+        artifact: &mut BuiltIndexArtifact,
+    ) -> Result<Vec<u64>, (i32, String)> {
+        let mut touched_rids: Vec<u64> = Vec::new();
+        let check_hashed = artifact.spec.hashed_field.is_some();
+
+        let remove_doc =
+            |artifact: &mut BuiltIndexArtifact, rid: u64, old_doc: &crate::raw::StoredDoc| {
+                if let Some(paths) = index_paths_raw(&artifact.spec, old_doc.as_bytes()) {
+                    for path in &paths {
+                        artifact.entry.remove_path(path, rid);
+                    }
+                }
+                if let (Some(tspec), Some(terms_map)) =
+                    (&artifact.spec.text, artifact.text_postings.as_mut())
+                {
+                    if let Some(id) = old_doc.id_element().and_then(|e| e.to_bson()) {
+                        let dk = id_key(&id);
+                        let scores = Self::text_term_scores(tspec, old_doc.parse());
+                        for term in scores.into_keys() {
+                            let empty = match terms_map.get_mut(&term) {
+                                Some(posting) => {
+                                    posting.remove(&dk);
+                                    posting.is_empty()
+                                }
+                                None => false,
+                            };
+                            if empty {
+                                terms_map.remove(&term);
+                            }
+                        }
+                    }
+                }
+            };
+
+        let add_doc = |artifact: &mut BuiltIndexArtifact,
+                       rid: u64,
+                       new_doc: &crate::raw::StoredDoc|
+         -> Result<(), (i32, String)> {
+            if check_hashed {
+                index_paths_checked_raw(&artifact.spec, new_doc.as_bytes())?;
+            }
+            artifact.spec.numeric_types |=
+                crate::collection::index_numeric_type_bit(&artifact.spec, new_doc.as_bytes());
+            match index_paths_raw(&artifact.spec, new_doc.as_bytes()) {
+                Some(paths) => {
+                    if paths.len() > 1
+                        || doc_holds_indexed_array_raw(&artifact.spec, new_doc.as_bytes())
+                    {
+                        artifact.spec.multikey = true;
+                        if let Some(field) = multikey_field_raw(&artifact.spec, new_doc.as_bytes())
+                        {
+                            if !artifact.spec.multikey_paths.contains(&field) {
+                                artifact.spec.multikey_paths.push(field);
+                            }
+                        }
+                    }
+                    if paths.iter().flatten().any(|k| !has_simple_tag(k)) {
+                        artifact.spec.fallback_keys = true;
+                    }
+                    for path in &paths {
+                        artifact.entry.insert_path(path, rid);
+                    }
+                }
+                None => artifact.complete = false,
+            }
+            if let (Some(tspec), Some(terms_map)) =
+                (&artifact.spec.text, artifact.text_postings.as_mut())
+            {
+                let dk = id_key(
+                    &new_doc
+                        .id_element()
+                        .and_then(|e| e.to_bson())
+                        .unwrap_or(Bson::Null),
+                );
+                for (term, score) in Self::text_term_scores(tspec, new_doc.parse()) {
+                    match terms_map.get_mut(&term) {
+                        Some(posting) => {
+                            posting.insert(dk.clone(), score);
+                        }
+                        None => {
+                            let mut posting = OrdMap::new();
+                            posting.insert(dk.clone(), score);
+                            terms_map.insert(term, posting);
+                        }
+                    }
+                }
+            }
+            Ok(())
+        };
+
+        for item in snap.documents.diff(&self.documents) {
+            match item {
+                im::ordmap::DiffItem::Remove(rid, old_doc) => {
+                    remove_doc(artifact, *rid, old_doc);
+                }
+                im::ordmap::DiffItem::Add(rid, new_doc) => {
+                    add_doc(artifact, *rid, new_doc)?;
+                    touched_rids.push(*rid);
+                }
+                im::ordmap::DiffItem::Update {
+                    old: (rid, old_doc),
+                    new: (_, new_doc),
+                } => {
+                    if !Arc::ptr_eq(old_doc, new_doc) {
+                        remove_doc(artifact, *rid, old_doc);
+                        add_doc(artifact, *rid, new_doc)?;
+                        touched_rids.push(*rid);
+                    }
+                }
+            }
+        }
+        // Re-check any snapshot hashed errors whose documents survived.
+        for (rid, code, message) in &artifact.snap_hashed_err_rids {
+            if let (Some(old_doc), Some(live_doc)) =
+                (snap.documents.get(rid), self.documents.get(rid))
+            {
+                if Arc::ptr_eq(old_doc, live_doc) {
+                    return Err((*code, message.clone()));
+                }
+            }
+        }
+        Ok(touched_rids)
+    }
+
+    /// Install a finished [`BuiltIndexArtifact`] into this collection state.
+    pub(crate) fn install_built_index(&mut self, artifact: BuiltIndexArtifact) {
+        let name = artifact.spec.name.clone();
+        if !artifact.complete {
+            self.incomplete_indexes.insert(name.clone(), ());
+        } else {
+            self.incomplete_indexes.remove(&name);
+        }
+        let added_idx = artifact.entry.estimated_bytes() as u64;
+        if let Some(old_entry) = self.indexes.insert(name.clone(), artifact.entry) {
+            self.index_bytes = self
+                .index_bytes
+                .saturating_sub(old_entry.estimated_bytes() as u64);
+        }
+        self.index_bytes = self.index_bytes.saturating_add(added_idx);
+        self.index_specs.insert(name.clone(), artifact.spec);
+        if let Some(postings) = artifact.text_postings {
+            let added_text = Self::text_postings_entry_bytes(&postings) as u64;
+            if let Some(old_postings) = self.text_postings.insert(name, postings) {
+                self.text_postings_bytes = self
+                    .text_postings_bytes
+                    .saturating_sub(Self::text_postings_entry_bytes(&old_postings) as u64);
+            }
+            self.text_postings_bytes = self.text_postings_bytes.saturating_add(added_text);
+        }
+    }
+
+    /// Create an index from its key specification (built from current docs).
+    ///
+    /// Rebuilding an existing index with the same name is a no-op, matching
+    /// mongod. A different key under an existing name is rejected by the
+    /// caller before it gets here.
+    pub fn create_index_with_options(&mut self, spec: &IndexSpec) {
+        if self.index_specs.contains_key(&spec.name) {
+            return;
+        }
+        let artifact = self.build_index_artifact(spec);
+        self.install_built_index(artifact);
     }
 
     /// Register an index definition whose entries arrived from a checkpoint
@@ -219,10 +400,14 @@ impl CollectionState {
         complete: bool,
         entries: Vec<(Vec<u8>, LeafIds)>,
     ) {
-        self.indexes.insert(
-            name.to_string(),
-            IndexEntry::Flat(FlatIndex::from_sorted(entries)),
-        );
+        let entry = IndexEntry::Flat(FlatIndex::from_sorted(entries));
+        let added = entry.estimated_bytes() as u64;
+        if let Some(old) = self.indexes.insert(name.to_string(), entry) {
+            self.index_bytes = self
+                .index_bytes
+                .saturating_sub(old.estimated_bytes() as u64);
+        }
+        self.index_bytes = self.index_bytes.saturating_add(added);
         if let Some(spec) = self.index_specs.get_mut(name) {
             spec.numeric_types = numeric_types;
         }
@@ -265,13 +450,16 @@ impl CollectionState {
     }
 
     /// The raw twin of `unique_conflict`: key paths read off the record's
-    /// bytes. The conflict document materializes only on the error path.
-    pub fn unique_conflict_raw(
+    /// bytes, answering the RECORD ID of the entry that holds the key. This
+    /// is the primitive every duplicate check resolves through: a caller that
+    /// has to know whether the holder is about to go away (a commit that
+    /// deletes it in the same statement) asks this one.
+    pub fn unique_conflict_rid(
         &self,
         spec: &IndexSpec,
         bytes: &[u8],
         exclude: Option<u64>,
-    ) -> Option<Document> {
+    ) -> Option<u64> {
         if !spec.unique {
             return None;
         }
@@ -282,11 +470,24 @@ impl CollectionState {
                 if Some(rid) == exclude {
                     continue;
                 }
-                let doc = crate::raw::materialize_document(bytes).unwrap_or_default();
-                return Some(dup_key_document(spec, &doc));
+                return Some(rid);
             }
         }
         None
+    }
+
+    /// [`Self::unique_conflict_rid`] with the conflict's key document, the
+    /// payload mongod's E11000 reports. The document materializes only on
+    /// the error path.
+    pub fn unique_conflict_raw(
+        &self,
+        spec: &IndexSpec,
+        bytes: &[u8],
+        exclude: Option<u64>,
+    ) -> Option<Document> {
+        self.unique_conflict_rid(spec, bytes, exclude)?;
+        let doc = crate::raw::materialize_document(bytes).unwrap_or_default();
+        Some(dup_key_document(spec, &doc))
     }
 
     /// True when an index exists whose key starts with this field.
@@ -323,7 +524,10 @@ impl CollectionState {
         filter: &Document,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<Vec<u64>> {
-        self.plan_best(filter, collation).map(|(_, _, ids)| ids)
+        if let Some((_, _, ids)) = self.plan_best(filter, collation) {
+            return Some(ids);
+        }
+        self.plan_or_union(filter, collation).map(|(_, ids, _)| ids)
     }
 
     /// De-duplicated candidate document keys for a filter, when an index can
@@ -503,15 +707,19 @@ impl CollectionState {
             return Some(Vec::new());
         }
         let keys = crate::id_range::key_bounds(&range);
-        let start: Bound<&[u8]> = match &keys.lower {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
+        let tag_lo = keys.tag.map(|t| [t]);
+        let tag_hi = keys.tag.and_then(|t| t.checked_add(1).map(|n| [n]));
+        let start: Bound<&[u8]> = match (&keys.lower, &tag_lo) {
+            (Some((key, true)), _) => Bound::Included(key),
+            (Some((key, false)), _) => Bound::Excluded(key),
+            (None, Some(t)) => Bound::Included(&t[..]),
+            (None, None) => Bound::Unbounded,
         };
-        let end: Bound<&[u8]> = match &keys.upper {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
+        let end: Bound<&[u8]> = match (&keys.upper, &tag_hi) {
+            (Some((key, true)), _) => Bound::Included(key),
+            (Some((key, false)), _) => Bound::Excluded(key),
+            (None, Some(t)) => Bound::Excluded(&t[..]),
+            (None, None) => Bound::Unbounded,
         };
         let mut out = Vec::new();
         for (key, rid) in self
@@ -521,8 +729,11 @@ impl CollectionState {
             // A comparison is bracketed by type: the range covers one
             // type's keys only.
             if let Some(tag) = keys.tag {
-                if key.as_bytes().first() != Some(&tag) {
-                    continue;
+                match key.as_bytes().first().copied() {
+                    Some(k) if k < tag => continue,
+                    Some(k) if k > tag => break,
+                    Some(_) => {}
+                    None => continue,
                 }
             }
             out.push(*rid);
@@ -551,15 +762,19 @@ impl CollectionState {
             return Some(out);
         }
         let keys = crate::id_range::key_bounds(&range);
-        let start: Bound<&[u8]> = match &keys.lower {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
+        let tag_lo = keys.tag.map(|t| [t]);
+        let tag_hi = keys.tag.and_then(|t| t.checked_add(1).map(|n| [n]));
+        let start: Bound<&[u8]> = match (&keys.lower, &tag_lo) {
+            (Some((key, true)), _) => Bound::Included(key),
+            (Some((key, false)), _) => Bound::Excluded(key),
+            (None, Some(t)) => Bound::Included(&t[..]),
+            (None, None) => Bound::Unbounded,
         };
-        let end: Bound<&[u8]> = match &keys.upper {
-            Some((key, true)) => Bound::Included(key),
-            Some((key, false)) => Bound::Excluded(key),
-            None => Bound::Unbounded,
+        let end: Bound<&[u8]> = match (&keys.upper, &tag_hi) {
+            (Some((key, true)), _) => Bound::Included(key),
+            (Some((key, false)), _) => Bound::Excluded(key),
+            (None, Some(t)) => Bound::Excluded(&t[..]),
+            (None, None) => Bound::Unbounded,
         };
         let skip = skip_n(skip);
         let limit = want_count(limit);
@@ -568,11 +783,13 @@ impl CollectionState {
             if crate::deadline::exceeded() {
                 break;
             }
-            if keys
-                .tag
-                .is_some_and(|tag| key.as_bytes().first() != Some(&tag))
-            {
-                break;
+            if let Some(tag) = keys.tag {
+                match key.as_bytes().first().copied() {
+                    Some(k) if k < tag => continue,
+                    Some(k) if k > tag => break,
+                    Some(_) => {}
+                    None => continue,
+                }
             }
             let Some(doc) = self.documents.get(rid) else {
                 continue;
@@ -643,5 +860,138 @@ impl CollectionState {
             }
         }
         best.map(|(_, spec, ids)| (spec.name.clone(), spec.key_document(), ids))
+    }
+
+    /// Multi-branch `$or` index union: when every branch of a `$or` clause can
+    /// be served by an index, evaluate each branch independently and union the
+    /// candidate record ids with deduplication.
+    ///
+    /// Returns `Some((branch_plans, deduped_rids, raw_keys_examined))` where each
+    /// branch plan is `(index_name, index_key, branch_filter_doc)`. Returns
+    /// `None` if any branch lacks a usable index (so the caller falls back to a
+    /// collection scan).
+    pub(super) fn plan_or_union(
+        &self,
+        filter: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Option<OrUnionResult> {
+        self.plan_or_union_depth(filter, collation, 0)
+    }
+
+    fn plan_or_union_depth(
+        &self,
+        filter: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+        depth: usize,
+    ) -> Option<OrUnionResult> {
+        if depth >= 8 {
+            return None;
+        }
+        let branches = match filter.get("$or") {
+            Some(Bson::Array(arr)) if !arr.is_empty() => arr,
+            _ => {
+                // Also inspect top-level `$and` clauses: any `$or` clause inside
+                // `$and` yields a valid superset for the whole conjunction.
+                if let Some(Bson::Array(and_clauses)) = filter.get("$and") {
+                    for clause in and_clauses {
+                        if let Bson::Document(cdoc) = clause {
+                            if let Some(hit) = self.plan_or_union_depth(cdoc, collation, depth + 1)
+                            {
+                                return Some(hit);
+                            }
+                        }
+                    }
+                }
+                return None;
+            }
+        };
+        let mut branch_plans: Vec<(String, Document, Document)> =
+            Vec::with_capacity(branches.len());
+        let mut deduped: Vec<u64> = Vec::new();
+        let mut seen: HashSet<u64> = HashSet::new();
+        let mut raw_keys = 0usize;
+        for b in branches {
+            let Bson::Document(bdoc) = b else {
+                return None;
+            };
+            if let Some((name, key, ids)) = self.plan_best(bdoc, collation) {
+                raw_keys += ids.len();
+                for rid in ids {
+                    if seen.insert(rid) {
+                        deduped.push(rid);
+                    }
+                }
+                branch_plans.push((name, key, bdoc.clone()));
+            } else if let Some((nested_plans, ids, nested_keys)) =
+                self.plan_or_union_depth(bdoc, collation, depth + 1)
+            {
+                raw_keys += nested_keys;
+                for rid in ids {
+                    if seen.insert(rid) {
+                        deduped.push(rid);
+                    }
+                }
+                branch_plans.extend(nested_plans);
+            } else {
+                return None;
+            }
+        }
+        Some((branch_plans, deduped, raw_keys))
+    }
+
+    /// Resolve candidate record ids by honoring an explicit `IndexHint`.
+    ///
+    /// - `IndexHint::Natural` returns `None` (forcing a collection scan).
+    /// - `IndexHint::Id` uses the `_id_` index (bounded by `filter` if it
+    ///   constrains `_id`, otherwise a full scan of `id_index` in `_id` order).
+    /// - `IndexHint::Named(name)` uses that exact secondary index (bounded by
+    ///   `filter` when compatible, otherwise a full scan of that index in its
+    ///   own key order; hidden indexes ARE usable when explicitly hinted).
+    pub(super) fn plan_with_hint(
+        &self,
+        filter: Option<&Document>,
+        collation: Option<&Arc<MongodCollator>>,
+        hint: &IndexHint,
+    ) -> Option<(String, Document, Vec<u64>)> {
+        match hint {
+            IndexHint::Natural { .. } => None,
+            IndexHint::Id => {
+                let mut key_doc = Document::new();
+                key_doc.insert("_id", Bson::Int32(1));
+                let ids = filter
+                    .and_then(|f| self.primary_key_candidates(f, collation))
+                    .unwrap_or_else(|| self.id_index.values().copied().collect());
+                Some(("_id_".to_string(), key_doc, ids))
+            }
+            IndexHint::Named(name) => {
+                let spec = self.index_specs.get(name)?;
+                let incomplete = self.incomplete_indexes.contains_key(&spec.name);
+                if !incomplete && spec.collation.as_ref() == collation {
+                    if let Some(f) = filter {
+                        if let Some((_, ids)) = self.plan_for_spec(spec, f) {
+                            return Some((spec.name.clone(), spec.key_document(), ids));
+                        }
+                    }
+                }
+                // Unconstrained walk of the hinted index in its key order.
+                let ids = if !incomplete {
+                    if let Some(entry) = self.indexes.get(&spec.name) {
+                        let mut all = match entry {
+                            IndexEntry::Tree(tree) => walk_index(tree, &[]),
+                            IndexEntry::Flat(map) => walk_flat_index(map, &[]),
+                        };
+                        if spec.fields.len() == 1 && !spec.fields[0].1 {
+                            all.reverse();
+                        }
+                        all
+                    } else {
+                        self.documents.keys().copied().collect()
+                    }
+                } else {
+                    self.documents.keys().copied().collect()
+                };
+                Some((spec.name.clone(), spec.key_document(), ids))
+            }
+        }
     }
 }

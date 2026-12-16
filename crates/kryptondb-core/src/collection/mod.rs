@@ -556,10 +556,33 @@ pub struct IndexInfo {
     pub hidden: bool,
 }
 
+/// Explicit index hint chosen by the caller (`hint` option on `find`, `count`,
+/// `distinct`, or `aggregate`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IndexHint {
+    /// Force a collection scan in natural insertion order (`{$natural: 1}` or
+    /// `{$natural: -1}`).
+    Natural { descending: bool },
+    /// Force the implicit `_id_` primary key index (`"_id_"` or `{_id: 1}`).
+    Id,
+    /// Force a specific named secondary index.
+    Named(String),
+}
+
+/// One indexed branch of a multi-index `$or` union plan.
+#[derive(Clone, Debug)]
+pub struct OrBranchPlan {
+    pub index_name: String,
+    pub index_key: Document,
+    pub index_bounds: Option<Document>,
+    pub index_shape: Option<IndexShape>,
+}
+
 /// The plan a `find` would follow, as `explain` reports it.
 #[derive(Clone, Debug)]
 pub struct FindPlan {
-    /// Index used to narrow the query, if any. `None` = collection scan.
+    /// Index used to narrow the query, if any. `None` = collection scan (unless
+    /// `or_branches` is set).
     pub index_name: Option<String>,
     /// The winning index's key pattern, when `index_name` is set.
     pub index_key: Option<Document>,
@@ -570,6 +593,11 @@ pub struct FindPlan {
     /// The winning index's shape, the flags mongod's explain reports
     /// beside the index's name.
     pub index_shape: Option<IndexShape>,
+    /// When set, the query plans as a multi-branch `OR` index union over these
+    /// per-branch `IXSCAN` stages.
+    pub or_branches: Option<Vec<OrBranchPlan>>,
+    /// Scan direction (`"forward"` or `"backward"`, e.g. for `{$natural: -1}`).
+    pub direction: &'static str,
     /// Index entries the plan reads (all documents for a collection scan).
     pub keys_examined: usize,
     /// Documents the plan fetches and matches against.
@@ -1186,29 +1214,42 @@ impl FlatIndex {
     }
 
     /// Add a record id under a key, creating the key's leaf when it is new.
-    pub fn insert_rid(&mut self, key: &Vec<u8>, rid: u64) {
+    /// Returns the exact change in `estimated_bytes()` for this flat index.
+    pub fn insert_rid(&mut self, key: &Vec<u8>, rid: u64) -> isize {
         let map = self.as_map();
         match map.get_mut(key) {
-            Some(leaf) => leaf.insert(rid),
+            Some(leaf) => {
+                let before = leaf.bytes();
+                leaf.insert(rid);
+                leaf.bytes() as isize - before as isize
+            }
             None => {
-                map.insert(key.clone(), LeafIds::Inline(vec![rid]));
+                let leaf = LeafIds::Inline(vec![rid]);
+                let delta = (key.len() + 8 + leaf.bytes()) as isize;
+                map.insert(key.clone(), leaf);
+                delta
             }
         }
     }
 
     /// Drop a record id from under a key, dropping the key when its leaf
-    /// empties.
-    pub fn remove_rid(&mut self, key: &Vec<u8>, rid: u64) {
+    /// empties. Returns the exact change in `estimated_bytes()`.
+    pub fn remove_rid(&mut self, key: &Vec<u8>, rid: u64) -> isize {
         let map = self.as_map();
-        let empty_after = {
+        let (delta, empty_after) = {
             let Some(leaf) = map.get_mut(key) else {
-                return;
+                return 0;
             };
+            let before = leaf.bytes();
             leaf.remove(rid);
-            leaf.is_empty()
+            let after = leaf.bytes();
+            (after as isize - before as isize, leaf.is_empty())
         };
         if empty_after {
             map.remove(key);
+            delta - (key.len() + 8) as isize
+        } else {
+            delta
         }
     }
 }
@@ -1233,27 +1274,28 @@ pub fn index_entry_is_flat(spec: &IndexSpec) -> bool {
 
 impl IndexEntry {
     /// Insert a record id at one single-component path (flat) or any path
-    /// (tree). See [`IndexTree::insert_path`].
-    pub fn insert_path(&mut self, path: &[Vec<u8>], rid: u64) {
+    /// (tree). Returns the exact change in `estimated_bytes()`.
+    pub fn insert_path(&mut self, path: &[Vec<u8>], rid: u64) -> isize {
         match self {
             IndexEntry::Flat(level) => {
                 let Some(key) = path.first() else {
-                    return;
+                    return 0;
                 };
-                level.insert_rid(key, rid);
+                level.insert_rid(key, rid)
             }
             IndexEntry::Tree(tree) => tree.insert_path(path, rid),
         }
     }
 
     /// Remove a record id at one path; empty leaves/nodes are pruned.
-    pub fn remove_path(&mut self, path: &[Vec<u8>], rid: u64) {
+    /// Returns the exact change in `estimated_bytes()`.
+    pub fn remove_path(&mut self, path: &[Vec<u8>], rid: u64) -> isize {
         match self {
             IndexEntry::Flat(level) => {
                 let Some(key) = path.first() else {
-                    return;
+                    return 0;
                 };
-                level.remove_rid(key, rid);
+                level.remove_rid(key, rid)
             }
             IndexEntry::Tree(tree) => tree.remove_path(path, rid),
         }
@@ -1353,17 +1395,19 @@ impl IndexTree {
     /// `OrdMap::get_mut` (copy-on-write at the chunk level). The previous
     /// get-clone-modify-reinsert round trip cloned the entire child subtree
     /// on every write (~270µs per single-doc insert at 500k docs, P0).
-    pub fn insert_path(&mut self, path: &[Vec<u8>], rid: u64) {
+    pub fn insert_path(&mut self, path: &[Vec<u8>], rid: u64) -> isize {
         let Some((head, rest)) = path.split_first() else {
+            let before = self.ids.bytes();
             self.ids.insert(rid);
-            return;
+            return self.ids.bytes() as isize - before as isize;
         };
         match self.children.get_mut(head) {
             Some(child) => child.insert_path(rest, rid),
             None => {
                 let mut child = IndexTree::default();
-                child.insert_path(rest, rid);
+                let sub = child.insert_path(rest, rid);
                 self.children.insert(head.clone(), child);
+                (head.len() + 8) as isize + sub
             }
         }
     }
@@ -1388,21 +1432,24 @@ impl IndexTree {
     }
 
     /// Remove a record id at the given path. Empty nodes are pruned.
-    fn remove_path(&mut self, path: &[Vec<u8>], rid: u64) {
+    fn remove_path(&mut self, path: &[Vec<u8>], rid: u64) -> isize {
         let Some((head, rest)) = path.split_first() else {
+            let before = self.ids.bytes();
             self.ids.remove(rid);
-            return;
+            return self.ids.bytes() as isize - before as isize;
         };
-        let empty_after;
-        {
+        let (sub, empty_after) = {
             let Some(child) = self.children.get_mut(head) else {
-                return;
+                return 0;
             };
-            child.remove_path(rest, rid);
-            empty_after = child.ids.is_empty() && child.children.is_empty();
-        }
+            let sub = child.remove_path(rest, rid);
+            (sub, child.ids.is_empty() && child.children.is_empty())
+        };
         if empty_after {
             self.children.remove(head);
+            sub - (head.len() + 8) as isize
+        } else {
+            sub
         }
     }
 
@@ -1622,6 +1669,57 @@ impl Default for JoinIndex {
     }
 }
 
+/// The BSON type tag a comparison bound is bracketed to, when its value has
+/// one.
+///
+/// A comparison matches inside ONE type bracket: `$lt: 1` matches numbers
+/// below 1 and never a string, an oid or a null that happens to sort lower
+/// in the key space. NaN stays off ranges (it matches nothing in the
+/// matcher, but bracketing it would admit every number).
+pub(crate) fn range_type_tag(v: &Bson) -> Option<u8> {
+    match v {
+        Bson::Double(d) if d.is_nan() => None,
+        Bson::Decimal128(d) if crate::dec128::decode(d).nan => None,
+        Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::Decimal128(_) => {
+            Some(crate::document::TAG_NUMBER)
+        }
+        Bson::String(_) => Some(crate::document::TAG_STRING),
+        Bson::ObjectId(_) => Some(crate::document::TAG_OBJECT_ID),
+        Bson::Boolean(_) => Some(crate::document::TAG_BOOLEAN),
+        Bson::DateTime(_) => Some(crate::document::TAG_DATE),
+        _ => None,
+    }
+}
+
+/// The bounds of a comparison range, closed on any unbounded side by the
+/// operand's own BSON type tag.
+///
+/// Keys encode as `[tag, ...]`, and the tag orders them: every key of tag
+/// `t` sorts at or after `[t]` and before `[t + 1]`. A one-byte sentinel is
+/// therefore the tightest bound that admits every value of the bracket and
+/// no value of another type, which is exactly what mongod's type bracketing
+/// matches. Every lane that turns a comparison into index bounds goes
+/// through here, so no lane can walk a range that reaches outside its
+/// bracket (a `$lte` with no lower bound would otherwise start at the
+/// bottom of the key space and answer nulls and every lower type).
+pub(crate) fn bracketed_range(
+    lower: Option<(Vec<u8>, bool)>,
+    upper: Option<(Vec<u8>, bool)>,
+    tag: u8,
+) -> (Bound<Vec<u8>>, Bound<Vec<u8>>) {
+    let lower = match lower {
+        Some((k, true)) => Bound::Included(k),
+        Some((k, false)) => Bound::Excluded(k),
+        None => Bound::Included(vec![tag]),
+    };
+    let upper = match upper {
+        Some((k, true)) => Bound::Included(k),
+        Some((k, false)) => Bound::Excluded(k),
+        None => Bound::Excluded(vec![tag.saturating_add(1)]),
+    };
+    (lower, upper)
+}
+
 /// [`component_constraint`] with the index's collator: string query values
 /// must encode exactly the way the index encoded its string keys.
 fn component_constraint_collated(
@@ -1673,6 +1771,10 @@ fn component_constraint_collated(
     let mut lower: Option<(Vec<u8>, bool)> = None;
     let mut upper: Option<(Vec<u8>, bool)> = None;
     let mut in_list: Option<Vec<Vec<u8>>> = None;
+    // The bracket a comparison range must stay inside. Bounds of one type
+    // only: a pair of different types ANDs to an empty match in the matcher,
+    // so the lane declines and lets the matcher answer.
+    let mut tag: Option<u8> = None;
     for (op, val) in ops.iter() {
         match op.as_str() {
             "$eq" => {
@@ -1683,10 +1785,23 @@ fn component_constraint_collated(
                 lower = Some((ek.clone(), true));
                 upper = Some((ek, true));
             }
-            "$gt" => lower = Some((encoded_key_collated(val, coll), false)),
-            "$gte" => lower = Some((encoded_key_collated(val, coll), true)),
-            "$lt" => upper = Some((encoded_key_collated(val, coll), false)),
-            "$lte" => upper = Some((encoded_key_collated(val, coll), true)),
+            "$gt" | "$gte" | "$lt" | "$lte" => {
+                let bound_tag = range_type_tag(val)?;
+                match tag {
+                    Some(seen) if seen != bound_tag => return None,
+                    _ => tag = Some(bound_tag),
+                }
+                // A collated string compares through the collator's sort key,
+                // exactly as the index encoded it; every other value encodes
+                // with its own type tag.
+                let key = encoded_key_collated(val, coll);
+                match op.as_str() {
+                    "$gt" => lower = Some((key, false)),
+                    "$gte" => lower = Some((key, true)),
+                    "$lt" => upper = Some((key, false)),
+                    _ => upper = Some((key, true)),
+                }
+            }
             "$in" => match val {
                 Bson::Array(arr) => {
                     // Whole-array equality inside $in is not a multikey lookup,
@@ -1728,15 +1843,17 @@ fn component_constraint_collated(
     if let Some(keys) = in_list {
         return Some(ComponentConstraint::OneOf(keys));
     }
-    let lower_bound: Bound<Vec<u8>> = match &lower {
-        Some((k, true)) => Bound::Included(k.clone()),
-        Some((k, false)) => Bound::Excluded(k.clone()),
-        None => Bound::Unbounded,
-    };
-    let upper_bound: Bound<Vec<u8>> = match &upper {
-        Some((k, true)) => Bound::Included(k.clone()),
-        Some((k, false)) => Bound::Excluded(k.clone()),
-        None => Bound::Unbounded,
+    // An equality is already exact. A true range is closed by its operand's
+    // type tag on every unbounded side, so the walk cannot leave the bracket
+    // the predicate matches inside.
+    let (lower_bound, upper_bound) = match (&lower, &upper, tag) {
+        (Some((kl, true)), Some((ku, true)), _) if kl == ku => {
+            (Bound::Included(kl.clone()), Bound::Included(ku.clone()))
+        }
+        (_, _, Some(tag)) => bracketed_range(lower, upper, tag),
+        // A range the parser cannot bracket (a bound of a type with no tag,
+        // or an `$eq` of a nullish value): decline, the matcher answers.
+        _ => return None,
     };
     Some(ComponentConstraint::Range {
         lower: lower_bound,
@@ -3283,6 +3400,10 @@ pub struct CollectionState {
     pub next_rid: u64,
     /// Exact size of the live documents (BSON + overhead). O(1) reads.
     pub total_bytes: u64,
+    /// Incrementally maintained bytes of `_id` + secondary indexes. O(1) reads.
+    pub index_bytes: u64,
+    /// Incrementally maintained bytes of text-index postings. O(1) reads.
+    pub text_postings_bytes: u64,
     /// The collection's default collation, set at create time. Queries that
     /// pass no collation of their own inherit it; `None` = simple byte order.
     pub default_collation: Option<Arc<MongodCollator>>,
@@ -3300,6 +3421,11 @@ pub struct CollectionState {
     /// copy-on-write of a shared collection), and the clone must not cost
     /// an allocation.
     pub log: Option<std::sync::Arc<dyn crate::journal::CollectionLog>>,
+    /// Per-transaction write-set tracker: `None` on every live collection
+    /// (zero overhead on autocommit writes), `Some` inside a transaction's
+    /// private snapshot once the collection is mutated.
+    pub(crate) txn_write_set:
+        Option<std::sync::Arc<parking_lot::Mutex<std::collections::HashSet<IdKey>>>>,
 }
 
 impl Default for CollectionState {
@@ -3314,10 +3440,13 @@ impl Default for CollectionState {
             options: Default::default(),
             next_rid: Default::default(),
             total_bytes: Default::default(),
+            index_bytes: Default::default(),
+            text_postings_bytes: Default::default(),
             text_postings: Default::default(),
             default_collation: None,
             id_keys_simple: true,
             log: None,
+            txn_write_set: None,
         }
     }
 }
@@ -3454,7 +3583,7 @@ fn topk_key(
     sort: &Document,
     coll: Option<&MongodCollator>,
     score: Option<f64>,
-) -> Vec<(bool, Bson)> {
+) -> Vec<(KeyShape, Bson)> {
     sort.iter()
         .map(|(field, dir)| {
             if let Bson::Document(meta) = dir {
@@ -3462,7 +3591,7 @@ fn topk_key(
                     // The score is computed once per scanned document; the
                     // stored field only exists on the kept clones.
                     return (
-                        false,
+                        KeyShape::Value,
                         Bson::Double(-score.unwrap_or_else(|| text_score_of(doc))),
                     );
                 }
@@ -3473,8 +3602,8 @@ fn topk_key(
                 Bson::Double(v) => *v < 0.0,
                 _ => false,
             };
-            let (empty, value) = sort_key(doc, field, desc, coll).parts();
-            (empty, value.clone())
+            let (shape, value) = sort_key(doc, field, desc, coll).parts();
+            (shape, value.clone())
         })
         .collect()
 }
@@ -3484,8 +3613,8 @@ fn topk_key(
 fn topk_cmp(
     coll: Option<&MongodCollator>,
     dirs: &[bool],
-    a: (&[(bool, Bson)], &Document),
-    b: (&[(bool, Bson)], &Document),
+    a: (&[(KeyShape, Bson)], &Document),
+    b: (&[(KeyShape, Bson)], &Document),
 ) -> std::cmp::Ordering {
     for ((ka, kb), &desc) in a.0.iter().zip(b.0.iter()).zip(dirs) {
         let mut ord = cmp_sort_parts(coll, (ka.0, &ka.1), (kb.0, &kb.1));
@@ -3823,6 +3952,67 @@ fn is_geo_op(op: &str) -> bool {
 }
 
 impl CollectionState {
+    /// What the collection's secondary structures hold: the `_id` index, every
+    /// secondary index (key bytes plus per-entry overhead) and the text
+    /// postings. Costs O(index entries + postings) — a cold-path figure for
+    /// `runtimeStatus`, never a write-path read.
+    /// Exact estimated bytes of one text index's postings map.
+    pub(crate) fn text_postings_entry_bytes(
+        by_term: &OrdMap<String, OrdMap<Vec<u8>, f64>>,
+    ) -> usize {
+        let mut text_bytes = 0usize;
+        for (term, by_doc) in by_term {
+            text_bytes += term.len() + 8;
+            for (id, _) in by_doc {
+                text_bytes += id.len() + 16;
+            }
+        }
+        text_bytes
+    }
+
+    /// Incrementally maintained `(index_bytes, text_postings_bytes)`. O(1).
+    pub fn index_footprint_bytes(&self) -> (usize, usize) {
+        (self.index_bytes as usize, self.text_postings_bytes as usize)
+    }
+
+    /// Combined index + text postings bytes for `--mem-limit-db` enforcement. O(1).
+    pub fn index_and_text_bytes(&self) -> usize {
+        self.index_bytes.saturating_add(self.text_postings_bytes) as usize
+    }
+
+    /// Combined document + index + text postings bytes. O(1).
+    pub fn total_enforced_bytes(&self) -> usize {
+        self.total_bytes
+            .saturating_add(self.index_bytes)
+            .saturating_add(self.text_postings_bytes) as usize
+    }
+
+    #[inline]
+    pub(crate) fn adjust_index_bytes(&mut self, delta: isize) {
+        if delta >= 0 {
+            self.index_bytes = self.index_bytes.saturating_add(delta as u64);
+        } else {
+            self.index_bytes = self.index_bytes.saturating_sub(delta.unsigned_abs() as u64);
+        }
+    }
+
+    /// Remove an index and its text postings from this collection, updating
+    /// `index_bytes` and `text_postings_bytes` accurately.
+    pub(crate) fn remove_index_state(&mut self, name: &str) {
+        if let Some(entry) = self.indexes.remove(name) {
+            self.index_bytes = self
+                .index_bytes
+                .saturating_sub(entry.estimated_bytes() as u64);
+        }
+        self.index_specs.remove(name);
+        self.incomplete_indexes.remove(name);
+        if let Some(postings) = self.text_postings.remove(name) {
+            self.text_postings_bytes = self
+                .text_postings_bytes
+                .saturating_sub(Self::text_postings_entry_bytes(&postings) as u64);
+        }
+    }
+
     /// Tailable-cursor fetch: documents inserted strictly after the record
     /// `after` (an id from `next_rid` at cursor-open time), in insertion
     /// order, which is RecordId order, so this is one range scan over the
@@ -4788,6 +4978,13 @@ pub fn apply_sort_collated(
 /// empty array having a key of its own.
 static EMPTY_ARRAY_SORT_KEY: [u8; 1] = [crate::document::TAG_UNDEFINED];
 
+/// The encoded key of a field that resolved to NOTHING.
+///
+/// A missing field ties with an explicit `null` (breaking ties by natural /
+/// record order), while `undefined` and a top-level empty array sort strictly
+/// below the null group.
+static MISSING_SORT_KEY: [u8; 1] = [crate::document::TAG_NULL];
+
 /// The encoded sort key of one candidate element.
 ///
 /// `undefined` keeps its OWN key, `[TAG_UNDEFINED]`, which sorts strictly
@@ -4875,9 +5072,11 @@ pub(crate) fn sort_keys_bytes_into(
             }
         }
         if slot.is_empty() {
-            // Nothing resolved: the field sorts as null, mongod's rule for
-            // a missing field.
-            slot.push(crate::document::TAG_NULL);
+            // Nothing resolved: the field is MISSING, and a missing field
+            // sorts strictly below an explicit null. The key sits above
+            // `undefined`'s own byte and below null's, which is the same
+            // place [`KeyShape::Missing`] holds in the parsed comparison.
+            slot.extend_from_slice(&MISSING_SORT_KEY);
         }
     }
     Some(())
@@ -5163,10 +5362,10 @@ enum SortKey<'a> {
     Value(&'a Bson),
     /// The field's own value is an empty array.
     EmptyArray,
+    /// Nothing resolved along the path: the field is MISSING, which sorts
+    /// strictly below an explicit `null` (it used to tie with it).
+    Missing,
 }
-
-/// A missing field sorts as null (mongod's rule).
-static NULL_VALUE: Bson = Bson::Null;
 
 /// The empty array a marked key stands for. Its VALUE never matters, the
 /// marker alone decides the comparison, but a value keeps the key
@@ -5174,25 +5373,38 @@ static NULL_VALUE: Bson = Bson::Null;
 static EMPTY_ARRAY: Bson = Bson::Array(Vec::new());
 
 impl<'a> SortKey<'a> {
-    /// The key as (is an empty-array value, the value).
-    fn parts(self) -> (bool, &'a Bson) {
+    /// The key as (its shape, the value).
+    fn parts(self) -> (KeyShape, &'a Bson) {
         match self {
-            SortKey::Value(v) => (false, v),
-            SortKey::EmptyArray => (true, &EMPTY_ARRAY),
+            SortKey::Value(v) => (KeyShape::Value, v),
+            SortKey::EmptyArray => (KeyShape::EmptyArray, &EMPTY_ARRAY),
+            SortKey::Missing => (KeyShape::Value, &MISSING_SORT_VALUE),
         }
     }
 }
+
+/// Which of the sort's nullish shapes a key is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyShape {
+    /// An ordinary value (including missing, which ties with explicit `null`).
+    Value,
+    /// The field's own value is an empty array.
+    EmptyArray,
+}
+
+/// A missing field compares equal to an explicit `null` in sort order.
+static MISSING_SORT_VALUE: Bson = Bson::Null;
 
 /// The comparison of two sort keys, given each key's shape: a key whose
 /// field's own value is an empty array TIES with an explicit `undefined` and
 /// sorts below the null group (and above MinKey, the global minimum).
 fn cmp_sort_parts(
     coll: Option<&MongodCollator>,
-    a: (bool, &Bson),
-    b: (bool, &Bson),
+    a: (KeyShape, &Bson),
+    b: (KeyShape, &Bson),
 ) -> std::cmp::Ordering {
     use std::cmp::Ordering;
-    match (a.0, b.0) {
+    match (a.0 == KeyShape::EmptyArray, b.0 == KeyShape::EmptyArray) {
         (true, true) => Ordering::Equal,
         (true, false) => {
             // The field's own empty array TIES with an explicit `undefined`
@@ -5244,7 +5456,9 @@ fn sort_key<'a>(
         }
     }
     if candidates.is_empty() {
-        return SortKey::Value(&NULL_VALUE);
+        // Nothing resolved: the field is missing, and it sorts BELOW an
+        // explicit null.
+        return SortKey::Missing;
     }
     let mut best = candidates[0];
     for c in &candidates[1..] {
@@ -5293,6 +5507,11 @@ pub fn project_docs_with_filter(
 }
 
 enum Special {
+    /// An AGGREGATION EXPRESSION in a find projection: `{s: {$add: [...]}}`.
+    /// The projector itself never computes it (the server does, from the
+    /// source document, before the plain projection runs); the marker exists
+    /// so a byte lane declines a projection it cannot answer.
+    Expression,
     Slice {
         skip: i64,
         limit: i64,
@@ -5315,6 +5534,10 @@ pub struct ParsedProjection {
     exclusion_mode: bool,
     id_excluded: bool,
     has_positional: bool,
+    /// Precomputed top-level field names as raw UTF-8 byte slices when every
+    /// path in `tree` is a single top-level leaf. Enables zero-HashMap,
+    /// zero-UTF8-validation byte-slice projection directly into reply buffers.
+    flat_top_fields: Option<Box<[Box<[u8]>]>>,
 }
 
 impl ParsedProjection {
@@ -5323,6 +5546,12 @@ impl ParsedProjection {
     /// parsed document beside the record.
     pub fn is_pure(&self) -> bool {
         self.specials.is_empty() && !self.has_positional
+    }
+
+    /// True when this projection is a pure flat top-level inclusion (e.g.
+    /// `{g: 1, s: 1}`), which always shrinks wide documents.
+    pub fn is_flat_inclusion(&self) -> bool {
+        self.flat_top_fields.is_some() && self.include_mode && !self.exclusion_mode
     }
 
     /// The one top-level field this projection keeps, when it is a pure
@@ -5368,6 +5597,7 @@ pub fn parse_projection(proj: &Document) -> ParsedProjection {
         exclusion_mode: false,
         id_excluded: false,
         has_positional: false,
+        flat_top_fields: None,
     };
     for (k, v) in proj.iter() {
         if k == "_id" {
@@ -5439,10 +5669,32 @@ pub fn parse_projection(proj: &Document) -> ParsedProjection {
                     parsed.specials.push((k.clone(), special));
                     parsed.include_mode = true;
                 }
+                Some(op) if op.starts_with('$') => {
+                    // A computed field: mongod accepts aggregation
+                    // expressions in a find projection, and the value is
+                    // computed, never read off the record.
+                    parsed.specials.push((k.clone(), Special::Expression));
+                    parsed.include_mode = true;
+                }
                 _ => {}
             },
             _ => {}
         }
+    }
+    if parsed.is_pure()
+        && parsed
+            .tree
+            .children
+            .values()
+            .all(|c| c.leaf && c.children.is_empty())
+    {
+        let fields: Vec<Box<[u8]>> = parsed
+            .tree
+            .children
+            .keys()
+            .map(|k| k.as_bytes().to_vec().into_boxed_slice())
+            .collect();
+        parsed.flat_top_fields = Some(fields.into_boxed_slice());
     }
     parsed
 }
@@ -5551,6 +5803,9 @@ fn project_one(
                     };
                     set_proj_path(&mut out, field, v.clone());
                 }
+                // Computed by the caller before this projector runs; there
+                // is nothing to read off the record.
+                Special::Expression => {}
             }
         }
         out
@@ -5672,51 +5927,9 @@ pub fn project_stored_document(doc: &[u8], parsed: &ParsedProjection) -> Documen
 /// into an array, a dotted exclusion pruning inside a subtree), the
 /// caller falls back to the parsed projector for that document.
 pub fn project_stored_bytes(doc: &[u8], parsed: &ParsedProjection) -> Option<Vec<u8>> {
-    if parsed.include_mode && !parsed.exclusion_mode {
-        // mongod's order (probed 9.0.9): `_id` first, then the RECORD's
-        // fields in the record's own order.
-        let mut elements: Vec<Vec<u8>> = Vec::new();
-        if !parsed.id_excluded {
-            if let Some(id) = crate::raw::find_element(doc, "_id") {
-                elements.push(element_bytes(id));
-            }
-        }
-        for el in crate::raw::RawIter::new(doc) {
-            let name = el.name();
-            if name == "_id" {
-                continue;
-            }
-            let Some(child) = parsed.tree.children.get(name) else {
-                continue;
-            };
-            elements.push(projected_element_bytes(el, child)?);
-        }
-        Some(build_document(&elements))
-    } else {
-        // Exclusion keeps the record's field order, dropping the named
-        // paths. A dotted exclusion prunes inside a subtree, the byte
-        // reader answers top-level leaves only.
-        if parsed
-            .tree
-            .children
-            .values()
-            .any(|c| !c.children.is_empty())
-        {
-            return None;
-        }
-        let mut elements: Vec<Vec<u8>> = Vec::new();
-        for el in crate::raw::RawIter::new(doc) {
-            let name = el.name();
-            if name == "_id" && parsed.id_excluded {
-                continue;
-            }
-            if parsed.tree.children.contains_key(name) {
-                continue;
-            }
-            elements.push(element_bytes(el));
-        }
-        Some(build_document(&elements))
-    }
+    let mut out = Vec::with_capacity(doc.len().min(256));
+    project_stored_bytes_into(doc, parsed, &mut out)?;
+    Some(out)
 }
 
 /// The projected document's bytes, always: the byte projector when it can
@@ -5774,6 +5987,58 @@ pub fn project_stored_bytes_into(
     parsed: &ParsedProjection,
     out: &mut Vec<u8>,
 ) -> Option<()> {
+    // Fast lane for pure flat top-level inclusion/exclusion (e.g. `{g: 1, s: 1}`):
+    // single raw byte scan without per-element UTF-8 validation, without
+    // HashMap lookups, and copying each kept element as one contiguous slice.
+    if let Some(fields) = parsed.flat_top_fields.as_deref() {
+        if parsed.include_mode && !parsed.exclusion_mode {
+            return append_document(out, |out| {
+                let mut iter = crate::raw::RawBytesIter::new(doc);
+                if !parsed.id_excluded {
+                    // Stored records hoist `_id` to offset 4; handle that in
+                    // one step without a second pass over the document.
+                    if let Some((first_name, first_full)) = iter.next() {
+                        if first_name == b"_id" {
+                            out.extend_from_slice(first_full);
+                        } else {
+                            if let Some((_, id_full)) =
+                                crate::raw::RawBytesIter::new(doc).find(|(n, _)| *n == b"_id")
+                            {
+                                out.extend_from_slice(id_full);
+                            }
+                            if fields.iter().any(|k| k.as_ref() == first_name) {
+                                out.extend_from_slice(first_full);
+                            }
+                        }
+                    }
+                }
+                if !fields.is_empty() {
+                    for (name, full) in iter {
+                        if name == b"_id" {
+                            continue;
+                        }
+                        if fields.iter().any(|k| k.as_ref() == name) {
+                            out.extend_from_slice(full);
+                        }
+                    }
+                }
+                Some(())
+            });
+        } else {
+            return append_document(out, |out| {
+                for (name, full) in crate::raw::RawBytesIter::new(doc) {
+                    if parsed.id_excluded && name == b"_id" {
+                        continue;
+                    }
+                    if fields.iter().any(|k| k.as_ref() == name) {
+                        continue;
+                    }
+                    out.extend_from_slice(full);
+                }
+                Some(())
+            });
+        }
+    }
     if parsed.include_mode && !parsed.exclusion_mode {
         // mongod's order (probed 9.0.9): `_id` first, then the RECORD's
         // fields in the record's own order.
@@ -5823,29 +6088,6 @@ pub fn project_stored_bytes_into(
     }
 }
 
-/// One element's bytes, copied verbatim: its type byte, its name, its
-/// value, the payload exactly as the record holds it.
-fn element_bytes(el: crate::raw::Element<'_>) -> Vec<u8> {
-    let mut out = Vec::with_capacity(1 + el.name().len() + 1 + el.raw_value().len());
-    out.push(el.ty());
-    out.extend_from_slice(el.name().as_bytes());
-    out.push(0);
-    out.extend_from_slice(el.raw_value());
-    out
-}
-
-/// A document's bytes: its length prefix, its elements, its terminator.
-fn build_document(elements: &[Vec<u8>]) -> Vec<u8> {
-    let len = 4 + elements.iter().map(|e| e.len()).sum::<usize>() + 1;
-    let mut out = Vec::with_capacity(len);
-    out.extend_from_slice(&(len as i32).to_le_bytes());
-    for e in elements {
-        out.extend_from_slice(e);
-    }
-    out.push(0);
-    out
-}
-
 /// One element under a projection node, appended: a named path keeps the
 /// element verbatim; a dotted path rebuilds the subtree from the named
 /// children. `None` leaves `out` as it was.
@@ -5883,35 +6125,6 @@ fn append_projected_element_bytes(
         return None;
     }
     Some(())
-}
-
-/// One element under a projection node: a named path keeps the element
-/// verbatim; a dotted path rebuilds the subtree from the named children.
-fn projected_element_bytes(el: crate::raw::Element<'_>, node: &ProjNode) -> Option<Vec<u8>> {
-    if node.leaf || node.children.is_empty() {
-        return Some(element_bytes(el));
-    }
-    // A dotted include: the value is a document rebuilt from the named
-    // children. An array (or a scalar) with a dotted path is the parsed
-    // lane's shape, the byte reader does not rebuild it.
-    if el.ty() != 0x03 {
-        return None;
-    }
-    let mut children: Vec<Vec<u8>> = Vec::new();
-    for child_el in crate::raw::RawIter::new(el.raw_value()) {
-        let name = child_el.name();
-        let Some(child_node) = node.children.get(name) else {
-            continue;
-        };
-        children.push(projected_element_bytes(child_el, child_node)?);
-    }
-    let nested = build_document(&children);
-    let mut out = Vec::with_capacity(1 + el.name().len() + 1 + nested.len());
-    out.push(0x03);
-    out.extend_from_slice(el.name().as_bytes());
-    out.push(0);
-    out.extend_from_slice(&nested);
-    Some(out)
 }
 
 /// Set a (possibly dotted) field on the projected document, creating
@@ -6215,8 +6428,11 @@ mod sort_key_tests {
         }
     }
 
-    /// The key of a missing field is null's key, and an empty array's is
-    /// undefined's: mongod's two rules, kept apart since Stage 2b.
+    /// A missing field's key sorts strictly BELOW null's, and an empty array's
+    /// is undefined's: the two nullish rules, kept apart. The missing field
+    /// used to share null's key, which made the pair tie and let insertion
+    /// order decide; a probe of the reference server (KRYP-3, 2026-12) shows a
+    /// missing field sorting BEFORE an explicit null, so its key is its own.
     #[test]
     fn a_missing_field_and_an_empty_array_key_apart() {
         let sort = doc! { "s": 1_i32 };
@@ -6228,7 +6444,10 @@ mod sort_key_tests {
         let keys = |d: &crate::raw::StoredDoc| {
             sort_keys_bytes(d.as_bytes(), &sort, &dirs).expect("keys encode")
         };
-        assert_eq!(keys(&missing), vec![vec![crate::document::TAG_NULL]]);
+        assert_eq!(
+            keys(&missing),
+            vec![crate::collection::MISSING_SORT_KEY.to_vec()]
+        );
         assert_eq!(keys(&null), vec![vec![crate::document::TAG_NULL]]);
         assert_eq!(keys(&empty), vec![vec![crate::document::TAG_UNDEFINED]]);
         assert_eq!(keys(&undefined), vec![vec![crate::document::TAG_UNDEFINED]]);

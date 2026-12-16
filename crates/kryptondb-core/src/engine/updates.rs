@@ -12,15 +12,18 @@ impl Engine {
         multi: bool,
         upsert: bool,
     ) -> Result<(usize, usize), EngineError> {
-        let (matched, modified, upserted) = self.update_documents_reporting_upsert(
+        let (matched, modified, upserted) = self.update_documents_with_pipeline_sorted(
             db_name,
             coll_name,
             filter,
             update,
+            None,
             multi,
             upsert,
             &Document::new(),
             None,
+            None,
+            false,
         )?;
         // Preserve the historical engine contract where an inserted upsert
         // counted as one modified document; the wire handler uses the explicit
@@ -58,6 +61,39 @@ impl Engine {
         )
     }
 
+    /// [`Self::update_documents_with_pipeline_sorted`] with mongod's
+    /// `bypassDocumentValidation`: the collection's validator does not apply
+    /// to the documents this statement writes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_documents_bypassing_validation(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+        filter: &Document,
+        update: &Document,
+        pipeline: Option<&[Document]>,
+        multi: bool,
+        upsert: bool,
+        array_filters: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+        sort: Option<&Document>,
+        bypass_document_validation: bool,
+    ) -> Result<(usize, usize, Option<Bson>), EngineError> {
+        self.update_documents_with_pipeline_sorted(
+            db_name,
+            coll_name,
+            filter,
+            update,
+            pipeline,
+            multi,
+            upsert,
+            array_filters,
+            collation,
+            sort,
+            bypass_document_validation,
+        )
+    }
+
     /// Update with either an update document or an update pipeline.
     ///
     /// mongod accepts `u: [stages]`; the pipeline runs per matched document
@@ -86,6 +122,7 @@ impl Engine {
             array_filters,
             collation,
             None,
+            false,
         )
     }
 
@@ -104,6 +141,7 @@ impl Engine {
         array_filters: &Document,
         collation: Option<&Arc<MongodCollator>>,
         sort: Option<&Document>,
+        bypass_document_validation: bool,
     ) -> Result<(usize, usize, Option<Bson>), EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
@@ -175,13 +213,15 @@ impl Engine {
         };
         // Updates must not need a full scan. `_id` equality rides the implicit
         // primary key; anything else uses the same index candidates as find.
-        // A single-document update only takes a candidate set that is already
-        // unique, so multi-match filters keep the natural-order choice they
-        // had; a multi update has no observable order. Candidates are RECORD
+        // The candidate set is whatever the filter matches, NOT trimmed to one
+        // here: a multi update writes every match and a single-document update
+        // trims the set once, after every lane has produced it (below), so no
+        // lane can hand a multi-match filter more writes than it may make.
+        // Candidates are RECORD
         // IDS: the store is rid-keyed, so matching borrows each record
         // instead of cloning every candidate document, mongod's update
         // executor plans RecordIds the same way.
-        let matching_rids: Vec<u64> = if let Some(id) = id_equality(filter) {
+        let mut matching_rids: Vec<u64> = if let Some(id) = id_equality(filter) {
             let dk = IdKey::of(id);
             old_coll
                 .id_index
@@ -237,6 +277,16 @@ impl Engine {
                 rids.into_iter().take(1).collect()
             }
         };
+        // A single-document update writes exactly one record, whichever lane
+        // produced the candidates. The sorted lane below already trims its
+        // own list; the primary-key and index/scan lanes can each produce a
+        // set of ANY size (a filter with no sort is not a unique lookup), so
+        // the single-document rule is applied here, once, to the record ids
+        // the statement decided to write. `n` then reports the one document
+        // the write touched, mongod's `updateOne` contract.
+        if !multi {
+            matching_rids.truncate(1);
+        }
         // An `$expr` runtime error is mongod's error, not a non-match:
         // the statement must fail with it, not update nothing.
         if let Some((code, message)) = crate::document::take_expr_error() {
@@ -384,10 +434,11 @@ impl Engine {
         // Charged against what this database added beyond its fork base, so a
         // branch of a large template is not rejected for the template's size.
         let growth = growth.max(0) as usize;
-        let projected_own = self.own_bytes_locked(
+        let projected_own = self.own_enforced_bytes_locked(
             db_name,
             &db,
             Some((coll_name, pre_bytes.saturating_add(growth))),
+            0,
         );
         self.check_db_memory(db_name, projected_own)?;
         self.check_runtime_memory(growth)?;
@@ -446,7 +497,12 @@ impl Engine {
                     .ok_or(EngineError::DocTooLargeUpdate)?,
             };
             let post = std::sync::Arc::new(stored);
-            Self::check_write_doc_raw_update(new_state, existing.as_bytes(), post.as_bytes())?;
+            Self::check_write_doc_raw_update(
+                new_state,
+                existing.as_bytes(),
+                post.as_bytes(),
+                bypass_document_validation,
+            )?;
             // The record being rewritten is excluded from its own conflict
             // check, the record id says which one it is, so the `_id` does
             // not have to be decoded for it.
@@ -566,6 +622,18 @@ impl Engine {
         validate_coll_name(coll_name)?;
         self.check_writable(db_name, coll_name)?;
         validate_filter(filter).map_err(EngineError::InvalidQuery)?;
+        // mongod's delete limit is 0 (all matches) or 1 (one document). A
+        // value outside that set is refused, never read as "all": the wire
+        // handler already refuses it per statement, and the engine refuses
+        // it too so no caller can turn `{limit: 2}` into a mass delete.
+        if let Some(l) = limit {
+            if l != 0 && l != 1 {
+                return Err(EngineError::UpdateRejected {
+                    code: 9,
+                    message: format!("delete limit must be 0 or 1, got {l}"),
+                });
+            }
+        }
         if let Some(spec) = self.timeseries_options(db_name, coll_name) {
             return self.delete_timeseries(db_name, coll_name, &spec, filter, limit, collation);
         }
@@ -712,6 +780,7 @@ impl Engine {
             return_new,
             array_filters,
             collation,
+            false,
         )
     }
 
@@ -730,6 +799,7 @@ impl Engine {
         return_new: bool,
         array_filters: &Document,
         collation: Option<&Arc<MongodCollator>>,
+        bypass_document_validation: bool,
     ) -> Result<(Option<Document>, bool, Option<Bson>), EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
@@ -862,7 +932,7 @@ impl Engine {
         }
         if let Some(target) = candidates.into_iter().next() {
             let old = target.clone();
-            let pre_bytes = old_coll.estimated_bytes();
+            let pre_enforced = old_coll.total_enforced_bytes();
             // In-place mutation: every failure mode above precedes the insert
             // and the quota check moved before it, so the statement is still
             // atomic without a clone-and-swap. `old_coll` drops first so the
@@ -870,7 +940,7 @@ impl Engine {
             drop(old_coll);
             // The database total minus this collection, read before the mutable
             // borrow below: `new_state` borrows `db` for the rest of the block.
-            let other_own = self.own_bytes_excluding(db_name, &db, coll_name);
+            let other_own_enforced = self.own_enforced_bytes_excluding(db_name, &db, coll_name);
             let new_state = db.collection_mut(coll_name).expect("collection exists");
             self.attach_log(new_state, db_name, coll_name);
             let id = old.get("_id").cloned().unwrap_or(Bson::Null);
@@ -947,13 +1017,21 @@ impl Engine {
                 let growth = (crate::collection::doc_bytes(&updated) as i64
                     - crate::collection::doc_bytes(&old) as i64)
                     .max(0) as usize;
-                let projected_own = other_own
-                    + pre_bytes
+                let projected_own = other_own_enforced
+                    + pre_enforced
                         .saturating_add(growth)
-                        .saturating_sub(self.fork_base_of(db_name, coll_name));
+                        .saturating_sub(self.fork_enforced_base_of(db_name, coll_name));
                 self.check_db_memory(db_name, projected_own)?;
                 self.check_runtime_memory(growth)?;
-                Self::check_write_doc(&new_state, &old, &updated, true, 0, false)?;
+                Self::check_write_doc(
+                    &new_state,
+                    &old,
+                    &updated,
+                    true,
+                    0,
+                    false,
+                    bypass_document_validation,
+                )?;
                 Self::check_unique(&new_state, db_name, coll_name, &updated, Some(&id))?;
                 // A geospatial index refuses a document it cannot key, and
                 // mongod names the findAndModify plan executor (probed

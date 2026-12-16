@@ -2,7 +2,7 @@
 //! of them, without building a `Bson` value.
 //!
 //! The answers are the reference comparator's answers: the rules live in
-//! [`crate::document::cmp_numeric_total`] and the helpers it uses, and
+//! `crate::document::cmp_numeric_total` and the helpers it uses, and
 //! this module only skips the boxing. A predicate over a large collection
 //! pays the boxing once per document, and the boxing is most of its cost.
 
@@ -66,7 +66,7 @@ pub fn raw_number_of_bson(v: &bson::Bson) -> Option<RawNumber> {
 /// The comparison of two numbers, the reference comparator's answer.
 ///
 /// The rules are mongod's numeric rules, and they are the ones
-/// [`crate::document::cmp_numeric_total`] applies: the numbers compare by
+/// `crate::document::cmp_numeric_total` applies: the numbers compare by
 /// value and not by representation, the comparison is exact, a `NaN`
 /// equals a `NaN` and sorts below every number.
 pub fn cmp_raw_numbers(a: &RawNumber, b: &RawNumber) -> Ordering {
