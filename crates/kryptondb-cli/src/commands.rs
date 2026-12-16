@@ -4,6 +4,7 @@ mod agent;
 mod bench;
 mod branch;
 mod database;
+mod fsck;
 mod inspect;
 mod reset;
 mod run;
@@ -14,15 +15,11 @@ use crate::cli::{
     UrlArgs,
 };
 
-async fn client_from_uri(uri: &str, what: &str) -> mongodb::Client {
-    match mongodb::options::ClientOptions::parse(uri).await {
-        Ok(options) => match mongodb::Client::with_options(options) {
-            Ok(client) => client,
-            Err(error) => {
-                eprintln!("{} failed: client init: {}", what, error);
-                std::process::exit(1);
-            }
-        },
+use crate::wire_client::WireClient;
+
+async fn client_from_uri(uri: &str, what: &str) -> WireClient {
+    match WireClient::from_uri(uri) {
+        Ok(client) => client,
         Err(error) => {
             eprintln!("{} failed: bad uri {}: {}", what, uri, error);
             std::process::exit(2);
@@ -56,6 +53,10 @@ pub(super) async fn benchmark(args: BenchArgs) {
 
 pub(super) async fn run(args: RunArgs) {
     run::run(args).await
+}
+
+pub(super) fn fsck(args: crate::cli::FsckArgs) {
+    fsck::fsck(args)
 }
 
 pub(super) async fn reset(args: ResetArgs) {

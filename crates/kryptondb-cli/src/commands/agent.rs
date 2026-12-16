@@ -12,6 +12,10 @@
 //!   fallback to the parent database.
 //! - The exit codes are distinct: 0 ok, 1 runtime failure, 2 usage or
 //!   configuration error, 3 refused, 4 version gate.
+//! - `exec` reports the wrapped command's own exit code, except when that
+//!   code is one of the reserved ones (3, 4): the command RAN, so its
+//!   exit must not be mistaken for this CLI's refusal — it is reported as
+//!   1, with the child's own code on stderr.
 //! - Nothing is printed that carries credentials.
 
 use std::path::{Path, PathBuf};
@@ -24,12 +28,13 @@ use crate::agent::env::{self, AgentEnv};
 use crate::agent::gitmap;
 use crate::agent::hooks;
 use crate::agent::identity::{host_name, Identity};
-use crate::agent::{EXIT_FAILURE, EXIT_OK, EXIT_REFUSED, EXIT_USAGE};
+use crate::agent::{EXIT_FAILURE, EXIT_OK, EXIT_REFUSED, EXIT_USAGE, EXIT_VERSION};
 use crate::cli::{
     AgentDoctorArgs, AgentExecArgs, AgentGitArgs, AgentHookArgs, AgentRetireArgs, AgentSetupArgs,
     AgentUninstallArgs,
 };
 use crate::commands::client_from_uri;
+use crate::wire_client::WireClient;
 
 /// The name of the collection the setup's self-proof uses, if it needs one.
 const PROBE_COLLECTION: &str = "_kryptondb_setup_probe";
@@ -54,13 +59,13 @@ fn load_config(root: &Path) -> AgentConfig {
     }
 }
 
-/// The MongoDB client for the config's server.
-async fn connect(config: &AgentConfig) -> mongodb::Client {
+/// The wire client for the config's server.
+async fn connect(config: &AgentConfig) -> WireClient {
     client_from_uri(&config.server_uri(), "agent").await
 }
 
 /// The databases the server holds.
-async fn list_databases(client: &mongodb::Client) -> Vec<String> {
+async fn list_databases(client: &WireClient) -> Vec<String> {
     let mut names = Vec::new();
     if let Ok(result) = client
         .database("admin")
@@ -87,7 +92,7 @@ async fn list_databases(client: &mongodb::Client) -> Vec<String> {
 /// could NOT be ensured — the caller refuses; it never falls back to the
 /// parent.
 async fn ensure_branch(
-    client: &mongodb::Client,
+    client: &WireClient,
     config: &AgentConfig,
     branch: &str,
 ) -> Result<bool, String> {
@@ -123,7 +128,7 @@ async fn ensure_branch(
 /// like "the template is read-only" is only true when it is actually
 /// sealed, and `setup --no-seal` exists precisely so that it may not
 /// be.
-async fn is_sealed(client: &mongodb::Client, database: &str) -> bool {
+async fn is_sealed(client: &WireClient, database: &str) -> bool {
     let Ok(status) = client
         .database("admin")
         .run_command(doc! { "runtimeStatus": 1 })
@@ -138,7 +143,7 @@ async fn is_sealed(client: &mongodb::Client, database: &str) -> bool {
 }
 
 /// Drop a branch.
-async fn drop_branch(client: &mongodb::Client, branch: &str) -> Result<bool, String> {
+async fn drop_branch(client: &WireClient, branch: &str) -> Result<bool, String> {
     match client
         .database(branch)
         .run_command(doc! { "dropDatabase": 1 })
@@ -155,7 +160,7 @@ async fn drop_branch(client: &mongodb::Client, branch: &str) -> Result<bool, Str
 /// that hold this branch are ended. `killAllSessions` would reach into
 /// every other agent's cursors on the server, which is the opposite of
 /// what isolation means here.
-async fn end_sessions(client: &mongodb::Client, branch: &str) {
+async fn end_sessions(client: &WireClient, branch: &str) {
     let _ = client
         .database("admin")
         .run_command(doc! { "endSessionsForDatabase": branch })
@@ -425,7 +430,28 @@ pub(super) async fn exec(args: AgentExecArgs) {
     env::apply(&mut command, &agent_env);
 
     match command.status() {
-        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Ok(status) => {
+            let code = status.code().unwrap_or(EXIT_FAILURE);
+            // The wrapped command's own code is the caller's answer — except
+            // when it collides with a meaning this CLI reserves: 3 means
+            // REFUSED ("the branch could not be ensured, so the command did
+            // not run") and 4 means the config's version gate. A wrapped
+            // command that exits with one of those RAN, so reporting its
+            // code would make the reserved meaning a lie; it is reported as
+            // 1 (runtime failure — the command failed) with the child's own
+            // code on stderr, so exit 3 always means this CLI refused.
+            let reported = match code {
+                EXIT_REFUSED | EXIT_VERSION => {
+                    eprintln!(
+                        "kryptondb agent: the wrapped command exited with reserved code {code}; \
+                         reporting 1 (runtime failure), because 3 always means this CLI refused"
+                    );
+                    EXIT_FAILURE
+                }
+                other => other,
+            };
+            std::process::exit(reported);
+        }
         Err(error) => fail(EXIT_FAILURE, format!("could not run '{program}': {error}")),
     }
 }

@@ -9,8 +9,11 @@
 //!
 //! The mapping is wired through git's own hooks (`post-checkout`,
 //! `post-merge`, `post-rewrite`), because those are the moments the
-//! active branch changes. They are installed into `.git/hooks`, which is
-//! per-machine and not committed — a hook that changes a developer's git
+//! active branch changes. They are installed into the directory `git
+//! rev-parse --git-path hooks` names — which is where git actually reads
+//! hooks, be it a plain checkout's `.git/hooks`, a linked worktree's
+//! common git directory, or a `core.hooksPath` — and that directory is
+//! per-machine and not committed: a hook that changes a developer's git
 //! behaviour belongs to their machine, not to the repository.
 
 use std::path::{Path, PathBuf};
@@ -124,7 +127,35 @@ fn hook_script(binary: &Path) -> String {
 }
 
 /// The hooks directory of a work tree's git directory.
+///
+/// Git reads hooks from the one path `git rev-parse --git-path hooks`
+/// reports, and that is the only resolution that is right everywhere: a
+/// linked worktree's `.git` is a FILE whose target directory git does
+/// NOT read hooks from (they live in the common git directory), and a
+/// `core.hooksPath` setting moves them again. When git itself cannot
+/// answer — a fabricated `.git` directory in a test, or git not on the
+/// machine — the plain checkout's `<git-dir>/hooks` is used.
 pub fn hooks_dir(worktree: &Path) -> Option<PathBuf> {
+    if let Ok(output) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(worktree)
+        .args(["rev-parse", "--git-path", "hooks"])
+        .output()
+    {
+        if output.status.success() {
+            let reported = String::from_utf8_lossy(&output.stdout);
+            let path = PathBuf::from(reported.trim());
+            if !path.as_os_str().is_empty() {
+                // Git prints the path relative to the work tree when it
+                // is one; `core.hooksPath` may name anything.
+                return Some(if path.is_absolute() {
+                    path
+                } else {
+                    worktree.join(path)
+                });
+            }
+        }
+    }
     Some(git_dir(worktree)?.join("hooks"))
 }
 
@@ -332,5 +363,97 @@ mod tests {
         let text = std::fs::read_to_string(hooks.join("post-checkout")).unwrap();
         assert!(text.contains("mine"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn git(args: &[&str], cwd: &Path) -> bool {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    fn git_present() -> bool {
+        std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    }
+
+    /// A real repository with one commit, and a linked worktree of it.
+    fn repo_with_worktree(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = temp_dir(name);
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        assert!(git(&["init", "-q"], &repo), "git init");
+        assert!(git(&["config", "user.email", "test@example.test"], &repo));
+        assert!(git(&["config", "user.name", "kryptondb test"], &repo));
+        std::fs::write(repo.join("file.txt"), "x\n").unwrap();
+        assert!(git(&["add", "file.txt"], &repo));
+        assert!(git(&["commit", "-q", "-m", "one"], &repo), "git commit");
+        let linked = root.join("linked");
+        assert!(
+            git(
+                &["worktree", "add", "-q", "../linked", "-b", "feature"],
+                &repo
+            ),
+            "git worktree add"
+        );
+        (root, repo, linked)
+    }
+
+    #[test]
+    fn the_hooks_land_where_git_reads_them_in_a_linked_worktree() {
+        assert!(git_present(), "git is on the machine");
+        let (root, _repo, linked) = repo_with_worktree("worktree-hooks");
+
+        // The old resolution — the linked worktree's `.git` file target —
+        // is a directory git does NOT read hooks from. The fix asks git.
+        let resolved = hooks_dir(&linked).expect("a linked worktree has a hooks dir");
+        assert_ne!(
+            resolved,
+            git_dir(&linked).expect("git dir").join("hooks"),
+            "the hooks do not live beside the worktree's own HEAD"
+        );
+
+        // The installer puts the hooks there, and doctor reports them.
+        install(&linked, &PathBuf::from("/usr/bin/kryptondb")).unwrap();
+        let text = std::fs::read_to_string(resolved.join("post-checkout")).unwrap();
+        assert!(text.contains(OWNED_MARKER), "{text}");
+        let (complete, missing) = status(&linked);
+        assert!(complete, "{missing:?}");
+
+        // And uninstall finds them again through the same resolution.
+        let removed = remove(&linked).unwrap();
+        assert_eq!(removed.len(), 3, "{removed:?}");
+
+        let _ = git(
+            &["worktree", "remove", "--force", "../linked"],
+            &root.join("repo"),
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_core_hooks_path_setting_moves_the_hooks_directory() {
+        assert!(git_present(), "git is on the machine");
+        let root = temp_dir("hookspath");
+        let repo = root.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        assert!(git(&["init", "-q"], &repo), "git init");
+        assert!(git(&["config", "core.hooksPath", "hooks-dir"], &repo));
+
+        // `git rev-parse --git-path hooks` reports the configured path,
+        // and the installer creates and fills it.
+        let resolved = hooks_dir(&repo).expect("hooks dir");
+        assert_eq!(resolved, repo.join("hooks-dir"));
+        install(&repo, &PathBuf::from("/usr/bin/kryptondb")).unwrap();
+        let text = std::fs::read_to_string(repo.join("hooks-dir/post-checkout")).unwrap();
+        assert!(text.contains(OWNED_MARKER), "{text}");
+        let (complete, missing) = status(&repo);
+        assert!(complete, "{missing:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

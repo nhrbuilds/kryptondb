@@ -6,6 +6,7 @@ use kryptondb_core::engine::validate_db_name;
 use super::client_from_uri;
 use crate::cli::BranchArgs;
 use crate::uri::{parse_ttl, uri_with_database};
+use crate::wire_client::WireClient;
 
 /// `kryptondb branch <template> <name>` forks the template, sets a TTL, and prints
 /// the branch URL as the last line, so
@@ -36,7 +37,7 @@ pub(super) async fn create(args: BranchArgs) {
             std::process::exit(2);
         }
     };
-    if let Err(e) = mongodb::options::ClientOptions::parse(&uri).await {
+    if let Err(e) = WireClient::validate_uri(&uri) {
         eprintln!("branch failed: generated invalid MongoDB URI: {e}");
         std::process::exit(2);
     }

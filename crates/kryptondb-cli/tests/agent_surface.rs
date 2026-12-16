@@ -370,6 +370,76 @@ fn a_branch_that_cannot_be_ensured_is_refused() {
 }
 
 #[test]
+fn a_wrapped_command_is_not_mistaken_for_a_refusal() {
+    let server = Server::start();
+    let dir = prepared_project("exec-exit", &server);
+
+    // The wrapped command's own exit code is the caller's answer.
+    let output = run_in(
+        &dir,
+        &[
+            "agent",
+            "exec",
+            "--session",
+            "s1",
+            "--agent",
+            "Explore",
+            "--",
+            "sh",
+            "-c",
+            "exit 5",
+        ],
+    );
+    assert_eq!(code(&output), 5, "{}", stderr(&output));
+
+    // A code this CLI reserves is reported differently: 3 always means
+    // THIS CLI refused (the command never ran), so a wrapped command
+    // that exits 3 itself is reported as a runtime failure, with the
+    // child's own code on stderr.
+    let output = run_in(
+        &dir,
+        &[
+            "agent",
+            "exec",
+            "--session",
+            "s1",
+            "--agent",
+            "Explore",
+            "--",
+            "sh",
+            "-c",
+            "exit 3",
+        ],
+    );
+    assert_eq!(code(&output), 1, "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("reserved code 3"),
+        "{}",
+        stderr(&output)
+    );
+
+    // A clean exit stays a clean exit.
+    let output = run_in(
+        &dir,
+        &[
+            "agent",
+            "exec",
+            "--session",
+            "s1",
+            "--agent",
+            "Explore",
+            "--",
+            "sh",
+            "-c",
+            "exit 0",
+        ],
+    );
+    assert_eq!(code(&output), 0, "{}", stderr(&output));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn retire_ends_the_branch_and_doctor_reports_the_state() {
     let server = Server::start();
     let dir = project("retire");

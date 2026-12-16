@@ -624,8 +624,10 @@ async fn seed_json_keeps_its_extended_json_types() {
         ))
     );
     assert!(matches!(doc.get("at"), Some(bson::Bson::DateTime(_))));
-    // A JSON integer is an Int64 (the seed's mapping), a JSON float a Double.
-    assert_eq!(doc.get("n"), Some(&bson::Bson::Int64(41)));
+    // A JSON integer seeds as Int32 when it fits one (a driver reading
+    // the document back expects that of a plain JSON integer), a larger
+    // one as Int64, a JSON float a Double.
+    assert_eq!(doc.get("n"), Some(&bson::Bson::Int32(41)));
     assert_eq!(doc.get("long"), Some(&bson::Bson::Int64(7)));
     assert_eq!(doc.get("ratio"), Some(&bson::Bson::Double(1.5)));
     assert_eq!(doc.get("tag"), Some(&bson::Bson::String("x".to_string())));
@@ -634,10 +636,60 @@ async fn seed_json_keeps_its_extended_json_types() {
     assert_eq!(
         doc.get("items"),
         Some(&bson::Bson::Array(vec![
-            bson::Bson::Document(doc! { "price": 2_i64 }),
-            bson::Bson::Document(doc! { "price": 3_i64 }),
+            bson::Bson::Document(doc! { "price": 2_i32 }),
+            bson::Bson::Document(doc! { "price": 3_i32 }),
         ]))
     );
 
     let _ = std::fs::remove_dir_all(&seed);
+}
+
+#[tokio::test]
+async fn ls_json_reports_the_real_byte_size() {
+    let mut server = Server::start(&["--port", "0", "--no-socket"]);
+    let client = mongodb::Client::with_uri_str(server.uri())
+        .await
+        .expect("client");
+    let items = client.database("app").collection::<bson::Document>("items");
+    for i in 0..10 {
+        items
+            .insert_one(doc! { "_id": i, "pad": "x".repeat(64) })
+            .await
+            .expect("insert");
+    }
+
+    // `listDatabases` itself reports sizeOnDisk: 0; the CLI's JSON
+    // output must not: agents read the size off it.
+    let output = Command::new(BIN)
+        .args(["ls", "--uri", &server.uri(), "--json"])
+        .output()
+        .expect("run ls");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let listing: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid ls JSON");
+    let databases = listing["databases"].as_array().expect("databases");
+    let app = databases
+        .iter()
+        .find(|db| db["name"] == "app")
+        .expect("app is listed");
+    let bytes = app["sizeOnDisk"].as_i64().unwrap_or(0);
+    assert!(
+        bytes > 0,
+        "the size is real, not the server's 0 stub: {app}"
+    );
+    assert_eq!(app["estimatedBytes"], app["sizeOnDisk"], "{app}");
+    assert!(app["documents"].as_i64().unwrap_or(0) >= 10, "{app}");
+    assert_eq!(
+        listing["totalSize"].as_i64().unwrap_or(0),
+        databases
+            .iter()
+            .map(|db| db["sizeOnDisk"].as_i64().unwrap_or(0))
+            .sum::<i64>(),
+        "{listing}"
+    );
+
+    server.terminate();
 }

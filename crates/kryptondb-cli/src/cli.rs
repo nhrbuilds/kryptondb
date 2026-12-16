@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// The store path the documentation suggests for `--data-dir`: a
 /// subdirectory of `.kryptondb` so the agent surface's config beside it
@@ -19,6 +19,21 @@ pub(super) const DEFAULT_STORE_DIR: &str = ".kryptondb/data";
 pub(super) struct Cli {
     #[command(subcommand)]
     pub(super) cmd: Cmd,
+    /// The format of the log lines written to stderr.
+    ///
+    /// Tracing output never goes to stdout, so a command's stdout is
+    /// always exactly its own product (a URI, a JSON report).
+    #[arg(long, global = true, value_enum, default_value_t = LogFormat::Text)]
+    pub(super) log_format: LogFormat,
+}
+
+/// The shape of the log lines the process writes to stderr.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(super) enum LogFormat {
+    /// One human-readable line per event (the default).
+    Text,
+    /// One JSON object per event, on stderr.
+    Json,
 }
 
 #[derive(Subcommand, Debug)]
@@ -27,6 +42,8 @@ pub(super) enum Cmd {
     Run(RunArgs),
     /// Remove the store's data: every database, branch and index in it.
     Reset(ResetArgs),
+    /// Check a durable store's integrity without changing a byte of it.
+    Fsck(FsckArgs),
     /// Fork a database via forkDatabase.
     Fork(ForkArgs),
     /// Drop a database.
@@ -240,7 +257,9 @@ pub(super) struct RunArgs {
     #[arg(
         long,
         default_value_t = 1000,
-        help = "Max live server cursors per connection"
+        help = "Max live cursors in the whole server: the cap is shared by every \
+                connection, and a command that would open one past the cap is refused \
+                with 10600 CursorLimitExceeded, leaving the open cursors alone"
     )]
     pub(super) max_cursors: usize,
     #[arg(
@@ -323,6 +342,18 @@ pub(super) struct ResetArgs {
         help = "The store directory to remove, for a server started with --data-dir"
     )]
     pub(super) data_dir: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+pub(super) struct FsckArgs {
+    #[arg(
+        long,
+        help = "The store directory to check (the --data-dir a server was started with)"
+    )]
+    pub(super) data_dir: PathBuf,
+    /// Print the report as JSON.
+    #[arg(long)]
+    pub(super) json: bool,
 }
 
 #[derive(Args, Debug)]

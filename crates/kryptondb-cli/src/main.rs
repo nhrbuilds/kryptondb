@@ -5,9 +5,11 @@ use clap::Parser;
 mod agent;
 mod cli;
 mod commands;
+mod logging;
 mod seed;
 mod signals;
 mod uri;
+mod wire_client;
 
 use cli::{Cli, Cmd};
 
@@ -18,18 +20,26 @@ fn main() {
         .thread_stack_size(16 * 1024 * 1024)
         .build()
         .expect("tokio runtime");
-    runtime.block_on(real_main())
+    // Run `real_main` on a worker thread (16 MiB stack) rather than the OS
+    // main thread, whose default stack on Windows is only 1 MiB and overflows
+    // in debug builds during durable recovery and index restoration.
+    if let Err(err) = runtime.block_on(runtime.spawn(real_main())) {
+        if err.is_panic() {
+            std::panic::resume_unwind(err.into_panic());
+        }
+    }
 }
 
 async fn real_main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .init();
-
+    // The arguments first: the log format is one of them, and the
+    // subscriber is what every event after this point goes through.
     let cli = Cli::parse();
+    logging::init(cli.log_format);
+
     match cli.cmd {
         Cmd::Run(args) => commands::run(args).await,
         Cmd::Reset(args) => commands::reset(args).await,
+        Cmd::Fsck(args) => commands::fsck(args),
         Cmd::Fork(args) => commands::fork(args).await,
         Cmd::Drop(args) => commands::drop_database(args).await,
         Cmd::Branch(args) => commands::branch(args).await,

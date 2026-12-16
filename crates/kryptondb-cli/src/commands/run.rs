@@ -128,18 +128,52 @@ pub(super) async fn run(args: RunArgs) {
         let weak = Arc::downgrade(&engine);
         std::thread::Builder::new()
             .name("kryptondb-checkpoint".into())
-            .spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(60));
-                let Some(engine) = weak.upgrade() else {
-                    return;
-                };
-                if let Err(e) = engine.checkpoint_all() {
-                    // A checkpoint that cannot be written is a database
-                    // that cannot promise what it promised: the log it
-                    // would have emptied still holds the writes, but the
-                    // next one will fail the same way.
-                    eprintln!("FATAL: the checkpoint failed: {e}");
-                    std::process::exit(1);
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let mut failures: u64 = 0;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(60));
+                    let Some(engine) = weak.upgrade() else {
+                        return;
+                    };
+                    match engine.checkpoint_all() {
+                        Ok(_) => {
+                            if failures > 0 {
+                                // The recovery is worth one line: it tells the
+                                // operator the store came back on its own.
+                                tracing::info!(
+                                    consecutive_failures = failures,
+                                    "the periodic checkpoint recovered"
+                                );
+                                eprintln!(
+                                    "kryptondb: the periodic checkpoint recovered after {failures} failure(s)"
+                                );
+                            }
+                            failures = 0;
+                        }
+                        Err(e) => {
+                            // A checkpoint that cannot be written does not stop
+                            // the writes: the log still holds every
+                            // acknowledged one, and the recovery replays it on
+                            // the next start. Killing the server from this
+                            // timer would turn a degraded checkpoint into an
+                            // outage for every agent connected, so the error
+                            // is reported and the server keeps serving. If the
+                            // store itself is broken, the log's own health
+                            // check refuses later writes; the timer stays out
+                            // of the way.
+                            failures += 1;
+                            tracing::error!(
+                                consecutive_failures = failures,
+                                error = %e,
+                                "the periodic checkpoint failed; the server keeps serving and the write-ahead log still holds every acknowledged write"
+                            );
+                            eprintln!(
+                                "kryptondb: WARNING: the periodic checkpoint failed ({failures} consecutive): {e}; \
+                                 the server keeps serving, and its writes remain in the log"
+                            );
+                        }
+                    }
                 }
             })
             .expect("the checkpoint thread starts");
