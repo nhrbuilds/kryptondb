@@ -142,6 +142,15 @@ another database. See the [agent surface guide](docs/agent-surface.md).
 - The server listens on your computer by default and has no authentication or TLS. Do not expose it to an untrusted network.
 - Seed files load documents. They do not restore indexes, validators, or collection settings.
 
+## What's next
+
+The next minor release, 1.3.0, is planned in the [roadmap](docs/roadmap.md). It targets:
+
+- Release verification on every advertised platform: green durable-restart and packaged-archive driver checks on macOS and Windows, musl static Linux builds, and automated Homebrew and Scoop publishing that fills the packaging templates.
+- Deeper driver coverage: the multi-driver verification matrix extended across Python, Node.js, Go, and Java, and streaming aggregation execution for very large groups and sorts.
+- The parity fixes carried in from the 1.2.0 verification, owned by 1.3.0 rather than a patch release: refusing `$where` inside aggregation `$match`, a `kryptondb ls` fallback for foreign servers, `$merge` duplicate-key errors, `$out` onto time-series targets, and byte-budgeted `singleBatch` replies.
+- A workflow benchmark repeated on a real team's test suite, plus optional Prometheus/OTLP metrics export.
+
 ## Documentation
 
 Start with the [user guide](docs/using-kryptondb.md) for installation, seed files, database branches, app and CI use, and common problems. The [documentation index](docs/README.md) separates user help from contributor and maintainer material. For security reports, see [`SECURITY.md`](SECURITY.md).

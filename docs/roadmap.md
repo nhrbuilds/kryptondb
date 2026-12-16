@@ -1,6 +1,6 @@
 # KryptonDB roadmap
 
-Last reviewed 2026-12-13.
+Last reviewed 2026-12-16.
 
 ## Product goal
 
@@ -116,32 +116,86 @@ Completed on the `v1.2.0` line:
   cases clean in both in-memory and durable modes), and a clean-room
   IP/license/trademark audit.
 
-### 1.3.x: cross-platform verification, deeper driver coverage, and observability
+### 1.3.0: cross-platform verification, deeper driver coverage, and observability
 
-Planned themes after `1.2.0`:
+Planned after `1.2.0`; nothing on this list is done yet. Each deliverable
+states the outcome a reader can check when it ships. The small parity edges
+the `v1.2.0` line named are part of this release: there is no `1.2.x` patch
+line between the two.
 
-- **Cross-platform release verification:** musl static Linux builds, green
-  durable-restart CI and packaged-archive driver round trips on macOS and
-  Windows alongside linux x86_64, and automated Homebrew/Scoop release workflow
-  publishing.
-- **Broader query and driver depth:** expanding the multi-driver verification
-  matrix across Python, Node.js, Go, and Java; closing remaining low-severity
-  parity edges (such as refusing `$where` inside aggregation `$match` and
-  falling back to `listDatabases` in `kryptondb ls` human tables against
-  foreign servers); and streaming aggregation execution for very large groups
-  and sorts.
-- **Real-team workflow benchmarks and observability:** repeating the workflow
-  benchmark on real team test suites alongside the generated fixture, adding
-  optional Prometheus/OTLP metrics export, and tuning multi-client throughput
-  beyond 4-thread parity.
-- **Optional CLI client extensions:** interactive query mode or richer
-  standalone `WireClient` subcommands if developer workflows call for them.
+**Carried in from the `v1.2.0` line**
+
+- **`$where` inside aggregation `$match` refused:** the server refuses it
+  the way mongod 9.0.9 does, with a differential case asserting that answer.
+- **`kryptondb ls` on foreign servers:** the human table falls back to
+  plain `listDatabases` rows instead of printing headers with none, which
+  `--json` already answers.
+- **Unknown stage name with inline `explain`:** an unrecognised aggregation
+  stage name in an `explain: true` command is refused at parse, as mongod
+  refuses it, instead of being planned.
+- **`$merge` on a duplicate `on` value:** two input documents landing on the
+  same `on` value raise the duplicate-key error (E11000) instead of
+  resolving last-writer-wins.
+- **`$out` onto a time-series target:** the write goes through the staged
+  swap path rather than the old clear-and-insert path.
+- **`singleBatch` and `limit: -1` replies:** composed against the byte
+  budget, answering the too-large error (10334) rather than capped by
+  document count.
+
+**Cross-platform release verification**
+
+- **musl static Linux builds:** the linux x86_64 release ships a fully
+  static musl binary beside the default build, covered by the installer's
+  checksum check.
+- **macOS and Windows CI green:** the durable-restart job and the
+  packaged-archive driver round trip are green on macOS and Windows
+  alongside linux x86_64, closing the per-platform caveats the
+  [readiness notes](readiness.md#remaining-gates) carry.
+- **Automated release publishing:** a tag fills the Homebrew and Scoop
+  packaging templates the `v1.2.0` line shipped and publishes them from the
+  release workflow, with no manual step.
+
+**Broader query and driver depth**
+
+- **Multi-driver matrix:** the write-and-read driver round trip is recorded
+  for Python, Node.js, Go, and Java clients against one server build.
+- **Streaming aggregation execution:** very large groups and sorts stream
+  instead of materialising, with no documented limit regressing.
+
+**Real-team workflow benchmarks and observability**
+
+- **Real-suite benchmark:** the workflow record gains a run on a real
+  team's test suite beside the generated fixture, with the same method and
+  raw output.
+- **Optional metrics export:** Prometheus/OTLP metrics a user turns on,
+  off by default.
+- **Multi-client throughput:** tuning past the 4-thread parity the campaign
+  measured, by the same measurement method.
+
+**Optional CLI client extensions**
+
+- Interactive query mode or richer standalone `WireClient` subcommands,
+  only if developer workflows call for them.
+
+Completion checks:
+
+- macOS and Windows count as verified only when their release steps are
+  green on them.
+- Each parity edge closed has a differential case that asserts mongod's own
+  answer.
+- Each performance claim ships with reproducible commands, workload
+  details, and raw results.
 
 Explicit non-goals carried forward:
 
 - Replication, failover, and sharding.
 - Authentication, authorization, and TLS termination.
 - External disk spilling for oversized sorts or aggregations.
+
+Named in the v1.2.0 verification and left out of scope here: the `$or`
+explain plan shape (informational; drivers do not consume explain) and the
+Go driver's transaction step under `directConnection` (a driver and
+replica-set quirk, not a KryptonDB gap).
 
 ### Done in 1.1.x: the durable mode, supported
 
