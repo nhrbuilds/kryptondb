@@ -26,10 +26,10 @@ The version is `1.1.1`, the licence is Apache-2.0, and the reference server
 every compatibility measurement is taken against is **mongod 9.0.9**.
 
 The workspace builds and tests clean: `cargo fmt --all --check`,
-`cargo check --workspace --all-targets --locked`,
+`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked`,
 `cargo clippy --workspace --all-targets --locked -- -D warnings` and
-`cargo test --workspace --locked` each exit 0 — the suite runs **1,365 tests
-across 171 test binaries, with no failures**. The differential harness
+`cargo test --workspace --locked` each exit 0 — the suite runs **1,513 tests
+across 189 test suites, with no failures**. The differential harness
 compares **694 cases** between KryptonDB and a live mongod 9.0.9 and reports
 **no divergence**. The cases it does not match are recorded as known gaps or
 deliberate differences, each with its reason (below); the run committed

@@ -81,6 +81,12 @@ It refuses while a server is running against that store, and names the process; 
 
 **One server per store.** A second server pointed at a store that is already running is refused rather than writing over its files. Name another store with `--data-dir`, or run the second server in the default mode.
 
+**Verify a store offline.** `kryptondb fsck --data-dir` checks every checkpoint, WAL file, and fork-base offset in a store directory without mutating it, exiting `0` when healthy, `1` on corruption, and `2` if the directory cannot be opened. Pass `--json` for machine-readable output:
+
+```bash
+kryptondb fsck --data-dir .kryptondb/data --json
+```
+
 **Durability, and what it costs.** Writing down every change is what makes the mode cheaper than a database but dearer than memory. The store's level is `buffered`: each write goes into a log buffer that is flushed to the operating system within 100 ms, the same window mongod's journal uses, and nothing on the write path calls fsync. A crash can therefore lose the last moment of acknowledged writes — the data outlives the process, not a power cut. `--durability fsync` waits for the disk on every write, which costs a disk barrier per write and survives a crash with nothing lost.
 
 ## Create a template
@@ -111,7 +117,7 @@ The paths above load the documents into `app.items` and `app.users`:
 kryptondb run --port 27017 --no-socket --seed ./fixtures
 ```
 
-Each `.json` file can contain one Extended JSON document per line or one pretty-printed document. A `.bson` file can contain multiple BSON documents. Seed files load documents only. They do not load indexes, validators, or collection settings. Add any required indexes or settings to the template before creating branches.
+Each `.json` file can contain one Extended JSON document per line, a JSON array, or a pretty-printed document, and is streamed in batches so fixtures over 100,000 documents load without building a full in-memory JSON value tree. Plain JSON integers that fit in 32 bits seed as BSON `Int32`, Canonical Extended JSON types (including all binary subtypes) are preserved verbatim, and `.bson` files stream multiple BSON documents in batches. Seed files load documents only. They do not load indexes, validators, or collection settings. Add any required indexes or settings to the template before creating branches.
 
 ## Create and use a branch
 
@@ -178,7 +184,12 @@ Remove a branch when you no longer need it:
 kryptondb drop test-1
 ```
 
-These commands use `mongodb://127.0.0.1:27017` by default. Add `--uri mongodb://127.0.0.1:27018` if you started the server on another port.
+These commands use `mongodb://127.0.0.1:27017` by default (and also accept percent-encoded Unix domain socket URIs such as `mongodb://%2Ftmp%2Fkryptondb.sock`). Add `--uri mongodb://127.0.0.1:27018` if you started the server on another port. The shipped `kryptondb` CLI speaks OP_MSG directly through KryptonDB's own `kryptondb-protocol` client with no shipped `mongodb` driver crate dependency.
+
+### Logging and cursor limits
+
+* **Structured logs on stderr:** diagnostic logs always go to `stderr` so command output on `stdout` (such as branch URIs and `--json` replies) stays clean for scripts and pipes. Pass `--log-format json` (default: `text`) for one-JSON-object-per-line logs.
+* **Open cursor ceiling:** pass `--max-cursors <n>` to `kryptondb run` to bound live cursors on the server. Opening another cursor while the ceiling is full fails loudly with code `10600` (`CursorLimitExceeded`) rather than evicting an active client's cursor.
 
 ## Windows PowerShell
 
@@ -258,7 +269,7 @@ is never used on a write path.
 - **A `$lookup` `let` expression that ERRORS fails the command** with mongod's executor message and the error's own code -- it is not swallowed and bound as `null`. A `let` that is a field path resolving to nothing is still bound to *missing*.
 - **`validationAction: "errorAndLog"` (MongoDB 8.1+) is accepted**, at create and at collMod. On the wire it behaves exactly like `"error"`: a document that fails the validator is refused with code 121.
 - **The time-series name rules are enforced**: a `timeField` or `metaField` that starts with a dollar sign, and an index named `_id_`, are refused with code 2.
-- **`listCommands` tells the truth**: every command the router dispatches is advertised, and every advertised command is dispatched. The advertisement and the dispatch surface agree in both directions.
+- **`listCommands` tells the truth**: every command the router dispatches (including `runtimeStatus`) is advertised, and every advertised command is dispatched. The advertisement and the dispatch surface agree in both directions.
 - **`listCollections` echoes the options the collection was given**: the validator, the validation level and action it was given (an unset level is not a `strict` level), the capped shape, and the `idIndex` mongod names in every entry.
 - The default mode keeps everything in memory, and a restart removes every database and branch. `--data-dir` keeps the data in a local store and restores it instead.
 - A store is a single local directory. It has no replication, no backup and no point-in-time recovery: if you delete it or the disk fails, the data is gone.

@@ -87,31 +87,57 @@ Completion checks:
 - Performance claims include reproducible commands, workload details, and raw
   results.
 
-### 1.2.x: engine performance, crash-recovery tooling, and query parity
+### 1.2.x: engine performance, standalone CLI, durability tooling, and query parity
 
-Deliverables on the `v1.2.0` line:
+Completed on the `v1.2.0` line:
 
 - **O(write-set) multi-document transaction commit:** transaction commits apply
-  only modified keys rather than cloning entire collections, keeping commit
-  latency flat from 1,000 to 100,000+ documents.
-- **Concurrency and online indexing:** reduced lock contention across mixed
-  read/write workloads and non-blocking concurrent index builds.
+  only modified keys rather than cloning entire collections, keeping 1-doc
+  commit latency flat across 1,000 to 100,000 documents (1.53×–2.39× faster
+  than mongod 9.0.9 on 3-run medians).
+- **Concurrency, online indexing, and off-lock checkpoints:** reduced lock
+  contention across mixed read/write workloads, non-blocking 3-phase online CoW
+  index builds, and off-lock CoW checkpoint snapshots.
 - **Query and aggregation performance:** raw-BSON projection fast path for
-  indexed scans, improved `$or` and `hint` planning, hash/index-accelerated
-  `$lookup` (including pipeline `$lookup`), and lower per-document memory
-  overhead.
-- **Durability and verification:** `kryptondb fsck` store verification,
-  hardened WAL/checkpoint crash recovery, and expanded aggregation, window,
-  and wire-protocol compatibility verified against live mongod 9.0.9.
+  indexed scans, `$or` multi-branch index union and `hint` enforcement,
+  hash/index-accelerated `$lookup` (including pipeline `$lookup`),
+  stack-scoped compile-once `$where`, and stable ~334 B/doc marginal RSS at
+  500,000 documents.
+- **Standalone OP_MSG CLI and DX:** replaced the shipped `mongodb` client
+  dependency in `kryptondb-cli` with KryptonDB's own `kryptondb-protocol`
+  OP_MSG client (zero shipped MongoDB, Inc. crates, -17.2% smaller release
+  binary), added `kryptondb fsck --data-dir [--json]`, stderr-only logging
+  with `--log-format text|json`, streaming Canonical Extended JSON `--seed`
+  (batched >100k docs, Int32 JSON integers, binary subtypes preserved),
+  worktree-safe `kryptondb agent setup`, and Docker / Homebrew / Scoop
+  packaging templates.
+- **Durability, parity, and clean-room hygiene:** hardened WAL/checkpoint crash
+  recovery, expanded query/aggregation/wire compatibility (694/694 differential
+  cases clean in both in-memory and durable modes), and a clean-room
+  IP/license/trademark audit.
 
-Remaining readiness gates carried forward:
+### 1.3.x: cross-platform verification, deeper driver coverage, and observability
 
-- Green durable-restart CI and packaged-archive driver round trips on macOS
-  and Windows in addition to linux x86_64.
-- Repeating the workflow benchmark on real team test suites alongside the
-  generated app-shaped fixture.
+Planned themes after `1.2.0`:
 
-Explicit non-goals for `1.2.x`:
+- **Cross-platform release verification:** musl static Linux builds, green
+  durable-restart CI and packaged-archive driver round trips on macOS and
+  Windows alongside linux x86_64, and automated Homebrew/Scoop release workflow
+  publishing.
+- **Broader query and driver depth:** expanding the multi-driver verification
+  matrix across Python, Node.js, Go, and Java; closing remaining low-severity
+  parity edges (such as refusing `$where` inside aggregation `$match` and
+  falling back to `listDatabases` in `kryptondb ls` human tables against
+  foreign servers); and streaming aggregation execution for very large groups
+  and sorts.
+- **Real-team workflow benchmarks and observability:** repeating the workflow
+  benchmark on real team test suites alongside the generated fixture, adding
+  optional Prometheus/OTLP metrics export, and tuning multi-client throughput
+  beyond 4-thread parity.
+- **Optional CLI client extensions:** interactive query mode or richer
+  standalone `WireClient` subcommands if developer workflows call for them.
+
+Explicit non-goals carried forward:
 
 - Replication, failover, and sharding.
 - Authentication, authorization, and TLS termination.

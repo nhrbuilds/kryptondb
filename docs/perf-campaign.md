@@ -222,22 +222,26 @@ and `workflow-mix-shapes.jsonl` and fails on disagreement.
 ## v1.2.0 verification summary
 
 Pre-release verification of the `v1.2.0` branch against a live **mongod 9.0.9**
-on the same host recorded the following results in default in-memory mode (with
-durable crash recovery exercised separately):
+on the same host recorded the following **3-run medians** in default in-memory
+mode (with durable crash recovery exercised separately):
 
 * **Per-operation parity matrix:** all **64/64 rows at or above 1.1×**, with a
   median ratio of **1.63×**. The previously tight projection row
-  `huge | project {g,s} i:>=half limit 10000` improved to **1.64×**.
-* **Multi-client concurrency:** **1.37×** over mongod 9.0.9 under a 4-thread
-  mixed read/write workload.
-* **O(write-set) multi-document transaction commit:** single-document
-  transaction commit latency stayed flat across collection scale — **0.295 ms**
-  at 1,000 docs, **0.218 ms** at 10,000 docs, and **0.307 ms** at 100,000 docs.
-* **`$lookup` join acceleration:** **3.6×** faster than mongod 9.0.9 on
-  pipeline `$lookup` and **1.7×** faster on `localField`/`foreignField`
-  `$lookup`.
-* **Memory efficiency:** marginal RSS measured **335 bytes/doc** versus
-  mongod's **404 bytes/doc**.
+  `huge | project {g,s} i:>=half limit 10000` measured **1.64×**.
+* **O(write-set) multi-document transaction commit (1k / 10k / 100k docs):**
+  **0.253 / 0.222 / 0.405 ms** versus mongod 9.0.9's **0.388 / 0.397 / 0.966 ms**
+  (**1.53× / 1.79× / 2.39× faster**).
+* **`$lookup` join acceleration (10k × 10k):** pipeline `$lookup` measured
+  **83.0 ms** versus **282.6 ms** (**3.41× faster**; pipeline + `$count`
+  **3.85× faster**), and `localField`/`foreignField` `$lookup` measured
+  **47.5 ms** versus **56.2 ms** (**1.18× faster**).
+* **Multi-client concurrency:** 4-thread mixed workload measured **1.02×**
+  (**6,121** vs **5,994 ops/s**, up from 0.65× in v1.1.1); 4-process mixed
+  workload measured **1.16×** (**25,366** vs **21,822 ops/s**).
+* **Memory and branching:** 500,000-document marginal RSS held stable at
+  **334 B/doc** (down from 530 B/doc in v1.1.1), and 30-branch copy-on-write
+  fan-out measured **1.39× faster** than mongod's copy-based workflow.
 * **Drivers & crash durability:** Python, Node.js, and Go drivers returned
-  identical results across the verification suite, and forced `SIGKILL`
+  identical results across the verification suite, `ci_differential.py` passed
+  **694/694** in both in-memory and durable modes, and forced `SIGKILL`
   restarts followed by `kryptondb fsck` verified store integrity cleanly.

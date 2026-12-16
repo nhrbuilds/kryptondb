@@ -86,7 +86,7 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/nhrbuilds/kryptondb/main/install.ps1 | iex
 ```
 
-The installer downloads the matching release binary and checks its checksum. You do not need a Rust toolchain. See the [user guide](docs/using-kryptondb.md) for install options and troubleshooting.
+The installer downloads the matching standalone release binary (built with KryptonDB's own OP_MSG wire client and no shipped `mongodb` crate dependency) and checks its checksum. You do not need a Rust toolchain. A `Dockerfile` is also included at the repository root if you prefer running KryptonDB in a container. See the [user guide](docs/using-kryptondb.md) for install options and troubleshooting.
 
 ## Try it
 
@@ -98,7 +98,7 @@ In one terminal, start KryptonDB:
 kryptondb run --port 27017 --no-socket
 ```
 
-Keep that terminal open. By default the server runs in memory and writes nothing to disk (pass `--data-dir .kryptondb/data` to keep templates and branches across restarts, and `kryptondb reset --data-dir .kryptondb/data` to remove them). In another terminal, add one document to a template database, make a branch, and read the copied document:
+Keep that terminal open. By default the server runs in memory and writes nothing to disk (pass `--data-dir .kryptondb/data` to keep templates and branches across restarts, `kryptondb fsck --data-dir .kryptondb/data` to verify a store offline, and `kryptondb reset --data-dir .kryptondb/data` to remove it). In another terminal, add one document to a template database, make a branch, and read the copied document:
 
 ```bash
 mongosh "mongodb://127.0.0.1:27017/app" --eval \
