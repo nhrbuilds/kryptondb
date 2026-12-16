@@ -225,6 +225,9 @@ fn a_checkpoint_without_levels_rebuilds_them() {
     }
     // A checkpoint written before the levels existed: its documents and
     // catalog are whole, and its indexes are rebuilt on the way back in.
+    // The level is dropped in whichever shape the current writer gave it —
+    // a whole level in one frame, or a header and its pages — so the file
+    // is what the first format wrote.
     let path = checkpoint_of(&dir, "app");
     let bytes = std::fs::read(&path).unwrap();
     let mut old = Vec::with_capacity(bytes.len());
@@ -236,7 +239,7 @@ fn a_checkpoint_without_levels_rebuilds_them() {
         if end > bytes.len() {
             break;
         }
-        if bytes[pos + 8] != 3 {
+        if !matches!(bytes[pos + 8], 3..=5) {
             old.extend_from_slice(&bytes[pos..end]);
         }
         pos = end;

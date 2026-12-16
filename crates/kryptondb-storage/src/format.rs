@@ -30,16 +30,33 @@
 //! in a `DefineCollection` record, so a collection's name costs one copy
 //! per log instead of one per write.
 
+use std::io::Write;
+
 /// The record header: the payload's length, then its CRC.
 pub const HEADER_LEN: usize = 8;
 
+/// Everything one record carries besides its document and the `_id` key:
+/// the kind byte, the collection id, the record id, and the two length
+/// prefixes in front of the byte strings.
+pub const ENVELOPE_LEN: usize = 1 + 4 + 8 + 4 + 4;
+
 /// The largest payload one record may carry.
 ///
-/// MongoDB caps a document at 16 MB, and a record is one document plus a
-/// few fields, so nothing legitimate comes close. The cap is what makes a
-/// corrupt length safe: a reader never allocates more than this for one
-/// record.
-pub const MAX_PAYLOAD: usize = 16 * 1024 * 1024;
+/// A document is capped at [`kryptondb_core::engine::MAX_DOCUMENT_BYTES`],
+/// and a record carries one document **plus the `_id` key it was indexed
+/// under**, so the worst legitimate payload is two documents' worth plus
+/// the envelope: an insert whose `_id` is most of a maximum-size document
+/// produces exactly that. The bound therefore has to sit above twice the
+/// document cap, not at it. Sizing it at the cap was a real store-killer:
+/// a document within a few dozen bytes of 16 MiB was framed, and the
+/// reader — which refuses a length above the cap — took that record (and
+/// every record behind it) for a torn tail, while the checkpoint that
+/// followed cleared the log.
+///
+/// The cap still does what it was for: it is what makes a corrupt length
+/// safe, because a reader never trusts, allocates, or scans past it for a
+/// single record. It is a hard bound, not a debug assertion.
+pub const MAX_PAYLOAD: usize = 2 * kryptondb_core::engine::MAX_DOCUMENT_BYTES + ENVELOPE_LEN;
 
 /// The operation kinds a payload can carry.
 const KIND_DEFINE_COLLECTION: u8 = 1;
@@ -95,6 +112,83 @@ impl Record {
             Record::RenameCollection { from, .. } => Some(*from),
         }
     }
+
+    /// Frame this record into `out`, from the fields that already hold its
+    /// bytes.
+    ///
+    /// This is the writer the log and the checkpoint use. It frames the
+    /// parts as they are, so a document is copied into the log exactly
+    /// once — on its way into the buffer — instead of once into a payload
+    /// and again into the buffer. A record whose payload would exceed
+    /// [`MAX_PAYLOAD`] is refused before a byte is written: a frame the
+    /// reader would refuse must never reach the file, because the reader
+    /// stops at it and the records behind it are lost with it.
+    pub fn write_framed<W: Write + ?Sized>(&self, out: &mut W) -> std::io::Result<()> {
+        match self {
+            Record::DefineCollection { id, name } => {
+                let kind = [KIND_DEFINE_COLLECTION];
+                let id = id.to_le_bytes();
+                let len = len_bytes(name.len());
+                frame_parts(out, &[&kind, &id, &len, name.as_bytes()])
+            }
+            Record::Insert {
+                coll,
+                rid,
+                id_key,
+                bytes,
+            } => {
+                let kind = [KIND_INSERT];
+                let coll = coll.to_le_bytes();
+                let rid = rid.to_le_bytes();
+                let key_len = len_bytes(id_key.len());
+                let bytes_len = len_bytes(bytes.len());
+                frame_parts(
+                    out,
+                    &[&kind, &coll, &rid, &key_len, id_key, &bytes_len, bytes],
+                )
+            }
+            Record::Replace { coll, rid, bytes } => {
+                let kind = [KIND_REPLACE];
+                let coll = coll.to_le_bytes();
+                let rid = rid.to_le_bytes();
+                let bytes_len = len_bytes(bytes.len());
+                frame_parts(out, &[&kind, &coll, &rid, &bytes_len, bytes])
+            }
+            Record::Delete { coll, rid, id_key } => {
+                let kind = [KIND_DELETE];
+                let coll = coll.to_le_bytes();
+                let rid = rid.to_le_bytes();
+                let key_len = len_bytes(id_key.len());
+                frame_parts(out, &[&kind, &coll, &rid, &key_len, id_key])
+            }
+            Record::DropCollection { coll } => {
+                let kind = [KIND_DROP_COLLECTION];
+                let coll = coll.to_le_bytes();
+                frame_parts(out, &[&kind, &coll])
+            }
+            Record::RenameCollection {
+                from,
+                to_db,
+                to_coll,
+            } => {
+                let kind = [KIND_RENAME_COLLECTION];
+                let from = from.to_le_bytes();
+                let db_len = len_bytes(to_db.len());
+                let coll_len = len_bytes(to_coll.len());
+                frame_parts(
+                    out,
+                    &[
+                        &kind,
+                        &from,
+                        &db_len,
+                        to_db.as_bytes(),
+                        &coll_len,
+                        to_coll.as_bytes(),
+                    ],
+                )
+            }
+        }
+    }
 }
 
 /// One record in a log file, borrowed from the buffer it was read out of.
@@ -135,11 +229,55 @@ pub enum RecordRef<'a> {
 }
 
 /// Frame one payload into `out`: the header, then the payload.
-pub fn frame(payload: &[u8], out: &mut Vec<u8>) {
-    debug_assert!(payload.len() <= MAX_PAYLOAD);
-    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    out.extend_from_slice(&crc32fast::hash(payload).to_le_bytes());
-    out.extend_from_slice(payload);
+///
+/// A payload over [`MAX_PAYLOAD`] is refused rather than written: the
+/// reader would take such a frame for a torn tail, drop it, and drop every
+/// record behind it.
+pub fn frame(payload: &[u8], out: &mut Vec<u8>) -> std::io::Result<()> {
+    frame_parts(out, &[payload])
+}
+
+/// Frame a payload given as parts, without joining them first.
+///
+/// The length and the CRC are computed over the parts as they are, so a
+/// caller that already holds the bytes (a document, say) writes them
+/// straight out instead of copying them into a payload buffer. The length
+/// is checked before anything is written: a refused record leaves `out`
+/// untouched, so a caller's buffer never ends up holding half a frame.
+pub fn frame_parts<W: Write + ?Sized>(out: &mut W, parts: &[&[u8]]) -> std::io::Result<()> {
+    let mut len = 0usize;
+    let mut hasher = crc32fast::Hasher::new();
+    for part in parts {
+        len = match len.checked_add(part.len()) {
+            Some(len) => len,
+            None => return Err(oversize(usize::MAX)),
+        };
+        hasher.update(part);
+    }
+    if len > MAX_PAYLOAD {
+        return Err(oversize(len));
+    }
+    out.write_all(&(len as u32).to_le_bytes())?;
+    out.write_all(&hasher.finalize().to_le_bytes())?;
+    for part in parts {
+        out.write_all(part)?;
+    }
+    Ok(())
+}
+
+/// The error a record too large for a frame is refused with.
+pub fn oversize(len: usize) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        format!(
+            "a record of {len} bytes is over the {MAX_PAYLOAD}-byte frame limit: the reader takes \
+             a longer frame for a torn tail and drops it with every record behind it"
+        ),
+    )
+}
+
+fn len_bytes(len: usize) -> [u8; 4] {
+    (len as u32).to_le_bytes()
 }
 
 /// The records in `buf`, and the length of the valid prefix.
@@ -149,6 +287,11 @@ pub fn frame(payload: &[u8], out: &mut Vec<u8>) {
 /// incomplete or corrupt record starts: everything before it is a whole
 /// record with a matching CRC, and everything after it is a torn tail that
 /// never became a record.
+///
+/// A length beyond [`MAX_PAYLOAD`] is not a frame this writer can have
+/// produced — it refuses those — so it ends the run at once and the reader
+/// never trusts, allocates, or reads past a length it could not have
+/// written.
 pub fn unframe(buf: &[u8]) -> (Vec<(usize, usize)>, usize) {
     let mut out = Vec::new();
     let mut pos = 0usize;
@@ -446,8 +589,7 @@ mod tests {
     fn framed(records: &[Record]) -> Vec<u8> {
         let mut out = Vec::new();
         for record in records {
-            let payload = encode(record);
-            frame(&payload, &mut out);
+            record.write_framed(&mut out).unwrap();
         }
         out
     }
@@ -496,7 +638,7 @@ mod tests {
         ];
         let mut buf = Vec::new();
         for record in &records {
-            frame(&encode(record), &mut buf);
+            record.write_framed(&mut buf).unwrap();
         }
         let (ranges, valid) = unframe(&buf);
         assert_eq!(valid, buf.len());
@@ -644,6 +786,84 @@ mod tests {
         let (ranges, valid) = unframe(&buf);
         assert!(ranges.is_empty());
         assert_eq!(valid, 0);
+    }
+
+    #[test]
+    fn the_framed_writer_and_the_encoder_write_the_same_bytes() {
+        // Two writers, one layout: the encoder is the readable statement of
+        // the format and the framer is the path the log takes, so a change
+        // to either that the other does not follow shows up here.
+        let records = vec![
+            Record::DefineCollection {
+                id: 7,
+                name: "users".into(),
+            },
+            Record::Insert {
+                coll: 7,
+                rid: 42,
+                id_key: vec![1, 2, 3],
+                bytes: vec![4, 5, 6, 7],
+            },
+            Record::Replace {
+                coll: 7,
+                rid: 42,
+                bytes: vec![8, 9],
+            },
+            Record::Delete {
+                coll: 7,
+                rid: 42,
+                id_key: vec![1, 2, 3],
+            },
+            Record::DropCollection { coll: 7 },
+            Record::RenameCollection {
+                from: 7,
+                to_db: "app".into(),
+                to_coll: "people".into(),
+            },
+        ];
+        for record in &records {
+            let payload = encode(record);
+            let mut expected = Vec::new();
+            frame(&payload, &mut expected).unwrap();
+            let mut written = Vec::new();
+            record.write_framed(&mut written).unwrap();
+            assert_eq!(written, expected, "{record:?} frames the same both ways");
+        }
+    }
+
+    #[test]
+    fn a_payload_over_the_frame_limit_is_refused_and_leaves_the_buffer_alone() {
+        // A document within a few dozen bytes of 16 MiB was the real shape
+        // of this bug: `21 + _id key + document` is over the document cap,
+        // the release build wrote the frame anyway, and the reader took it
+        // for a torn tail. The writer refuses what it cannot frame.
+        let mut out = Vec::new();
+        let oversized = vec![0u8; MAX_PAYLOAD + 1];
+        let err = frame(&oversized, &mut out).expect_err("an over-long frame is refused");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(out.is_empty(), "a refused frame writes nothing");
+
+        // A maximum-size document plus its `_id` key is NOT refused: that
+        // is a legitimate record, and it is why the cap sits above the
+        // document cap.
+        let document = vec![0u8; kryptondb_core::engine::MAX_DOCUMENT_BYTES];
+        let mut out = Vec::new();
+        record_with(&document).write_framed(&mut out).unwrap();
+        assert!(out.len() > kryptondb_core::engine::MAX_DOCUMENT_BYTES);
+        let (ranges, valid) = unframe(&out);
+        assert_eq!(valid, out.len(), "the reader takes the max-size record");
+        assert_eq!(ranges.len(), 1);
+    }
+
+    /// A maximum-size insert: a document at the cap, under an `_id` key
+    /// that is itself most of another document.
+    fn record_with(document: &[u8]) -> Record {
+        Record::Insert {
+            coll: 0,
+            rid: 1,
+            id_key: vec![7u8; kryptondb_core::engine::MAX_DOCUMENT_BYTES - HEADER_LEN],
+            bytes: document.to_vec(),
+        }
     }
 
     #[test]

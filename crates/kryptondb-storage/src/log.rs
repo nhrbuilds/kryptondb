@@ -171,13 +171,34 @@ impl FileLog {
             // never named cannot be placed when the log is read back.
             let colls = db_log.colls.lock();
             for (name, &id) in colls.iter() {
-                db_log.wal.append(&Record::DefineCollection {
+                if let Err(e) = db_log.wal.append(&Record::DefineCollection {
                     id,
                     name: name.clone(),
-                });
+                }) {
+                    self.inner.fail(db, &e);
+                    return Err(e);
+                }
             }
         }
         Ok(())
+    }
+
+    /// Write one database's pending bytes out and return the length of the
+    /// log's valid prefix on the disk, in one step.
+    ///
+    /// This is a fork's base offset: the boundary the parent's log really
+    /// has, measured under the lock that orders writes into it. The
+    /// database's log is opened if this is the first thing to touch it in
+    /// this process, which is what makes the offset the file's real length
+    /// rather than zero.
+    pub fn flushed_mark(&self, db: &str) -> u64 {
+        match self.inner.open_db(db) {
+            Ok(db_log) => db_log.wal.flushed_mark(),
+            Err(e) => {
+                self.inner.fail(db, &e);
+                0
+            }
+        }
     }
 
     /// The database names that have a log file under the root.
@@ -230,7 +251,13 @@ impl Inner {
         if let Some(existing) = dbs.get(db) {
             return Ok(Arc::clone(existing));
         }
-        let path = db_dir(&self.root, db).join("wal.log");
+        let dir = db_dir(&self.root, db);
+        // A directory this call creates is a new entry in the root, and a
+        // directory entry is not durable until the directory that holds it
+        // is synced: a log whose directory a power loss forgets is a log
+        // that was never written.
+        let dir_created = !dir.exists();
+        let path = dir.join("wal.log");
         // A database that is written to again after it was dropped is a NEW
         // database with the same name: the drop marker has to go, or the
         // next restart would drop it a second time.
@@ -255,6 +282,9 @@ impl Inner {
             }
         }
         let wal = Wal::open(&path)?;
+        if dir_created {
+            fsync_dir(&self.root)?;
+        }
         let db_log = Arc::new(DbLog {
             name: db.to_string(),
             wal,
@@ -403,7 +433,17 @@ impl Log for FileLog {
         };
         // The collection's id: assigned in first-use order, and its name
         // written once, so a write does not carry the name.
-        let id = collection_id(&db_log, coll);
+        let id = match collection_id(&db_log, coll) {
+            Ok(id) => id,
+            Err(e) => {
+                // The log could not even name the collection. A handle
+                // that recorded nothing would acknowledge writes a
+                // restart loses, so the failure is recorded and the
+                // handle records nothing; `check` refuses the write.
+                self.inner.fail(db, &e);
+                return Arc::new(CollHandle { db: None, id: 0 });
+            }
+        };
         let handle: Arc<dyn CollectionLog> = Arc::new(CollHandle {
             db: Some(db_log),
             id,
@@ -481,7 +521,10 @@ impl Log for FileLog {
         let Some(id) = id else {
             return Ok(());
         };
-        db_log.wal.append(&Record::DropCollection { coll: id });
+        if let Err(e) = db_log.wal.append(&Record::DropCollection { coll: id }) {
+            self.inner.fail(db, &e);
+            return Err(e);
+        }
         if db_log.durability.is_fsync() {
             if let Err(e) = db_log.wal.sync() {
                 self.inner.fail(db, &e);
@@ -523,12 +566,21 @@ impl Log for FileLog {
         // The record: whatever the log holds under the source's id belongs
         // to the target from here on.
         let db_log = self.inner.db(from_db)?;
-        let from = collection_id(&db_log, from_coll);
-        db_log.wal.append(&Record::RenameCollection {
+        let from = match collection_id(&db_log, from_coll) {
+            Ok(id) => id,
+            Err(e) => {
+                self.inner.fail(from_db, &e);
+                return Err(e);
+            }
+        };
+        if let Err(e) = db_log.wal.append(&Record::RenameCollection {
             from,
             to_db: to_db.to_string(),
             to_coll: to_coll.to_string(),
-        });
+        }) {
+            self.inner.fail(from_db, &e);
+            return Err(e);
+        }
         if db_log.durability.is_fsync() {
             if let Err(e) = db_log.wal.sync() {
                 self.inner.fail(from_db, &e);
@@ -576,18 +628,18 @@ impl Log for FileLog {
 
 /// A collection's id in one database's log: the id it already has, or a
 /// fresh one whose name is written once.
-fn collection_id(db_log: &DbLog, coll: &str) -> u32 {
+fn collection_id(db_log: &DbLog, coll: &str) -> Result<u32, std::io::Error> {
     let mut colls = db_log.colls.lock();
     match colls.get(coll) {
-        Some(&id) => id,
+        Some(&id) => Ok(id),
         None => {
             let id = db_log.next_id.fetch_add(1, Ordering::Relaxed);
-            colls.insert(coll.to_string(), id);
             db_log.wal.append(&Record::DefineCollection {
                 id,
                 name: coll.to_string(),
-            });
-            id
+            })?;
+            colls.insert(coll.to_string(), id);
+            Ok(id)
         }
     }
 }
@@ -615,7 +667,17 @@ impl CollectionLog for CollHandle {
                 id_key: id_key.clone(),
             },
         };
-        db.wal.append(&record);
+        // A record the framer refuses is a record this log cannot hold:
+        // writing it anyway would put a frame the reader takes for a torn
+        // tail in front of every record that follows it. The refusal is
+        // recorded against the database, so the writes that follow are
+        // refused with it instead of being acknowledged.
+        if let Err(e) = db.wal.append(&record) {
+            if let Some(owner) = db.owner.upgrade() {
+                owner.fail(&db.name, &e);
+            }
+            return;
+        }
         if db.durability.is_fsync() {
             // mongod's `j:true`: the write is on the disk before the ack.
             // A sync that fails means the write is NOT durable, so the

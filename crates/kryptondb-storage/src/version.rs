@@ -12,11 +12,25 @@
 use std::io;
 use std::path::Path;
 
-/// The layout this build writes and reads.
+/// The layout this build writes.
 ///
 /// 2 added the built index levels to the checkpoint, so a restart reads its
 /// indexes back instead of rebuilding them from the documents.
-pub const STORE_VERSION: u64 = 2;
+///
+/// 3 paginates a large index level into bounded frames and streams a
+/// checkpoint to the file instead of assembling it in memory first, so a
+/// level of any size is a file that reads back.
+pub const STORE_VERSION: u64 = 3;
+
+/// The oldest layout this build still reads.
+///
+/// Every layout this store has ever written stays readable: the log's
+/// framing never changed, and a checkpoint names its own layout in its
+/// magic, so a reader knows which shape to expect without the marker.
+/// That makes an upgrade a matter of opening the same directory, which is
+/// what an operator expects of a patch release; the marker is only
+/// rewritten for a directory this build creates.
+pub const MIN_READABLE_VERSION: u64 = 1;
 
 /// The marker file, at the store's root. The recovery skips files at the
 /// root, so the marker never reads as a database.
@@ -73,7 +87,21 @@ impl From<io::Error> for FormatError {
 /// Read a store directory's format, and stamp a new one.
 ///
 /// An empty directory (or none at all) becomes a format-`STORE_VERSION`
-/// store. Anything else must name `STORE_VERSION`.
+/// store. Anything else must name a layout between
+/// [`MIN_READABLE_VERSION`] and [`STORE_VERSION`]: an older one is read as
+/// it is and its marker brought up to this layout, and a newer one is
+/// refused rather than guessed at.
+///
+/// # Migrating an older store
+///
+/// Nothing is rewritten on the way in. A store marked 1 or 2 opens where
+/// it is, because every file it holds names its own layout and this build
+/// reads all of them: the log's framing never changed, and a checkpoint's
+/// magic says which shape its index levels have. The databases are
+/// restored under the older layout, the marker becomes `STORE_VERSION`,
+/// and the first checkpoint written afterwards is the new layout. That is
+/// a one-way door — the release that wrote the old marker cannot read the
+/// new checkpoint — which is exactly what the marker is for.
 pub fn open(root: &Path) -> Result<(), FormatError> {
     std::fs::create_dir_all(root)?;
     let marker = root.join(VERSION_FILE);
@@ -85,7 +113,19 @@ pub fn open(root: &Path) -> Result<(), FormatError> {
                 .map_err(|_| FormatError::UnreadableMarker {
                     reason: format!("{:?}", text.trim()),
                 })?;
-            if found == STORE_VERSION {
+            if (MIN_READABLE_VERSION..=STORE_VERSION).contains(&found) {
+                // A store an earlier release wrote: its files are read as
+                // they are, and the marker is brought up to this layout.
+                //
+                // The marker is not cosmetic. The next checkpoint this
+                // build writes is the new layout, which an earlier build
+                // cannot read; leaving the marker at the old number would
+                // let a downgrade start, fail on a file it cannot name, and
+                // report a store it half-read as damaged. Saying 3 now makes
+                // the refusal honest and immediate.
+                if found < STORE_VERSION {
+                    write_marker(&marker)?;
+                }
                 Ok(())
             } else {
                 Err(FormatError::Unsupported { found: Some(found) })
@@ -118,7 +158,14 @@ fn write_marker(marker: &Path) -> io::Result<()> {
     // crash would refuse a store that is perfectly readable.
     let tmp = marker.with_extension("store.tmp");
     std::fs::write(&tmp, format!("{STORE_VERSION}\n"))?;
-    std::fs::rename(&tmp, marker)
+    std::fs::rename(&tmp, marker)?;
+    // The rename is only durable once the directory that holds it is: a
+    // store whose marker a power loss forgot is a store the next start
+    // refuses as unversioned, with all of its data still on the disk.
+    if let Some(dir) = marker.parent() {
+        crate::log::fsync_dir(dir)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -148,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn an_earlier_store_is_refused_rather_than_read() {
+    fn an_unmarked_store_is_refused_rather_than_read() {
         let dir = temp("earlier");
         std::fs::create_dir_all(dir.join("mydb")).unwrap();
         std::fs::write(dir.join("mydb").join("wal"), b"not ours").unwrap();
@@ -158,6 +205,29 @@ mod tests {
         assert!(text.contains("earlier KryptonDB"), "{text}");
         assert!(text.contains("kryptondb reset --data-dir"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_store_of_an_earlier_layout_is_read_where_it_is() {
+        // A store a previous release wrote: its marker names the earlier
+        // layout, and its files are exactly the ones that release wrote.
+        // An upgrade opens the same directory — the data is not thrown
+        // away — and the marker follows the layout this build writes, so a
+        // later downgrade is refused instead of half-reading the store.
+        for layout in MIN_READABLE_VERSION..STORE_VERSION {
+            let dir = temp(&format!("older-{layout}"));
+            std::fs::create_dir_all(dir.join("mydb")).unwrap();
+            std::fs::write(dir.join(VERSION_FILE), format!("{layout}\n")).unwrap();
+            open(&dir).unwrap_or_else(|e| panic!("a format-{layout} store opens: {e}"));
+            assert_eq!(
+                std::fs::read_to_string(dir.join(VERSION_FILE))
+                    .unwrap()
+                    .trim(),
+                STORE_VERSION.to_string(),
+                "the marker is brought up to this layout"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

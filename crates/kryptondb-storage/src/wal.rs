@@ -81,7 +81,14 @@ pub const COMMIT_INTERVAL_MS: u64 = 100;
 /// The state of the open file: its handle and how many bytes are in it.
 struct Sink {
     file: File,
+    /// The length of the file's valid prefix: every byte before it belongs
+    /// to a whole record, so it is a boundary a replay can stop at.
     len: u64,
+    /// A write failed part way, so the file holds bytes past `len` that
+    /// belong to no whole record. They are cut away before the next write:
+    /// a reader stops at the first frame that does not add up, so the
+    /// records behind them would be unreachable.
+    cut_back: bool,
 }
 
 /// One log file.
@@ -107,16 +114,30 @@ impl Wal {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        // Whether this call creates the file: a new file's bytes are
+        // durable once it is synced, but the DIRECTORY entry that names it
+        // is not, so the parent is synced below. Only when the file is new:
+        // opening a log that already exists has nothing to make durable.
+        let created = !path.exists();
         let mut file = OpenOptions::new()
             .create(true)
             .read(true)
             .append(true)
             .open(path)?;
         let len = file.seek(SeekFrom::End(0))?;
+        if created {
+            if let Some(parent) = path.parent() {
+                crate::log::fsync_dir(parent)?;
+            }
+        }
         Ok(Self {
             path: path.to_path_buf(),
             pending: Mutex::new(Vec::new()),
-            sink: Mutex::new(Sink { file, len }),
+            sink: Mutex::new(Sink {
+                file,
+                len,
+                cut_back: false,
+            }),
         })
     }
 
@@ -125,13 +146,15 @@ impl Wal {
         &self.path
     }
 
-    /// How many bytes the file holds, pending ones included.
+    /// How many bytes the log holds, the pending ones included.
+    ///
+    /// Both halves are measured under the sink lock, which every flush
+    /// needs first, so a flush cannot move bytes from the pending buffer
+    /// into the file between the two reads and be counted twice.
     pub fn len(&self) -> u64 {
-        let pending = {
-            let buf = self.pending.lock();
-            buf.len() as u64
-        };
-        self.sink.lock().len + pending
+        let sink = self.sink.lock();
+        let pending = self.pending.lock().len() as u64;
+        sink.len + pending
     }
 
     /// Whether the log holds nothing.
@@ -140,26 +163,36 @@ impl Wal {
     }
 
     /// Append one record. It is NOT on the disk when this returns.
-    pub fn append(&self, record: &Record) {
-        let payload = format::encode(record);
+    ///
+    /// The record is framed from the bytes it already holds, so a document
+    /// is copied into the buffer once, on its way in. A record too large
+    /// for a frame is refused before anything is buffered: a frame the
+    /// reader would take for a torn tail must never reach the file, so the
+    /// refusal is an error the caller records against the database instead.
+    pub fn append(&self, record: &Record) -> std::io::Result<()> {
         let mut pending = self.pending.lock();
-        format::frame(&payload, &mut pending);
+        record.write_framed(&mut *pending)
     }
 
     /// Write the pending bytes to the file. They are on the disk (in the
     /// operating system's hands) when this returns.
     pub fn flush(&self) -> std::io::Result<()> {
         let mut sink = self.sink.lock();
-        let pending = {
-            let mut buf = self.pending.lock();
-            if buf.is_empty() {
-                return Ok(());
+        let pending = self.take_pending();
+        if pending.is_empty() {
+            return Ok(());
+        }
+        match self.write_tail(&mut sink, &pending) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                // Every byte goes back: the file is cut back to its valid
+                // prefix before the next attempt, so the retry starts
+                // exactly where this one did. Dropping them here would
+                // silently discard writes the log had acknowledged.
+                restore_pending(&self.pending, pending);
+                Err(e)
             }
-            std::mem::take(&mut *buf)
-        };
-        sink.file.write_all(&pending)?;
-        sink.len += pending.len() as u64;
-        Ok(())
+        }
     }
 
     /// Write the pending bytes and make them durable: the operating
@@ -171,24 +204,51 @@ impl Wal {
     /// window is lost).
     pub fn sync(&self) -> std::io::Result<()> {
         let mut sink = self.sink.lock();
-        let pending = {
-            let mut buf = self.pending.lock();
-            if buf.is_empty() {
-                // Nothing pending: the file's bytes are already written,
-                // but they may still be in the operating system's cache.
+        let pending = self.take_pending();
+        if pending.is_empty() {
+            // Nothing pending: the file's bytes are already written, but
+            // they may still be in the operating system's cache.
+            sink.file.sync_data()?;
+            return Ok(());
+        }
+        match self.write_tail(&mut sink, &pending) {
+            Ok(()) => {
                 sink.file.sync_data()?;
-                return Ok(());
+                Ok(())
             }
-            std::mem::take(&mut *buf)
-        };
-        sink.file.write_all(&pending)?;
-        sink.len += pending.len() as u64;
-        sink.file.sync_data()?;
-        Ok(())
+            Err(e) => {
+                // The bytes that are whole records are still in the
+                // kernel's cache: make what can be durable durable, so a
+                // caller that retries starts from the furthest point
+                // reached.
+                let _ = sink.file.sync_data();
+                restore_pending(&self.pending, pending);
+                Err(e)
+            }
+        }
     }
 
-    /// How many bytes of the log are on the disk, the pending ones are
-    /// not: they are not durable yet.
+    /// Write the pending bytes to the file and return the length of the
+    /// file's valid prefix, in one step under the sink lock.
+    ///
+    /// This is where a fork's base offset is taken: a record boundary the
+    /// file really has, measured with no flush able to interleave between
+    /// the write and the measurement. It does not `fsync`: the offset has
+    /// to be a boundary the operating system holds, and paying a disk
+    /// flush per fork would cost more than the fork itself.
+    pub fn flushed_mark(&self) -> u64 {
+        let mut sink = self.sink.lock();
+        let pending = self.take_pending();
+        if !pending.is_empty() && self.write_tail(&mut sink, &pending).is_err() {
+            // The mark stays where it was: `sink.len` is the last whole
+            // record the file has, which is the prefix a replay can trust.
+            restore_pending(&self.pending, pending);
+        }
+        sink.len
+    }
+
+    /// How many bytes of the log are in the file, the pending ones are
+    /// not: they are not written yet.
     pub fn flushed_len(&self) -> u64 {
         self.sink.lock().len
     }
@@ -202,10 +262,7 @@ impl Wal {
     /// snapshot and the emptying.
     pub fn clear(&self) -> std::io::Result<()> {
         let mut sink = self.sink.lock();
-        {
-            let mut pending = self.pending.lock();
-            pending.clear();
-        }
+        self.pending.lock().clear();
         // The WAL's long-lived handle is append-only. On Windows that
         // handle does not have FILE_WRITE_DATA, which truncation requires,
         // so reopen it with write access for this operation.
@@ -214,22 +271,64 @@ impl Wal {
             .open(&self.path)?
             .set_len(0)?;
         sink.len = 0;
+        sink.cut_back = false;
         Ok(())
     }
 
-    /// The bytes of the log that are on the disk, and the number of bytes
-    /// that are a valid prefix of records.
-    ///
-    /// The second number is where a torn tail starts: everything before it
-    /// is a whole record, everything after it never became one.
+    /// The bytes of the log that are in the file.
     pub fn read_on_disk(&self) -> std::io::Result<Vec<u8>> {
-        let sink = self.sink.lock();
-        let mut file = &sink.file;
+        let mut sink = self.sink.lock();
         let mut buf = Vec::with_capacity(sink.len as usize);
-        file.seek(SeekFrom::Start(0))?;
-        file.read_to_end(&mut buf)?;
+        sink.file.seek(SeekFrom::Start(0))?;
+        sink.file.read_to_end(&mut buf)?;
         Ok(buf)
     }
+
+    /// The pending buffer, emptied.
+    ///
+    /// The caller holds the sink lock, which is the order every writer
+    /// takes them in: sink, then pending.
+    fn take_pending(&self) -> Vec<u8> {
+        std::mem::take(&mut *self.pending.lock())
+    }
+
+    /// Write `bytes` at the end of the file and advance the valid prefix.
+    ///
+    /// A file left with bytes past its valid prefix by an earlier failed
+    /// write is cut back first. Truncation needs write access, which the
+    /// append handle does not have on every platform (see `clear`).
+    fn write_tail(&self, sink: &mut Sink, bytes: &[u8]) -> std::io::Result<()> {
+        if sink.cut_back {
+            let file = OpenOptions::new().write(true).open(&self.path)?;
+            file.set_len(sink.len)?;
+            sink.cut_back = false;
+        }
+        match sink.file.write_all(bytes) {
+            Ok(()) => {
+                sink.len += bytes.len() as u64;
+                Ok(())
+            }
+            Err(e) => {
+                // Part of the write may have landed. It is not a whole
+                // record, so the valid prefix does not move; the cut-back
+                // before the next write removes it.
+                sink.cut_back = true;
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Put a failed flush's bytes back in front of the pending buffer.
+///
+/// Writes that arrived while the flush held the sink lock are already in
+/// the buffer, and they came AFTER these, so the failed bytes go in front
+/// of them: a log is its records in the order they happened.
+fn restore_pending(pending: &Mutex<Vec<u8>>, failed: Vec<u8>) {
+    let mut buf = pending.lock();
+    let mut rest = failed;
+    rest.extend_from_slice(&buf);
+    *buf = rest;
 }
 
 /// What a log file holds when it is read back.
@@ -374,13 +473,15 @@ mod tests {
         wal.append(&Record::DefineCollection {
             id: 0,
             name: "users".into(),
-        });
+        })
+        .unwrap();
         wal.append(&Record::Insert {
             coll: 0,
             rid: 7,
             id_key: vec![1, 2],
             bytes: vec![3, 4, 5],
-        });
+        })
+        .unwrap();
         wal.flush().unwrap();
 
         let recovered = recover(&path).unwrap();
@@ -401,7 +502,8 @@ mod tests {
                 rid: 1,
                 id_key: vec![],
                 bytes: vec![1, 2, 3],
-            });
+            })
+            .unwrap();
             wal.flush().unwrap();
         }
         // A half-written record, as a crash would leave it.
@@ -446,7 +548,8 @@ mod tests {
                 rid: 1,
                 id_key: vec![],
                 bytes: vec![9],
-            });
+            })
+            .unwrap();
             wal.flush().unwrap();
             first_len = wal.len();
         }
@@ -456,7 +559,8 @@ mod tests {
             coll: 0,
             rid: 1,
             id_key: vec![],
-        });
+        })
+        .unwrap();
         wal.flush().unwrap();
         let recovered = recover(&path).unwrap();
         assert_eq!(recovered.record_count(), 2);

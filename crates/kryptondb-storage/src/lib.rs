@@ -31,9 +31,30 @@
 //! The in-memory mode runs the same engine with no log attached, and then
 //! nothing here touches the disk: a log that is attached is the only thing
 //! that ever writes.
+//!
+//! # What the store promises, and where it is written down
+//!
+//! * **A frame is bounded, and the bound is a runtime check.** A record is
+//!   one document plus the `_id` key it was indexed under, so the largest
+//!   legitimate one is two documents' worth; a writer refuses anything over
+//!   that instead of writing a frame the reader would take for a torn tail.
+//! * **A checkpoint is read back before anything is destroyed.** Its frames,
+//!   their checksums, its own layout, and its counts are verified BEFORE the
+//!   log it covers is emptied and the generations before it are deleted.
+//! * **A large index level is a sequence of frames, not one frame.** The
+//!   checkpoint's third layout pages a level into bounded batches.
+//! * **The directory entries are synced, not just the files.** A new log, a
+//!   new checkpoint and the store's own marker are durable as NAMES as well
+//!   as bytes, or a power loss loses files whose contents were written.
+//! * **A database nothing has touched is not rewritten.** A periodic
+//!   checkpoint of an unchanged branch costs a comparison, not a copy.
+//! * **[`verify_store`] is the read-only answer to "is this store sound".**
+//!   It reports what the directory holds and everything wrong with it,
+//!   without repairing anything.
 
 pub mod checkpoint;
 pub mod format;
+pub mod fsck;
 pub mod log;
 pub mod recovery;
 pub mod storage;
@@ -42,8 +63,12 @@ pub mod wal;
 
 pub use checkpoint::{checkpoint_path, generations, latest, write as write_checkpoint};
 pub use format::Record;
+pub use fsck::{
+    verify_store, BaseReport, CheckpointReport, DatabaseReport, FsckError, FsckErrorKind,
+    FsckReport, FsckTotals, LogReport, StorageError,
+};
 pub use log::FileLog;
 pub use recovery::{recover_into, Recovery};
 pub use storage::FileStorage;
-pub use version::{FormatError, STORE_VERSION};
+pub use version::{FormatError, MIN_READABLE_VERSION, STORE_VERSION};
 pub use wal::{recover, truncate, Durability, Recovered, Wal, COMMIT_INTERVAL_MS};
