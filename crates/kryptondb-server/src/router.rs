@@ -1271,8 +1271,12 @@ fn validate_metadata(body: &Document, command: &str) -> Result<(), Document> {
         match v {
             Bson::Document(d) => {
                 if let Some(w) = d.get("w") {
-                    let ok = matches!(w, Bson::Int32(_) | Bson::Int64(_) | Bson::String(_))
-                        || matches!(w, Bson::Document(_));
+                    // A double is a number the reference accepts (`w: 2.0`
+                    // answers the same refusal as `w: 2`, probed 9.0.9).
+                    let ok = matches!(
+                        w,
+                        Bson::Int32(_) | Bson::Int64(_) | Bson::Double(_) | Bson::String(_)
+                    ) || matches!(w, Bson::Document(_));
                     if !ok {
                         return Err(doc! {
                             "ok": 0.0,
@@ -1280,6 +1284,38 @@ fn validate_metadata(body: &Document, command: &str) -> Result<(), Document> {
                             "code": 2_i32,
                             "codeName": "BadValue",
                         });
+                    }
+                    // A node that is not replicated cannot acknowledge a
+                    // numeric cap above one: mongod refuses the WHOLE command
+                    // before anything is written, with code 2 (probed 9.0.9:
+                    // insert, update, delete, findAndModify and the DDL
+                    // commands all answer `cannot use 'w' > 1 when a host is
+                    // not replicated`), and a value outside 0..=50 is the
+                    // parser's own refusal. Accepting `w: 2` quietly tells a
+                    // caller a second copy of the write exists.
+                    let numeric_w = match w {
+                        Bson::Int32(n) => Some(*n as i64),
+                        Bson::Int64(n) => Some(*n),
+                        Bson::Double(n) => Some(*n as i64),
+                        _ => None,
+                    };
+                    if let Some(n) = numeric_w {
+                        if !(0..=50).contains(&n) {
+                            return Err(doc! {
+                                "ok": 0.0,
+                                "errmsg": format!("w has to be a non-negative number and not greater than 50; found: {n}"),
+                                "code": 9_i32,
+                                "codeName": "FailedToParse",
+                            });
+                        }
+                        if n > 1 {
+                            return Err(doc! {
+                                "ok": 0.0,
+                                "errmsg": "cannot use 'w' > 1 when a host is not replicated",
+                                "code": 2_i32,
+                                "codeName": "BadValue",
+                            });
+                        }
                     }
                 }
                 for (k, val) in d {

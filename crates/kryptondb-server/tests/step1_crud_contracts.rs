@@ -774,3 +774,74 @@ fn an_empty_replacement_keeps_only_the_id() {
         .unwrap();
     assert_eq!(stored, vec![doc! {"_id": 2}]);
 }
+
+/// A numeric write concern above one cannot be satisfied by a single node, so
+/// the whole command is refused before anything is written.
+#[test]
+fn a_write_concern_one_node_cannot_satisfy_is_refused() {
+    let engine = Arc::new(Engine::new());
+    let r = Router::new(engine.clone());
+    engine
+        .insert_documents("app", "c", vec![doc! {"_id": 1, "a": 1}])
+        .unwrap();
+
+    // Probed 9.0.9: insert, update, delete and findAndModify all answer
+    // `ok: 0`, code 2 `BadValue` and this sentence.
+    let statements = vec![
+        doc! {"insert": "c", "$db": "app", "documents": [{"_id": 2}],
+        "writeConcern": {"w": 2}},
+        doc! {"update": "c", "$db": "app",
+        "updates": [{"q": {"_id": 1}, "u": {"$set": {"x": 1}}}],
+        "writeConcern": {"w": 2}},
+        doc! {"delete": "c", "$db": "app",
+        "deletes": [{"q": {"_id": 1}, "limit": 1}],
+        "writeConcern": {"w": 2}},
+        doc! {"findAndModify": "c", "$db": "app", "query": {"_id": 1},
+        "update": {"$set": {"y": 1}}, "writeConcern": {"w": 2}},
+    ];
+    for statement in statements {
+        let resp = r.handle(op(statement.clone())).body;
+        assert_eq!(
+            resp.get("ok"),
+            Some(&Bson::Double(0.0)),
+            "{statement:?}: {resp:?}"
+        );
+        assert_eq!(resp.get_i32("code"), Ok(2), "{statement:?}: {resp:?}");
+        assert_eq!(
+            resp.get_str("errmsg"),
+            Ok("cannot use 'w' > 1 when a host is not replicated"),
+            "{statement:?}: {resp:?}"
+        );
+        assert!(
+            resp.get("writeConcernError").is_none(),
+            "the refusal is the command's, not a per-write one: {resp:?}"
+        );
+    }
+    // Nothing was written.
+    let stored = engine.find_documents("app", "c", None, None, None).unwrap();
+    assert_eq!(stored, vec![doc! {"_id": 1, "a": 1}]);
+
+    // The concerns a single node CAN satisfy still run.
+    for w in [1_i32, 0] {
+        let id = 10 + w;
+        let resp = r
+            .handle(op(doc! {
+                "insert": "c", "$db": "app",
+                "documents": [{"_id": id}],
+                "writeConcern": {"w": w},
+            }))
+            .body;
+        ok(&resp);
+        let present = engine
+            .find_documents("app", "c", Some(&doc! {"_id": id}), None, None)
+            .unwrap();
+        assert!(!present.is_empty(), "w: {w} must write {resp:?}");
+    }
+    let resp = r
+        .handle(op(doc! {
+            "insert": "c", "$db": "app", "documents": [{"_id": 20}],
+            "writeConcern": {"w": "majority"},
+        }))
+        .body;
+    ok(&resp);
+}
