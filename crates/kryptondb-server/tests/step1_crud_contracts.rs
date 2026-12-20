@@ -620,3 +620,87 @@ fn out_replaces_the_target_contents() {
     assert_eq!(docs.len(), 2);
     assert!(docs.iter().all(|d| d.get_i32("_id").is_ok()));
 }
+
+// ---------------------------------------------------------------- D-001 ---
+
+/// `update_one/update_many/delete_one/delete_many` against a collection (or a
+/// database) that was never created answer a zero-count success, exactly like
+/// mongod, and create nothing as a side effect. Upserts keep creating.
+#[test]
+fn plain_writes_to_a_missing_namespace_answer_zero() {
+    let engine = Arc::new(Engine::new());
+    let r = Router::new(engine.clone());
+    let update_stmt = |multi: bool| {
+        doc! { "q": { "_id": 1 }, "u": { "$set": { "x": 1 } }, "multi": multi }
+    };
+    let check_update = |resp: &Document| {
+        ok(resp);
+        assert!(resp.get("writeErrors").is_none(), "{resp:?}");
+        assert_eq!(resp.get("n"), Some(&Bson::Int32(0)), "{resp:?}");
+        assert_eq!(resp.get("nModified"), Some(&Bson::Int32(0)), "{resp:?}");
+    };
+    let check_delete = |resp: &Document| {
+        ok(resp);
+        assert!(resp.get("writeErrors").is_none(), "{resp:?}");
+        assert_eq!(resp.get("n"), Some(&Bson::Int32(0)), "{resp:?}");
+    };
+    // A database that does not exist at all.
+    for multi in [false, true] {
+        let resp = r
+            .handle(op(doc! {
+                "update": "c", "$db": "ghost",
+                "updates": [update_stmt(multi)],
+            }))
+            .body;
+        check_update(&resp);
+    }
+    for limit in [1_i32, 0_i32] {
+        let resp = r
+            .handle(op(doc! {
+                "delete": "c", "$db": "ghost",
+                "deletes": [{ "q": { "_id": 1 }, "limit": limit }],
+            }))
+            .body;
+        check_delete(&resp);
+    }
+    assert!(
+        engine.get_handle("ghost").is_none(),
+        "a write must not create the database"
+    );
+    // An existing database, a collection that was never created in it.
+    engine
+        .insert_documents("app", "other", vec![doc! { "_id": 1 }])
+        .unwrap();
+    for multi in [false, true] {
+        let resp = r
+            .handle(op(doc! {
+                "update": "c", "$db": "app",
+                "updates": [update_stmt(multi)],
+            }))
+            .body;
+        check_update(&resp);
+    }
+    for limit in [1_i32, 0_i32] {
+        let resp = r
+            .handle(op(doc! {
+                "delete": "c", "$db": "app",
+                "deletes": [{ "q": { "_id": 1 }, "limit": limit }],
+            }))
+            .body;
+        check_delete(&resp);
+    }
+    let db = engine.get_handle("app").expect("app exists").clone();
+    assert!(
+        db.read().get_collection("c").is_none(),
+        "a write must not create the collection"
+    );
+    // The upsert carve-out still creates the document.
+    let resp = r
+        .handle(op(doc! {
+            "update": "c", "$db": "app",
+            "updates": [{ "q": { "_id": 7 }, "u": { "$set": { "x": 1 } }, "upsert": true }],
+        }))
+        .body;
+    ok(&resp);
+    assert_eq!(resp.get("n"), Some(&Bson::Int32(1)), "{resp:?}");
+}

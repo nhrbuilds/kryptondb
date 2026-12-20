@@ -175,7 +175,9 @@ impl Engine {
                 };
                 return Ok((0, 0, Some(id)));
             }
-            return Err(EngineError::DatabaseNotFound(db_name.to_string()));
+            // mongod answers a plain write to a database that was never
+            // created with a zero-count success; it never creates it.
+            return Ok((0, 0, None));
         }
         let handle = self
             .get_handle(db_name)
@@ -194,10 +196,9 @@ impl Engine {
                     };
                     return Ok((0, 0, Some(id)));
                 }
-                return Err(EngineError::CollectionNotFound(
-                    db_name.to_string(),
-                    coll_name.to_string(),
-                ));
+                // Same for a collection that was never created: mongod
+                // answers a zero-count success and creates nothing.
+                return Ok((0, 0, None));
             }
         };
         let coll = collation.map(|c| c.as_ref());
@@ -637,13 +638,15 @@ impl Engine {
         if let Some(spec) = self.timeseries_options(db_name, coll_name) {
             return self.delete_timeseries(db_name, coll_name, &spec, filter, limit, collation);
         }
-        let handle = self
-            .get_handle(db_name)
-            .ok_or_else(|| EngineError::DatabaseNotFound(db_name.to_string()))?;
+        // mongod answers a plain delete against a database or collection
+        // that was never created with n: 0, creating nothing.
+        let Some(handle) = self.get_handle(db_name) else {
+            return Ok(0);
+        };
         let mut db = handle.write();
-        let old_coll = db.get_collection(coll_name).ok_or_else(|| {
-            EngineError::CollectionNotFound(db_name.to_string(), coll_name.to_string())
-        })?;
+        let Some(old_coll) = db.get_collection(coll_name) else {
+            return Ok(0);
+        };
         let lim = limit.unwrap_or(0);
         // The victims are planned as RECORD IDS, mongod's delete executor
         // plans the addresses it will free, not the keys it would have to
