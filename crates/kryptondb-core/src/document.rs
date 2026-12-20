@@ -4109,9 +4109,10 @@ fn render_update_value(v: &Bson) -> String {
 }
 
 pub fn validate_update(update: &Document) -> Result<(), UpdateValidationError> {
-    if update.is_empty() {
-        return Err("update document must not be empty".into());
-    }
+    // An EMPTY document is a replacement that keeps only the `_id` (probed
+    // 9.0.9: `{update: "t", updates: [{q: {_id: 1}, u: {}}]}` answers
+    // `n: 1, nModified: 1` with no writeErrors and stores `{_id: 1}`).
+    // Refusing it was an over-strict refusal, not a protection.
     let mut total = 0usize;
     for (op, arg) in update.iter() {
         if !op.starts_with('$') {

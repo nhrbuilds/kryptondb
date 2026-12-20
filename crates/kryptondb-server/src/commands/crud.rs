@@ -2074,6 +2074,23 @@ pub fn handle_update(
         };
         let multi = matches!(u.get("multi"), Some(Bson::Boolean(true)));
         let upsert = matches!(u.get("upsert"), Some(Bson::Boolean(true)));
+        // A replacement document replaces ONE document: mongod refuses the
+        // statement with a writeError (probed 9.0.9, code 9), and applying it
+        // to every match would rewrite them all as one document.
+        if multi && pipeline.is_none() && !update_doc.keys().any(|k| k.starts_with('$')) {
+            write_errors.push(Bson::Document(write_error_entry(
+                index as i32,
+                doc! {
+                    "code": 9_i32,
+                    "codeName": "FailedToParse",
+                    "errmsg": "multi update is not supported for replacement-style update",
+                },
+            )));
+            if ordered {
+                break;
+            }
+            continue;
+        }
         if is_retryable_write && multi {
             write_errors.push(Bson::Document(write_error_entry(
                 index as i32,

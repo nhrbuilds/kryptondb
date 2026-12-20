@@ -704,3 +704,73 @@ fn plain_writes_to_a_missing_namespace_answer_zero() {
     ok(&resp);
     assert_eq!(resp.get("n"), Some(&Bson::Int32(1)), "{resp:?}");
 }
+
+/// An EMPTY replacement document replaces the document with one that keeps
+/// only `_id`; refusing it was over-strict, and a multi-statement replacement
+/// stays refused.
+#[test]
+fn an_empty_replacement_keeps_only_the_id() {
+    let engine = Arc::new(Engine::new());
+    engine
+        .insert_documents("app", "c", vec![doc! {"_id": 1, "a": 1}])
+        .unwrap();
+    let r = Router::new(engine.clone());
+
+    // Probed 9.0.9: `n: 1, nModified: 1`, no writeErrors, document `{_id: 1}`.
+    let resp = r
+        .handle(op(doc! {
+            "update": "c", "$db": "app",
+            "updates": [{ "q": { "_id": 1 }, "u": {} }],
+        }))
+        .body;
+    ok(&resp);
+    assert!(resp.get("writeErrors").is_none(), "{resp:?}");
+    assert_eq!(resp.get("n"), Some(&Bson::Int32(1)), "{resp:?}");
+    assert_eq!(resp.get("nModified"), Some(&Bson::Int32(1)), "{resp:?}");
+    let stored = engine
+        .find_documents("app", "c", Some(&doc! {"_id": 1}), None, None)
+        .unwrap();
+    assert_eq!(stored, vec![doc! {"_id": 1}]);
+
+    // A replacement applied to several documents is not a replacement at
+    // all: code 9, the document untouched.
+    engine
+        .insert_documents("app", "c", vec![doc! {"_id": 2, "a": 2}])
+        .unwrap();
+    let resp = r
+        .handle(op(doc! {
+            "update": "c", "$db": "app",
+            "updates": [{ "q": {}, "u": {}, "multi": true }],
+        }))
+        .body;
+    ok(&resp);
+    let errors = resp.get_array("writeErrors").expect("writeErrors");
+    assert_eq!(
+        errors[0].as_document().unwrap().get_i32("code"),
+        Ok(9),
+        "{resp:?}"
+    );
+    assert_eq!(resp.get("nModified"), Some(&Bson::Int32(0)), "{resp:?}");
+    let stored = engine
+        .find_documents("app", "c", Some(&doc! {"_id": 2}), None, None)
+        .unwrap();
+    assert_eq!(stored, vec![doc! {"_id": 2, "a": 2}]);
+
+    // findAndModify answers the OLD document and stores the replacement.
+    let resp = r
+        .handle(op(doc! {
+            "findAndModify": "c", "$db": "app",
+            "query": { "_id": 2 }, "update": {},
+        }))
+        .body;
+    ok(&resp);
+    assert_eq!(
+        resp.get_document("value").ok(),
+        Some(&doc! {"_id": 2, "a": 2}),
+        "{resp:?}"
+    );
+    let stored = engine
+        .find_documents("app", "c", Some(&doc! {"_id": 2}), None, None)
+        .unwrap();
+    assert_eq!(stored, vec![doc! {"_id": 2}]);
+}
