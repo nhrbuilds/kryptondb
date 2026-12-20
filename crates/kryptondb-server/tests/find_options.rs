@@ -195,3 +195,33 @@ fn allow_disk_use_is_accepted_with_or_without_a_sort() {
         assert_eq!(batch(&resp.body).len(), 3);
     }
 }
+
+/// A negative `limit` is mongod's BadValue refusal, in every find lane; it is
+/// not a request for one batch (`singleBatch: true` is), and nothing runs.
+#[test]
+fn negative_limit_is_refused() {
+    let r = router_with_index();
+    for body in [
+        doc! { "find": "c", "filter": {}, "limit": -1_i64, "singleBatch": true, "$db": "t" },
+        doc! { "find": "c", "filter": {}, "limit": -2_i64, "batchSize": 1_i32, "$db": "t" },
+        doc! { "find": "c", "filter": {}, "limit": -1_i32, "collation": { "locale": "en" }, "$db": "t" },
+    ] {
+        let resp = r.handle(op(body)).body;
+        assert_eq!(resp.get("ok"), Some(&Bson::Double(0.0)), "{resp:?}");
+        assert_eq!(code(&resp), 2, "{resp:?}");
+        assert_eq!(resp.get_str("codeName"), Ok("BadValue"), "{resp:?}");
+    }
+    // Zero and positive limits still answer.
+    let resp = r
+        .handle(op(
+            doc! { "find": "c", "filter": {}, "limit": 0_i64, "$db": "t" },
+        ))
+        .body;
+    assert_eq!(batch(&resp).len(), 3, "{resp:?}");
+    let resp = r
+        .handle(op(
+            doc! { "find": "c", "filter": {}, "limit": 2_i64, "$db": "t" },
+        ))
+        .body;
+    assert_eq!(batch(&resp).len(), 2, "{resp:?}");
+}

@@ -472,6 +472,10 @@ pub(crate) fn find_batch(
     store: &CursorStore,
     byte_lane: bool,
 ) -> Option<RawFind> {
+    // A negative limit is mongod's BadValue, answered by the parsed lane.
+    if body.get("limit").and_then(as_i64).is_some_and(|l| l < 0) {
+        return None;
+    }
     // The byte fast path does not apply explicit index-key bounds. Let the
     // fully validated handler add them to the query predicate.
     if body.contains_key("min") || body.contains_key("max") {
@@ -784,6 +788,16 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
         _ => return doc! { "ok": 0.0, "errmsg": "missing collection", "code": 2_i32 },
     };
     let db = get_db_from_body(body);
+    // mongod refuses a negative limit (code 2, BadValue). It used to be read
+    // as "one batch, close the cursor"; `singleBatch: true` is the option
+    // that asks for that.
+    if body.get("limit").and_then(as_i64).is_some_and(|l| l < 0) {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": "limit must be non-negative",
+            "code": 2_i32, "codeName": "BadValue",
+        };
+    }
     // Tailable options, validated like mongod (probe 16): awaitData needs
     // tailable, tailable refuses singleBatch and any sort but {$natural: 1},
     // and a tailable cursor demands a capped collection.
