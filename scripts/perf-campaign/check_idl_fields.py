@@ -47,13 +47,15 @@ def main():
                     default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-13/strictness-matrix.json"))
     ap.add_argument("--raw",
                     default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-13/strictness-matrix-raw.txt"))
+    ap.add_argument("--closed",
+                    default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-20/collmod-field-set.json"))
     ap.add_argument("--table",
                     default=os.path.join(REPO, "crates/kryptondb-server/src/idl_fields.rs"))
     ap.add_argument("--facts", action="store_true")
     args = ap.parse_args()
 
     entries = gen_idl_fields.build(args.matrix)
-    text = gen_idl_fields.render(entries)
+    text = gen_idl_fields.render(entries, gen_idl_fields.build_closed(args.closed))
 
     if args.facts:
         for command, type_name, refused in entries:

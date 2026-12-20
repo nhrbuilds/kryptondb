@@ -21,7 +21,7 @@
 
 use bson::{doc, Document};
 
-use crate::idl_fields::IDL_COMMANDS;
+use crate::idl_fields::{IDL_CLOSED_FIELDS, IDL_COMMANDS};
 
 /// The canonical command name for the spellings the router accepts, so that
 /// an alias is closed against the same field set mongod closes it against.
@@ -51,9 +51,19 @@ pub fn unknown_field_error(type_name: &str, field: &str) -> Document {
 /// is the order mongod names them in (probed: two unknown fields in one
 /// request are reported by the first one in the document).
 pub fn refused_field(command: &str, body: &Document) -> Option<Document> {
-    let spec = IDL_COMMANDS
-        .iter()
-        .find(|c| c.command == canonical(command))?;
+    let command = canonical(command);
+    // A command whose WHOLE field set was measured is closed the other way
+    // round: the fields it knows are listed, so a field that is not one of
+    // them is unknown. `collMod` is the one measured case -- it accepted an
+    // invented field while mongod refused it (probed 9.0.9), because a deny
+    // list can only refuse the names somebody tried.
+    if let Some(closed) = IDL_CLOSED_FIELDS.iter().find(|c| c.command == command) {
+        let field = body
+            .keys()
+            .find(|key| !closed.known.contains(&key.as_str()))?;
+        return Some(unknown_field_error(closed.type_name, field));
+    }
+    let spec = IDL_COMMANDS.iter().find(|c| c.command == command)?;
     let field = body
         .keys()
         .find(|key| spec.refused.contains(&key.as_str()))?

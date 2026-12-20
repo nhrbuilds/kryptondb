@@ -19,6 +19,19 @@ pub struct IdlCommand {
     pub refused: &'static [&'static str],
 }
 
+/// A command whose WHOLE field set is measured: the fields it knows.
+///
+/// Unlike an entry above, which names the fields measured as refused, this
+/// one closes the set: a field that is not listed is unknown.
+pub struct ClosedCommand {
+    /// The command name, as it appears in the request body.
+    pub command: &'static str,
+    /// mongod's IDL request type name, used in the refusal message.
+    pub type_name: &'static str,
+    /// Every field the command's request type knows, measured.
+    pub known: &'static [&'static str],
+}
+
 /// Every command whose field set is closed, in alphabetical order.
 pub static IDL_COMMANDS: &[IdlCommand] = &[
     IdlCommand {
@@ -1533,3 +1546,40 @@ pub static IDL_COMMANDS: &[IdlCommand] = &[
         ],
     },
 ];
+
+/// Every command whose complete field set is measured, in alphabetical order.
+pub static IDL_CLOSED_FIELDS: &[ClosedCommand] = &[ClosedCommand {
+    command: "collMod",
+    type_name: "collMod",
+    known: &[
+        "$audit",
+        "$client",
+        "$clusterTime",
+        "$configServerState",
+        "$db",
+        "$readPreference",
+        "apiDeprecationErrors",
+        "apiStrict",
+        "apiVersion",
+        "autocommit",
+        "changeStreamPreAndPostImages",
+        "collMod",
+        "comment",
+        "dryRun",
+        "expireAfterSeconds",
+        "index",
+        "lsid",
+        "maxTimeMS",
+        "pipeline",
+        "prepareConstraintValidationLevel",
+        "readConcern",
+        "startTransaction",
+        "timeseries",
+        "txnNumber",
+        "validationAction",
+        "validationLevel",
+        "validator",
+        "viewOn",
+        "writeConcern",
+    ],
+}];

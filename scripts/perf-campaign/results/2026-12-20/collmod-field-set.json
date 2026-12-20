@@ -1,0 +1,164 @@
+{
+  "command": "collMod",
+  "digest": "sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5",
+  "fields": {
+    "$audit": {
+      "code": 40414,
+      "message": "BSON field 'collMod.$audit.$impersonatedRoles' is missing but a required field",
+      "status": "known"
+    },
+    "$client": {
+      "code": 183,
+      "message": "Missing required sub-document 'driver' in the client metadata document",
+      "status": "known"
+    },
+    "$clusterTime": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "$configServerState": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "$db": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "$readPreference": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "apiDeprecationErrors": {
+      "code": 4886600,
+      "message": "Provided apiStrict and/or apiDeprecationErrors without passing apiVersion",
+      "status": "known"
+    },
+    "apiStrict": {
+      "code": 4886600,
+      "message": "Provided apiStrict and/or apiDeprecationErrors without passing apiVersion",
+      "status": "known"
+    },
+    "apiVersion": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "autocommit": {
+      "code": 72,
+      "message": "'autocommit' field requires a transaction number to also be specified",
+      "status": "known"
+    },
+    "changeStreamPreAndPostImages": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "collMod": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "comment": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "dryRun": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "expireAfterSeconds": {
+      "code": 72,
+      "message": "'expireAfterSeconds' option is only supported on collections clustered by _id",
+      "status": "known"
+    },
+    "index": {
+      "code": 72,
+      "message": "no expireAfterSeconds, hidden, unique, or prepareUnique field",
+      "status": "known"
+    },
+    "lsid": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "maxTimeMS": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "noPadding": {
+      "code": 40415,
+      "message": "BSON field 'collMod.noPadding' is an unknown field.",
+      "status": "unknown"
+    },
+    "pipeline": {
+      "code": 72,
+      "message": "option only supported on a view: pipeline",
+      "status": "known"
+    },
+    "prepareConstraintValidationLevel": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "readConcern": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "startTransaction": {
+      "code": 72,
+      "message": "'startTransaction' field requires 'autocommit' field to also be specified",
+      "status": "known"
+    },
+    "timeseries": {
+      "code": 72,
+      "message": "option only supported on a time-series collection: timeseries",
+      "status": "known"
+    },
+    "txnNumber": {
+      "code": 50768,
+      "message": "txnNumber may only be provided for multi-document transactions and retryable write commands. autocommit:false was not provided, and collMod is not a retryable write command.",
+      "status": "known"
+    },
+    "usePowerOf2Sizes": {
+      "code": 40415,
+      "message": "BSON field 'collMod.usePowerOf2Sizes' is an unknown field.",
+      "status": "unknown"
+    },
+    "validationAction": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "validationLevel": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "validator": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    },
+    "viewOn": {
+      "code": 72,
+      "message": "option only supported on a view: viewOn",
+      "status": "known"
+    },
+    "writeConcern": {
+      "code": null,
+      "message": null,
+      "status": "known"
+    }
+  },
+  "probed": "2026-12-20",
+  "reference": "mongo:9.0.9",
+  "type_name": "collMod"
+}

@@ -22,8 +22,18 @@ commands are named after the command rather than after their request type
 (find and distinct). The measured spelling is the one used, and it is the
 one recorded in the strictness-matrix record.
 
+THE SECOND TABLE. A deny list cannot refuse a field nobody measured, which is
+the wrong answer for the commands whose closed set is small and can be
+enumerated completely: `collMod` with an invented field was answered `ok: 1`
+while mongod refused it 40415. For those commands the same generator emits
+IDL_CLOSED_FIELDS, the measured KNOWN fields, from a separate probe
+(probe_collmod_fields.py, results in collmod-field-set.json). The command
+layer still only calls `refused_field`; the data decides which of the two
+shapes applies.
+
 Usage:
-  gen_idl_fields.py [--matrix MATRIX.json] [--out OUT.rs] [--check]
+  gen_idl_fields.py [--matrix MATRIX.json] [--closed CLOSED.json]
+                    [--out OUT.rs] [--check]
 """
 from __future__ import annotations
 
@@ -83,6 +93,19 @@ pub struct IdlCommand {
     /// The fields mongod refuses for this command.
     pub refused: &'static [&'static str],
 }
+
+/// A command whose WHOLE field set is measured: the fields it knows.
+///
+/// Unlike an entry above, which names the fields measured as refused, this
+/// one closes the set: a field that is not listed is unknown.
+pub struct ClosedCommand {
+    /// The command name, as it appears in the request body.
+    pub command: &'static str,
+    /// mongod's IDL request type name, used in the refusal message.
+    pub type_name: &'static str,
+    /// Every field the command's request type knows, measured.
+    pub known: &'static [&'static str],
+}
 """
 
 
@@ -130,7 +153,20 @@ def build(matrix):
     return out
 
 
-def render(entries):
+def build_closed(path):
+    """The commands whose complete field set was measured, with their fields."""
+    with open(path) as fh:
+        data = json.load(fh)
+    command = data["command"]
+    known = sorted(
+        name for name, row in data["fields"].items() if row.get("status") == "known"
+    )
+    if not known:
+        return []
+    return [(command, TYPE_NAME_9_0.get(command, data["type_name"]), known)]
+
+
+def render(entries, closed=()):
     lines = [HEADER]
     lines.append("/// Every command whose field set is closed, in alphabetical order.")
     lines.append("pub static IDL_COMMANDS: &[IdlCommand] = &[")
@@ -145,6 +181,20 @@ def render(entries):
         lines.append("    },")
     lines.append("];")
     lines.append("")
+    if closed:
+        lines.append("/// Every command whose complete field set is measured, in alphabetical order.")
+        lines.append("pub static IDL_CLOSED_FIELDS: &[ClosedCommand] = &[")
+        for command, type_name, known in closed:
+            lines.append("    ClosedCommand {")
+            lines.append('        command: "%s",' % command)
+            lines.append('        type_name: "%s",' % type_name)
+            lines.append("        known: &[")
+            for name in known:
+                lines.append('            "%s",' % name)
+            lines.append("        ],")
+            lines.append("    },")
+        lines.append("];")
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -155,13 +205,19 @@ def main():
         default=os.path.join(REPO, "scripts/perf-campaign/results/2026-12-13/strictness-matrix.json"),
     )
     ap.add_argument(
+        "--closed",
+        default=os.path.join(
+            REPO, "scripts/perf-campaign/results/2026-12-20/collmod-field-set.json"
+        ),
+    )
+    ap.add_argument(
         "--out",
         default=os.path.join(REPO, "crates/kryptondb-server/src/idl_fields.rs"),
     )
     ap.add_argument("--check", action="store_true", help="compare instead of writing")
     args = ap.parse_args()
 
-    text = render(build(args.matrix))
+    text = render(build(args.matrix), build_closed(args.closed))
     if args.check:
         with open(args.out) as fh:
             have = fh.read()
