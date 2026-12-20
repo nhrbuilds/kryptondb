@@ -645,3 +645,59 @@ fn partial_index_does_not_drop_rows_on_sorted_read() {
         "the sorted read must not lose the document"
     );
 }
+
+/// `unique`/`sparse` given as truthy non-booleans are coerced and enforced,
+/// like mongod: duplicates are refused and a sparse unique index admits
+/// documents that lack the field.
+#[test]
+fn truthy_index_options_are_enforced() {
+    let engine = Arc::new(Engine::new());
+    let router = router_with(engine.clone());
+    let resp = router.handle(op(doc! {
+        "createIndexes": "u",
+        "indexes": [{ "key": { "a": 1_i32 }, "name": "a_1", "unique": 1_i32 }],
+        "$db": "t",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+    insert(&router, "u", vec![doc! { "_id": 1_i32, "a": 1_i32 }]);
+    let reply = insert(&router, "u", vec![doc! { "_id": 2_i32, "a": 1_i32 }]);
+    assert_eq!(
+        write_error(&reply, 0).get("code"),
+        Some(&Bson::Int32(11000))
+    );
+
+    let resp = router.handle(op(doc! {
+        "createIndexes": "s",
+        "indexes": [{
+            "key": { "s": 1_i32 }, "name": "s_1",
+            "unique": 1_i32, "sparse": 1_i32,
+        }],
+        "$db": "t",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+    insert(&router, "s", vec![doc! { "_id": 1_i32 }]);
+    let reply = insert(&router, "s", vec![doc! { "_id": 2_i32 }]);
+    assert_eq!(reply.get("ok"), Some(&Bson::Double(1.0)), "{reply:?}");
+    assert!(reply.get("writeErrors").is_none(), "{reply:?}");
+
+    insert(
+        &router,
+        "b",
+        vec![
+            doc! { "_id": 1_i32, "k": 7_i32 },
+            doc! { "_id": 2_i32, "k": 7_i32 },
+        ],
+    );
+    let resp = router.handle(op(doc! {
+        "createIndexes": "b",
+        "indexes": [{ "key": { "k": 1_i32 }, "name": "k_1", "unique": 1_i32 }],
+        "$db": "t",
+    }));
+    assert_eq!(
+        resp.body.get("ok"),
+        Some(&Bson::Double(0.0)),
+        "{:?}",
+        resp.body
+    );
+    assert_eq!(resp.body.get("code"), Some(&Bson::Int32(11000)));
+}

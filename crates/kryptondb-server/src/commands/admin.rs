@@ -943,7 +943,7 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
                     "code": 72_i32, "codeName": "InvalidOptions",
                 };
             }
-            if matches!(raw.get("unique"), Some(Bson::Boolean(true))) {
+            if index_option_true(raw.get("unique")) {
                 return doc! {
                     "ok": 0.0,
                     "errmsg": "Unique indexes are not supported on time-series collections",
@@ -1100,6 +1100,21 @@ struct IndexRequest {
     bucket_size: Option<f64>,
 }
 
+/// A boolean index option as mongod reads it: an explicit boolean is itself,
+/// a number is true when non-zero, and null/undefined are false. Callers pass
+/// truthy non-booleans (`unique: 1`), and mongod coerces them rather than
+/// dropping them, so someone who believes uniqueness is enforced gets it
+/// enforced.
+fn index_option_true(value: Option<&Bson>) -> bool {
+    match value {
+        None | Some(Bson::Null) | Some(Bson::Undefined) => false,
+        Some(Bson::Boolean(b)) => *b,
+        Some(v) => kryptondb_core::document::as_f64(v)
+            .map(|n| n != 0.0)
+            .unwrap_or(true),
+    }
+}
+
 impl IndexRequest {
     fn from_spec(spec: &Document, key: Document, weights: TextWeights) -> Self {
         let name = match spec.get("name") {
@@ -1110,8 +1125,8 @@ impl IndexRequest {
             key,
             name,
             expire_after_seconds: expire_after_seconds(spec.get("expireAfterSeconds")),
-            unique: matches!(spec.get("unique"), Some(Bson::Boolean(true))),
-            sparse: matches!(spec.get("sparse"), Some(Bson::Boolean(true))),
+            unique: index_option_true(spec.get("unique")),
+            sparse: index_option_true(spec.get("sparse")),
             partial_filter: spec.get_document("partialFilterExpression").ok().cloned(),
             collation: spec.get_document("collation").ok().cloned(),
             weights,
