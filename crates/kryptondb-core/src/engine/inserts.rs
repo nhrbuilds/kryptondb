@@ -923,7 +923,7 @@ impl Engine {
         let specs: Vec<crate::collection::IndexSpec> = state
             .index_specs
             .values()
-            .filter(|s| s.unique)
+            .filter(|s| s.enforces_unique())
             .cloned()
             .collect();
         Self::check_unique_with(state, db_name, coll_name, doc, exclude, &specs)
@@ -1089,7 +1089,7 @@ impl Engine {
             let unique_specs: Vec<crate::collection::IndexSpec> = view
                 .index_specs
                 .values()
-                .filter(|s| s.unique)
+                .filter(|s| s.enforces_unique())
                 .cloned()
                 .collect();
             // The geospatial indexes, in catalog order (the same order

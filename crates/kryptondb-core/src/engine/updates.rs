@@ -472,8 +472,11 @@ impl Engine {
         // the record's `_id`, and the `_id` VALUE only when a unique index
         // needs to exclude the record from its own conflict check.
         let needs_dk = specs.iter().any(|s| s.text.is_some());
-        let unique_specs: Vec<crate::collection::IndexSpec> =
-            specs.iter().filter(|s| s.unique).cloned().collect();
+        let unique_specs: Vec<crate::collection::IndexSpec> = specs
+            .iter()
+            .filter(|s| s.enforces_unique())
+            .cloned()
+            .collect();
         let mut modified = 0usize;
         let mut events: Vec<(
             std::sync::Arc<crate::raw::StoredDoc>,

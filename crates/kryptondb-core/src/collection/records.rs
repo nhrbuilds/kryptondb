@@ -734,7 +734,7 @@ impl CollectionState {
         stored: &crate::raw::StoredDoc,
         specs: &[IndexSpec],
     ) -> Option<BatchConflict> {
-        for spec in specs.iter().filter(|spec| spec.unique) {
+        for spec in specs.iter().filter(|spec| spec.enforces_unique()) {
             if let Some(key) = self.unique_conflict_raw(spec, stored.as_bytes(), self_rid) {
                 return Some(BatchConflict::Unique {
                     index: spec.name.clone(),
@@ -756,7 +756,7 @@ impl CollectionState {
     ) -> Option<u64> {
         specs
             .iter()
-            .filter(|spec| spec.unique)
+            .filter(|spec| spec.enforces_unique())
             .find_map(|spec| self.unique_conflict_rid(spec, stored.as_bytes(), self_rid))
     }
 

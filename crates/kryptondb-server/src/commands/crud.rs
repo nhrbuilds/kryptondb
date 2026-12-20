@@ -94,7 +94,15 @@ pub fn resolve_hint_value(
             }
         }
     }
-    let indexes = engine.list_indexes(db, coll);
+    // A hidden index does not exist as far as a hint is concerned: mongod
+    // answers the same "does not correspond to an existing index" (probed
+    // 9.0.9, by name and by key pattern, on find, count, explain and
+    // aggregate).
+    let indexes: Vec<_> = engine
+        .list_indexes(db, coll)
+        .into_iter()
+        .filter(|i| !i.hidden)
+        .collect();
     match hint {
         Bson::String(name) => {
             if let Some(found) = indexes.iter().find(|i| &i.name == name) {

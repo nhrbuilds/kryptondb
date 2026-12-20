@@ -197,6 +197,12 @@ pub struct IndexSpec {
     pub collation: Option<Arc<MongodCollator>>,
     /// Reject writes whose key combination already exists (E11000).
     pub unique: bool,
+    /// mongod's two-step path to a unique index: `prepareUnique` starts
+    /// rejecting duplicate writes on an index that may already hold
+    /// duplicates, and a later `collMod` with `unique: true` finishes the
+    /// conversion (probed 9.0.9: a prepared index enforces uniqueness, is
+    /// echoed with `prepareUnique: true`, and is not `unique` yet).
+    pub prepare_unique: bool,
     /// Documents missing any indexed field stay out of the index, and out
     /// of its uniqueness.
     pub sparse: bool,
@@ -472,6 +478,7 @@ impl IndexSpec {
             expire_after_seconds,
             collation,
             unique,
+            prepare_unique: false,
             sparse,
             partial_filter,
             bucket_size,
@@ -491,6 +498,12 @@ impl IndexSpec {
     /// True when this index has exactly one key component.
     pub fn is_single_field(&self) -> bool {
         self.fields.len() == 1
+    }
+
+    /// Whether a write may not take a key another document already holds: a
+    /// unique index, or one prepared for uniqueness (`prepareUnique`).
+    pub fn enforces_unique(&self) -> bool {
+        self.unique || self.prepare_unique
     }
 
     /// The index's shape, as mongod's explain reports it beside the index's
@@ -531,6 +544,45 @@ impl IndexSpec {
     }
 }
 
+/// A `collMod` change to one index, already parsed and shape-checked by the
+/// command layer: which index, and which of its options change. `None` in a
+/// field means "leave it alone".
+#[derive(Clone, Debug, Default)]
+pub struct CollModIndexChange {
+    /// The index's name, or its key pattern; exactly one is set.
+    pub name: Option<String>,
+    pub key: Option<Document>,
+    pub hidden: Option<bool>,
+    pub expire_after_seconds: Option<i64>,
+    pub unique: Option<bool>,
+    pub prepare_unique: Option<bool>,
+}
+
+/// What a `collMod` index change did, for the reply mongod sends back.
+#[derive(Clone, Debug, Default)]
+pub struct CollModIndexReply {
+    /// `(old, new)` when `hidden` changed.
+    pub hidden: Option<(bool, bool)>,
+    /// `(old, new)` when `expireAfterSeconds` was asked for; `old` is `None`
+    /// when the index carried none.
+    pub expire_after_seconds: Option<(Option<i64>, i64)>,
+    /// `(old, new)` when `prepareUnique` changed.
+    pub prepare_unique: Option<(bool, bool)>,
+    /// The new value when the index became unique.
+    pub unique: Option<bool>,
+}
+
+impl CollModIndexReply {
+    /// Whether the change touched any option (the reply fields the caller
+    /// fills are the ones that changed).
+    pub fn is_empty(&self) -> bool {
+        self.hidden.is_none()
+            && self.expire_after_seconds.is_none()
+            && self.prepare_unique.is_none()
+            && self.unique.is_none()
+    }
+}
+
 /// One entry of `listIndexes`: the index as the client created it.
 #[derive(Clone, Debug)]
 pub struct IndexInfo {
@@ -554,6 +606,9 @@ pub struct IndexInfo {
     pub bucket_size: Option<f64>,
     /// mongod echoes `hidden: true` for a hidden index.
     pub hidden: bool,
+    /// mongod echoes `prepareUnique: true` for an index prepared for
+    /// uniqueness.
+    pub prepare_unique: bool,
 }
 
 /// Explicit index hint chosen by the caller (`hint` option on `find`, `count`,

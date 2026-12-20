@@ -141,6 +141,7 @@ mod tests {
                 plugin_key: None,
                 hashed_field: None,
                 hidden: false,
+                prepare_unique: false,
                 multikey: false,
                 multikey_paths: vec![],
                 fallback_keys: false,

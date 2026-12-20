@@ -442,6 +442,61 @@ impl Engine {
         Ok(true)
     }
 
+    /// The index a `collMod` change names, by name or by key pattern. mongod
+    /// answers 27 (IndexNotFound) for an index that is not there.
+    fn resolve_coll_mod_index(
+        state: &crate::collection::CollectionState,
+        change: &crate::collection::CollModIndexChange,
+    ) -> Result<String, EngineError> {
+        if let Some(name) = &change.name {
+            if name == "_id_" || state.index_specs.contains_key(name) {
+                return Ok(name.clone());
+            }
+            return Err(EngineError::IndexNotFound(name.clone()));
+        }
+        let Some(key) = &change.key else {
+            return Err(EngineError::ValidationOptions {
+                code: 72,
+                message: "an index change names an index by name or by key pattern".into(),
+            });
+        };
+        let fields: Vec<(String, bool)> = key
+            .iter()
+            .map(|(f, v)| {
+                (
+                    f.clone(),
+                    !matches!(v, Bson::Int32(-1) | Bson::Int64(-1) | Bson::Double(-1.0)),
+                )
+            })
+            .collect();
+        let found = state
+            .index_specs
+            .values()
+            .find(|spec| {
+                spec.fields.len() == fields.len()
+                    && spec
+                        .fields
+                        .iter()
+                        .zip(&fields)
+                        .all(|((a, a_asc), (b, b_asc))| a == b && a_asc == b_asc)
+            })
+            .map(|spec| spec.name.clone());
+        found.ok_or_else(|| EngineError::IndexNotFound(format!("{key:?}")))
+    }
+
+    /// Whether any key in `spec` is held by more than one record: the check a
+    /// `prepareUnique` index must pass before it can be declared unique.
+    fn index_holds_duplicate_keys(
+        state: &crate::collection::CollectionState,
+        spec: &crate::collection::IndexSpec,
+    ) -> bool {
+        state.documents.iter().any(|(rid, doc)| {
+            state
+                .unique_conflict_raw(spec, doc.as_bytes(), Some(*rid))
+                .is_some()
+        })
+    }
+
     /// Whether `db.coll` existed when this transaction opened, for a
     /// transaction's private engine. `None` outside a transaction: the
     /// question has no meaning for the live engine.
@@ -876,9 +931,9 @@ impl Engine {
         validation_action: Option<crate::collection::ValidationAction>,
         prepare_constraint_validation_level: Option<bool>,
         images: Option<bool>,
-        index_key: Option<&Document>,
-        index_expire_after_seconds: Option<i64>,
-    ) -> Result<Option<(i64, i64)>, EngineError> {
+        index: Option<crate::collection::CollModIndexChange>,
+        dry_run: bool,
+    ) -> Result<Option<crate::collection::CollModIndexReply>, EngineError> {
         validate_db_name(db_name)?;
         validate_coll_name(coll_name)?;
         // A SEALED database (a template) refuses changes to its contents.
@@ -1036,51 +1091,122 @@ impl Engine {
         }
         // The catalog changed: the options are part of it.
         self.record_catalog(db_name, coll_name, &new_state)?;
-        // The TTL change targets ONE index by key pattern, like mongod's
-        // `index: {keyPattern, expireAfterSeconds}` form.
-        let mut ttl_change = None;
-        if let Some(key) = index_key {
-            let Some(secs) = index_expire_after_seconds else {
-                return Err(EngineError::InvalidQuery(
-                    "collMod index change requires 'expireAfterSeconds'".into(),
-                ));
+        // A collMod `index` change: the command layer parsed and shape-checked
+        // it, and this applies it to one index, chosen by name or by key
+        // pattern (mongod refuses both together, one of them, and an index
+        // that does not exist, before anything is applied).
+        let mut index_reply = None;
+        if let Some(change) = index {
+            let name = Self::resolve_coll_mod_index(&new_state, &change)?;
+            let is_id_index = name == "_id_";
+            let mut spec = if is_id_index {
+                crate::collection::IndexSpec::new_full(
+                    &doc! { "_id": 1_i32 },
+                    Some("_id_".to_string()),
+                    None,
+                    None,
+                    true,
+                    false,
+                    None,
+                )
+                .expect("the _id key is a valid index spec")
+            } else {
+                new_state
+                    .index_specs
+                    .get(&name)
+                    .expect("resolve answered with a known index")
+                    .clone()
             };
-            let key_fields: Vec<(String, bool)> = key
-                .iter()
-                .map(|(f, v)| {
-                    (
-                        f.clone(),
-                        !matches!(v, Bson::Int32(-1) | Bson::Int64(-1) | Bson::Double(-1.0)),
-                    )
-                })
-                .collect();
-            let name = new_state
-                .index_specs
-                .values()
-                .find(|spec| {
-                    spec.fields.len() == key_fields.len()
-                        && spec
-                            .fields
-                            .iter()
-                            .zip(&key_fields)
-                            .all(|((a, a_asc), (b, b_asc))| a == b && a_asc == b_asc)
-                })
-                .map(|spec| spec.name.clone())
-                .ok_or_else(|| EngineError::IndexNotFound(format!("{key:?}")))?;
-            let mut spec = new_state
-                .index_specs
-                .get(&name)
-                .expect("found above")
-                .clone();
-            let old = spec.expire_after_seconds.unwrap_or(0);
-            spec.expire_after_seconds = Some(secs);
-            new_state.index_specs.insert(name, spec);
-            ttl_change = Some((old, secs));
+            let mut reply = crate::collection::CollModIndexReply::default();
+            if let Some(hidden) = change.hidden {
+                if is_id_index && hidden {
+                    return Err(EngineError::ValidationOptions {
+                        code: 2,
+                        message: "the _id index cannot be hidden".into(),
+                    });
+                }
+                if spec.hidden != hidden {
+                    reply.hidden = Some((spec.hidden, hidden));
+                    spec.hidden = hidden;
+                }
+            }
+            if let Some(secs) = change.expire_after_seconds {
+                if is_id_index {
+                    return Err(EngineError::ValidationOptions {
+                        code: 72,
+                        message: "the _id index cannot carry a TTL".into(),
+                    });
+                }
+                if secs < 0 {
+                    return Err(EngineError::ValidationOptions {
+                        code: 72,
+                        message: "a TTL index's expireAfterSeconds cannot be negative".into(),
+                    });
+                }
+                if !spec.is_single_field() {
+                    return Err(EngineError::QueryPlan {
+                        code: 67,
+                        message:
+                            "a TTL index has a single field; a compound index cannot carry one"
+                                .into(),
+                    });
+                }
+                reply.expire_after_seconds = Some((spec.expire_after_seconds, secs));
+                spec.expire_after_seconds = Some(secs);
+            }
+            if let Some(prepare) = change.prepare_unique {
+                // An index that is already unique has nothing to prepare, and
+                // mongod sets no flag (probed 9.0.9).
+                if !spec.unique && spec.prepare_unique != prepare {
+                    reply.prepare_unique = Some((spec.prepare_unique, prepare));
+                    spec.prepare_unique = prepare;
+                }
+            }
+            if let Some(unique) = change.unique {
+                if !unique {
+                    return Err(EngineError::ValidationOptions {
+                        code: 2,
+                        message: "an index cannot be made non-unique".into(),
+                    });
+                }
+                if !spec.unique {
+                    if !spec.prepare_unique {
+                        return Err(EngineError::ValidationOptions {
+                            code: 72,
+                            message:
+                                "an index must be prepared with prepareUnique before it can be made unique"
+                                    .into(),
+                        });
+                    }
+                    if Self::index_holds_duplicate_keys(&new_state, &spec) {
+                        return Err(EngineError::QueryPlan {
+                            code: 359,
+                            message:
+                                "the index cannot become unique: it holds documents with duplicate keys"
+                                    .into(),
+                        });
+                    }
+                    spec.unique = true;
+                    // The conversion finishes the two-step protocol.
+                    spec.prepare_unique = false;
+                    reply.unique = Some(true);
+                }
+            }
+            if !is_id_index && !dry_run {
+                new_state.index_specs.insert(name, spec);
+            }
+            index_reply = Some(if dry_run {
+                crate::collection::CollModIndexReply::default()
+            } else {
+                reply
+            });
         }
-        self.record_catalog(db_name, coll_name, &new_state)?;
-        let new_arc = Arc::new(new_state);
-        db.set_collection(coll_name, new_arc);
-        Ok(ttl_change)
+        if !dry_run {
+            self.record_catalog(db_name, coll_name, &new_state)?;
+            let new_arc = Arc::new(new_state);
+            db.set_collection(coll_name, new_arc);
+        }
+        Ok(index_reply)
     }
 
     /// `renameCollection`: move a collection within (or across) databases,
@@ -1749,6 +1875,7 @@ impl Engine {
             text: None,
             bucket_size: None,
             hidden: false,
+            prepare_unique: false,
         };
         let Some(h) = self.get_handle(db_name) else {
             return vec![id_index];
@@ -1776,6 +1903,7 @@ impl Engine {
                 text: spec.text.clone(),
                 bucket_size: spec.bucket_size,
                 hidden: spec.hidden,
+                prepare_unique: spec.prepare_unique,
             });
         }
         out

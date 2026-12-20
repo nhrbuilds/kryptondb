@@ -432,7 +432,7 @@ impl CollectionState {
         doc: &Document,
         exclude: Option<u64>,
     ) -> Option<Document> {
-        if !spec.unique {
+        if !spec.enforces_unique() {
             return None;
         }
         let paths = index_paths(spec, doc)?;
@@ -460,7 +460,7 @@ impl CollectionState {
         bytes: &[u8],
         exclude: Option<u64>,
     ) -> Option<u64> {
-        if !spec.unique {
+        if !spec.enforces_unique() {
             return None;
         }
         let paths = index_paths_raw(spec, bytes)?;

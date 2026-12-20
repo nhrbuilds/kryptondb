@@ -234,6 +234,9 @@ pub fn index_to_doc(spec: &IndexSpec) -> Document {
     if spec.unique {
         out.insert("unique", true);
     }
+    if spec.prepare_unique {
+        out.insert("prepareUnique", true);
+    }
     if spec.sparse {
         out.insert("sparse", true);
     }
@@ -313,6 +316,7 @@ pub fn index_from_doc(doc: &Document) -> Option<IndexSpec> {
         expire_after_seconds: doc.get_i64("expireAfterSeconds").ok(),
         collation,
         unique: doc.get_bool("unique").unwrap_or(false),
+        prepare_unique: doc.get_bool("prepareUnique").unwrap_or(false),
         sparse: doc.get_bool("sparse").unwrap_or(false),
         partial_filter: doc.get_document("partialFilterExpression").ok().cloned(),
         // Additive on read: a catalog without the field has no bucket size.
@@ -415,6 +419,7 @@ mod tests {
             plugin_key: None,
             hashed_field: None,
             hidden: false,
+            prepare_unique: false,
             multikey: false,
             multikey_paths: vec![],
             fallback_keys: false,
@@ -448,6 +453,7 @@ mod tests {
             plugin_key: Some(doc! { "a": "hashed" }),
             hashed_field: Some("a".into()),
             hidden: true,
+            prepare_unique: false,
             multikey: true,
             multikey_paths: vec!["a".into()],
             fallback_keys: true,

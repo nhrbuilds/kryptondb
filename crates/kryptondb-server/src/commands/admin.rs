@@ -1789,20 +1789,195 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
         .get_document("changeStreamPreAndPostImages")
         .ok()
         .map(|spec| matches!(spec.get("enabled"), Some(Bson::Boolean(true))));
-    // The index TTL change: {index: {keyPattern: {...}, expireAfterSeconds: n}}.
-    let index_change = body.get_document("index").ok();
-    let index_key = index_change
-        .as_ref()
-        .and_then(|ix| ix.get_document("keyPattern").ok())
-        .cloned();
-    let index_secs = index_change
-        .as_ref()
-        .and_then(|ix| match ix.get("expireAfterSeconds") {
-            Some(Bson::Int32(n)) => Some(*n as i64),
-            Some(Bson::Int64(n)) => Some(*n),
-            Some(Bson::Double(n)) => Some(*n as i64),
-            _ => None,
-        });
+    // The index change: {index: {name | keyPattern, hidden, expireAfterSeconds,
+    // unique, prepareUnique}}. mongod's IDL closes the field set and takes
+    // numbers as truthiness, so every shape below is checked here, before the
+    // engine applies anything (probed 9.0.9).
+    let index_change = match body.get("index") {
+        None => None,
+        Some(Bson::Document(ix)) => Some(ix.clone()),
+        Some(other) => {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": format!(
+                    "BSON field 'collMod.index' is the wrong type '{}', expected type 'object'",
+                    bson_type_label(other)
+                ),
+                "code": 14_i32,
+                "codeName": "TypeMismatch",
+            };
+        }
+    };
+    // `dryRun` is mongod's dry run of the uniqueness conversion: it validates
+    // the conversion and reports it without applying anything, and REFUSES
+    // every other use (probed 9.0.9).
+    let dry_run = match coll_mod_field(body, "dryRun") {
+        None => false,
+        Some(v) => match coll_mod_flag(v, "collMod.dryRun") {
+            Ok(parsed) => parsed,
+            Err(reply) => return reply,
+        },
+    };
+    let mut index = None;
+    if let Some(ix) = index_change {
+        // The closed field set of `collMod.index`.
+        for field in ix.keys() {
+            if !matches!(
+                field.as_str(),
+                "name"
+                    | "keyPattern"
+                    | "hidden"
+                    | "expireAfterSeconds"
+                    | "unique"
+                    | "prepareUnique"
+                    | "collation"
+            ) {
+                return doc! {
+                    "ok": 0.0,
+                    "errmsg": format!("BSON field 'collMod.index.{field}' is an unknown field."),
+                    "code": 40415_i32,
+                    "codeName": "IDLUnknownField",
+                };
+            }
+        }
+        if ix.contains_key("collation") {
+            // The field is known to the IDL but cannot be changed: mongod
+            // refuses it instead of silently ignoring it.
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "BSON field 'collMod.index.collation' is an unknown field.",
+                "code": 40415_i32,
+                "codeName": "IDLUnknownField",
+            };
+        }
+        let name = match ix.get("name") {
+            None => None,
+            Some(Bson::String(s)) => Some(s.clone()),
+            Some(other) => {
+                return doc! {
+                    "ok": 0.0,
+                    "errmsg": format!(
+                        "BSON field 'collMod.index.name' is the wrong type '{}', expected type 'string'",
+                        bson_type_label(other)
+                    ),
+                    "code": 14_i32,
+                    "codeName": "TypeMismatch",
+                };
+            }
+        };
+        let key = match ix.get("keyPattern") {
+            None => None,
+            Some(Bson::Document(d)) => Some(d.clone()),
+            Some(other) => {
+                return doc! {
+                    "ok": 0.0,
+                    "errmsg": format!(
+                        "BSON field 'collMod.index.keyPattern' is the wrong type '{}', expected type 'object'",
+                        bson_type_label(other)
+                    ),
+                    "code": 14_i32,
+                    "codeName": "TypeMismatch",
+                };
+            }
+        };
+        if name.is_some() && key.is_some() {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "an index change names an index by name or by key pattern, not both",
+                "code": 72_i32,
+                "codeName": "InvalidOptions",
+            };
+        }
+        if name.is_none() && key.is_none() {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "an index change names an index by name or by key pattern",
+                "code": 72_i32,
+                "codeName": "InvalidOptions",
+            };
+        }
+        let mut change = kryptondb_core::collection::CollModIndexChange {
+            name,
+            key,
+            ..Default::default()
+        };
+        let mut any = false;
+        if let Some(v) = coll_mod_field(&ix, "hidden") {
+            match coll_mod_flag(v, "collMod.index.hidden") {
+                Ok(parsed) => change.hidden = Some(parsed),
+                Err(reply) => return reply,
+            };
+            any = true;
+        }
+        if let Some(v) = coll_mod_field(&ix, "prepareUnique") {
+            match coll_mod_flag(v, "collMod.index.prepareUnique") {
+                Ok(parsed) => change.prepare_unique = Some(parsed),
+                Err(reply) => return reply,
+            };
+            any = true;
+        }
+        if let Some(v) = coll_mod_field(&ix, "unique") {
+            match coll_mod_flag(v, "collMod.index.unique") {
+                Ok(parsed) => change.unique = Some(parsed),
+                Err(reply) => return reply,
+            };
+            any = true;
+        }
+        if let Some(v) = coll_mod_field(&ix, "expireAfterSeconds") {
+            match coll_mod_number(v, "collMod.index.expireAfterSeconds") {
+                Ok(parsed) => change.expire_after_seconds = Some(parsed),
+                Err(reply) => return reply,
+            };
+            any = true;
+        }
+        if !any {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "no expireAfterSeconds, hidden, unique, or prepareUnique field",
+                "code": 72_i32,
+                "codeName": "InvalidOptions",
+            };
+        }
+        if change.prepare_unique.is_some()
+            && (change.hidden.is_some()
+                || change.unique.is_some()
+                || change.expire_after_seconds.is_some())
+        {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "prepareUnique stands alone and cannot be combined with another index change",
+                "code": 72_i32,
+                "codeName": "InvalidOptions",
+            };
+        }
+        if dry_run
+            && !(change.unique == Some(true)
+                && change.hidden.is_none()
+                && change.expire_after_seconds.is_none()
+                && change.prepare_unique.is_none()
+                && validator.is_none()
+                && images.is_none()
+                && validation_level.is_none()
+                && validation_action.is_none()
+                && prepare_constraint_validation_level.is_none())
+        {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "a dry run applies only to an index conversion to unique",
+                "code": 72_i32,
+                "codeName": "InvalidOptions",
+            };
+        }
+        index = Some(change);
+    }
+    if dry_run && index.is_none() {
+        return doc! {
+            "ok": 0.0,
+            "errmsg": "a dry run applies only to an index conversion to unique",
+            "code": 72_i32,
+            "codeName": "InvalidOptions",
+        };
+    }
     match engine.coll_mod(
         &db,
         &coll,
@@ -1811,19 +1986,90 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
         validation_action,
         prepare_constraint_validation_level,
         images,
-        index_key.as_ref(),
-        index_secs,
+        index,
+        dry_run,
     ) {
-        Ok(ttl_change) => {
+        Ok(index_reply) => {
             push_modify_event(engine, &db, &coll, body);
             let mut reply = doc! { "ok": 1.0 };
-            if let Some((old, new)) = ttl_change {
-                reply.insert("expireAfterSeconds_old", Bson::Int64(old));
-                reply.insert("expireAfterSeconds_new", Bson::Int64(new));
+            if let Some(done) = index_reply {
+                // The reply names only what changed, in mongod's shapes: a
+                // TTL always reports its new value (its old one when the
+                // index carried one), hidden and prepareUnique report both
+                // sides only when they moved, and a conversion reports the
+                // new `unique` alone (probed 9.0.9).
+                if let Some((old, new)) = done.expire_after_seconds {
+                    if let Some(old) = old {
+                        reply.insert("expireAfterSeconds_old", Bson::Int64(old));
+                    }
+                    reply.insert("expireAfterSeconds_new", Bson::Int64(new));
+                }
+                if let Some((old, new)) = done.hidden {
+                    reply.insert("hidden_old", Bson::Boolean(old));
+                    reply.insert("hidden_new", Bson::Boolean(new));
+                }
+                if let Some((old, new)) = done.prepare_unique {
+                    reply.insert("prepareUnique_old", Bson::Boolean(old));
+                    reply.insert("prepareUnique_new", Bson::Boolean(new));
+                }
+                if let Some(unique) = done.unique {
+                    reply.insert("unique_new", Bson::Boolean(unique));
+                }
             }
             reply
         }
         Err(e) => map_engine_error(e),
+    }
+}
+
+/// `collMod`'s boolean-shaped index options take any number as a truthiness
+/// and refuse a string, exactly as the reference does (probed 9.0.9).
+/// An optional field of a command body, with BSON null read as "not
+/// supplied" the way mongod's IDL takes it (probed 9.0.9).
+fn coll_mod_field<'a>(doc: &'a Document, field: &str) -> Option<&'a Bson> {
+    doc.get(field).filter(|v| !matches!(v, Bson::Null))
+}
+
+fn coll_mod_flag(value: &Bson, field_path: &str) -> Result<bool, Document> {
+    match value {
+        Bson::Boolean(b) => Ok(*b),
+        Bson::Int32(n) => Ok(*n != 0),
+        Bson::Int64(n) => Ok(*n != 0),
+        Bson::Double(n) => Ok(*n != 0.0),
+        Bson::Decimal128(raw) => {
+            let view = kryptondb_core::dec128::decode(raw);
+            Ok(kryptondb_core::dec128::dec_to_f64(&view) != 0.0)
+        }
+        other => Err(doc! {
+            "ok": 0.0,
+            "errmsg": format!(
+                "BSON field '{field_path}' is the wrong type '{}', expected types '[long, int, bool, double, decimal]'",
+                crate::commands::aggregation::bson_type_name(other)
+            ),
+            "code": 14_i32,
+            "codeName": "TypeMismatch",
+        }),
+    }
+}
+
+/// A numeric `collMod` index option (the TTL): a string is a type error.
+fn coll_mod_number(value: &Bson, field_path: &str) -> Result<i64, Document> {
+    match value {
+        Bson::Int32(n) => Ok(*n as i64),
+        Bson::Int64(n) => Ok(*n),
+        Bson::Double(n) => Ok(*n as i64),
+        Bson::Decimal128(raw) => {
+            Ok(kryptondb_core::dec128::dec_to_f64(&kryptondb_core::dec128::decode(raw)) as i64)
+        }
+        other => Err(doc! {
+            "ok": 0.0,
+            "errmsg": format!(
+                "BSON field '{field_path}' is the wrong type '{}', expected types '[decimal, double, long, int]'",
+                crate::commands::aggregation::bson_type_name(other)
+            ),
+            "code": 14_i32,
+            "codeName": "TypeMismatch",
+        }),
     }
 }
 
@@ -2049,6 +2295,9 @@ pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
             }
             if info.hidden {
                 entry.insert("hidden", true);
+            }
+            if info.prepare_unique {
+                entry.insert("prepareUnique", true);
             }
             Bson::Document(entry)
         })

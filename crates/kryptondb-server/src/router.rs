@@ -1578,6 +1578,7 @@ fn code_name(code: i32) -> &'static str {
         67 => "CannotCreateIndex",
         72 => "InvalidOptions",
         85 => "IndexOptionsConflict",
+        359 => "CannotConvertIndexToUnique",
         86 => "IndexKeySpecsConflict",
         197 => "InvalidIndexSpecificationOption",
         241 => "ConversionFailure",
