@@ -99,8 +99,17 @@ pub fn view_read_collation(
             doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" }
         }),
         (Some(vs), Some(q)) => {
-            let q_spec = q.spec.to_document();
-            if &q_spec != vs {
+            // Compare the parsed collations, not their documents: the same
+            // collation can be written in more than one way (`{locale: "en"}`
+            // and the normalised echo are one collation).
+            let view_spec = kryptondb_core::collation::parse_collation(Some(vs)).map_err(
+                |e| doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" },
+            )?;
+            let same = match &view_spec {
+                Some(v) => v.spec == q.spec,
+                None => false,
+            };
+            if !same {
                 return Err(doc! {
                     "ok": 0.0,
                     "errmsg": "Cannot override a view's default collation",

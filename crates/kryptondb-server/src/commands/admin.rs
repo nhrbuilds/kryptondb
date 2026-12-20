@@ -324,6 +324,17 @@ pub fn handle_pin_database(engine: &Engine, body: &Document, pin: bool) -> Docum
     out
 }
 
+/// The `_id` index entry `listCollections` reports. The implicit index
+/// belongs to the collection, so it carries the collection's collation when
+/// the collection has one (probed 9.0.9).
+fn id_index_echo(engine: &Engine, db: &str, coll: &str) -> Bson {
+    let mut id = doc! { "v": 2, "key": { "_id": 1 }, "name": "_id_" };
+    if let Some(c) = engine.collection_default_collation(db, coll, None) {
+        id.insert("collation", c.spec.to_document());
+    }
+    Bson::Document(id)
+}
+
 pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
     let db = get_db_name(body);
     let ns = format!("{}.", db);
@@ -388,6 +399,13 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
         }
         let mut options = Document::new();
         options.insert("viewOn", Bson::String(vspec.view_on.clone()));
+        // The view's default collation comes back in the same normalised
+        // shape a collection's does (probed 9.0.9).
+        if let Some(spec) = &vspec.collation {
+            if let Ok(Some(c)) = kryptondb_core::collation::parse_collation(Some(spec)) {
+                options.insert("collation", Bson::Document(c.spec.to_document()));
+            }
+        }
         options.insert(
             "pipeline",
             Bson::Array(
@@ -476,15 +494,16 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
                         .collection_uuid(&db, &name)
                         .and_then(|u| uuid_to_bson(&u))
                         .unwrap_or(Bson::Null);
+                    // mongod names the _id index in the entry (probed 9.0.9),
+                    // and gives it the collection's collation. A time-series
+                    // collection has no _id index and carries no idIndex.
+                    let id_index = id_index_echo(engine, &db, &name);
                     Bson::Document(doc! {
                         "name": name,
                         "type": "collection",
                         "options": Bson::Document(options),
                         "info": { "readOnly": false, "uuid": uuid },
-                        // mongod names the _id index in the entry (probed
-                        // 9.0.9). A time-series collection has no
-                        // _id index and carries no idIndex.
-                        "idIndex": { "v": 2, "key": { "_id": 1 }, "name": "_id_" },
+                        "idIndex": id_index,
                     })
                 }
             }
@@ -1965,10 +1984,15 @@ pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
         };
     }
     let idxs = engine.list_indexes(&db, &coll);
+    // The implicit `_id_` index belongs to the collection, so it echoes the
+    // collection's collation; an index created with an explicit `simple`
+    // collation under a collated collection echoes nothing (probed 9.0.9).
+    let default_collation = engine.collection_default_collation(&db, &coll, None);
     let ns = format!("{}.{}", db, coll);
     let batch: Vec<Bson> = idxs
         .into_iter()
         .map(|info| {
+            let is_id_index = info.name == "_id_";
             let mut entry = doc! { "v": 2, "key": info.key, "name": info.name };
             if let Some(secs) = info.expire_after_seconds {
                 entry.insert("expireAfterSeconds", secs);
@@ -1983,8 +2007,13 @@ pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
             if let Some(pf) = info.partial_filter_expression {
                 entry.insert("partialFilterExpression", pf);
             }
-            if let Some(c) = info.collation {
-                entry.insert("collation", c.to_document());
+            let echoed = info.collation.clone().or_else(|| {
+                is_id_index
+                    .then(|| default_collation.as_ref().map(|c| c.spec.clone()))
+                    .flatten()
+            });
+            if let Some(spec) = echoed {
+                entry.insert("collation", spec.to_document());
             }
             // mongod echoes the bucket size as a double, whatever the
             // client sent (probed against mongod 9.0.9).

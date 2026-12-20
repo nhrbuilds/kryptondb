@@ -27,38 +27,57 @@ pub struct CollationSpec {
     pub numeric_ordering: bool,
     pub alternate: Option<String>,
     pub max_variable: Option<String>,
+    /// mongod deprecated `normalization` (it changes no comparison) but keeps
+    /// it in the spec: it is echoed, and it selects a DIFFERENT index
+    /// (probed 9.0.9: two indexes whose collations differ only here both
+    /// exist, and only the matching one serves a query).
+    pub normalization: bool,
     pub backwards: bool,
 }
 
 impl CollationSpec {
-    /// mongod's spec document shape for listIndexes/createIndexes echoes.
+    /// The collation document mongod echoes: EVERY field of the spec, with
+    /// its default filled in, plus the collation `version`. A collection's
+    /// `options.collation`, its `idIndex.collation`, and every index's
+    /// `collation` in `listIndexes` come back in this shape whatever the
+    /// client wrote (probed 9.0.9: `{locale: "en"}` comes back with ten
+    /// fields). This is also what the durable catalog stores, so one shape
+    /// describes a collation everywhere.
+    ///
+    /// `version` is the collation version mongod reports. It is a fixed
+    /// compatibility constant, like an index's `v` or a text index's
+    /// `textIndexVersion`, and it lets a driver compare two servers' specs;
+    /// the sort keys themselves are ICU4X's, a named divergence (batch 7,
+    /// explain bound text).
     pub fn to_document(&self) -> bson::Document {
         let mut d = bson::Document::new();
+        d.insert(
+            "alternate",
+            self.alternate
+                .clone()
+                .unwrap_or_else(|| "non-ignorable".into()),
+        );
+        d.insert("backwards", self.backwards);
+        d.insert(
+            "caseFirst",
+            self.case_first.clone().unwrap_or_else(|| "off".into()),
+        );
+        d.insert("caseLevel", self.case_level);
         d.insert("locale", self.locale.clone());
-        if self.strength != 3 {
-            d.insert("strength", self.strength as i32);
-        }
-        if self.case_level {
-            d.insert("caseLevel", true);
-        }
-        if let Some(cf) = &self.case_first {
-            d.insert("caseFirst", cf.clone());
-        }
-        if self.numeric_ordering {
-            d.insert("numericOrdering", true);
-        }
-        if let Some(alt) = &self.alternate {
-            d.insert("alternate", alt.clone());
-        }
-        if let Some(mv) = &self.max_variable {
-            d.insert("maxVariable", mv.clone());
-        }
-        if self.backwards {
-            d.insert("backwards", true);
-        }
+        d.insert(
+            "maxVariable",
+            self.max_variable.clone().unwrap_or_else(|| "punct".into()),
+        );
+        d.insert("normalization", self.normalization);
+        d.insert("numericOrdering", self.numeric_ordering);
+        d.insert("strength", self.strength as i32);
+        d.insert("version", COLLATION_VERSION);
         d
     }
 }
+
+/// The collation version string the reference reports for every spec.
+pub const COLLATION_VERSION: &str = "57.1";
 
 /// The ASCII characters a collation IGNORES at its strength: one flag per
 /// byte value.
@@ -304,11 +323,11 @@ pub fn parse_collation(
     };
     // mongod deprecated normalization (no-op since 3.4); it still accepts
     // the field. backwards is honored.
-    if let Some(v) = spec_doc.get("normalization") {
-        if !matches!(v, bson::Bson::Boolean(_) | bson::Bson::Null) {
-            return Err("normalization field in collation must be a boolean".to_string());
-        }
-    }
+    let normalization = match spec_doc.get("normalization") {
+        None | Some(bson::Bson::Null) => false,
+        Some(bson::Bson::Boolean(b)) => *b,
+        _ => return Err("normalization field in collation must be a boolean".to_string()),
+    };
     let backwards = match spec_doc.get("backwards") {
         None | Some(bson::Bson::Null) => false,
         Some(bson::Bson::Boolean(b)) => *b,
@@ -387,6 +406,7 @@ pub fn parse_collation(
         numeric_ordering,
         alternate,
         max_variable,
+        normalization,
         backwards,
     };
     // The ASCII fast path's ignorable set, derived from the collator
@@ -579,5 +599,16 @@ mod tests {
         assert_eq!(echo.get_str("locale").unwrap(), "en_US");
         assert_eq!(echo.get_i32("strength").unwrap(), 2);
         assert!(echo.get_bool("caseLevel").unwrap());
+        // The echo is the NORMALISED spec: every field, with defaults filled,
+        // and the version, and it parses back to the same spec.
+        assert_eq!(echo.get_str("caseFirst").unwrap(), "off");
+        assert_eq!(echo.get_str("alternate").unwrap(), "non-ignorable");
+        assert_eq!(echo.get_str("maxVariable").unwrap(), "punct");
+        assert!(!echo.get_bool("normalization").unwrap());
+        assert!(!echo.get_bool("backwards").unwrap());
+        assert_eq!(echo.get_str("version").unwrap(), COLLATION_VERSION);
+        assert_eq!(echo.len(), 10);
+        let again = parse_collation(Some(&echo)).unwrap().unwrap();
+        assert_eq!(again.spec, c.spec);
     }
 }

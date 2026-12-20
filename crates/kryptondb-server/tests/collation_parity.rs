@@ -497,3 +497,177 @@ fn count_with_collation() {
         resp.body
     );
 }
+
+/// `listCollections` and `listIndexes` echo a collation the way the reference
+/// does: the NORMALISED spec, every field present with its default filled in
+/// and the collation version, on the collection's options, its `idIndex`, and
+/// every index that inherits it (probed 9.0.9). A collection with no collation
+/// echoes none of them, and a collection created with an explicit `simple`
+/// collation has none either.
+#[test]
+fn list_indexes_and_collections_echo_the_normalised_collation() {
+    let engine = Arc::new(Engine::new());
+    let router = Router::new(engine);
+
+    // {locale: "en"} is written short and comes back complete.
+    let created = router.handle(op(doc! {
+        "create": "cc", "collation": { "locale": "en" }, "$db": "p",
+    }));
+    assert_eq!(created.body.get_f64("ok"), Ok(1.0), "{:?}", created.body);
+    let inserted = router.handle(op(doc! {
+        "insert": "cc", "documents": [{ "_id": 1, "k": 1 }], "$db": "p",
+    }));
+    assert_eq!(inserted.body.get_f64("ok"), Ok(1.0));
+    // An index that names no collation inherits the collection's; one that
+    // names a different one keeps its own.
+    let idx = router.handle(op(doc! {
+        "createIndexes": "cc",
+        "indexes": [
+            { "key": { "k": 1 }, "name": "k_1" },
+            { "key": { "j": 1 }, "name": "j_1", "collation": { "locale": "fr" } },
+        ],
+        "$db": "p",
+    }));
+    assert_eq!(idx.body.get_f64("ok"), Ok(1.0), "{:?}", idx.body);
+
+    let echo = |locale: &str, strength: i32, alternate: &str, max_variable: &str| {
+        let mut d = Document::new();
+        d.insert("alternate", alternate);
+        d.insert("backwards", false);
+        d.insert("caseFirst", "off");
+        d.insert("caseLevel", false);
+        d.insert("locale", locale);
+        d.insert("maxVariable", max_variable);
+        d.insert("normalization", false);
+        d.insert("numericOrdering", false);
+        d.insert("strength", strength);
+        d.insert("version", "57.1");
+        d
+    };
+    let en = echo("en", 3, "non-ignorable", "punct");
+    let fr = echo("fr", 3, "non-ignorable", "punct");
+
+    let listed = router.handle(op(doc! { "listIndexes": "cc", "$db": "p" }));
+    let batch = first_batch(&listed.body);
+    let by_name: std::collections::HashMap<String, Document> = batch
+        .iter()
+        .map(|d| {
+            (
+                d.get_str("name").unwrap().to_string(),
+                d.get_document("collation").cloned().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(by_name.len(), 3, "{:?}", listed.body);
+    // The implicit `_id_` index carries the collection's collation.
+    assert_eq!(
+        by_name["_id_"], en,
+        "the _id index echoes the collection's collation"
+    );
+    assert_eq!(by_name["k_1"], en, "an inheriting index echoes it too");
+    assert_eq!(
+        by_name["j_1"], fr,
+        "an index with its own collation keeps it"
+    );
+
+    // listCollections: both `options.collation` and `idIndex.collation`.
+    let listed = router.handle(op(doc! {
+        "listCollections": 1, "filter": { "name": "cc" }, "$db": "p",
+    }));
+    let entry = first_batch(&listed.body).remove(0);
+    assert_eq!(
+        entry
+            .get_document("options")
+            .unwrap()
+            .get_document("collation")
+            .unwrap(),
+        &en
+    );
+    assert_eq!(
+        entry
+            .get_document("idIndex")
+            .unwrap()
+            .get_document("collation")
+            .unwrap(),
+        &en
+    );
+
+    // A collection with no collation echoes none anywhere.
+    router.handle(op(doc! { "create": "plain", "$db": "p" }));
+    router.handle(op(doc! {
+        "createIndexes": "plain", "indexes": [{ "key": { "k": 1 }, "name": "k_1" }], "$db": "p",
+    }));
+    let listed = router.handle(op(doc! { "listIndexes": "plain", "$db": "p" }));
+    for d in first_batch(&listed.body) {
+        assert!(d.get("collation").is_none(), "{d:?}");
+    }
+    let listed = router.handle(op(doc! {
+        "listCollections": 1, "filter": { "name": "plain" }, "$db": "p",
+    }));
+    let entry = first_batch(&listed.body).remove(0);
+    assert!(entry
+        .get_document("options")
+        .unwrap()
+        .get("collation")
+        .is_none());
+    assert!(entry
+        .get_document("idIndex")
+        .unwrap()
+        .get("collation")
+        .is_none());
+
+    // An explicit `simple` collation is no collation at all.
+    router.handle(op(doc! {
+        "create": "simple", "collation": { "locale": "simple" }, "$db": "p",
+    }));
+    let listed = router.handle(op(doc! {
+        "listCollections": 1, "filter": { "name": "simple" }, "$db": "p",
+    }));
+    let entry = first_batch(&listed.body).remove(0);
+    assert!(entry
+        .get_document("options")
+        .unwrap()
+        .get("collation")
+        .is_none());
+    assert!(entry
+        .get_document("idIndex")
+        .unwrap()
+        .get("collation")
+        .is_none());
+
+    // A view echoes its collation in the same shape.
+    router.handle(op(doc! { "create": "base", "$db": "p" }));
+    router.handle(op(doc! {
+        "create": "v1", "viewOn": "base", "pipeline": [],
+        "collation": { "locale": "en", "strength": 2 }, "$db": "p",
+    }));
+    let listed = router.handle(op(doc! {
+        "listCollections": 1, "filter": { "name": "v1" }, "$db": "p",
+    }));
+    let entry = first_batch(&listed.body).remove(0);
+    assert_eq!(
+        entry
+            .get_document("options")
+            .unwrap()
+            .get_document("collation")
+            .unwrap(),
+        &echo("en", 2, "non-ignorable", "punct")
+    );
+
+    // The echoed spec parses back to the same collation, so a client that
+    // reads it and sends it back is understood.
+    let listed = router.handle(op(doc! {
+        "listCollections": 1, "filter": { "name": "cc" }, "$db": "p",
+    }));
+    let entry = first_batch(&listed.body).remove(0);
+    let spec = entry
+        .get_document("options")
+        .unwrap()
+        .get_document("collation")
+        .unwrap()
+        .clone();
+    let found = router.handle(op(doc! {
+        "find": "cc", "filter": { "k": 1 }, "collation": spec, "$db": "p",
+    }));
+    assert_eq!(drain(&router, found.body).len(), 1);
+}
