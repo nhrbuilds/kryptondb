@@ -294,3 +294,34 @@ fn valid_stages_still_run() {
         );
     }
 }
+
+/// An unknown stage is refused while the pipeline is parsed, so inline
+/// `explain: true` (which never runs a stage) refuses it too, instead of
+/// answering ok with zero documents.
+#[test]
+fn unknown_stage_is_refused_under_inline_explain() {
+    let r = router();
+    let body = r
+        .handle(op(doc! {
+            "aggregate": "c",
+            "pipeline": [{ "$definitelyUnknownStage": { "x": 1 } }],
+            "cursor": {},
+            "explain": true,
+            "$db": "sv",
+        }))
+        .body;
+    assert_eq!(body.get("ok"), Some(&Bson::Double(0.0)), "{body:?}");
+    assert_eq!(body.get_i32("code"), Ok(40324), "{body:?}");
+    assert_eq!(body.get_str("codeName"), Ok("Location40324"), "{body:?}");
+    assert_eq!(
+        body.get_str("errmsg"),
+        Ok("Unrecognized pipeline stage name: '$definitelyUnknownStage'"),
+        "{body:?}"
+    );
+    // Without explain the executor already refused it; keep both paths pinned.
+    let body = agg(
+        &r,
+        Bson::Array(vec![doc! { "$definitelyUnknownStage": { "x": 1 } }.into()]),
+    );
+    assert_eq!(body.get_i32("code"), Ok(40324), "{body:?}");
+}

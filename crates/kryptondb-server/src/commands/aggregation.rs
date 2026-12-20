@@ -97,6 +97,48 @@ pub(crate) const INTROSPECTION_STAGES: [&str; 11] = [
     "$currentOp",
 ];
 
+/// Every stage name the executor recognizes: the stages it dispatches
+/// itself, the introspection stages (handled before it), and `$changeStream`
+/// (handled before the pipeline runs). A name outside this list is mongod's
+/// 40324 whether the pipeline runs or is only explained.
+const KNOWN_STAGES: &[&str] = &[
+    "$addFields",
+    "$bucket",
+    "$bucketAuto",
+    "$changeStream",
+    "$changeStreamSplitLargeEvent",
+    "$count",
+    "$densify",
+    "$documents",
+    "$facet",
+    "$fill",
+    "$geoNear",
+    "$graphLookup",
+    "$group",
+    "$hint",
+    "$limit",
+    "$lookup",
+    "$match",
+    "$merge",
+    "$out",
+    "$project",
+    "$rankFusion",
+    "$redact",
+    "$replaceRoot",
+    "$replaceWith",
+    "$sample",
+    "$score",
+    "$scoreFusion",
+    "$set",
+    "$setWindowFields",
+    "$skip",
+    "$sort",
+    "$sortByCount",
+    "$unionWith",
+    "$unset",
+    "$unwind",
+];
+
 /// mongod's refusal for a stage that may only lead a pipeline.
 fn not_first_stage_error(name: &str) -> Document {
     stage_error(
@@ -746,7 +788,14 @@ fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
                     validate_window_output(op, argument, field, sort_fields)?;
                 }
             }
-            _ => {}
+            other if KNOWN_STAGES.contains(&other) || INTROSPECTION_STAGES.contains(&other) => {}
+            other => {
+                return Err(stage_error(
+                    40324,
+                    "Location40324",
+                    format!("Unrecognized pipeline stage name: '{other}'"),
+                ));
+            }
         }
     }
     // mongod's optimizer folds every expression that reads nothing from the
