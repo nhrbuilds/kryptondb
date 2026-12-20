@@ -1276,7 +1276,7 @@ fn op_matches_collated(
 /// `$elemMatch`: operator documents apply to the element itself, plain documents
 /// use full query semantics on element documents.
 fn elem_matches_collated(item: &Bson, spec: &Document, coll: Option<&MongodCollator>) -> bool {
-    if is_operator_doc(spec) {
+    if is_operator_doc(spec) && !is_dbref(spec) {
         return spec_matches_value(Some(item), spec, coll);
     }
     match item {
@@ -1287,6 +1287,12 @@ fn elem_matches_collated(item: &Bson, spec: &Document, coll: Option<&MongodColla
 
 pub(crate) fn is_operator_doc(d: &Document) -> bool {
     !d.is_empty() && d.keys().all(|k| k.starts_with('$'))
+}
+
+/// A DBRef value (`{$ref: ..., $id: ..., $db: ...}`) is a literal document,
+/// not an operator expression: mongod compares it by equality.
+pub(crate) fn is_dbref(d: &Document) -> bool {
+    d.contains_key("$ref") && d.contains_key("$id")
 }
 
 /// Apply a complete operator document, honoring the `$regex`/`$options` pair.
@@ -1670,7 +1676,7 @@ pub(crate) fn value_matches_collated(
     coll: Option<&MongodCollator>,
 ) -> bool {
     if let Bson::Document(ops) = expected {
-        if is_operator_doc(ops) {
+        if is_operator_doc(ops) && !is_dbref(ops) {
             return spec_matches_value(actual_opt, ops, coll);
         }
     }
@@ -1694,7 +1700,7 @@ pub(crate) fn value_matches_collated(
         Some(a) => scalar_or_array_any(a, |x| eq_coll(coll, x, expected)),
         None => match expected {
             // Missing fields still satisfy operators like `$ne`, `$nin`, `$not`.
-            Bson::Document(ops) if is_operator_doc(ops) => ops
+            Bson::Document(ops) if is_operator_doc(ops) && !is_dbref(ops) => ops
                 .iter()
                 .all(|(op, val)| op_matches_collated(None, op, val, coll)),
             _ => matches!(expected, Bson::Null),
@@ -3432,6 +3438,10 @@ fn validate_filter_inner(filter: &Document, depth: usize) -> Result<(), String> 
             continue;
         };
         if !spec.keys().any(|k| k.starts_with('$')) {
+            continue;
+        }
+        // A DBRef is a literal value; its `$ref`/`$id` keys are not operators.
+        if is_dbref(spec) {
             continue;
         }
         validate_field_ops(spec, depth, key)?;

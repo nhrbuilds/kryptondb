@@ -1446,3 +1446,43 @@ fn wire_stores_the_id_first() {
         "the stored record carries its _id first"
     );
 }
+
+// N-1: a DBRef value is a literal document, not an operator expression.
+#[test]
+fn dbref_query_value_is_matched_literally() {
+    let e = Arc::new(Engine::new());
+    e.insert_documents(
+        "test",
+        "c",
+        vec![
+            doc! {"_id": 1, "v": {"$ref": "doc", "$id": 1}},
+            doc! {"_id": 2, "v": {"$ref": "doc", "$id": 2}},
+            doc! {"_id": 3, "v": {"$ref": "other", "$id": 1, "$db": "d"}},
+        ],
+    )
+    .unwrap();
+    e.create_index("test", "c", &doc! {"v": 1}).unwrap();
+    let r = Router::new(e);
+    for (filter, want) in [
+        (doc! {"v": {"$ref": "doc", "$id": 1}}, vec![1]),
+        (doc! {"v": {"$ref": "doc", "$id": 2}}, vec![2]),
+        (doc! {"v": {"$ref": "other", "$id": 1, "$db": "d"}}, vec![3]),
+        (doc! {"v": {"$ref": "doc", "$id": 9}}, vec![]),
+    ] {
+        let resp = r
+            .handle(op(doc! {"find": "c", "filter": filter, "$db": "test"}))
+            .body;
+        let ids: Vec<i32> = first_batch(&resp)
+            .iter()
+            .filter_map(|b| b.as_document().and_then(|d| d.get_i32("_id").ok()))
+            .collect();
+        assert_eq!(ids, want, "{resp:?}");
+    }
+    // A genuinely unknown operator is still refused.
+    let resp = r
+        .handle(op(
+            doc! {"find": "c", "filter": {"v": {"$bogus": 1}}, "$db": "test"},
+        ))
+        .body;
+    assert_eq!(resp.get_i32("code").ok(), Some(2), "{resp:?}");
+}
