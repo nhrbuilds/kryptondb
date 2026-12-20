@@ -605,3 +605,42 @@ fn accumulator_script_error_fails_loudly() {
     assert_eq!(code, 139, "{reply:?}");
     assert!(msg.contains("fold failed"), "{msg}");
 }
+
+/// `$where` is legal in `find` but refused anywhere in an aggregation
+/// `$match` (mongod 9.0.9: code 2, BadValue), with or without explain.
+#[test]
+fn where_is_refused_in_an_aggregation_match() {
+    let r = router_with_seed();
+    // The find path still evaluates it.
+    assert_eq!(find(&r, doc! { "$where": "this.a > 2" }), vec![1, 3]);
+    for pipeline in [
+        doc! { "$match": { "$where": "this.a > 2" } },
+        doc! { "$match": { "$and": [{ "$where": "this.a > 2" }] } },
+        doc! { "$match": { "a": { "$elemMatch": { "$where": "true" } } } },
+    ] {
+        let reply = r
+            .handle(op(doc! {
+                "aggregate": "c", "pipeline": [pipeline], "cursor": {}, "$db": "t",
+            }))
+            .body;
+        assert_eq!(reply.get("ok"), Some(&Bson::Double(0.0)), "{reply:?}");
+        assert_eq!(reply.get_i32("code"), Ok(2), "{reply:?}");
+        assert_eq!(reply.get_str("codeName"), Ok("BadValue"), "{reply:?}");
+    }
+    // explain: true goes through the same parse.
+    let reply = r
+        .handle(op(doc! {
+            "aggregate": "c", "pipeline": [{ "$match": { "$where": "this.a > 2" } }],
+            "cursor": {}, "explain": true, "$db": "t",
+        }))
+        .body;
+    assert_eq!(reply.get_i32("code"), Ok(2), "{reply:?}");
+    // A literal document with a `$`-prefixed key is matched, not parsed.
+    let reply = r
+        .handle(op(doc! {
+            "aggregate": "c", "pipeline": [{ "$match": { "nested": { "n": 7 } } }],
+            "cursor": {}, "$db": "t",
+        }))
+        .body;
+    assert_eq!(reply.get("ok"), Some(&Bson::Double(1.0)), "{reply:?}");
+}

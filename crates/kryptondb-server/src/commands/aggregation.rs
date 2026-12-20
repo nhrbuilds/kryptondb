@@ -614,6 +614,57 @@ fn pipeline_has_near_match(pipeline: &[Document]) -> bool {
     false
 }
 
+/// Whether a filter holds a `$where` anywhere mongod's query parser would
+/// read one as an operator: at the top level, inside `$and`/`$or`/`$nor`,
+/// or inside a field's `$elemMatch`/`$not` sub-query. A `$`-prefixed key in
+/// a plain literal value is data, not an operator, and is not flagged.
+fn filter_has_where(filter: &Document) -> bool {
+    for (key, value) in filter {
+        if key == "$where" {
+            return true;
+        }
+        match key.as_str() {
+            "$and" | "$or" | "$nor" => {
+                if let Bson::Array(clauses) = value {
+                    if clauses
+                        .iter()
+                        .filter_map(|c| c.as_document())
+                        .any(filter_has_where)
+                    {
+                        return true;
+                    }
+                }
+            }
+            _ => {
+                // A field value is an operator document only when its first
+                // key is `$`-prefixed; otherwise it is compared literally.
+                let Some(ops) = value.as_document() else {
+                    continue;
+                };
+                if !ops
+                    .keys()
+                    .next()
+                    .map(|k| k.starts_with('$'))
+                    .unwrap_or(false)
+                {
+                    continue;
+                }
+                if ops.contains_key("$where") {
+                    return true;
+                }
+                for op in ["$elemMatch", "$not"] {
+                    if let Some(Bson::Document(inner)) = ops.get(op) {
+                        if filter_has_where(inner) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
     // mongod's plan-level metadata rules (probed 9.0.9): a `$text` match is
     // only legal as the first stage (17313), and the text-score metadata a
@@ -663,6 +714,15 @@ fn validate_pipeline_stages(pipeline: &[Document]) -> Result<(), Document> {
                         15959,
                         "Location15959",
                         "the match filter must be an expression in an object".to_string(),
+                    ));
+                }
+                // `$where` is a find-only query operator: mongod refuses it
+                // anywhere in an aggregation `$match` (code 2, BadValue).
+                if spec.as_document().map(filter_has_where).unwrap_or(false) {
+                    return Err(stage_error(
+                        2,
+                        "BadValue",
+                        "$where is not allowed in this context".to_string(),
                     ));
                 }
                 // Only an `$expr` holds expressions in a match.
