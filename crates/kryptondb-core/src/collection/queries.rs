@@ -303,6 +303,14 @@ impl CollectionState {
                 let Some(constraint) = constraint else {
                     break;
                 };
+                // A multikey index's per-element entries answer a mixed range
+                // only as candidates; walking the intersected bounds would
+                // drop documents whose operators different elements satisfy.
+                let constraint = if spec.multikey {
+                    super::multikey_constraint(predicate, constraint)
+                } else {
+                    constraint
+                };
                 constraints.push(constraint);
             }
         }
@@ -2374,6 +2382,12 @@ impl CollectionState {
                 let Some(constraint) = Self::count_constraint(predicate) else {
                     break;
                 };
+                // A multikey index's entries cannot decide a mixed range
+                // exactly, and this lane never fetches a document to
+                // re-check: leave it to the candidates lane.
+                if spec.multikey && !super::multikey_bounds_safe(predicate) {
+                    break;
+                }
                 constraints.push(constraint);
             }
             // Full coverage: every filter field must be a constrained

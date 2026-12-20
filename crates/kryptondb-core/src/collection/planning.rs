@@ -374,6 +374,14 @@ impl CollectionState {
             let Some(constraint) = constraint else {
                 break;
             };
+            // A multikey index's per-element entries answer a mixed range
+            // only as candidates; walking the intersected bounds would drop
+            // documents whose operators different elements satisfy.
+            let constraint = if spec.multikey {
+                super::multikey_constraint(predicate, constraint)
+            } else {
+                constraint
+            };
             constraints.push(constraint);
         }
         if constraints.is_empty() {

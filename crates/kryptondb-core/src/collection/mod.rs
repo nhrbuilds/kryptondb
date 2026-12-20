@@ -1861,6 +1861,61 @@ fn component_constraint_collated(
     })
 }
 
+/// Whether one array element can satisfy every operator in `predicate`
+/// together, so a MULTIKEY index may keep intersected bounds for it.
+///
+/// A multikey index stores one entry per array element and a plain (not
+/// `$elemMatch`) predicate is matched against each element independently:
+/// `{a: {$gte: 2, $lte: 3}}` on `[1, 5]` matches, because 5 satisfies the
+/// lower bound and 1 the upper one, even though no element lies in `[2, 3]`.
+/// Bounds intersected from a mixed lower/upper predicate would lose that
+/// document. A single operator, several bounds on the same side (one element
+/// satisfies all of them at the tightest), `$in` (its constraint names
+/// elements the document actually holds) and `$elemMatch` (same-element by
+/// definition) all keep their bounds.
+fn multikey_bounds_safe(predicate: &Bson) -> bool {
+    let Bson::Document(ops) = predicate else {
+        return true;
+    };
+    if !ops.keys().any(|k| k.starts_with('$')) {
+        return true;
+    }
+    let mut lower = false;
+    let mut upper = false;
+    let mut equality = false;
+    let mut count = 0;
+    for op in ops.keys() {
+        match op.as_str() {
+            "$gt" | "$gte" => lower = true,
+            "$lt" | "$lte" => upper = true,
+            "$eq" => equality = true,
+            "$in" | "$elemMatch" => return true,
+            // Anything else either declined a constraint already or is a
+            // same-element operator the bound builder does not narrow.
+            _ => return true,
+        }
+        count += 1;
+    }
+    if equality && count > 1 {
+        return false;
+    }
+    !(lower && upper)
+}
+
+/// The constraint a multikey index may use for `predicate`: its own when one
+/// element can satisfy the whole predicate, the field's full range when the
+/// matcher must decide (the index then only supplies candidates).
+fn multikey_constraint(predicate: &Bson, constraint: ComponentConstraint) -> ComponentConstraint {
+    if multikey_bounds_safe(predicate) {
+        constraint
+    } else {
+        ComponentConstraint::Range {
+            lower: Bound::Unbounded,
+            upper: Bound::Unbounded,
+        }
+    }
+}
+
 /// True when an index's bounds answer this predicate exactly, so mongod's
 /// FETCH carries no residual for it.
 ///

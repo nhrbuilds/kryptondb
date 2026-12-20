@@ -576,3 +576,47 @@ fn unique_build_fails_on_violations() {
         names
     );
 }
+/// A plain range over a multikey index must return what a scan returns: the
+/// operators may be satisfied by DIFFERENT array elements, so intersected
+/// bounds would lose the document. `$elemMatch` keeps same-element semantics.
+#[test]
+fn multikey_range_agrees_with_scan() {
+    let engine = Arc::new(Engine::new());
+    let router = router_with(engine.clone());
+    insert(
+        &router,
+        "m",
+        vec![
+            doc! { "_id": 1_i32, "arr": [1_i32, 5] },
+            doc! { "_id": 2_i32, "arr": [1_i32, 2, 5] },
+        ],
+    );
+    let range = doc! { "arr": { "$gte": 2_i32, "$lte": 3_i32 } };
+    let unindexed = find_all(&router, "m", range.clone(), doc! { "_id": 1_i32 });
+    assert_eq!(
+        unindexed,
+        vec![1, 2],
+        "the scan matches [1, 5] through different elements"
+    );
+    let resp = router.handle(op(doc! {
+        "createIndexes": "m",
+        "indexes": [{ "key": { "arr": 1_i32 }, "name": "arr_1" }],
+        "$db": "t",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+    assert_eq!(
+        find_all(&router, "m", range.clone(), doc! { "_id": 1_i32 }),
+        unindexed,
+        "the indexed range must agree with the scan"
+    );
+    let resp = router.handle(op(
+        doc! { "count": "m", "query": range.clone(), "$db": "t" },
+    ));
+    assert_eq!(resp.body.get("n"), Some(&Bson::Int32(2)), "{:?}", resp.body);
+    let em = doc! { "arr": { "$elemMatch": { "$gte": 2_i32, "$lte": 3_i32 } } };
+    assert_eq!(
+        find_all(&router, "m", em, doc! { "_id": 1_i32 }),
+        vec![2],
+        "$elemMatch is same-element"
+    );
+}
