@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod auth;
 pub mod crud;
 pub mod expr_errors;
 

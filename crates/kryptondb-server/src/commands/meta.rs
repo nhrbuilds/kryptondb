@@ -515,6 +515,8 @@ pub fn handle_list_commands() -> Document {
         "top",
         "unpinDatabase",
         "update",
+        "usersInfo",
+        "rolesInfo",
         "validate",
         "validateDBMetadata",
         "whatsmyuri",
@@ -685,14 +687,14 @@ fn parameter_value(engine: &Engine, name: &str) -> Option<Bson> {
         // mongod 9.0.9: the root verbosity plus one entry per component, each
         // at -1 when it is not set). kryptondb names the subsystems it logs from.
         "logComponentVerbosity" => doc! {
-            "verbosity": 0_i32,
+            "verbosity": engine.log_level(),
             "command": { "verbosity": -1_i32 },
             "query": { "verbosity": -1_i32 },
             "network": { "verbosity": -1_i32 },
             "storage": { "verbosity": -1_i32 },
         }
         .into(),
-        "logLevel" => 0_i32.into(),
+        "logLevel" => engine.log_level().into(),
         _ => return None,
     })
 }
@@ -927,6 +929,14 @@ pub fn handle_set_parameter(engine: &Engine, body: &Document) -> Document {
     // made the outcome depend on BSON field order: a driver that serialised
     // `comment` before the real parameter had its set silently refused.
     for name in &names {
+        if name.as_str() == "featureCompatibilityVersion" {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "featureCompatibilityVersion cannot be changed at runtime",
+                "code": 20_i32,
+                "codeName": "IllegalOperation",
+            };
+        }
         if !KNOWN_SETTABLE_PARAMETERS.contains(&name.as_str()) {
             return doc! {
                 "ok": 0.0,
@@ -958,10 +968,45 @@ pub fn handle_set_parameter(engine: &Engine, body: &Document) -> Document {
         let was = engine.set_traffic_recording_directory(dir);
         return doc! { "was": was, "ok": 1.0 };
     }
-    // `logLevel` is a real mongod parameter; kryptondb has no equivalent knob,
-    // so it accepts the call and reports the level it is already at.
-    // `admin_8x.rs` pins this answer.
+    if let Some(value) = body.get("logLevel") {
+        let Some(level) = coerce_log_level(value) else {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": format!("logLevel must be an integer from 0 to 5, not {value}"),
+                "code": 2_i32,
+                "codeName": "BadValue",
+            };
+        };
+        let was = engine.set_log_level(level);
+        crate::logging::apply(level);
+        return doc! { "was": was, "ok": 1.0 };
+    }
     doc! { "was": 0_i32, "ok": 1.0 }
+}
+
+/// mongod's coercion for `setParameter: logLevel`: numbers are truncated
+/// toward zero and clamped to 0..=5, booleans become 0/1, everything else is
+/// refused. A double that truncates to a negative value is still refused.
+fn coerce_log_level(value: &Bson) -> Option<i32> {
+    let number = match value {
+        Bson::Int32(v) => *v as f64,
+        Bson::Int64(v) => *v as f64,
+        Bson::Double(v) => *v,
+        Bson::Boolean(v) => {
+            return Some(i32::from(*v));
+        }
+        _ => return None,
+    };
+    if !number.is_finite() {
+        return None;
+    }
+    // Truncation comes first: mongod accepts -0.5 (it truncates to 0) but
+    // refuses -1.
+    let truncated = number.trunc();
+    if truncated < 0.0 {
+        return None;
+    }
+    Some((truncated as i32).min(5))
 }
 
 pub fn handle_get_default_rw_concern() -> Document {

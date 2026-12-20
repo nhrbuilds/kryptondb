@@ -555,6 +555,9 @@ pub struct Engine {
     // `startTrafficRecording` session (mongod's 8.x diagnostics).
     traffic_dir: std::sync::Mutex<String>,
     traffic_recording: std::sync::Mutex<Option<String>>,
+    /// `setParameter: logLevel`; 0 is the process default. Per engine so a
+    /// test that builds several routers never sees another one's level.
+    log_level: std::sync::atomic::AtomicI32,
     /// Mongod frees replaced storage off the write path; this is kryptondb's
     /// reaper for replaced collection-state forests (see database::RetireQueue).
     pub(crate) retire: Arc<crate::database::RetireQueue<crate::collection::CollectionState>>,
@@ -665,6 +668,7 @@ impl Engine {
             write_log: None,
             traffic_dir: std::sync::Mutex::new(String::new()),
             traffic_recording: std::sync::Mutex::new(None),
+            log_level: std::sync::atomic::AtomicI32::new(0),
             log: None,
             storage: None,
             checkpoint_gens: RwLock::new(StdHashMap::new()),
@@ -841,6 +845,17 @@ impl Engine {
         std::mem::replace(&mut *guard, dir.to_string())
     }
 
+    /// The current `setParameter: logLevel` value.
+    pub fn log_level(&self) -> i32 {
+        self.log_level.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Store a new log level and return the previous one (`was` in the reply).
+    pub fn set_log_level(&self, level: i32) -> i32 {
+        self.log_level
+            .swap(level, std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The active recording's id, when one is running.
     pub fn traffic_recording(&self) -> Option<String> {
         self.traffic_recording
@@ -958,6 +973,7 @@ impl Engine {
             write_log,
             traffic_dir: std::sync::Mutex::new(String::new()),
             traffic_recording: std::sync::Mutex::new(None),
+            log_level: std::sync::atomic::AtomicI32::new(0),
             // A transaction's private engine has NO log: its writes reach
             // the log only when the transaction commits (the commit path
             // attaches the log to the merged collection).

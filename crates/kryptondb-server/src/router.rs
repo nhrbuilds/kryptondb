@@ -10,6 +10,7 @@ use kryptondb_core::{Engine, EngineError, Transaction};
 use kryptondb_protocol::{handshake, op_msg::OpMsg};
 
 use crate::commands::admin;
+use crate::commands::auth;
 use crate::commands::crud;
 use crate::commands::meta;
 use crate::commands::misc;
@@ -623,6 +624,8 @@ impl Router {
                 return Ok(handshake::generic_ok());
             }
             "connectionStatus" => return Ok(meta::handle_connection_status(&body)),
+            "usersInfo" => return Ok(auth::handle_users_info(&body)),
+            "rolesInfo" => return Ok(auth::handle_roles_info(&body)),
             "getParameter" => return Ok(meta::handle_get_parameter(&body, engine)),
             "setParameter" => return Ok(meta::handle_set_parameter(engine, &body)),
             "insert" => {

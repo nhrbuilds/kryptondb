@@ -17,7 +17,9 @@ use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
+use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::cli::LogFormat;
 
@@ -26,17 +28,25 @@ use crate::cli::LogFormat;
 /// Called once, before commands run: every event after this point goes
 /// to stderr in the chosen format.
 pub(super) fn init(format: LogFormat) {
+    // A reload layer is what lets `setParameter: logLevel` change the filter
+    // of a running server without replacing the subscriber.
+    let (filter, handle) =
+        tracing_subscriber::reload::Layer::new(tracing_subscriber::EnvFilter::from_default_env());
     match format {
-        LogFormat::Text => tracing_subscriber::fmt()
-            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-            .with_writer(std::io::stderr)
+        LogFormat::Text => tracing_subscriber::registry()
+            .with(filter)
+            .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
             .init(),
-        LogFormat::Json => tracing_subscriber::fmt()
-            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-            .with_writer(std::io::stderr)
-            .event_format(JsonEvents)
+        LogFormat::Json => tracing_subscriber::registry()
+            .with(filter)
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(std::io::stderr)
+                    .event_format(JsonEvents),
+            )
             .init(),
     }
+    kryptondb_server::logging::install(handle);
 }
 
 /// One JSON object per event.
