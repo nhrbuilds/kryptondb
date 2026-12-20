@@ -1018,6 +1018,7 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         .unwrap_or(false);
     let mut num = 0;
     let mut created_specs: Vec<Document> = Vec::new();
+    let requested = raw_specs.len();
     for (req, raw) in specs.into_iter().zip(raw_specs) {
         // A per-index collation is parsed like mongod: an invalid one fails
         // the command loudly with BadValue. An index that names none
@@ -1103,11 +1104,20 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         "ok": 1.0,
         "numIndexesBefore": num_before,
         "numIndexesAfter": num_before + num as i32,
-        "createdCollectionAutomatically": !existed || created_by_this_transaction,
     };
+    // A build that created nothing says why and stops there: mongod leaves
+    // `createdCollectionAutomatically` out of that reply (probed 9.0.9).
     if num == 0 {
-        // mongod's idempotent re-create note.
         reply.insert("note", "all indexes already exist");
+    } else {
+        reply.insert(
+            "createdCollectionAutomatically",
+            !existed || created_by_this_transaction,
+        );
+        if num < requested {
+            // Some of the requested indexes were already there.
+            reply.insert("note", "index already exists");
+        }
     }
     reply
 }
