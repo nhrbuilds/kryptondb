@@ -589,11 +589,23 @@ pub fn handle_create_collection(engine: &Engine, body: &Document) -> Document {
         Bson::Double(n) => Some(*n as usize),
         _ => None,
     });
-    let max = body.get("max").and_then(|v| match v {
-        Bson::Int32(n) => Some(*n as usize),
-        Bson::Int64(n) => Some(*n as usize),
-        Bson::Double(n) => Some(*n as usize),
+    // A cap of zero -- or a negative one -- is NO cap: mongod keeps every
+    // document and reports the largest cap it stores, 2147483647, in
+    // listCollections (probed 9.0.9 for `max: 0`, `max: 0.0` and
+    // `max: -1`). Reading the value as a count evicted every insert, which is
+    // silent data loss on a documented "no cap" spelling.
+    let max = match body.get("max") {
+        Some(Bson::Int32(n)) => Some(*n as i64),
+        Some(Bson::Int64(n)) => Some(*n),
+        Some(Bson::Double(n)) => Some(*n as i64),
         _ => None,
+    }
+    .map(|m| {
+        if m <= 0 {
+            kryptondb_core::collection::CAPPED_MAX_DOCS_UNLIMITED
+        } else {
+            m as usize
+        }
     });
     if capped_flag && size.is_none() {
         return doc! { "ok": 0.0, "errmsg": "capped collection requires size", "code": 2_i32 };

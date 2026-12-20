@@ -125,3 +125,67 @@ fn a_capped_collection_is_echoed_the_way_mongod_echoes_it() {
     assert_eq!(options.get_i64("size"), Ok(4096), "{options:?}");
     assert_eq!(options.get_i64("max"), Ok(10), "{options:?}");
 }
+
+/// A cap of zero is NO cap: the collection keeps every insert and reports the
+/// largest cap mongod stores. Reading `max: 0` as a count evicted every
+/// insert, which is silent data loss on a documented "no cap" spelling.
+#[test]
+fn a_zero_cap_keeps_every_document() {
+    // Probed 9.0.9: `{capped: true, size: 100000, max: 0}` keeps all three
+    // inserts and listCollections reports `max: 2147483647`; `max: 1` keeps
+    // one, and a size-only capped collection carries no `max` at all.
+    for (name, opts, kept, reported_max) in [
+        (
+            "zero",
+            doc! {"capped": true, "size": 100_000_i64, "max": 0_i64},
+            vec![0, 1, 2],
+            Some(2_147_483_647_i64),
+        ),
+        (
+            "one",
+            doc! {"capped": true, "size": 100_000_i64, "max": 1_i64},
+            vec![2],
+            Some(1),
+        ),
+        (
+            "sized",
+            doc! {"capped": true, "size": 100_000_i64},
+            vec![0, 1, 2],
+            None,
+        ),
+    ] {
+        let r = router();
+        let mut create = doc! {"create": name};
+        create.extend(opts);
+        create.insert("$db", "t");
+        let resp = r.handle(op(create));
+        assert_eq!(
+            resp.body.get("ok"),
+            Some(&Bson::Double(1.0)),
+            "{:?}",
+            resp.body
+        );
+        let resp = r.handle(op(doc! {
+            "insert": name,
+            "documents": [{"_id": 0}, {"_id": 1}, {"_id": 2}],
+            "$db": "t",
+        }));
+        assert_eq!(resp.body.get_i32("n"), Ok(3), "{:?}", resp.body);
+        let resp = r.handle(op(doc! {"find": name, "sort": {"_id": 1}, "$db": "t"}));
+        let ids: Vec<i32> = resp
+            .body
+            .get_document("cursor")
+            .and_then(|c| c.get_array("firstBatch"))
+            .expect("firstBatch")
+            .iter()
+            .filter_map(|d| d.as_document().and_then(|d| d.get_i32("_id").ok()))
+            .collect();
+        assert_eq!(ids, kept, "{name}: every insert must survive");
+        let options = options_of(&r, name);
+        assert_eq!(
+            options.get_i64("max").ok(),
+            reported_max,
+            "{name}: {options:?}"
+        );
+    }
+}

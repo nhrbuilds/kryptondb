@@ -1513,6 +1513,11 @@ enum ComponentConstraint {
 /// missing candidate would silently drop a matching document.
 const MAX_INDEX_PATHS_PER_DOC: usize = 10_000;
 
+/// What a capped collection's `max` holds when the caller asked for no cap:
+/// `create {capped: true, size, max: 0}` keeps every document and reports
+/// `max: 2147483647` (probed 9.0.9), the largest cap mongod stores.
+pub const CAPPED_MAX_DOCS_UNLIMITED: usize = i32::MAX as usize;
+
 /// Translate a filter predicate into an index constraint.
 ///
 /// `None` means the predicate cannot be answered from an index: `$ne`,

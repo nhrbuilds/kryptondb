@@ -1026,7 +1026,10 @@ pub fn handle_convert_to_capped(engine: &Engine, body: &Document) -> Document {
     let db = db_name(body);
     let coll = command_string(body, "convertToCapped").unwrap_or_default();
     let size = numeric(body, "size").unwrap_or(0);
-    let max = numeric(body, "max").map(|v| v as usize);
+    // A cap of zero or less is no cap (probed 9.0.9: convertToCapped with
+    // `max: 0` keeps every document and reports no `max` at all). Reading it
+    // as a count discarded every document of the collection.
+    let max = numeric(body, "max").filter(|v| *v > 0).map(|v| v as usize);
     match engine.convert_to_capped(&db, &coll, size.max(0) as usize, max) {
         Ok(()) => doc! { "ok": 1.0 },
         Err(e) => map_engine_error(e),
@@ -1040,7 +1043,8 @@ pub fn handle_clone_collection_as_capped(engine: &Engine, body: &Document) -> Do
         return doc! { "ok": 0.0, "errmsg": "cloneCollectionAsCapped requires 'to'", "code": 2_i32, "codeName": "BadValue" };
     };
     let size = numeric(body, "size").unwrap_or(0);
-    let max = numeric(body, "max").map(|v| v as usize);
+    // A cap of zero or less is no cap, the convertToCapped rule above.
+    let max = numeric(body, "max").filter(|v| *v > 0).map(|v| v as usize);
     match engine.clone_collection_as_capped(&db, &from, to, size.max(0) as usize, max) {
         Ok(()) => doc! { "ok": 1.0 },
         Err(e) => map_engine_error(e),
