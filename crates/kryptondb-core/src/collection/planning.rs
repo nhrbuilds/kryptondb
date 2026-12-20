@@ -366,21 +366,13 @@ impl CollectionState {
             let Some(predicate) = filter.get(field) else {
                 break;
             };
-            let constraint = if spec.hashed_field.as_deref() == Some(field.as_str()) {
-                component_constraint_hashed(predicate, coll)
-            } else {
-                component_constraint_collated(predicate, coll)
-            };
-            let Some(constraint) = constraint else {
-                break;
-            };
             // A multikey index's per-element entries answer a mixed range
-            // only as candidates; walking the intersected bounds would drop
-            // documents whose operators different elements satisfy.
-            let constraint = if spec.multikey {
-                super::multikey_constraint(predicate, constraint)
-            } else {
-                constraint
+            // only as candidates, and a dotted path can cross an array even
+            // when no document is multikey yet (see
+            // [`super::component_constraint`]); both land here.
+            let constraint = match super::component_constraint(spec, field, predicate, coll) {
+                Some(constraint) => constraint,
+                None => break,
             };
             constraints.push(constraint);
         }

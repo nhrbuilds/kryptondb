@@ -273,24 +273,53 @@ fn updates_address_array_slots() {
         "$inc must read the existing slot, not a missing field"
     );
 
-    // Null-padding creation: a.2 on a missing field.
+    // Null-padding a slot past the end: the array is ALREADY there, so the
+    // numeric segment addresses it and mongod pads with nulls (probed
+    // 9.0.9: `["a"]` + `$set {"tags.2": "c"}` is `["a", null, "c"]`).
+    e.insert_documents("shop", "c", vec![doc! {"_id": 2, "tags": []}])
+        .unwrap();
     e.update_documents(
         "shop",
         "c",
-        &doc! { "_id": 1 },
+        &doc! { "_id": 2 },
         &doc! { "$set": { "tags.2": "x" } },
         false,
         false,
     )
     .unwrap();
     let d = e
-        .find_all_documents_in("shop", "c", None, None)
+        .find_all_documents_in("shop", "c", Some(&doc! {"_id": 2}), None)
         .unwrap()
         .remove(0);
     assert_eq!(
         d.get_array("tags").unwrap(),
         &vec![Bson::Null, Bson::Null, Bson::String("x".into())],
-        "missing array is created and null-padded like mongod: {:?}",
+        "an existing array is null-padded like mongod: {:?}",
+        d
+    );
+
+    // A container the write CREATES is a document, so the numeric segment
+    // names a field (probed 9.0.9: no `tags` + `$set {"tags.2": "x"}` is
+    // `{tags: {"2": "x"}}`, not a padded array).
+    e.insert_documents("shop", "c", vec![doc! {"_id": 3}])
+        .unwrap();
+    e.update_documents(
+        "shop",
+        "c",
+        &doc! { "_id": 3 },
+        &doc! { "$set": { "tags.2": "x" } },
+        false,
+        false,
+    )
+    .unwrap();
+    let d = e
+        .find_all_documents_in("shop", "c", Some(&doc! {"_id": 3}), None)
+        .unwrap()
+        .remove(0);
+    assert_eq!(
+        d.get_document("tags").unwrap(),
+        &doc! {"2": "x"},
+        "a created container is a document: {:?}",
         d
     );
 }
@@ -675,4 +704,70 @@ fn distinct_traverses_arrays() {
         .collect();
     got3.sort();
     assert_eq!(got3, expected_skus, "index-backed distinct over arrays");
+}
+
+/// A null predicate through an array of subdocuments answers the documents
+/// an ELEMENT sends it to, and nothing else.
+///
+/// Probed 9.0.9: `{"a.b": null}` matches a document whose element lacks `b`
+/// (`{a: [{b: 1}, {}]}`) and a document whose `a` is null, a scalar or absent
+/// - but not `{a: []}` or `{a: [null]}`, where the walk stops in an array
+/// with no document element at all. `$exists: false` is the other side of the
+/// same rule (an element carrying `b` means the field exists), and the
+/// negations are its complement.
+#[test]
+fn a_null_predicate_through_an_array_answers_its_elements() {
+    let corpus = vec![
+        doc! {"_id": 1, "a": []},
+        doc! {"_id": 2, "a": Bson::Null},
+        doc! {"_id": 3},
+        doc! {"_id": 4, "a": [Bson::Null]},
+        doc! {"_id": 5, "a": 1},
+        doc! {"_id": 6, "a": [{}]},
+        doc! {"_id": 7, "a": [{"b": 1}]},
+        doc! {"_id": 8, "a": [{"b": Bson::Null}]},
+        doc! {"_id": 9, "a": [{"b": 1}, {}]},
+        doc! {"_id": 10, "a": [{"c": 1}]},
+        doc! {"_id": 11, "a": [[{"b": 1}]]},
+        doc! {"_id": 12, "a": [{"b": []}]},
+    ];
+    let e = Engine::new();
+    e.insert_documents("t", "c", corpus.clone()).unwrap();
+    let indexed = Engine::new();
+    indexed.insert_documents("t", "c", corpus).unwrap();
+    indexed.create_index("t", "c", &doc! { "a.b": 1 }).unwrap();
+
+    let cases: Vec<(Document, Vec<i32>)> = vec![
+        (doc! {"a.b": Bson::Null}, vec![2, 3, 5, 6, 8, 9, 10]),
+        (
+            doc! {"a.b": {"$eq": Bson::Null}},
+            vec![2, 3, 5, 6, 8, 9, 10],
+        ),
+        (
+            doc! {"a.b": {"$in": [Bson::Null]}},
+            vec![2, 3, 5, 6, 8, 9, 10],
+        ),
+        (
+            doc! {"a.b": {"$exists": false}},
+            vec![1, 2, 3, 4, 5, 6, 10, 11],
+        ),
+        (doc! {"a.b": {"$exists": true}}, vec![7, 8, 9, 12]),
+        (doc! {"a.b": {"$ne": Bson::Null}}, vec![1, 4, 7, 11, 12]),
+        (
+            doc! {"a.b": {"$not": {"$exists": true}}},
+            vec![1, 2, 3, 4, 5, 6, 10, 11],
+        ),
+        (
+            doc! {"a.b": {"$lte": Bson::Null}},
+            vec![2, 3, 5, 6, 8, 9, 10],
+        ),
+    ];
+    for (query, want) in cases {
+        for (label, engine) in [("scan", &e), ("index", &indexed)] {
+            let got = engine
+                .find_all_documents_in("t", "c", Some(&query), None)
+                .unwrap();
+            assert_eq!(ids_of(&got), want, "{label} {query:?}");
+        }
+    }
 }

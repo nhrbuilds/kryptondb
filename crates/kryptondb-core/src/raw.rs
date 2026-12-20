@@ -1516,56 +1516,88 @@ pub fn raw_cursor_id(raw_body: &[u8]) -> Option<i64> {
     Some(i64::from_le_bytes(id.raw_value().try_into().ok()?))
 }
 
+/// What a raw dot-path resolved to, the byte twin of
+/// [`crate::document::PathResolution`]: one entry per document element of a
+/// fanned-out array, `None` where the element cannot hold the field, and
+/// whether the walk ended in an array with nothing to descend into.
+pub struct PathResolutionRaw<'a> {
+    pub leaves: Vec<Option<Element<'a>>>,
+    pub ended_in_array: bool,
+}
+
 /// Resolve a dot-path against a stored document, exactly the way
-/// [`crate::document::get_path_values`] resolves one against a parsed
+/// [`crate::document::resolve_path`] resolves one against a parsed
 /// document: after an array a segment descends into every document element
 /// and a numeric segment indexes the array; one path may resolve to several
 /// elements.
-pub fn get_path_values_raw<'a>(doc: &'a [u8], path: &str) -> Vec<Element<'a>> {
+pub fn resolve_path_raw<'a>(doc: &'a [u8], path: &str) -> PathResolutionRaw<'a> {
     if !path.contains('.') {
-        return find_element(doc, path).into_iter().collect();
+        return PathResolutionRaw {
+            leaves: vec![find_element(doc, path)],
+            ended_in_array: false,
+        };
     }
     if path.split('.').count() > 32 {
-        return Vec::new();
+        return PathResolutionRaw {
+            leaves: Vec::new(),
+            ended_in_array: false,
+        };
     }
     let mut parts = path.split('.');
     let first = parts.next().unwrap_or("");
-    let mut frontier: Vec<Element<'a>> = find_element(doc, first).into_iter().collect();
+    let mut frontier: Vec<Option<Element<'a>>> = vec![find_element(doc, first)];
+    let mut ended_in_array = false;
     for part in parts {
-        let mut next: Vec<Element<'a>> = Vec::new();
+        let mut next: Vec<Option<Element<'a>>> = Vec::new();
+        let mut array_here = false;
         for el in &frontier {
+            let Some(el) = el else {
+                next.push(None);
+                continue;
+            };
             match el.ty() {
-                0x03 => {
-                    if let Some(nv) = find_element(el.raw_value(), part) {
-                        next.push(nv);
-                    }
-                }
+                0x03 => next.push(find_element(el.raw_value(), part)),
                 0x04 => {
                     let arr = el.raw_value();
                     // A numeric segment indexes the array, the element keys
                     // ARE their indexes, so the name comparison is the
                     // parsed world's `items.get(idx)`, and a field-name
-                    // segment descends into every document element.
+                    // segment descends into every document element. An
+                    // element that is neither is not a leaf at all.
+                    array_here = true;
                     for item in RawIter::new(arr) {
                         if item.name.as_bytes() == part.as_bytes() {
-                            next.push(item);
+                            next.push(Some(item));
                         }
                         if item.ty() == 0x03 {
-                            if let Some(nv) = find_element(item.raw_value(), part) {
-                                next.push(nv);
-                            }
+                            next.push(find_element(item.raw_value(), part));
                         }
                     }
                 }
-                _ => {}
+                _ => next.push(None),
             }
         }
-        frontier = next;
-        if frontier.is_empty() {
+        if next.is_empty() {
+            ended_in_array = array_here;
+            frontier = next;
             break;
         }
+        frontier = next;
     }
-    frontier
+    PathResolutionRaw {
+        leaves: frontier,
+        ended_in_array,
+    }
+}
+
+/// The path's raw VALUES, the leaves that hold one: the byte twin of
+/// [`crate::document::get_path_values`].
+pub fn get_path_values_raw<'a>(doc: &'a [u8], path: &str) -> Vec<Element<'a>> {
+    resolve_path_raw(doc, path)
+        .leaves
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// The canonical `_id` key of a stored document, the same bytes

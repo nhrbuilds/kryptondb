@@ -132,6 +132,25 @@ fn take_dotted_rec(doc: &mut Document, parts: &[&str]) -> Option<Bson> {
     }
 }
 
+/// One leaf a query path resolves to: the value a field holds (`Some`), or a
+/// place the path reaches that cannot hold it (`None`) - a field a document
+/// element lacks, or a value that is neither a document nor an array.
+pub type PathLeaf<'a> = Option<&'a Bson>;
+
+/// What a query path resolved to, and how the walk ended.
+pub struct PathResolution<'a> {
+    /// One entry per document element of a fanned-out array.
+    pub leaves: Vec<PathLeaf<'a>>,
+    /// The walk ended in an array with nothing to descend into: no element
+    /// is a document and no numeric index names one. Nothing is at the leaf,
+    /// and the "a missing field is null" rule does NOT apply - probed
+    /// 9.0.9, `{a: []}` answers neither `{"a.b": null}` nor
+    /// `{"a.b": {$lte: null}}` while a document that has no `a` at all
+    /// answers both; it does answer `{"a.b": {$exists: false}}` and
+    /// `{"a.b": {$ne: null}}`.
+    pub ended_in_array: bool,
+}
+
 /// Resolve a dot-path the way MongoDB queries do: after an array, a segment
 /// descends into every document element of the array, and a numeric segment
 /// indexes the array. One path may therefore resolve to several values,
@@ -140,56 +159,73 @@ fn take_dotted_rec(doc: &mut Document, parts: &[&str]) -> Option<Bson> {
 /// Unlike [`get_nested`] (documents-only), this is the query-semantics
 /// resolver used by the matcher, distinct and sort. Index-key encoding uses
 /// the same resolution so indexed and scanned queries always agree.
-pub fn get_path_values<'a>(doc: &'a Document, path: &str) -> Vec<&'a Bson> {
+pub fn resolve_path<'a>(doc: &'a Document, path: &str) -> PathResolution<'a> {
     if !path.contains('.') {
-        return match doc.get(path) {
-            Some(v) => vec![v],
-            None => Vec::new(),
+        return PathResolution {
+            leaves: vec![doc.get(path)],
+            ended_in_array: false,
         };
     }
     if path.split('.').count() > 32 {
-        return Vec::new();
+        return PathResolution {
+            leaves: Vec::new(),
+            ended_in_array: false,
+        };
     }
     let mut parts = path.split('.');
     let first = parts.next().unwrap_or("");
-    let mut frontier: Vec<&Bson> = match doc.get(first) {
-        Some(v) => vec![v],
-        None => Vec::new(),
-    };
+    let mut frontier: Vec<PathLeaf<'a>> = vec![doc.get(first)];
+    let mut ended_in_array = false;
     for part in parts {
-        let mut next: Vec<&Bson> = Vec::new();
-        for v in &frontier {
-            match v {
-                Bson::Document(d) => {
-                    if let Some(nv) = d.get(part) {
-                        next.push(nv);
-                    }
-                }
-                Bson::Array(items) => {
+        let mut next: Vec<PathLeaf<'a>> = Vec::new();
+        let mut array_here = false;
+        for leaf in &frontier {
+            match leaf {
+                // A leaf that cannot hold a field stays one: a document
+                // element without the field, or a value that is not a
+                // container, makes the leaf MISSING rather than absent.
+                None => next.push(None),
+                Some(Bson::Document(d)) => next.push(d.get(part)),
+                Some(Bson::Array(items)) => {
                     // A numeric segment indexes the array; a field-name
-                    // segment descends into every document element.
+                    // segment descends into every document element. An
+                    // element that is neither is not a leaf at all.
+                    array_here = true;
                     if let Ok(idx) = part.parse::<usize>() {
                         if let Some(nv) = items.get(idx) {
-                            next.push(nv);
+                            next.push(Some(nv));
                         }
                     }
                     for item in items {
                         if let Bson::Document(d) = item {
-                            if let Some(nv) = d.get(part) {
-                                next.push(nv);
-                            }
+                            next.push(d.get(part));
                         }
                     }
                 }
-                _ => {}
+                Some(_) => next.push(None),
             }
         }
-        frontier = next;
-        if frontier.is_empty() {
+        if next.is_empty() {
+            ended_in_array = array_here;
+            frontier = next;
             break;
         }
+        frontier = next;
     }
-    frontier
+    PathResolution {
+        leaves: frontier,
+        ended_in_array,
+    }
+}
+
+/// The path's VALUES, the leaves that hold one: what distinct, sort and the
+/// index-key lane read.
+pub fn get_path_values<'a>(doc: &'a Document, path: &str) -> Vec<&'a Bson> {
+    resolve_path(doc, path)
+        .leaves
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// Numeric-aware equality across Int32/Int64/Double.
@@ -1043,6 +1079,111 @@ fn eq_coll(coll: Option<&MongodCollator>, a: &Bson, b: &Bson) -> bool {
     bson_equal_ordered(a, b)
 }
 
+/// Whether a predicate's answer depends on the WHOLE leaf set rather
+/// than on one leaf at a time: the negations (`$ne`, `$nin`, `$not`) and
+/// `$exists: false` do, every other form does not.
+fn predicate_reads_leaf_set(expected: &Bson) -> bool {
+    let Bson::Document(ops) = expected else {
+        return false;
+    };
+    if !is_operator_doc(ops) || is_dbref(ops) {
+        return false;
+    }
+    ops.iter().any(|(op, val)| match op.as_str() {
+        "$ne" | "$nin" | "$not" => true,
+        "$exists" => !exists_wants(val),
+        _ => false,
+    })
+}
+
+/// Whether the leaves a dotted path resolved to satisfy a field predicate.
+///
+/// A POSITIVE operator (`$eq`, `$gt`, `$all`, `$size`, ...) matches when some
+/// leaf matches it. The NEGATED ones are mongod's negation of the whole leaf
+/// SET, not a per-leaf test: probed 9.0.9 on `{a: [{b: 1}, {b: 2}]}`, the
+/// reference answers `{"a.b": {$ne: 1}}` and `{"a.b": {$ne: 2}}` with
+/// nothing, `{"a.b": {$ne: null}}` with the document, and
+/// `{"a.b": {$exists: false}}` with nothing for `{a: [{b: 1}, {}]}` even
+/// though one element lacks `b`. So a document matches `$ne`/`$nin`/`$not`
+/// only when NO leaf matches the positive form, and `$exists` asks whether
+/// ANY leaf carries the field.
+fn leaves_match_collated(
+    leaves: &[PathLeaf<'_>],
+    expected: &Bson,
+    coll: Option<&MongodCollator>,
+) -> bool {
+    // One leaf against one predicate: a `None` leaf keeps the missing-field
+    // rules (`$eq: null` matches it, `$exists` does not).
+    let leaf_matches =
+        |leaf: PathLeaf<'_>, expected: &Bson| value_matches_collated(leaf, expected, coll);
+    match expected {
+        Bson::Document(ops) if is_operator_doc(ops) && !is_dbref(ops) => {
+            if !predicate_reads_leaf_set(expected) {
+                // Nothing to negate: any leaf satisfying the whole document
+                // is a match, `$regex`/`$options` pairing included.
+                return leaves.iter().any(|leaf| leaf_matches(*leaf, expected));
+            }
+            ops.iter().all(|(op, val)| match op.as_str() {
+                "$options" => true,
+                "$exists" => leaves.iter().any(|leaf| leaf.is_some()) == exists_wants(val),
+                "$ne" => !leaves
+                    .iter()
+                    .any(|leaf| op_matches_collated(*leaf, "$eq", val, coll)),
+                "$nin" => !leaves
+                    .iter()
+                    .any(|leaf| op_matches_collated(*leaf, "$in", val, coll)),
+                "$not" => !leaves.iter().any(|leaf| leaf_matches(*leaf, val)),
+                // The regex reads its flags from the sibling `$options`.
+                "$regex" => {
+                    let options = ops.get_str("$options").ok();
+                    leaves.iter().any(|leaf| match (leaf, val) {
+                        (Some(actual), Bson::String(p)) => scalar_or_array_any(actual, |a| {
+                            regex_query_matches(a, p, options.unwrap_or(""))
+                        }),
+                        (Some(actual), Bson::RegularExpression(r)) => {
+                            scalar_or_array_any(actual, |a| {
+                                regex_query_matches(
+                                    a,
+                                    &r.pattern,
+                                    options.unwrap_or(r.options.as_str()),
+                                )
+                            })
+                        }
+                        _ => false,
+                    })
+                }
+                _ => leaves
+                    .iter()
+                    .any(|leaf| op_matches_collated(*leaf, op, val, coll)),
+            })
+        }
+        _ => leaves.iter().any(|leaf| leaf_matches(*leaf, expected)),
+    }
+}
+
+/// Whether a predicate matches a document whose dotted path stopped inside
+/// an array with nothing to descend into: the field is absent for `$exists`,
+/// no value is there for the positive forms, and the negations hold - probed
+/// 9.0.9, `{a: []}` and `{a: [null]}` answer `{"a.b": {$exists: false}}`,
+/// `{"a.b": {$ne: null}}` and `{"a.b": {"$not": {"$exists": true}}}`, and
+/// answer none of `{"a.b": null}`, `{"a.b": {$in: [null]}}`,
+/// `{"a.b": {$lte: null}}`, `{"a.b": {$size: 0}}`, `{"a.b": {$type: ...}}`.
+fn absent_leaf_matches(expected: &Bson, coll: Option<&MongodCollator>) -> bool {
+    let _ = coll;
+    match expected {
+        Bson::Document(ops) if is_operator_doc(ops) && !is_dbref(ops) => {
+            ops.iter().all(|(op, val)| match op.as_str() {
+                "$options" => true,
+                "$exists" => !exists_wants(val),
+                "$ne" | "$nin" => true,
+                "$not" => !absent_leaf_matches(val, coll),
+                _ => false,
+            })
+        }
+        _ => false,
+    }
+}
+
 /// What an `$exists` operand asks for: MongoDB coerces the operand to
 /// bool, so any truthy value means "must exist", not just literal 1.
 /// `undefined` coerces to FALSE (probed 9.0.9: on a corpus holding
@@ -1894,14 +2035,52 @@ fn matches_raw_inner_collated(
                 // nothing keeps missing-field semantics, the same resolver
                 // shape as the parsed matcher's `get_path_values`.
                 let matched = if key.contains('.') {
-                    // A dotted path can resolve to several elements.
-                    let values = crate::raw::get_path_values_raw(raw, key);
-                    if values.is_empty() {
-                        value_matches_collated(None, expected, coll)
+                    // A dotted path can resolve to several elements, and a
+                    // leaf a document element does not hold answers the
+                    // missing-field rules - unless the path stopped in an
+                    // array, which is neither a value nor a missing field.
+                    let resolved = crate::raw::resolve_path_raw(raw, key);
+                    if resolved.leaves.is_empty() {
+                        if resolved.ended_in_array {
+                            absent_leaf_matches(expected, coll)
+                        } else {
+                            value_matches_collated(None, expected, coll)
+                        }
+                    } else if predicate_reads_leaf_set(expected) {
+                        // The answer is about the whole leaf set, so the
+                        // leaves are materialized and decided together.
+                        let mut owned: Vec<Option<Bson>> =
+                            Vec::with_capacity(resolved.leaves.len());
+                        let mut undecided = false;
+                        for leaf in resolved.leaves.iter().copied() {
+                            match leaf {
+                                None => owned.push(None),
+                                Some(el) => match el.to_bson() {
+                                    Some(v) => owned.push(Some(v)),
+                                    None => {
+                                        // An element that cannot materialize
+                                        // cannot happen in validated bytes;
+                                        // defer to the parsed matcher rather
+                                        // than guess.
+                                        undecided = true;
+                                        break;
+                                    }
+                                },
+                            }
+                        }
+                        if undecided {
+                            return matches_raw_fallback(raw, filter, coll);
+                        }
+                        let leaves: Vec<PathLeaf<'_>> = owned.iter().map(|v| v.as_ref()).collect();
+                        leaves_match_collated(&leaves, expected, coll)
                     } else {
                         let mut hit = false;
-                        for el in values.iter().copied() {
-                            match raw_element_matches(el, expected, coll) {
+                        for leaf in resolved.leaves.iter().copied() {
+                            let answer = match leaf {
+                                None => Some(value_matches_collated(None, expected, coll)),
+                                Some(el) => raw_element_matches(el, expected, coll),
+                            };
+                            match answer {
                                 Some(true) => {
                                     hit = true;
                                     break;
@@ -2334,18 +2513,23 @@ fn matches_inner_collated(
                     return false;
                 }
                 // MongoDB resolves each path through arrays: every value the
-                // path reaches must be tried, and a path that reaches nothing
-                // keeps missing-field semantics ($ne/$nin/null). Field-level
+                // path reaches must be tried, a missing leaf under a document
+                // element behaves like null, and a path that reaches nothing
+                // keeps missing-field semantics ($ne/$nin/null) - except
+                // when it stopped in an array, which is neither a value nor
+                // a missing field (see `PathResolution`). Field-level
                 // predicates, plain equality AND operator documents, must
                 // carry the query collation: with None this is exactly the
                 // collation-less value_matches.
-                let values = get_path_values(doc, key);
-                let matched = if values.is_empty() {
-                    value_matches_collated(None, expected, coll)
+                let resolved = resolve_path(doc, key);
+                let matched = if resolved.leaves.is_empty() {
+                    if resolved.ended_in_array {
+                        absent_leaf_matches(expected, coll)
+                    } else {
+                        value_matches_collated(None, expected, coll)
+                    }
                 } else {
-                    values
-                        .iter()
-                        .any(|v| value_matches_collated(Some(v), expected, coll))
+                    leaves_match_collated(&resolved.leaves, expected, coll)
                 };
                 if !matched {
                     return false;

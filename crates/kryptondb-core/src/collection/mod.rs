@@ -1909,10 +1909,45 @@ fn multikey_constraint(predicate: &Bson, constraint: ComponentConstraint) -> Com
     if multikey_bounds_safe(predicate) {
         constraint
     } else {
-        ComponentConstraint::Range {
-            lower: Bound::Unbounded,
-            upper: Bound::Unbounded,
-        }
+        candidate_only_constraint()
+    }
+}
+
+/// The constraint one index component may narrow a query with, the rule the
+/// candidate lane and the sorted walk share.
+///
+/// A DOTTED path can cross an array: one element can reach the key and
+/// another miss it, and this engine stores one key per value it reaches, so
+/// `{a: [{b: 1}, {}]}` carries no null key for `{"a.b": null}` although the
+/// reference answers that document (probed 9.0.9). A predicate the bounds do
+/// not answer exactly therefore narrows nothing on such a path; every other
+/// component keeps the rules [`multikey_constraint`] sets.
+fn component_constraint(
+    spec: &IndexSpec,
+    field: &str,
+    predicate: &Bson,
+    coll: Option<&MongodCollator>,
+) -> Option<ComponentConstraint> {
+    let constraint = if spec.hashed_field.as_deref() == Some(field) {
+        component_constraint_hashed(predicate, coll)
+    } else {
+        component_constraint_collated(predicate, coll)
+    }?;
+    if field.contains('.') && !predicate_fully_answered(predicate) {
+        return Some(candidate_only_constraint());
+    }
+    if spec.multikey {
+        return Some(multikey_constraint(predicate, constraint));
+    }
+    Some(constraint)
+}
+
+/// The widest constraint an index component can carry: every entry, so the
+/// index supplies candidates and the matcher decides.
+fn candidate_only_constraint() -> ComponentConstraint {
+    ComponentConstraint::Range {
+        lower: Bound::Unbounded,
+        upper: Bound::Unbounded,
     }
 }
 
