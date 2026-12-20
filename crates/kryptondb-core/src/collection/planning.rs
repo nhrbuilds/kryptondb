@@ -90,35 +90,23 @@ impl CollectionState {
                 plan.index_shape = match (&wildcard, spec) {
                     (Some((_key, _bounds, shape)), _) => Some(shape.clone()),
                     (None, Some(s)) => Some(s.shape()),
-                    (None, None) => Some(IndexShape {
-                        multikey: false,
-                        multikey_paths: {
-                            let mut paths = Document::new();
-                            paths.insert("_id", Bson::Array(Vec::new()));
-                            paths
-                        },
-                        unique: true,
-                        sparse: false,
-                        partial: false,
-                    }),
+                    (None, None) => Some(id_index_shape()),
                 };
                 plan.keys_examined = ids.len();
                 plan.docs_examined = docs_examined;
                 plan.n_returned = n_returned;
                 if let Some(f) = filter {
-                    let answered = match (name.as_str(), spec) {
-                        ("_id_", _) => match f.get("_id") {
-                            Some(v) if predicate_fully_answered(v) => vec!["_id".to_string()],
-                            _ => Vec::new(),
-                        },
-                        (_, Some(spec)) => self.explained_answered_fields(spec, f),
-                        _ => Vec::new(),
+                    plan.residual_filter = match (name.as_str(), spec) {
+                        // The `_id_` bounds answer an `_id` predicate outright
+                        // when the index can name every value it admits.
+                        ("_id_", _) => self.id_index_residual(f),
+                        (_, Some(spec)) => crate::explain_filter::residual_filter(
+                            f,
+                            &self.explained_answered_fields(spec, f),
+                            spec.hashed_field.as_deref(),
+                        ),
+                        _ => crate::explain_filter::residual_filter(f, &[], None),
                     };
-                    plan.residual_filter = crate::explain_filter::residual_filter(
-                        f,
-                        &answered,
-                        spec.and_then(|s| s.hashed_field.as_deref()),
-                    );
                 }
             };
 
@@ -498,6 +486,50 @@ impl CollectionState {
             .find(|spec| !spec.hidden && self.spec_serves_sort(spec, sort, collation))
     }
 
+    /// The direction an `_id` walk would read, when the primary key's own
+    /// order answers this sort.
+    ///
+    /// The primary key is not an `IndexSpec`: it is the record store's own
+    /// key map, so `index_specs` is never asked about `_id` and a sort on it
+    /// used to fall through to a blocking sort. The map's order IS the `_id`
+    /// order only while every key in it is a plain one (`id_keys_simple`):
+    /// a fallback-encoded key sorts by its bytes, not by its value, so the
+    /// walk refuses that state rather than returning the wrong order.
+    ///
+    /// mongod's `_id_` index carries the collection's own collation (probed
+    /// 9.0.9: a collection created with `{locale: "en", strength: 1}` walks
+    /// `_id_` and answers in the collator's order, and its duplicate-key
+    /// check is the collator's too), which a byte-ordered map cannot
+    /// reproduce, so a collated query sorts in memory instead.
+    ///
+    /// Distance and full-text predicates order their own results; mongod
+    /// serves those from geo/text plans, never a btree walk.
+    pub(crate) fn id_sort_walk(
+        &self,
+        filter: Option<&Document>,
+        sort: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Option<bool> {
+        if !self.id_keys_simple || collation.is_some() || sort.len() != 1 {
+            return None;
+        }
+        // Distance and full-text predicates order results themselves, mongod
+        // serves those from geo/text plans, never a btree walk.
+        if filter.is_some_and(orders_its_own_results) {
+            return None;
+        }
+        let (field, direction) = sort.iter().next()?;
+        if field != "_id" {
+            return None;
+        }
+        match direction {
+            Bson::Int32(v) if *v == 1 || *v == -1 => Some(*v == 1),
+            Bson::Int64(v) if *v == 1 || *v == -1 => Some(*v == 1),
+            Bson::Double(v) if *v == 1.0 || *v == -1.0 => Some(*v == 1.0),
+            _ => None,
+        }
+    }
+
     /// The index that answers `sort`, and the walk it would take: mongod
     /// plans a sorted find as the index's own order, so the plan IS the
     /// walk, backwards for a descending sort. `None` when no index can
@@ -526,6 +558,24 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
         hint: Option<&IndexHint>,
     ) -> Option<SortPlan> {
+        // The primary key's own walk comes first: `{_id: 1|-1}` is the one
+        // sort the `_id_` index answers, and the index is not an `IndexSpec`,
+        // so nothing below would ever be asked about it. A hint that names
+        // another index keeps that index's plan.
+        let id_walk = match hint {
+            Some(IndexHint::Named(_)) | Some(IndexHint::Natural { .. }) => None,
+            Some(IndexHint::Id) | None => self.id_sort_walk(filter, sort, collation),
+        };
+        if let Some(ascending) = id_walk {
+            // An explicit `{_id: 1}` hint IS the choice; otherwise the walk
+            // is weighed against the filter's own index the same way a
+            // secondary sort index is.
+            let chosen =
+                matches!(hint, Some(IndexHint::Id)) || self.id_walk_wins(filter, skip, limit);
+            if chosen {
+                return Some(self.id_sort_plan(filter, ascending, skip, limit));
+            }
+        }
         let spec = match hint {
             Some(IndexHint::Natural { .. }) | Some(IndexHint::Id) => return None,
             Some(IndexHint::Named(name)) => {
@@ -590,6 +640,78 @@ impl CollectionState {
         })
     }
 
+    /// The plan mongod reports for a find sorted on the primary key: the
+    /// `_id_` index walked in the sort's direction, backwards for a
+    /// descending sort, its bounds the filter's when the filter names an
+    /// `_id` range.
+    ///
+    /// A filter that pins `_id` to one value is scanned forwards whatever
+    /// the sort asked for (probed 9.0.9: `{_id: 7, k: 3}` with
+    /// `sort({_id: -1})` plans a forward `_id_` scan), the same rule the
+    /// secondary walk follows.
+    fn id_sort_plan(
+        &self,
+        filter: Option<&Document>,
+        ascending: bool,
+        skip: Option<i64>,
+        limit: Option<i64>,
+    ) -> SortPlan {
+        let backward = !ascending && !Self::id_walk_is_point(filter);
+        let counts = self
+            .find_via_id_walk_arcs(filter, backward, limit, skip)
+            .map(|(_, c)| c);
+        let mut key = Document::new();
+        key.insert("_id", Bson::Int32(1));
+        SortPlan {
+            name: "_id_".to_string(),
+            key,
+            backward,
+            bounds: self.explain_field_bounds(filter, "_id", backward).map(|b| {
+                let mut out = Document::new();
+                out.insert("_id", Bson::Array(b));
+                out
+            }),
+            shape: Some(id_index_shape()),
+            keys_examined: counts.map(|c| c.keys_examined),
+            docs_examined: counts.map(|c| c.docs_examined),
+            n_returned: counts.map(|c| c.n_returned),
+            residual_filter: filter.and_then(|f| self.id_index_residual(f)),
+        }
+    }
+
+    /// mongod's FETCH filter for a plan whose `_id_` bounds answer the
+    /// filter's `_id` predicate: the other fields only (probed 9.0.9: an
+    /// `_id` walk of `{_id: {$ne: 5}}` carries no fetch filter at all, and
+    /// one of `{_id: {$ne: 5}, k: 1}` carries `{k: {$eq: 1}}`).
+    fn id_index_residual(&self, filter: &Document) -> Option<Document> {
+        let answered = filter.get("_id").is_some_and(predicate_fully_answered);
+        if answered {
+            // The bounds name every value the predicate admits, so the fetch
+            // has only the other fields left to check.
+            let mut rest = filter.clone();
+            rest.remove("_id");
+            if rest.is_empty() {
+                None
+            } else {
+                crate::explain_filter::residual_filter(&rest, &[], None)
+            }
+        } else {
+            crate::explain_filter::residual_filter(filter, &[], None)
+        }
+    }
+
+    /// Whether the primary key's walk wins against the filter's own index
+    /// followed by a blocking sort, the weighing
+    /// [`Self::sort_walk_wins`] applies to a secondary sort index.
+    pub(crate) fn id_walk_wins(
+        &self,
+        filter: Option<&Document>,
+        skip: Option<i64>,
+        limit: Option<i64>,
+    ) -> bool {
+        self.sort_walk_wins_over(filter, None, skip, limit)
+    }
+
     /// Whether a filtered, sorted, limited read rides the sort index's own
     /// order.
     ///
@@ -620,6 +742,21 @@ impl CollectionState {
         if sort_spec.collation.is_some() {
             return true;
         }
+        self.sort_walk_wins_over(filter, Some(&sort_spec.name), skip, limit)
+    }
+
+    /// [`Self::sort_walk_wins`] for a walk of `sort_index`, named, or of the
+    /// primary key when the name is `None`. The primary key's own plan is the
+    /// same shape as a secondary index's: the walk reads `skip + limit`
+    /// matches scattered across the collection, the filter's index reads only
+    /// its matches and sorts them.
+    fn sort_walk_wins_over(
+        &self,
+        filter: Option<&Document>,
+        sort_index: Option<&str>,
+        skip: Option<i64>,
+        limit: Option<i64>,
+    ) -> bool {
         // Without a page nothing bounds the walk, and its order is what an
         // unlimited sorted find has always returned.
         let Some(page) = want_count(limit) else {
@@ -635,7 +772,7 @@ impl CollectionState {
         // The sort's index IS the filter's: the walk already applies the
         // filter's bounds, so enumerating the same candidates to sort them
         // would read the same entries twice.
-        if filter_spec.name == sort_spec.name {
+        if Some(filter_spec.name.as_str()) == sort_index {
             return true;
         }
         let want = skip_n(skip).saturating_add(page);
@@ -682,12 +819,8 @@ impl CollectionState {
     ) -> Option<&IndexSpec> {
         // Distance and full-text predicates order results themselves, mongod
         // serves those from geo/text plans, never a btree walk.
-        if let Some(f) = filter {
-            if f.keys()
-                .any(|k| matches!(k.as_str(), "$near" | "$nearSphere" | "$text" | "$geoWithin"))
-            {
-                return None;
-            }
+        if filter.is_some_and(orders_its_own_results) {
+            return None;
         }
         let spec = self.index_matching_sort(sort, collation)?;
         if self.incomplete_indexes.contains_key(&spec.name) {
@@ -712,6 +845,20 @@ impl CollectionState {
             return false;
         };
         match f.get(field) {
+            Some(Bson::Document(ops)) => ops.contains_key("$eq"),
+            Some(Bson::Array(_)) => false,
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    /// True when the filter pins `_id` to one value: mongod then scans the
+    /// primary key forwards whatever direction the sort asked for (probed
+    /// 9.0.9: `{_id: 7, k: 3}` with `sort({_id: -1})` plans a forward
+    /// `_id_` scan over the point bound).
+    fn id_walk_is_point(filter: Option<&Document>) -> bool {
+        let Some(f) = filter else { return false };
+        match f.get("_id") {
             Some(Bson::Document(ops)) => ops.contains_key("$eq"),
             Some(Bson::Array(_)) => false,
             Some(_) => true,
@@ -782,10 +929,74 @@ impl CollectionState {
         match predicate {
             // A plain value is an equality: mongod's bounds are the point.
             Bson::Document(ops) => {
+                // `$ne`/`$nin` are the gaps around the excluded points,
+                // written from the scan's own end (probed 9.0.9: a forward
+                // walk of `{_id: {$ne: 5}}` is `["[MinKey, 5)", "(5,
+                // MaxKey]"]` and a backward one `["[MaxKey, 5)", "(5,
+                // MinKey]"]`).
+                if let Some(excluded) = excluded_points(ops) {
+                    return Some(
+                        if backward {
+                            // From the top down: the highest point closes the
+                            // first gap, the lowest opens the last.
+                            let mut bounds = Vec::with_capacity(excluded.len() + 1);
+                            let mut higher: Option<String> = None;
+                            for point in excluded.iter().rev() {
+                                match &higher {
+                                    Some(top) => {
+                                        bounds.push(Bson::String(format!("({top}, {point})")))
+                                    }
+                                    None => bounds.push(Bson::String(format!("[MaxKey, {point})"))),
+                                }
+                                higher = Some(point.clone());
+                            }
+                            let bottom = higher.unwrap_or_else(|| "MaxKey".to_string());
+                            bounds.push(Bson::String(format!("({bottom}, MinKey]")));
+                            bounds
+                        } else {
+                            let mut bounds = Vec::with_capacity(excluded.len() + 1);
+                            let mut lower: Option<String> = None;
+                            for point in &excluded {
+                                match &lower {
+                                    Some(bottom) => {
+                                        bounds.push(Bson::String(format!("({bottom}, {point})")))
+                                    }
+                                    None => bounds.push(Bson::String(format!("[MinKey, {point})"))),
+                                }
+                                lower = Some(point.clone());
+                            }
+                            let top = lower.unwrap_or_else(|| "MinKey".to_string());
+                            bounds.push(Bson::String(format!("({top}, MaxKey]")));
+                            bounds
+                        }
+                        .into_iter()
+                        .collect(),
+                    );
+                }
                 if ops.len() != 1 {
                     return None;
                 }
                 let (op, value) = ops.iter().next()?;
+                // `$in` is a set of point intervals, and its value is an
+                // array, which no bound text names: it renders before the
+                // scalar path below.
+                if op == "$in" {
+                    let Bson::Array(items) = value else {
+                        return None;
+                    };
+                    let mut points: Vec<String> = items
+                        .iter()
+                        .map(|v| {
+                            let r = render_bound_value_checked(v)?;
+                            Some(format!("[{r}, {r}]"))
+                        })
+                        .collect::<Option<Vec<String>>>()?;
+                    // The scan visits the points in its own order.
+                    if backward {
+                        points.reverse();
+                    }
+                    return Some(points.into_iter().map(Bson::String).collect());
+                }
                 let rendered = render_bound_value_checked(value)?;
                 match op.as_str() {
                     "$eq" => one(format!("[{rendered}, {rendered}]")),
@@ -809,23 +1020,6 @@ impl CollectionState {
                     } else {
                         format!("[-inf, {rendered})")
                     }),
-                    "$in" => {
-                        let Bson::Array(items) = value else {
-                            return None;
-                        };
-                        let mut points: Vec<String> = items
-                            .iter()
-                            .map(|v| {
-                                let r = render_bound_value_checked(v)?;
-                                Some(format!("[{r}, {r}]"))
-                            })
-                            .collect::<Option<Vec<String>>>()?;
-                        // The scan visits the points in its own order.
-                        if backward {
-                            points.reverse();
-                        }
-                        Some(points.into_iter().map(Bson::String).collect())
-                    }
                     _ => None,
                 }
             }
@@ -835,4 +1029,51 @@ impl CollectionState {
             }
         }
     }
+}
+
+/// The points a `$ne`/`$nin` predicate excludes, rendered the way mongod
+/// renders a bound and in the order the index sorts them (probed 9.0.9: an
+/// `_id` walk of `{_id: {$nin: [5, 9]}}` is `["[MinKey, 5)", "(5, 9)", "(9,
+/// MaxKey]"]`). `None` when the predicate is not an exclusion, or holds a
+/// value mongod's bound text cannot name.
+fn excluded_points(ops: &Document) -> Option<Vec<String>> {
+    if ops.len() != 1 {
+        return None;
+    }
+    let mut values: Vec<&Bson> = match ops.iter().next()? {
+        (op, value) if op == "$ne" => vec![value],
+        (op, Bson::Array(values)) if op == "$nin" => values.iter().collect(),
+        _ => return None,
+    };
+    values.sort_by_key(|v| crate::idkey::IdKey::of(v));
+    values.dedup_by(|a, b| crate::idkey::IdKey::of(a) == crate::idkey::IdKey::of(b));
+    values
+        .iter()
+        .map(|v| render_bound_value_checked(v))
+        .collect()
+}
+
+/// Whether the filter holds a predicate that orders its own results or is
+/// served by a plan of its own: a distance search, a geo containment or a
+/// full-text search. A btree walk never answers one of those.
+///
+/// The operators sit at field level (`{loc: {$near: [0, 0]}}`) as well as at
+/// the top level (`{$text: {...}}`), so the scan walks the whole predicate
+/// tree rather than its top-level keys: a shallow check misses the field-level
+/// form, and the walk then sorts by its index where the query asked for
+/// distance or score.
+fn orders_its_own_results(filter: &Document) -> bool {
+    fn walk(doc: &Document) -> bool {
+        doc.iter().any(|(key, value)| match key.as_str() {
+            "$near" | "$nearSphere" | "$geoWithin" | "$geoIntersects" | "$text" => true,
+            "$and" | "$or" | "$nor" => match value {
+                Bson::Array(items) => items
+                    .iter()
+                    .any(|item| matches!(item, Bson::Document(d) if walk(d))),
+                _ => false,
+            },
+            _ => matches!(value, Bson::Document(d) if walk(d)),
+        })
+    }
+    walk(filter)
 }

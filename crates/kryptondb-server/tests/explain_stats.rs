@@ -211,6 +211,199 @@ fn a_sort_no_index_serves_still_sorts_in_memory() {
     );
 }
 
+/// A find sorted on the primary key rides the `_id_` index.
+///
+/// Before batch 5 it planned `SORT` over `COLLSCAN`, because
+/// `index_matching_sort` asked `index_specs` and the implicit `_id` key is not
+/// an `IndexSpec`: at 200,000 documents that cost 37 ms against the walk's
+/// 0.2 ms. The reference plans `LIMIT > FETCH > IXSCAN` over `_id_` (probed
+/// 9.0.9).
+#[test]
+fn a_find_sorted_on_id_rides_the_primary_key() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e);
+    indexed_docs(&router, "expl", "s", 100);
+    let plan = sorted_plan(
+        &router,
+        "expl",
+        doc! { "find": "s", "filter": {}, "sort": { "_id": 1 }, "limit": 5 },
+    );
+    assert_eq!(plan.get_str("stage").unwrap(), "LIMIT");
+    assert_eq!(plan.get_i64("limitAmount").unwrap(), 5);
+    let fetch = get_doc(&plan, "inputStage");
+    assert_eq!(fetch.get_str("stage").unwrap(), "FETCH");
+    // Nothing is left for the fetch to re-check.
+    assert!(fetch.get("filter").is_none(), "{fetch:?}");
+    let scan = get_doc(fetch, "inputStage");
+    assert_eq!(scan.get_str("stage").unwrap(), "IXSCAN");
+    assert_eq!(scan.get_str("indexName").unwrap(), "_id_");
+    assert_eq!(get_doc(scan, "keyPattern").get_i32("_id").unwrap(), 1);
+    assert_eq!(scan.get_str("direction").unwrap(), "forward");
+    let bounds = get_doc(scan, "indexBounds");
+    assert_eq!(
+        bounds.get_array("_id").unwrap()[0].as_str().unwrap(),
+        "[MinKey, MaxKey]"
+    );
+    assert!(scan.get_bool("isUnique").unwrap());
+    assert!(!scan.get_bool("isMultiKey").unwrap());
+    // mongod's primary key plan names no multi-key paths.
+    assert!(scan.get("multiKeyPaths").is_none(), "{scan:?}");
+}
+
+#[test]
+fn a_find_sorted_on_id_backwards_walks_the_primary_key_backwards() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e);
+    indexed_docs(&router, "expl", "s", 100);
+    let plan = sorted_plan(
+        &router,
+        "expl",
+        doc! { "find": "s", "filter": {}, "sort": { "_id": -1 }, "limit": 5 },
+    );
+    let fetch = get_doc(&plan, "inputStage");
+    let scan = get_doc(fetch, "inputStage");
+    assert_eq!(scan.get_str("indexName").unwrap(), "_id_");
+    assert_eq!(scan.get_str("direction").unwrap(), "backward");
+    let bounds = get_doc(scan, "indexBounds");
+    assert_eq!(
+        bounds.get_array("_id").unwrap()[0].as_str().unwrap(),
+        "[MaxKey, MinKey]"
+    );
+}
+
+/// The skip folds into the walk: mongod's `SKIP` sits between the fetch and
+/// the scan, so the entries it drops are read and never fetched (probed
+/// 9.0.9: skip 2 with limit 5 reads 7 keys and fetches 5 documents).
+#[test]
+fn the_id_walk_folds_the_skip_below_the_fetch() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e);
+    indexed_docs(&router, "expl", "s", 100);
+    let resp = router.handle(op(doc! {
+        "explain": { "find": "s", "filter": {}, "sort": { "_id": 1 }, "skip": 2, "limit": 5 },
+        "verbosity": "executionStats",
+        "$db": "expl",
+    }));
+    assert_eq!(resp.body.get_f64("ok").unwrap(), 1.0);
+    let plan = get_doc(get_doc(&resp.body, "queryPlanner"), "winningPlan").clone();
+    assert_eq!(plan.get_str("stage").unwrap(), "LIMIT");
+    let fetch = get_doc(&plan, "inputStage");
+    assert_eq!(fetch.get_str("stage").unwrap(), "FETCH");
+    let skip = get_doc(fetch, "inputStage");
+    assert_eq!(skip.get_str("stage").unwrap(), "SKIP");
+    assert_eq!(skip.get_i64("skipAmount").unwrap(), 2);
+    assert_eq!(
+        get_doc(skip, "inputStage").get_str("indexName").unwrap(),
+        "_id_"
+    );
+    let es = get_doc(&resp.body, "executionStats");
+    assert_eq!(es.get_i64("nReturned").unwrap(), 5);
+    assert_eq!(es.get_i64("totalKeysExamined").unwrap(), 7);
+    assert_eq!(es.get_i64("totalDocsExamined").unwrap(), 5);
+}
+
+/// A filter on `_id` bounds the walk: the plan names the filter's interval in
+/// the scan's order, not the whole store (probed 9.0.9).
+#[test]
+fn the_id_walk_bounds_follow_an_id_filter() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e);
+    indexed_docs(&router, "expl", "s", 100);
+    let plan = sorted_plan(
+        &router,
+        "expl",
+        doc! { "find": "s", "filter": { "_id": { "$gt": 50 } }, "sort": { "_id": 1 }, "limit": 5 },
+    );
+    let fetch = get_doc(&plan, "inputStage");
+    assert_eq!(fetch.get_str("stage").unwrap(), "FETCH");
+    assert!(
+        fetch.get("filter").is_none(),
+        "the bounds answer the filter"
+    );
+    let scan = get_doc(fetch, "inputStage");
+    assert_eq!(scan.get_str("direction").unwrap(), "forward");
+    assert_eq!(
+        get_doc(scan, "indexBounds").get_array("_id").unwrap()[0]
+            .as_str()
+            .unwrap(),
+        "(50, inf]"
+    );
+    // The same bound, in the backward scan's order.
+    let plan = sorted_plan(
+        &router,
+        "expl",
+        doc! { "find": "s", "filter": { "_id": { "$gt": 50 } }, "sort": { "_id": -1 }, "limit": 5 },
+    );
+    let scan = get_doc(get_doc(&plan, "inputStage"), "inputStage");
+    assert_eq!(scan.get_str("direction").unwrap(), "backward");
+    assert_eq!(
+        get_doc(scan, "indexBounds").get_array("_id").unwrap()[0]
+            .as_str()
+            .unwrap(),
+        "[inf, 50)"
+    );
+}
+
+/// The exclusion bounds mongod renders for an `_id` walk: the gaps around the
+/// excluded points, from the scan's own end (probed 9.0.9).
+#[test]
+fn the_id_walk_renders_the_bounds_of_an_exclusion() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e);
+    indexed_docs(&router, "expl", "s", 100);
+    let plan = sorted_plan(
+        &router,
+        "expl",
+        doc! { "find": "s", "filter": { "_id": { "$ne": 50 } }, "sort": { "_id": 1 }, "limit": 5 },
+    );
+    let fetch = get_doc(&plan, "inputStage");
+    assert!(fetch.get("filter").is_none(), "{fetch:?}");
+    let bounds = get_doc(get_doc(fetch, "inputStage"), "indexBounds");
+    let rendered: Vec<&str> = bounds
+        .get_array("_id")
+        .unwrap()
+        .iter()
+        .map(|b| b.as_str().unwrap())
+        .collect();
+    assert_eq!(rendered, vec!["[MinKey, 50)", "(50, MaxKey]"]);
+    // Backwards, and with more than one excluded point.
+    let plan = sorted_plan(
+        &router,
+        "expl",
+        doc! { "find": "s", "filter": { "_id": { "$nin": [50, 60] } }, "sort": { "_id": -1 }, "limit": 5 },
+    );
+    let fetch = get_doc(get_doc(&plan, "inputStage"), "inputStage");
+    let bounds = get_doc(fetch, "indexBounds");
+    let rendered: Vec<&str> = bounds
+        .get_array("_id")
+        .unwrap()
+        .iter()
+        .map(|b| b.as_str().unwrap())
+        .collect();
+    assert_eq!(rendered, vec!["[MaxKey, 60)", "(60, 50)", "(50, MinKey]"]);
+}
+
+/// The weigh applies to the primary key's walk exactly as it does to a
+/// secondary sort index: a filter selective enough to sort its own matches
+/// keeps its own index and a blocking sort (probed 9.0.9 at 200,000
+/// documents: one matching document plans `SORT` over the filter's index).
+#[test]
+fn a_selective_filter_beside_an_id_sort_keeps_its_own_index() {
+    let e = Arc::new(Engine::new());
+    let router = Router::new(e);
+    indexed_docs(&router, "expl", "s", 100);
+    let plan = sorted_plan(
+        &router,
+        "expl",
+        doc! { "find": "s", "filter": { "i": 50 }, "sort": { "_id": 1 }, "limit": 5 },
+    );
+    assert_eq!(plan.get_str("stage").unwrap(), "SORT");
+    assert_eq!(
+        get_doc(&plan, "inputStage").get_str("stage").unwrap(),
+        "FETCH"
+    );
+}
+
 #[test]
 fn the_walk_counts_are_the_execution_stats() {
     let e = Arc::new(Engine::new());

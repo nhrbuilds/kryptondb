@@ -739,6 +739,23 @@ pub fn id_index_explain_bounds(filter: &Document) -> Option<Document> {
     Some(out)
 }
 
+/// The shape mongod's explain reports beside the `_id_` index's name: the
+/// primary key is unique, never sparse or partial, and never multikey (an
+/// array is not a legal `_id`), and the one path it covers expands nothing.
+pub fn id_index_shape() -> IndexShape {
+    IndexShape {
+        multikey: false,
+        multikey_paths: {
+            let mut paths = Document::new();
+            paths.insert("_id", Bson::Array(Vec::new()));
+            paths
+        },
+        unique: true,
+        sparse: false,
+        partial: false,
+    }
+}
+
 /// mongod's explain bounds for a hashed index answering `filter`, if it
 /// would: `{"a": ["[12345, 12345]"]}` per probed mongod output. Equality
 /// values hash to point bounds, `$in` to one bound per element, an array
