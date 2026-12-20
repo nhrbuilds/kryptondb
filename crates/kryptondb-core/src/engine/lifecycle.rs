@@ -329,7 +329,7 @@ impl Engine {
                         continue;
                     };
                     for spec in &ttl_specs {
-                        let secs = spec.expire_after_seconds.unwrap_or(0);
+                        let secs = i64::from(spec.expire_after_seconds.unwrap_or(0));
                         // A huge `expireAfterSeconds` must clamp at the
                         // representable floor, not wrap: an overflowed cutoff
                         // lands in the FUTURE and would expire every date in

@@ -189,7 +189,11 @@ pub struct IndexSpec {
     pub name: String,
     pub fields: Vec<(String, bool)>,
     /// TTL expiry, in seconds. Only valid for single-field indexes.
-    pub expire_after_seconds: Option<i64>,
+    ///
+    /// The reference stores this as a 32-bit integer whatever width the
+    /// client sent (a double truncates, a decimal128 rounds to nearest) and
+    /// echoes it back as an `Int32`; see [`ttl_int32`].
+    pub expire_after_seconds: Option<i32>,
     /// Locale-aware collation for the index's string components. `None` =
     /// simple byte order (the `_id` index and every index created without a
     /// collation). mongod's rule: a query rides this index only when the
@@ -271,6 +275,65 @@ pub const NUMERIC_INT64: u8 = 2;
 pub const NUMERIC_DOUBLE: u8 = 4;
 pub const NUMERIC_DECIMAL128: u8 = 8;
 
+/// A TTL's `expireAfterSeconds` after the reference's conversion, which lands
+/// on a 32-bit integer or reports that the value does not fit one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TtlInt {
+    Value(i32),
+    OutOfRange,
+}
+
+/// The reference's conversion of a numeric BSON value to the 32-bit integer a
+/// TTL holds, or `None` for a value that is not numeric at all.
+///
+/// Measured on 9.0.9: an integer keeps its value; a double TRUNCATES toward
+/// zero (`99.99` -> 99, `-0.4` -> 0, `2147483647.9` -> 2147483647); a
+/// decimal128 ROUNDS to nearest with ties to even (`99.99` -> 100, `1.5` -> 2,
+/// `2.5` -> 2, `2147483647.9` -> out of range). NaN and anything past the
+/// 32-bit bounds are out of range, which is a refusal on the create path and
+/// a saturation on the `collMod` path.
+pub fn ttl_int32(value: &Bson) -> Option<TtlInt> {
+    let rounded = match value {
+        Bson::Int32(n) => *n as f64,
+        Bson::Int64(n) => *n as f64,
+        Bson::Double(n) if n.is_nan() => return Some(TtlInt::OutOfRange),
+        // A double truncates, it does not round.
+        Bson::Double(n) => n.trunc(),
+        Bson::Decimal128(raw) => {
+            let decoded = crate::dec128::decode(raw);
+            if decoded.nan {
+                return Some(TtlInt::OutOfRange);
+            }
+            crate::dec128::dec_to_f64(&decoded).round_ties_even()
+        }
+        _ => return None,
+    };
+    if rounded < i32::MIN as f64 || rounded > i32::MAX as f64 {
+        return Some(TtlInt::OutOfRange);
+    }
+    Some(TtlInt::Value(rounded as i32))
+}
+
+/// `collMod`'s conversion: the same rounding as [`ttl_int32`], but saturating
+/// at the 32-bit bounds instead of reporting them and reading NaN as zero.
+///
+/// Measured on 9.0.9: `collMod` with 3000000000, 1e30 or +Infinity clamps to
+/// 2147483647, and NaN becomes 0, where the create path refuses all of them.
+pub fn ttl_int32_saturating(value: &Bson) -> Option<i32> {
+    let converted = match value {
+        Bson::Int32(n) => *n as f64,
+        Bson::Int64(n) => *n as f64,
+        Bson::Double(n) => n.trunc(),
+        Bson::Decimal128(raw) => {
+            crate::dec128::dec_to_f64(&crate::dec128::decode(raw)).round_ties_even()
+        }
+        _ => return None,
+    };
+    // Rust's float-to-int cast saturates at the bounds and reads NaN as 0,
+    // which is exactly the reference's behaviour here.
+    Some(converted as i32)
+}
+
 /// The options a `createIndexes` request carries for a text index.
 #[derive(Clone, Debug)]
 pub struct TextIndexOptions {
@@ -298,7 +361,7 @@ impl IndexSpec {
     pub fn new(
         key: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
     ) -> Option<Self> {
         Self::new_collated(key, name, expire_after_seconds, None)
     }
@@ -309,7 +372,7 @@ impl IndexSpec {
     pub fn new_collated(
         key: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         collation: Option<Arc<MongodCollator>>,
     ) -> Option<Self> {
         Self::new_full(
@@ -329,7 +392,7 @@ impl IndexSpec {
     pub fn new_full(
         key: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         collation: Option<Arc<MongodCollator>>,
         unique: bool,
         sparse: bool,
@@ -355,7 +418,7 @@ impl IndexSpec {
     pub fn new_full_with_text(
         key: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         collation: Option<Arc<MongodCollator>>,
         unique: bool,
         sparse: bool,
@@ -553,7 +616,7 @@ pub struct CollModIndexChange {
     pub name: Option<String>,
     pub key: Option<Document>,
     pub hidden: Option<bool>,
-    pub expire_after_seconds: Option<i64>,
+    pub expire_after_seconds: Option<i32>,
     pub unique: Option<bool>,
     pub prepare_unique: Option<bool>,
 }
@@ -565,7 +628,7 @@ pub struct CollModIndexReply {
     pub hidden: Option<(bool, bool)>,
     /// `(old, new)` when `expireAfterSeconds` was asked for; `old` is `None`
     /// when the index carried none.
-    pub expire_after_seconds: Option<(Option<i64>, i64)>,
+    pub expire_after_seconds: Option<(Option<i32>, i32)>,
     /// `(old, new)` when `prepareUnique` changed.
     pub prepare_unique: Option<(bool, bool)>,
     /// The new value when the index became unique.
@@ -588,7 +651,7 @@ impl CollModIndexReply {
 pub struct IndexInfo {
     pub name: String,
     pub key: Document,
-    pub expire_after_seconds: Option<i64>,
+    pub expire_after_seconds: Option<i32>,
     /// The index's collation spec, echoed back by `listIndexes` like mongod.
     pub collation: Option<CollationSpec>,
     /// mongod echoes `unique: true` for a unique index.

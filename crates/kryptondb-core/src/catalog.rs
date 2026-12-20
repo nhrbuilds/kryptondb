@@ -313,7 +313,15 @@ pub fn index_from_doc(doc: &Document) -> Option<IndexSpec> {
     Some(IndexSpec {
         name,
         fields,
-        expire_after_seconds: doc.get_i64("expireAfterSeconds").ok(),
+        // The catalog stores the reference's 32-bit TTL, but a store written
+        // by an older build carries an Int64 (or a double): read them back
+        // through the same conversion the command layer uses.
+        expire_after_seconds: doc.get("expireAfterSeconds").and_then(|v| {
+            match crate::collection::ttl_int32(v) {
+                Some(crate::collection::TtlInt::Value(n)) => Some(n),
+                _ => None,
+            }
+        }),
         collation,
         unique: doc.get_bool("unique").unwrap_or(false),
         prepare_unique: doc.get_bool("prepareUnique").unwrap_or(false),

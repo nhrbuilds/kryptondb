@@ -560,7 +560,12 @@ fn index_coll_mod_refusals_name_the_offending_field() {
         reply.get_i64("expireAfterSeconds_old").is_err(),
         "there was no old value to report: {reply:?}"
     );
-    assert_eq!(index_named(&r, "k_1").get_i64("expireAfterSeconds"), Ok(60));
+    // The stored value is a 32-bit integer whatever width the change sent:
+    // the reference normalises it (probed 9.0.9).
+    assert_eq!(
+        index_named(&r, "k_1").get("expireAfterSeconds"),
+        Some(&Bson::Int32(60))
+    );
     // A second change reports both sides.
     let reply = ok(&call(
         &r,

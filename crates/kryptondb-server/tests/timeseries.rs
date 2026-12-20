@@ -96,7 +96,16 @@ fn create_and_catalog() {
         ts_opts.get_str("granularity").unwrap_or_default(),
         "minutes"
     );
-    assert_eq!(ts_opts.get_i64("expireAfterSeconds"), Ok(86_400));
+    // The collection-level TTL sits BESIDE the `timeseries` document and
+    // echoes as an Int64 (probed on 9.0.9, 2026-12-20: the reference answers
+    // options.expireAfterSeconds = 86400 as a long, and its
+    // options.timeseries carries only the bucketing fields).
+    let options = entry.get_document("options").unwrap();
+    assert_eq!(
+        options.get("expireAfterSeconds"),
+        Some(&Bson::Int64(86_400))
+    );
+    assert!(!ts_opts.contains_key("expireAfterSeconds"));
 
     // The metaField is auto-indexed and visible to listIndexes.
     let resp = router.handle(op(doc! { "listIndexes": "weather", "$db": "t" }));

@@ -175,7 +175,9 @@ fn ttl_huge_expire_seconds_keeps_every_date() {
         .create_collection_opts("app", "keep", None, None, None, None, None, false)
         .unwrap();
     engine
-        .create_index_with_options("app", "keep", &doc! { "at": 1_i32 }, None, Some(i64::MAX))
+        // The largest TTL a stored index can carry: the reference
+        // normalises every width into a 32-bit integer (probed 9.0.9).
+        .create_index_with_options("app", "keep", &doc! { "at": 1_i32 }, None, Some(i32::MAX))
         .unwrap();
     engine
         .insert_documents(

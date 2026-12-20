@@ -463,6 +463,12 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
             }
             match engine.timeseries_options(&db, &name) {
                 Some(ts) => {
+                    // The collection-level TTL sits beside the `timeseries`
+                    // document, not inside it, and echoes as an Int64
+                    // whatever width the create sent (measured on 9.0.9).
+                    if let Some(secs) = ts.expire_after_seconds {
+                        options.insert("expireAfterSeconds", Bson::Int64(secs));
+                    }
                     let mut opts = Document::new();
                     // mongod echoes the EFFECTIVE bucket span, even when the
                     // create did not name one (probed 9.0.9: the
@@ -473,9 +479,6 @@ pub fn handle_list_collections(engine: &Engine, body: &Document) -> Document {
                     opts.insert("bucketMaxSpanSeconds", Bson::Int64(span));
                     if let Some(secs) = ts.bucket_rounding_seconds {
                         opts.insert("bucketRoundingSeconds", Bson::Int64(secs));
-                    }
-                    if let Some(secs) = ts.expire_after_seconds {
-                        opts.insert("expireAfterSeconds", Bson::Int64(secs));
                     }
                     opts.insert("granularity", Bson::String(ts.granularity.clone()));
                     if let Some(meta) = &ts.meta_field {
@@ -922,8 +925,8 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         // field set is closed, unknown fields are invalid (197), and the
         // key pattern obeys the plugin rules, all with the spec echoed
         // mongod-style.
-        let weights = match validate_index_spec(&idoc) {
-            Ok(weights) => weights,
+        let (weights, ttl) = match validate_index_spec(&idoc) {
+            Ok(parsed) => parsed,
             Err((code, code_name, msg)) => {
                 return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
             }
@@ -931,19 +934,19 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         let Some(Bson::Document(key)) = idoc.get("key") else {
             continue;
         };
-        specs.push(IndexRequest::from_spec(&idoc, key.clone(), weights));
+        specs.push(IndexRequest::from_spec(&idoc, key.clone(), weights, ttl));
         raw_specs.push(idoc.clone());
     }
     // Single-index createIndex form: {createIndex: coll, key: {...}, name:...}
     if specs.is_empty() {
         if let Some(Bson::Document(key)) = body.get("key") {
-            let weights = match validate_index_spec(body) {
-                Ok(weights) => weights,
+            let (weights, ttl) = match validate_index_spec(body) {
+                Ok(parsed) => parsed,
                 Err((code, code_name, msg)) => {
                     return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
                 }
             };
-            specs.push(IndexRequest::from_spec(body, key.clone(), weights));
+            specs.push(IndexRequest::from_spec(body, key.clone(), weights, ttl));
             raw_specs.push(body.clone());
         }
     }
@@ -1130,7 +1133,7 @@ type TextWeights = Vec<(String, i32)>;
 struct IndexRequest {
     key: Document,
     name: Option<String>,
-    expire_after_seconds: Option<i64>,
+    expire_after_seconds: Option<i32>,
     unique: bool,
     sparse: bool,
     partial_filter: Option<Document>,
@@ -1163,7 +1166,7 @@ fn index_option_true(value: Option<&Bson>) -> bool {
 }
 
 impl IndexRequest {
-    fn from_spec(spec: &Document, key: Document, weights: TextWeights) -> Self {
+    fn from_spec(spec: &Document, key: Document, weights: TextWeights, ttl: Option<i32>) -> Self {
         let name = match spec.get("name") {
             Some(Bson::String(s)) => Some(s.clone()),
             _ => None,
@@ -1171,7 +1174,7 @@ impl IndexRequest {
         IndexRequest {
             key,
             name,
-            expire_after_seconds: expire_after_seconds(spec.get("expireAfterSeconds")),
+            expire_after_seconds: ttl,
             unique: index_option_true(spec.get("unique")),
             sparse: index_option_true(spec.get("sparse")),
             partial_filter: spec.get_document("partialFilterExpression").ok().cloned(),
@@ -1193,7 +1196,9 @@ impl IndexRequest {
 /// set, key-pattern value rules, and the plugin rules. Errors carry mongod's
 /// code and the "Error in specification" context with the spec echoed
 /// mongod-style (probes 12d/12e/12f).
-fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static str, String)> {
+fn validate_index_spec(
+    idoc: &Document,
+) -> Result<(TextWeights, Option<i32>), (i32, &'static str, String)> {
     fn render(d: &Document) -> String {
         kryptondb_core::collection::render_mongod_spec(d)
     }
@@ -1452,6 +1457,45 @@ fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static st
             }
         }
     }
+    // A TTL's `expireAfterSeconds`: any BSON numeric width is accepted, the
+    // value is converted the way the reference converts it, and a converted
+    // value that falls outside the 32-bit range or below zero is a
+    // CannotCreateIndex (measured on 9.0.9, where the echo is the spec the
+    // client wrote, without the v:2 the later checks add).
+    let ttl = match idoc.get("expireAfterSeconds") {
+        None => None,
+        Some(value) => match kryptondb_core::collection::ttl_int32(value) {
+            None => {
+                return Err((
+                    67,
+                    "CannotCreateIndex",
+                    format!(
+                        ". Index spec: {echo} :: caused by :: TTL index 'expireAfterSeconds' option must be numeric, but received a type of '{}'",
+                        crate::commands::aggregation::bson_type_name(value)
+                    ),
+                ))
+            }
+            Some(kryptondb_core::collection::TtlInt::OutOfRange) => {
+                return Err((
+                    67,
+                    "CannotCreateIndex",
+                    format!(
+                        ". Index spec: {echo} :: caused by :: TTL index 'expireAfterSeconds' must be within the range of a 32-bit integer"
+                    ),
+                ))
+            }
+            Some(kryptondb_core::collection::TtlInt::Value(secs)) if secs < 0 => {
+                return Err((
+                    67,
+                    "CannotCreateIndex",
+                    format!(
+                        ". Index spec: {echo} :: caused by :: TTL index 'expireAfterSeconds' option cannot be less than 0"
+                    ),
+                ))
+            }
+            Some(kryptondb_core::collection::TtlInt::Value(secs)) => Some(secs),
+        },
+    };
     // Plugin-only fields: weights belong to text, wildcardProjection to a
     // wildcard index, clustered requires unique.
     //
@@ -1541,7 +1585,7 @@ fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static st
             ),
         ));
     }
-    Ok(weights)
+    Ok((weights, ttl))
 }
 
 /// `dropIndexes`: by name, by key pattern, or `*` (every index but `_id`).
@@ -1934,7 +1978,7 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
             any = true;
         }
         if let Some(v) = coll_mod_field(&ix, "expireAfterSeconds") {
-            match coll_mod_number(v, "collMod.index.expireAfterSeconds") {
+            match coll_mod_ttl(v, "collMod.index.expireAfterSeconds") {
                 Ok(parsed) => change.expire_after_seconds = Some(parsed),
                 Err(reply) => return reply,
             };
@@ -2009,10 +2053,12 @@ pub fn handle_coll_mod(engine: &Engine, body: &Document) -> Document {
                 // sides only when they moved, and a conversion reports the
                 // new `unique` alone (probed 9.0.9).
                 if let Some((old, new)) = done.expire_after_seconds {
+                    // The change is reported as an Int64 pair, whatever
+                    // width the index stores (measured on 9.0.9).
                     if let Some(old) = old {
-                        reply.insert("expireAfterSeconds_old", Bson::Int64(old));
+                        reply.insert("expireAfterSeconds_old", Bson::Int64(i64::from(old)));
                     }
-                    reply.insert("expireAfterSeconds_new", Bson::Int64(new));
+                    reply.insert("expireAfterSeconds_new", Bson::Int64(i64::from(new)));
                 }
                 if let Some((old, new)) = done.hidden {
                     reply.insert("hidden_old", Bson::Boolean(old));
@@ -2063,19 +2109,23 @@ fn coll_mod_flag(value: &Bson, field_path: &str) -> Result<bool, Document> {
 }
 
 /// A numeric `collMod` index option (the TTL): a string is a type error.
-fn coll_mod_number(value: &Bson, field_path: &str) -> Result<i64, Document> {
-    match value {
-        Bson::Int32(n) => Ok(*n as i64),
-        Bson::Int64(n) => Ok(*n),
-        Bson::Double(n) => Ok(*n as i64),
-        Bson::Decimal128(raw) => {
-            Ok(kryptondb_core::dec128::dec_to_f64(&kryptondb_core::dec128::decode(raw)) as i64)
-        }
-        other => Err(doc! {
+fn coll_mod_ttl(value: &Bson, field_path: &str) -> Result<i32, Document> {
+    match kryptondb_core::collection::ttl_int32_saturating(value) {
+        // `collMod` saturates at the 32-bit ceiling (measured 9.0.9: an
+        // Int64 3000000000, a double 1e30 and +Infinity all land on
+        // 2147483647, NaN on 0), where the create path refuses them.
+        Some(secs) if secs < 0 => Err(doc! {
+            "ok": 0.0,
+            "errmsg": "TTL index 'expireAfterSeconds' option cannot be less than 0",
+            "code": 72_i32,
+            "codeName": "InvalidOptions",
+        }),
+        Some(secs) => Ok(secs),
+        None => Err(doc! {
             "ok": 0.0,
             "errmsg": format!(
                 "BSON field '{field_path}' is the wrong type '{}', expected types '[decimal, double, long, int]'",
-                crate::commands::aggregation::bson_type_name(other)
+                crate::commands::aggregation::bson_type_name(value)
             ),
             "code": 14_i32,
             "codeName": "TypeMismatch",
@@ -2193,16 +2243,6 @@ pub fn handle_re_index(engine: &Engine, body: &Document) -> Document {
     }
 }
 
-/// `expireAfterSeconds` as an i64, if the value is a number.
-fn expire_after_seconds(v: Option<&Bson>) -> Option<i64> {
-    match v {
-        Some(Bson::Int32(n)) => Some(*n as i64),
-        Some(Bson::Int64(n)) => Some(*n),
-        Some(Bson::Double(n)) => Some(*n as i64),
-        _ => None,
-    }
-}
-
 pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
     let db = get_db_name(body);
     let coll = body
@@ -2251,7 +2291,9 @@ pub fn handle_list_indexes(engine: &Engine, body: &Document) -> Document {
             let is_id_index = info.name == "_id_";
             let mut entry = doc! { "v": 2, "key": info.key, "name": info.name };
             if let Some(secs) = info.expire_after_seconds {
-                entry.insert("expireAfterSeconds", secs);
+                // The reference normalises every width into an Int32, so
+                // listIndexes echoes one whatever the client sent.
+                entry.insert("expireAfterSeconds", Bson::Int32(secs));
             }
             // mongod echoes the index options it was created with.
             if info.unique {

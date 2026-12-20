@@ -25,7 +25,7 @@ impl Engine {
         coll_name: &str,
         key_doc: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
     ) -> Result<(), EngineError> {
         self.create_index_with_options_collated(
             db_name,
@@ -46,7 +46,7 @@ impl Engine {
         coll_name: &str,
         key_doc: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         collation: Option<Arc<MongodCollator>>,
     ) -> Result<(), EngineError> {
         self.create_index_full(
@@ -72,7 +72,7 @@ impl Engine {
         coll_name: &str,
         key_doc: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         collation: Option<Arc<MongodCollator>>,
         unique: bool,
         sparse: bool,
@@ -103,7 +103,7 @@ impl Engine {
         coll_name: &str,
         key_doc: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         collation: Option<Arc<MongodCollator>>,
         unique: bool,
         sparse: bool,
@@ -140,7 +140,7 @@ impl Engine {
         coll_name: &str,
         key_doc: &Document,
         name: Option<String>,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         collation: Option<Arc<MongodCollator>>,
         unique: bool,
         sparse: bool,
@@ -520,7 +520,7 @@ impl Engine {
         spec: &crate::collection::IndexSpec,
         unique: bool,
         sparse: bool,
-        expire_after_seconds: Option<i64>,
+        expire_after_seconds: Option<i32>,
         raw_spec: Option<&Document>,
     ) -> Result<bool, EngineError> {
         // mongod allows one text index per collection.
@@ -635,7 +635,7 @@ impl Engine {
         spec: &crate::collection::IndexSpec,
         unique: bool,
         sparse: bool,
-        ttl: Option<i64>,
+        ttl: Option<i32>,
     ) -> Document {
         let mut echo = Document::new();
         echo.insert("v", Bson::Int32(2));
@@ -648,7 +648,7 @@ impl Engine {
             echo.insert("sparse", Bson::Boolean(true));
         }
         if let Some(secs) = ttl {
-            echo.insert("expireAfterSeconds", Bson::Int64(secs));
+            echo.insert("expireAfterSeconds", Bson::Int32(secs));
         }
         echo
     }
@@ -1137,18 +1137,22 @@ impl Engine {
                         message: "the _id index cannot carry a TTL".into(),
                     });
                 }
+                // Measured on 9.0.9: collMod refuses a negative TTL with
+                // InvalidOptions and a compound index with the same code and
+                // its single-field wording (the create path's compound
+                // refusal is a 67 instead).
                 if secs < 0 {
                     return Err(EngineError::ValidationOptions {
                         code: 72,
-                        message: "a TTL index's expireAfterSeconds cannot be negative".into(),
+                        message: "TTL index 'expireAfterSeconds' option cannot be less than 0"
+                            .into(),
                     });
                 }
                 if !spec.is_single_field() {
-                    return Err(EngineError::QueryPlan {
-                        code: 67,
-                        message:
-                            "a TTL index has a single field; a compound index cannot carry one"
-                                .into(),
+                    return Err(EngineError::ValidationOptions {
+                        code: 72,
+                        message: "TTL indexes are single-field indexes, compound indexes do not support TTL"
+                            .into(),
                     });
                 }
                 reply.expire_after_seconds = Some((spec.expire_after_seconds, secs));

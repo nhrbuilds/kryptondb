@@ -323,12 +323,17 @@ fn top_level_expire_after_seconds() {
         .find(|d| d.get_str("name").unwrap_or_default() == "logs")
         .unwrap()
         .clone();
-    let ts = entry
-        .get_document("options")
-        .unwrap()
+    let options = entry.get_document("options").unwrap();
+    // Measured on 9.0.9: the collection TTL echoes BESIDE the timeseries
+    // document, as an Int64.
+    assert_eq!(
+        options.get("expireAfterSeconds"),
+        Some(&Bson::Int64(86_400))
+    );
+    assert!(!options
         .get_document("timeseries")
-        .unwrap();
-    assert_eq!(ts.get_i64("expireAfterSeconds"), Ok(86_400));
+        .unwrap()
+        .contains_key("expireAfterSeconds"));
 }
 
 // ------------------------------------------------ probed mongod 9.0.9 ----
@@ -554,12 +559,10 @@ fn coll_mod_rules_match_mongod() {
         .as_document()
         .unwrap()
         .clone();
-    let ts = entry
-        .get_document("options")
-        .unwrap()
-        .get_document("timeseries")
-        .unwrap();
-    assert_eq!(ts.get_i64("expireAfterSeconds"), Ok(120), "{ts:?}");
+    // Measured on 9.0.9: the collection TTL echoes beside the timeseries
+    // document, as an Int64.
+    let options = entry.get_document("options").unwrap();
+    assert_eq!(options.get("expireAfterSeconds"), Some(&Bson::Int64(120)));
     let r = router.handle(op(doc! {
         "collMod": "w", "timeseries": { "granularity": "hours" }, "$db": "t",
     }));
