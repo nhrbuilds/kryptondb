@@ -304,6 +304,10 @@ impl Router {
         kryptondb_core::deadline::set(
             (max_ms > 0).then(|| std::time::Instant::now() + Duration::from_millis(max_ms as u64)),
         );
+        // A statement error inside a transaction aborts it (mongod's
+        // contract), so remember which transaction this command belongs to
+        // before the body moves into the dispatcher.
+        let transaction_key = transaction_key(&body);
         // A panic inside a command is the connection's, not the process's:
         // the dispatch runs under a catch so an unexpected unwrap answers a
         // shaped internal error instead of unwinding the connection task
@@ -348,6 +352,17 @@ impl Router {
         } else {
             response_body
         };
+        // A failed statement poisons its transaction: later statements and
+        // the commit answer NoSuchTransaction and nothing is applied. A
+        // byte-lane reply keeps its body out of band (`raw_out`), so only a
+        // parsed reply can be judged here.
+        if raw_out.is_none() {
+            if let Some((sid, number)) = transaction_key {
+                if reply_failed(&response_body) {
+                    self.engine.mark_transaction_aborted(&sid, number);
+                }
+            }
+        }
         // Publish the new lock count after either half of the fsync protocol
         // so async waiters wake up (a watch keeps the value, so a waiter that
         // subscribes late still observes the drop to zero).
@@ -1034,6 +1049,40 @@ fn txn_number(body: &Document) -> Option<i64> {
         Some(Bson::Int32(n)) => Some(*n as i64),
         _ => None,
     }
+}
+
+/// The transaction a command belongs to, when a failed reply must poison it:
+/// an ordinary statement carrying `autocommit: false`, or one opening the
+/// transaction with `startTransaction: true`. Commit/abort and cursor
+/// continuation are settled outside the transaction body and never poison it.
+fn transaction_key(body: &Document) -> Option<(String, i64)> {
+    let starts = matches!(body.get("startTransaction"), Some(Bson::Boolean(true)));
+    let in_transaction = matches!(body.get("autocommit"), Some(Bson::Boolean(false)));
+    if !starts && !in_transaction {
+        return None;
+    }
+    if matches!(
+        extract_command_key(body).as_str(),
+        "commitTransaction" | "abortTransaction" | "getMore" | "killCursors"
+    ) {
+        return None;
+    }
+    Some((session_id(body)?, txn_number(body)?))
+}
+
+/// Whether a command reply reports a failure that aborts a transaction: a
+/// command error (`ok` other than 1) or any per-document write error.
+fn reply_failed(reply: &Document) -> bool {
+    let ok = match reply.get("ok") {
+        Some(Bson::Double(v)) => *v == 1.0,
+        Some(Bson::Int32(v)) => *v == 1,
+        Some(Bson::Int64(v)) => *v == 1,
+        _ => false,
+    };
+    !ok || reply
+        .get_array("writeErrors")
+        .map(|errors| !errors.is_empty())
+        .unwrap_or(false)
 }
 
 fn missing_txn_field(message: &str) -> Document {

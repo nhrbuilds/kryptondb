@@ -418,3 +418,52 @@ fn operation_after_commit_is_no_such_transaction() {
     }));
     assert_eq!(late.body.get_i32("code"), Ok(251));
 }
+/// A statement error aborts the transaction: later statements and the commit
+/// fail, and nothing the transaction wrote is applied.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn statement_error_aborts_transaction() {
+    let h = harness().await;
+    let db = h.client.database("tx");
+    let c = db.collection::<Document>("c");
+    c.insert_one(doc! { "_id": 0 }).await.unwrap();
+
+    let mut session = h.client.start_session().await.unwrap();
+    session.start_transaction().await.unwrap();
+    c.insert_one(doc! { "_id": 1 })
+        .session(&mut session)
+        .await
+        .unwrap();
+    // The duplicate key is a write error, not a command error.
+    assert!(c
+        .insert_one(doc! { "_id": 1 })
+        .session(&mut session)
+        .await
+        .is_err());
+    // The transaction is aborted, so the next statement fails ...
+    assert!(c
+        .insert_one(doc! { "_id": 2 })
+        .session(&mut session)
+        .await
+        .is_err());
+    // ... and the commit fails without applying anything.
+    assert!(session.commit_transaction().await.is_err());
+
+    let mut ids: Vec<i32> = c
+        .find(doc! {})
+        .await
+        .unwrap()
+        .map(|d| d.unwrap().get_i32("_id").unwrap())
+        .collect::<Vec<_>>()
+        .await;
+    ids.sort();
+    assert_eq!(ids, vec![0], "only the pre-error state may survive");
+
+    // A driver retry starts the next transaction after the aborted one.
+    session.start_transaction().await.unwrap();
+    c.insert_one(doc! { "_id": 3 })
+        .session(&mut session)
+        .await
+        .unwrap();
+    session.commit_transaction().await.unwrap();
+    assert_eq!(c.count_documents(doc! {}).await.unwrap(), 2);
+}

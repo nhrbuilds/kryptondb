@@ -198,6 +198,10 @@ pub struct Transaction {
     /// Serializes concurrent commit retries of the same session without
     /// holding the global `txns` table write lock during commit.
     commit_lock: parking_lot::Mutex<()>,
+    /// A statement inside the transaction failed: mongod aborts the
+    /// transaction, so later statements and the commit fail with
+    /// `NoSuchTransaction` and none of its writes are applied.
+    aborted: std::sync::atomic::AtomicBool,
     started: Instant,
 }
 
@@ -216,6 +220,19 @@ impl Transaction {
     pub fn number(&self) -> i64 {
         self.number
     }
+
+    /// Poison the transaction after a statement error, mongod's abort on
+    /// error. The transaction stays registered so `abortTransaction` still
+    /// answers cleanly, but no later statement or commit may use it.
+    pub fn mark_aborted(&self) {
+        self.aborted
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether a statement error already poisoned this transaction.
+    pub fn is_aborted(&self) -> bool {
+        self.aborted.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl Engine {
@@ -227,8 +244,17 @@ impl Engine {
         number: i64,
     ) -> Result<Arc<Transaction>, EngineError> {
         let mut txns = self.txns.write();
-        if matches!(txns.get(session_id), Some(TxnRecord::Active(_))) {
-            return Err(EngineError::TransactionInProgress);
+        match txns.get(session_id) {
+            Some(TxnRecord::Active(txn)) if !txn.is_aborted() => {
+                return Err(EngineError::TransactionInProgress)
+            }
+            // An aborted transaction is over. A driver retrying the whole
+            // transaction starts the next one under a new txnNumber without
+            // an explicit abort first, so the poisoned record makes way.
+            Some(TxnRecord::Active(_)) => {
+                txns.remove(session_id);
+            }
+            _ => {}
         }
         let active = txns
             .values()
@@ -266,6 +292,7 @@ impl Engine {
             reads,
             writes,
             commit_lock: parking_lot::Mutex::new(()),
+            aborted: std::sync::atomic::AtomicBool::new(false),
             started: Instant::now(),
         });
         txns.insert(session_id.to_string(), TxnRecord::Active(txn.clone()));
@@ -281,14 +308,28 @@ impl Engine {
         number: i64,
     ) -> Result<Arc<Transaction>, EngineError> {
         match self.txns.read().get(session_id) {
-            Some(TxnRecord::Active(txn)) if txn.number == number => Ok(txn.clone()),
+            Some(TxnRecord::Active(txn)) if txn.number == number && !txn.is_aborted() => {
+                Ok(txn.clone())
+            }
             _ => Err(EngineError::NoSuchTransaction),
+        }
+    }
+
+    /// Poison the session's open transaction after a statement error. A
+    /// stale session/number pair is a no-op: there is nothing to abort.
+    pub fn mark_transaction_aborted(&self, session_id: &str, number: i64) {
+        if let Some(TxnRecord::Active(txn)) = self.txns.read().get(session_id) {
+            if txn.number == number {
+                txn.mark_aborted();
+            }
         }
     }
 
     pub fn abort_transaction(&self, session_id: &str, number: i64) -> Result<(), EngineError> {
         let mut txns = self.txns.write();
         match txns.get(session_id) {
+            // Aborting an already-poisoned transaction is still a clean
+            // abort: the driver's error path calls it.
             Some(TxnRecord::Active(txn)) if txn.number == number => {
                 txns.remove(session_id);
                 Ok(())
@@ -307,7 +348,9 @@ impl Engine {
                 Some(TxnRecord::Committed {
                     number: committed, ..
                 }) if *committed == number => return Ok(()),
-                Some(TxnRecord::Active(txn)) if txn.number == number => txn.clone(),
+                Some(TxnRecord::Active(txn)) if txn.number == number && !txn.is_aborted() => {
+                    txn.clone()
+                }
                 _ => return Err(EngineError::NoSuchTransaction),
             }
         };
@@ -320,7 +363,7 @@ impl Engine {
                 Some(TxnRecord::Committed {
                     number: committed, ..
                 }) if *committed == number => return Ok(()),
-                Some(TxnRecord::Active(cur)) if Arc::ptr_eq(cur, &txn) => {}
+                Some(TxnRecord::Active(cur)) if Arc::ptr_eq(cur, &txn) && !cur.is_aborted() => {}
                 _ => return Err(EngineError::NoSuchTransaction),
             }
         }
