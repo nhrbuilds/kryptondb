@@ -48,12 +48,14 @@ fn write_error_entry(index: i32, mapped: Document) -> Document {
     out
 }
 
+/// The statement's collation, keeping "explicitly simple" apart from "not
+/// named": a statement that names `{locale: "simple"}` overrides the
+/// collection's default with byte order, it does not inherit it.
 pub fn parse_collation(
     body: &Document,
-) -> Result<Option<std::sync::Arc<kryptondb_core::collation::MongodCollator>>, Document> {
-    kryptondb_core::collation::parse_collation(body.get_document("collation").ok()).map_err(|e| {
-        doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" }
-    })
+) -> Result<kryptondb_core::collation::CollationChoice, Document> {
+    kryptondb_core::collation::parse_statement_collation(body.get_document("collation").ok())
+        .map_err(|e| doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" })
 }
 
 /// Resolve a raw `hint` BSON value (index name, key pattern including
@@ -1049,7 +1051,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                 Ok(c) => c,
                 Err(reply) => return reply,
             },
-            None => collation.clone(),
+            None => engine.effective_collation(&db, &coll, snapshot.as_deref(), &collation),
         };
         let docs = match super::views::find_on_view(
             engine,
@@ -1079,7 +1081,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
         );
     }
     // The query's collation wins; the collection's default applies otherwise.
-    let effective = engine.effective_collation(&db, &coll, snapshot.as_deref(), collation.as_ref());
+    let effective = engine.effective_collation(&db, &coll, snapshot.as_deref(), &collation);
     // A projection carrying AGGREGATION EXPRESSIONS (`{s: {$add: ["$a","$b"]}}`)
     // is COMPUTED per document, from the source document, and only then
     // projected. mongod accepts the form in a find; this server refused it
@@ -1102,7 +1104,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                 &coll,
                 filter.as_ref(),
                 snapshot.as_deref(),
-                effective.as_ref(),
+                &collation,
                 hint.as_ref(),
             ) {
                 Ok(d) => d,
@@ -1207,7 +1209,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                 projection.as_ref()
             },
             snapshot.as_deref(),
-            effective.as_ref(),
+            &collation,
             hint.as_ref(),
         ),
         _ => {
@@ -1285,7 +1287,7 @@ pub fn handle_find(engine: &Engine, body: &Document, store: &CursorStore) -> Doc
                                 &coll,
                                 filter.as_ref(),
                                 snapshot.as_deref(),
-                                effective.as_ref(),
+                                &collation,
                                 hint.as_ref(),
                             )
                             .and_then(
@@ -1919,12 +1921,12 @@ fn statement_collation(
     engine: &Engine,
     db: &str,
     coll: &str,
-    command_collation: &Option<std::sync::Arc<kryptondb_core::collation::MongodCollator>>,
+    command_collation: &kryptondb_core::collation::CollationChoice,
     statement: &Document,
 ) -> Result<Option<std::sync::Arc<kryptondb_core::collation::MongodCollator>>, Document> {
     let own = match statement.get("collation") {
         Some(Bson::Document(spec)) => {
-            match kryptondb_core::collation::parse_collation(Some(spec)) {
+            match kryptondb_core::collation::parse_statement_collation(Some(spec)) {
                 Ok(c) => c,
                 Err(e) => {
                     return Err(doc! {
@@ -1946,7 +1948,7 @@ fn statement_collation(
         }
         None => command_collation.clone(),
     };
-    Ok(engine.effective_collation(db, coll, None, own.as_ref()))
+    Ok(engine.effective_collation(db, coll, None, &own))
 }
 
 /// Sort via the engine's single total-ordering implementation.
@@ -2404,7 +2406,7 @@ pub fn handle_count(engine: &Engine, body: &Document) -> Document {
                     Ok(c) => c,
                     Err(reply) => return reply,
                 },
-                None => collation,
+                None => engine.effective_collation(&db, &coll, snapshot.as_deref(), &collation),
             };
             let docs = match super::views::view_source_docs(engine, &db, &coll, snapshot.as_deref())
             {
@@ -2434,7 +2436,7 @@ pub fn handle_count(engine: &Engine, body: &Document) -> Document {
         skip,
         limit,
         snapshot.as_deref(),
-        collation.as_ref(),
+        &collation,
         hint.as_ref(),
     ) {
         Ok(Some(n)) => doc! { "n": n as i32, "ok": 1.0 },
@@ -2462,7 +2464,7 @@ pub fn handle_find_and_modify(engine: &Engine, body: &Document) -> Document {
     };
     // The query's collation wins; the collection's default applies when the
     // command names none (a write path must match the way its reads do).
-    let collation = engine.effective_collation(&db, &coll, None, collation.as_ref());
+    let collation = engine.effective_collation(&db, &coll, None, &collation);
     if let Err(reply) = validate_hint(engine, &db, &coll, body) {
         return reply;
     }
@@ -2618,7 +2620,7 @@ pub fn handle_distinct(engine: &Engine, body: &Document) -> Document {
                     Ok(c) => c,
                     Err(reply) => return reply,
                 },
-                None => collation,
+                None => engine.effective_collation(&db, &coll, snapshot.as_deref(), &collation),
             };
             let docs = match super::views::view_source_docs(engine, &db, &coll, snapshot.as_deref())
             {
@@ -2648,7 +2650,7 @@ pub fn handle_distinct(engine: &Engine, body: &Document) -> Document {
         &key,
         query.as_ref(),
         snapshot.as_deref(),
-        collation.as_ref(),
+        &collation,
         hint.as_ref(),
     ) {
         Ok(values) => doc! { "values": Bson::Array(values), "ok": 1.0 },
@@ -3506,13 +3508,13 @@ pub fn handle_explain(engine: &Engine, body: &Document) -> Document {
     // limit or skip is a stage of its own above the fetch.
     let limit = inner.get("limit").and_then(as_i64).map(|v| v.abs());
     let skip = inner.get("skip").and_then(as_i64).map(|v| v.abs());
-    let query_collation =
-        match kryptondb_core::collation::parse_collation(inner.get_document("collation").ok()) {
-            Ok(c) => c,
-            Err(e) => return doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" },
-        };
-    let effective =
-        engine.effective_collation(&db, &coll, snapshot.as_deref(), query_collation.as_ref());
+    let query_collation = match kryptondb_core::collation::parse_statement_collation(
+        inner.get_document("collation").ok(),
+    ) {
+        Ok(c) => c,
+        Err(e) => return doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" },
+    };
+    let effective = engine.effective_collation(&db, &coll, snapshot.as_deref(), &query_collation);
     let sort_plan = match sort.as_ref() {
         Some(sort_doc) => {
             match engine.explain_sort_plan_hinted_in(

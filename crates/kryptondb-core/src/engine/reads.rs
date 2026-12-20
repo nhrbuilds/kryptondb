@@ -130,7 +130,12 @@ impl Engine {
         collation: Option<&Arc<MongodCollator>>,
     ) -> Result<Vec<Document>, EngineError> {
         self.find_all_documents_collated_hinted_in(
-            db_name, coll_name, filter, snapshot, collation, None,
+            db_name,
+            coll_name,
+            filter,
+            snapshot,
+            &crate::collation::CollationChoice::from_option(collation),
+            None,
         )
     }
 
@@ -140,7 +145,7 @@ impl Engine {
         coll_name: &str,
         filter: Option<&Document>,
         snapshot: Option<&DatabaseState>,
-        collation: Option<&Arc<MongodCollator>>,
+        collation: &crate::collation::CollationChoice,
         hint: Option<&crate::collection::IndexHint>,
     ) -> Result<Vec<Document>, EngineError> {
         validate_db_name(db_name)?;
@@ -168,9 +173,7 @@ impl Engine {
             .as_ref()
             .map(|spec| self.unpack_timeseries_state(db_name, coll_name, snapshot, spec));
         let coll_ref = unpacked.as_ref().unwrap_or(coll.as_ref());
-        let effective = collation
-            .cloned()
-            .or_else(|| coll.default_collation.clone());
+        let effective = collation.resolve(&coll.default_collation);
         let extras = coll_ref.plan_extras(filter)?;
         let docs = crate::js::with_where_scope(|| {
             coll_ref.find_all_extras_hinted(filter, effective.as_ref(), &extras, hint)
@@ -382,7 +385,7 @@ impl Engine {
         db_name: &str,
         coll_name: &str,
         snapshot: Option<&DatabaseState>,
-        query: Option<&Arc<MongodCollator>>,
+        choice: &crate::collation::CollationChoice,
     ) -> Option<Arc<MongodCollator>> {
         let coll = match snapshot {
             Some(db) => db.get_collection(coll_name),
@@ -392,11 +395,8 @@ impl Engine {
                 db.get_collection(coll_name)
             }
         };
-        match (query, coll) {
-            (Some(q), _) => Some(q.clone()),
-            (None, Some(c)) => c.default_collation.clone(),
-            (None, None) => None,
-        }
+        let default = coll.and_then(|c| c.default_collation.clone());
+        choice.resolve(&default)
     }
 
     pub fn find_with_opts(
@@ -431,7 +431,16 @@ impl Engine {
         collation: Option<&Arc<MongodCollator>>,
     ) -> Result<Vec<Document>, EngineError> {
         self.find_with_opts_hinted_in(
-            db_name, coll_name, filter, limit, skip, sort, projection, snapshot, collation, None,
+            db_name,
+            coll_name,
+            filter,
+            limit,
+            skip,
+            sort,
+            projection,
+            snapshot,
+            &crate::collation::CollationChoice::from_option(collation),
+            None,
         )
     }
 
@@ -445,7 +454,7 @@ impl Engine {
         sort: Option<&Document>,
         projection: Option<&Document>,
         snapshot: Option<&DatabaseState>,
-        collation: Option<&Arc<MongodCollator>>,
+        collation: &crate::collation::CollationChoice,
         hint: Option<&crate::collection::IndexHint>,
     ) -> Result<Vec<Document>, EngineError> {
         validate_db_name(db_name)?;
@@ -479,9 +488,7 @@ impl Engine {
             .as_ref()
             .map(|spec| self.unpack_timeseries_state(db_name, coll_name, snapshot, spec));
         let coll_ref = unpacked.as_ref().unwrap_or(coll.as_ref());
-        let effective = collation
-            .cloned()
-            .or_else(|| coll.default_collation.clone());
+        let effective = collation.resolve(&coll.default_collation);
         // The full-text and geospatial predicates of the query need the
         // collection's indexes: mongod fails the query when the index it
         // requires is missing.

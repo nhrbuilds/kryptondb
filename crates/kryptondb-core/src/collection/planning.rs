@@ -513,12 +513,17 @@ impl CollectionState {
         if !self.id_keys_simple || sort.len() != 1 {
             return None;
         }
-        // A collated query rides the `_id_` walk only when the index carries
-        // the same collation, which is the collection's own. Any other
-        // effective collation (a query collation over a simple collection, an
-        // explicit simple one over a collated collection) sorts in memory,
-        // the reference's plan for both.
-        if collation.is_some() && self.id_collation_for(collation).is_none() {
+        // A query rides the `_id_` walk only when the index's order IS the
+        // query's order: the index carries the collection's collation, so a
+        // different collation sorts in memory, and so does BYTE order against
+        // a collated index (an explicit `simple`, probed 9.0.9: the reference
+        // plans SORT over COLLSCAN there). On a simple collection the index
+        // is byte-ordered, and its walk serves both.
+        if self.default_collation.is_none() {
+            if collation.is_some() {
+                return None;
+            }
+        } else if self.id_collation_for(collation).is_none() {
             return None;
         }
         // Distance and full-text predicates order results themselves, mongod

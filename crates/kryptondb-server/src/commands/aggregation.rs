@@ -1849,9 +1849,19 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
     // string matches, so a count under one cannot ride the plain planner.
     // It is also parsed before the introspection dispatch, because a trailing
     // stage runs under it.
-    let collation = match super::crud::parse_collation(body) {
+    let collation_choice = match super::crud::parse_collation(body) {
         Ok(c) => c,
         Err(reply) => return reply,
+    };
+    // The collation that governs the pipeline: an explicit one, or the
+    // collection's (a view's, when the namespace is a view). A statement that
+    // names `simple` overrides, so a collated view refuses it with 167.
+    let collation = match engine.view_spec_of(&db, &coll, None) {
+        Some(v) => match super::views::view_read_collation(&v, &collation_choice) {
+            Ok(c) => c,
+            Err(reply) => return reply,
+        },
+        None => engine.effective_collation(&db, &coll, None, &collation_choice),
     };
     // An introspection stage produces its own output and reads no collection,
     // but mongod applies the REST of the pipeline to it (probed 9.0.9). A
@@ -1936,7 +1946,7 @@ pub fn handle_aggregate(engine: &Engine, store: &CursorStore, body: &Document) -
                     skip_n,
                     limit_n,
                     snapshot.as_deref(),
-                    None,
+                    &kryptondb_core::collation::CollationChoice::Inherit,
                     hint.as_ref(),
                 ) {
                     Ok(n) => n.unwrap_or(0) as i64,
@@ -2109,7 +2119,10 @@ pub fn run_pipeline_hinted(
                     None => None,
                 };
                 let effective = match engine.view_spec_of(db, coll, snapshot) {
-                    Some(v) => super::views::view_read_collation(&v, &owned)?,
+                    Some(v) => super::views::view_read_collation(
+                        &v,
+                        &kryptondb_core::collation::CollationChoice::from_option(owned.as_ref()),
+                    )?,
                     None => owned,
                 };
                 view_collation = effective;
@@ -2339,7 +2352,12 @@ pub fn run_pipeline_hinted(
                                 }
                                 Ok(None) => {
                                     match engine.find_all_documents_collated_hinted_in(
-                                        db, coll, None, snapshot, None, hint,
+                                        db,
+                                        coll,
+                                        None,
+                                        snapshot,
+                                        &kryptondb_core::collation::CollationChoice::Inherit,
+                                        hint,
                                     ) {
                                         Ok(d) => d,
                                         Err(
@@ -8333,8 +8351,14 @@ fn match_head(
     {
         return Ok(None);
     }
-    match engine.find_all_documents_collated_hinted_in(db, coll, Some(filter), snapshot, None, hint)
-    {
+    match engine.find_all_documents_collated_hinted_in(
+        db,
+        coll,
+        Some(filter),
+        snapshot,
+        &kryptondb_core::collation::CollationChoice::Inherit,
+        hint,
+    ) {
         Ok(docs) => Ok(Some((docs, 1))),
         Err(
             kryptondb_core::EngineError::DatabaseNotFound(_)

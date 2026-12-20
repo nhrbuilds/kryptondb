@@ -214,6 +214,57 @@ impl MongodCollator {
     }
 }
 
+/// What a statement said about collation, which is NOT the same three ways as
+/// "the collation that governs the comparison": a statement that names no
+/// collation inherits the collection's, while one that names `{locale:
+/// "simple"}` overrides it with byte order. Collapsing the two made an
+/// explicit `simple` inherit the collection default (probed 9.0.9: an update
+/// or a find under an explicit `simple` must NOT match what the collection's
+/// collation matches).
+#[derive(Debug, Clone)]
+pub enum CollationChoice {
+    /// No collation on the statement: the collection's default applies.
+    Inherit,
+    /// `{locale: "simple"}`: byte order, whatever the collection's default is.
+    Simple,
+    /// A real locale, which overrides the collection's default.
+    Locale(Arc<MongodCollator>),
+}
+
+impl CollationChoice {
+    /// The choice for a caller that holds only an already-parsed collation:
+    /// `None` means it named none, `Some` means it named this one.
+    pub fn from_option(collation: Option<&Arc<MongodCollator>>) -> CollationChoice {
+        match collation {
+            Some(c) => CollationChoice::Locale(c.clone()),
+            None => CollationChoice::Inherit,
+        }
+    }
+
+    /// The collation that governs the statement's comparison, given the
+    /// collection's default. `None` is byte order.
+    pub fn resolve(&self, default: &Option<Arc<MongodCollator>>) -> Option<Arc<MongodCollator>> {
+        match self {
+            CollationChoice::Inherit => default.clone(),
+            CollationChoice::Simple => None,
+            CollationChoice::Locale(c) => Some(c.clone()),
+        }
+    }
+}
+
+/// Parse a statement's `collation` field, keeping "explicitly simple" apart
+/// from "not named".
+pub fn parse_statement_collation(doc: Option<&bson::Document>) -> Result<CollationChoice, String> {
+    match doc {
+        None => Ok(CollationChoice::Inherit),
+        Some(spec) => match parse_collation(Some(spec))? {
+            // `parse_collation` returns `None` only for `{locale: "simple"}`.
+            None => Ok(CollationChoice::Simple),
+            Some(c) => Ok(CollationChoice::Locale(c)),
+        },
+    }
+}
+
 /// Parse a mongod collation document. Returns `Ok(None)` for absent/null
 /// collation (inherit or simple). Unknown locales and out-of-range options
 /// fail loudly like mongod.
@@ -264,8 +315,13 @@ pub fn parse_collation(
         Some(bson::Bson::Boolean(b)) => *b,
         _ => return Err("caseLevel field in collation must be a boolean".to_string()),
     };
+    // Absent options are filled with their mongod defaults HERE, so one
+    // collation has ONE spec: `{locale: "en"}` and the normalised document
+    // `listIndexes` echoes parse to the same value, and an index created with
+    // either serves a query written with the other. (mongod echoes the
+    // filled-in document; see `to_document`.)
     let case_first = match spec_doc.get("caseFirst") {
-        None | Some(bson::Bson::Null) => None,
+        None | Some(bson::Bson::Null) => Some("off".to_string()),
         Some(bson::Bson::String(s)) => {
             if !matches!(s.as_str(), "upper" | "lower" | "off") {
                 return Err(
@@ -286,7 +342,7 @@ pub fn parse_collation(
         _ => return Err("numericOrdering field in collation must be a boolean".to_string()),
     };
     let alternate = match spec_doc.get("alternate") {
-        None | Some(bson::Bson::Null) => None,
+        None | Some(bson::Bson::Null) => Some("non-ignorable".to_string()),
         Some(bson::Bson::String(s)) => {
             if !matches!(s.as_str(), "non-ignorable" | "shifted" | "blanked") {
                 return Err(
@@ -303,23 +359,22 @@ pub fn parse_collation(
             )
         }
     };
+    // mongod's `maxVariable` takes only `punct` and `space` (probed 9.0.9:
+    // `symbol` and `currency` are refused with BadValue, and the command
+    // fails as a whole). ICU knows the other two, so the narrower enum is
+    // mongod's, not the library's.
     let max_variable = match spec_doc.get("maxVariable") {
-        None | Some(bson::Bson::Null) => None,
+        None | Some(bson::Bson::Null) => Some("punct".to_string()),
         Some(bson::Bson::String(s)) => {
-            if !matches!(s.as_str(), "punct" | "space" | "symbol" | "currency") {
-                return Err(
-                    "maxVariable field in collation must be 'punct', 'space', 'symbol' or 'currency'"
-                        .to_string(),
-                );
+            if !matches!(s.as_str(), "punct" | "space") {
+                return Err(format!(
+                    "Enumeration value '{}' for field 'collation.maxVariable' is not a valid value.",
+                    s
+                ));
             }
             Some(s.clone())
         }
-        _ => {
-            return Err(
-                "maxVariable field in collation must be 'punct', 'space', 'symbol' or 'currency'"
-                    .to_string(),
-            )
-        }
+        _ => return Err("maxVariable field in collation must be a string".to_string()),
     };
     // mongod deprecated normalization (no-op since 3.4); it still accepts
     // the field. backwards is honored.

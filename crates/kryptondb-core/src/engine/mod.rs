@@ -1933,9 +1933,17 @@ impl Engine {
         limit: Option<i64>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<usize> {
-        self.count_matching_collated_in(db_name, coll_name, filter, skip, limit, None, collation)
-            .ok()
-            .flatten()
+        self.count_matching_collated_in(
+            db_name,
+            coll_name,
+            filter,
+            skip,
+            limit,
+            None,
+            &crate::collation::CollationChoice::from_option(collation),
+        )
+        .ok()
+        .flatten()
     }
 
     /// Fallible count so invalid queries surface as errors instead of `None`
@@ -1949,7 +1957,15 @@ impl Engine {
         limit: Option<i64>,
         snapshot: Option<&DatabaseState>,
     ) -> Result<Option<usize>, EngineError> {
-        self.count_matching_collated_in(db_name, coll_name, filter, skip, limit, snapshot, None)
+        self.count_matching_collated_in(
+            db_name,
+            coll_name,
+            filter,
+            skip,
+            limit,
+            snapshot,
+            &crate::collation::CollationChoice::Inherit,
+        )
     }
 
     /// [`Engine::count_matching_in`] with a query collation, which wins over
@@ -1962,7 +1978,7 @@ impl Engine {
         skip: Option<i64>,
         limit: Option<i64>,
         snapshot: Option<&DatabaseState>,
-        collation: Option<&Arc<MongodCollator>>,
+        collation: &crate::collation::CollationChoice,
     ) -> Result<Option<usize>, EngineError> {
         self.count_matching_collated_hinted_in(
             db_name, coll_name, filter, skip, limit, snapshot, collation, None,
@@ -1977,7 +1993,7 @@ impl Engine {
         skip: Option<i64>,
         limit: Option<i64>,
         snapshot: Option<&DatabaseState>,
-        collation: Option<&Arc<MongodCollator>>,
+        collation: &crate::collation::CollationChoice,
         hint: Option<&crate::collection::IndexHint>,
     ) -> Result<Option<usize>, EngineError> {
         validate_db_name(db_name)?;
@@ -2007,9 +2023,7 @@ impl Engine {
             .as_ref()
             .map(|spec| self.unpack_timeseries_state(db_name, coll_name, snapshot, spec));
         let coll_ref = unpacked.as_ref().unwrap_or(coll.as_ref());
-        let effective = collation
-            .cloned()
-            .or_else(|| coll.default_collation.clone());
+        let effective = collation.resolve(&coll.default_collation);
         let extras = coll_ref.plan_extras(filter)?;
         // A transaction must notice a concurrent change to anything it counted,
         // so a counted read records the matching documents it observed.
@@ -2262,7 +2276,15 @@ impl Engine {
         snapshot: Option<&DatabaseState>,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Result<Vec<Bson>, EngineError> {
-        self.distinct_hinted_in(db_name, coll_name, key, filter, snapshot, collation, None)
+        self.distinct_hinted_in(
+            db_name,
+            coll_name,
+            key,
+            filter,
+            snapshot,
+            &crate::collation::CollationChoice::from_option(collation),
+            None,
+        )
     }
 
     pub fn distinct_hinted_in(
@@ -2272,7 +2294,7 @@ impl Engine {
         key: &str,
         filter: Option<&Document>,
         snapshot: Option<&DatabaseState>,
-        collation: Option<&Arc<MongodCollator>>,
+        collation: &crate::collation::CollationChoice,
         hint: Option<&crate::collection::IndexHint>,
     ) -> Result<Vec<Bson>, EngineError> {
         validate_db_name(db_name)?;

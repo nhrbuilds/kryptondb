@@ -671,3 +671,157 @@ fn list_indexes_and_collections_echo_the_normalised_collation() {
     }));
     assert_eq!(drain(&router, found.body).len(), 1);
 }
+
+/// `{locale: "simple"}` on a statement OVERRIDES the collection's collation
+/// instead of inheriting it, and a statement that names no collation still
+/// inherits (probed 9.0.9). With the two collapsed, an explicit `simple` read
+/// or write matched what the collection's collation matches.
+#[test]
+fn explicit_simple_is_not_the_same_as_no_collation() {
+    let engine = Arc::new(Engine::new());
+    let router = Router::new(engine);
+    // A collection whose collation folds case at strength 1, holding "A".
+    router.handle(op(doc! {
+        "create": "b", "collation": { "locale": "en", "strength": 1 }, "$db": "p",
+    }));
+    router.handle(op(doc! {
+        "insert": "b", "documents": [{ "_id": "A", "k": "A" }], "$db": "p",
+    }));
+    router.handle(op(doc! {
+        "createIndexes": "b", "indexes": [{ "key": { "k": 1 }, "name": "k_1" }], "$db": "p",
+    }));
+
+    // A write: under the collection's collation "a" IS "A"; under an explicit
+    // simple it is not, so the update matches nothing.
+    let simple = router.handle(op(doc! {
+        "update": "b",
+        "updates": [{ "q": { "_id": "a" }, "u": { "$set": { "hit": 1 } },
+                      "collation": { "locale": "simple" } }],
+        "$db": "p",
+    }));
+    assert_eq!(simple.body.get_i32("n"), Ok(0), "{:?}", simple.body);
+    let inherited = router.handle(op(doc! {
+        "update": "b",
+        "updates": [{ "q": { "_id": "a" }, "u": { "$set": { "hit": 2 } } }],
+        "$db": "p",
+    }));
+    assert_eq!(inherited.body.get_i32("n"), Ok(1), "{:?}", inherited.body);
+    let explicit_same = router.handle(op(doc! {
+        "update": "b",
+        "updates": [{ "q": { "_id": "a" }, "u": { "$set": { "hit": 3 } },
+                      "collation": { "locale": "en", "strength": 1 } }],
+        "$db": "p",
+    }));
+    assert_eq!(
+        explicit_same.body.get_i32("n"),
+        Ok(1),
+        "{:?}",
+        explicit_same.body
+    );
+
+    // A read: same three answers, and the same rule for the command-level
+    // collation as for a per-statement one.
+    let found = router.handle(op(doc! {
+        "find": "b", "filter": { "_id": "a" }, "collation": { "locale": "simple" }, "$db": "p",
+    }));
+    assert_eq!(drain(&router, found.body).len(), 0, "explicit simple read");
+    let found = router.handle(op(doc! {
+        "find": "b", "filter": { "_id": "a" }, "$db": "p",
+    }));
+    assert_eq!(drain(&router, found.body).len(), 1, "inherited read");
+    let found = router.handle(op(doc! {
+        "find": "b", "filter": { "k": "a" }, "collation": { "locale": "simple" }, "$db": "p",
+    }));
+    assert_eq!(
+        drain(&router, found.body).len(),
+        0,
+        "explicit simple on the index field"
+    );
+    let counted = router.handle(op(doc! {
+        "count": "b", "query": { "k": "a" }, "collation": { "locale": "simple" }, "$db": "p",
+    }));
+    assert_eq!(counted.body.get_i32("n"), Ok(0), "{:?}", counted.body);
+    let counted = router.handle(op(doc! {
+        "count": "b", "query": { "k": "a" }, "$db": "p",
+    }));
+    assert_eq!(counted.body.get_i32("n"), Ok(1), "{:?}", counted.body);
+    let values = router.handle(op(doc! {
+        "distinct": "b", "key": "k", "query": { "k": "a" },
+        "collation": { "locale": "simple" }, "$db": "p",
+    }));
+    assert_eq!(values.body.get_array("values").unwrap().len(), 0);
+    let modified = router.handle(op(doc! {
+        "findAndModify": "b", "query": { "_id": "a" },
+        "update": { "$set": { "fam": 1 } }, "collation": { "locale": "simple" }, "$db": "p",
+    }));
+    assert_eq!(
+        modified
+            .body
+            .get_document("lastErrorObject")
+            .unwrap()
+            .get_i32("n")
+            .unwrap(),
+        0,
+        "{:?}",
+        modified.body
+    );
+
+    // A sort: the collection's `_id_` index serves the inherited order; an
+    // explicit simple order is byte order, which that collated index cannot
+    // provide, so the plan sorts in memory over a collection scan.
+    let inherited = router.handle(op(doc! {
+        "explain": { "find": "b", "sort": { "_id": 1 } }, "$db": "p",
+    }));
+    assert!(
+        plan_stages(&inherited.body).contains(&"IXSCAN".to_string()),
+        "an inherited sort walks the collated _id index: {:?}",
+        inherited.body
+    );
+    let simple = router.handle(op(doc! {
+        "explain": { "find": "b", "sort": { "_id": 1 }, "collation": { "locale": "simple" } },
+        "$db": "p",
+    }));
+    let stages = plan_stages(&simple.body);
+    assert!(
+        stages.contains(&"SORT".to_string()) && stages.contains(&"COLLSCAN".to_string()),
+        "an explicit simple sort cannot use the collated index: {stages:?}"
+    );
+
+    // A collection with no collation: explicit simple and absent agree.
+    router.handle(op(doc! { "create": "plain", "$db": "p" }));
+    router.handle(op(doc! {
+        "insert": "plain", "documents": [{ "_id": "A" }], "$db": "p",
+    }));
+    let found = router.handle(op(doc! {
+        "find": "plain", "filter": { "_id": "a" }, "collation": { "locale": "simple" }, "$db": "p",
+    }));
+    assert_eq!(drain(&router, found.body).len(), 0);
+}
+
+/// The winning plan's stage names, innermost last, for an explain reply.
+fn plan_stages(body: &Document) -> Vec<String> {
+    fn walk(node: &Document, out: &mut Vec<String>) {
+        if let Ok(stage) = node.get_str("stage") {
+            out.push(stage.to_string());
+        }
+        for key in [
+            "inputStage",
+            "innerStage",
+            "outerStage",
+            "thenStage",
+            "elseStage",
+        ] {
+            if let Ok(inner) = node.get_document(key) {
+                walk(inner, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Ok(plan) = body
+        .get_document("queryPlanner")
+        .and_then(|q| q.get_document("winningPlan"))
+    {
+        walk(plan, &mut out);
+    }
+    out
+}

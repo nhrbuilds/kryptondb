@@ -87,29 +87,37 @@ pub fn view_source_docs(
 }
 
 /// mongod's collation rule for reads on a view: the view's collation is the
-/// default, and an explicit query collation must equal it (167).
+/// default, and an explicit query collation must equal it (167). A statement
+/// that names `{locale: "simple"}` is an explicit collation like any other,
+/// so it cannot override a collated view either.
 pub fn view_read_collation(
     view: &kryptondb_core::views::ViewSpec,
-    query: &Option<std::sync::Arc<MongodCollator>>,
+    query: &kryptondb_core::collation::CollationChoice,
 ) -> Result<Option<std::sync::Arc<MongodCollator>>, Document> {
-    let view_spec = view.collation.as_ref();
+    use kryptondb_core::collation::{parse_collation, CollationChoice};
+    let bad = |e: String| doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" };
+    let view_spec = match &view.collation {
+        Some(vs) => parse_collation(Some(vs)).map_err(bad)?,
+        None => None,
+    };
     match (view_spec, query) {
-        (None, q) => Ok(q.clone()),
-        (Some(vs), None) => kryptondb_core::collation::parse_collation(Some(vs)).map_err(|e| {
-            doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" }
+        // No collation on the view: the statement's own answer stands.
+        (None, CollationChoice::Inherit) => Ok(None),
+        (None, CollationChoice::Simple) => Ok(None),
+        (None, CollationChoice::Locale(q)) => Ok(Some(q.clone())),
+        // A collated view: an explicit collation must be the same one.
+        (Some(vs), CollationChoice::Inherit) => Ok(Some(vs)),
+        (Some(_), CollationChoice::Simple) => Err(doc! {
+            "ok": 0.0,
+            "errmsg": "Cannot override a view's default collation",
+            "code": 167_i32,
+            "codeName": "Location167",
         }),
-        (Some(vs), Some(q)) => {
+        (Some(vs), CollationChoice::Locale(q)) => {
             // Compare the parsed collations, not their documents: the same
             // collation can be written in more than one way (`{locale: "en"}`
             // and the normalised echo are one collation).
-            let view_spec = kryptondb_core::collation::parse_collation(Some(vs)).map_err(
-                |e| doc! { "ok": 0.0, "errmsg": e, "code": 2_i32, "codeName": "BadValue" },
-            )?;
-            let same = match &view_spec {
-                Some(v) => v.spec == q.spec,
-                None => false,
-            };
-            if !same {
+            if vs.spec != q.spec {
                 return Err(doc! {
                     "ok": 0.0,
                     "errmsg": "Cannot override a view's default collation",
