@@ -2,7 +2,7 @@
 //! mongod's own code and words (probed on 9.0.9, 26 cases,
 //! the script `scripts/perf-campaign/probe_path_rule.py`).
 
-use bson::{doc, Document};
+use bson::{doc, Bson, Document};
 use kryptondb_core::Engine;
 
 /// The refusal of a write, as (code, message). The message is BARE:
@@ -194,4 +194,68 @@ fn the_stored_document_decides_the_refusal() {
         false,
     );
     assert!(result.is_err());
+}
+
+#[test]
+fn a_numeric_path_component_creates_a_field_not_an_array() {
+    // The container a write has to create is a DOCUMENT, so a numeric
+    // segment names a field there. mongod (probed 9.0.9) stores
+    // `{nested: {x: {inner: {"0": 7}}}}` for `$set
+    // {"nested.x.inner.0": 7}`, not `{inner: [7]}`: an array would change
+    // later query semantics ($size, $elemMatch, `inner.0`).
+    let e = seeded(vec![doc! {"_id": 1}]);
+    assert!(e
+        .update_documents(
+            "t",
+            "c",
+            &doc! {"_id": 1},
+            &doc! {"$set": {"nested.x.inner.0": 7}},
+            false,
+            false
+        )
+        .is_ok());
+    let stored = e
+        .find_documents("t", "c", Some(&doc! {"_id": 1}), None, None)
+        .unwrap();
+    assert_eq!(
+        stored[0],
+        doc! {"_id": 1, "nested": {"x": {"inner": {"0": 7}}}}
+    );
+
+    // The same for the array operators: $push on a numeric path creates a
+    // document key holding the array, rather than an array of arrays.
+    let e = seeded(vec![doc! {"_id": 1}]);
+    assert!(e
+        .update_documents(
+            "t",
+            "c",
+            &doc! {"_id": 1},
+            &doc! {"$push": {"arr.0": 1}},
+            false,
+            false
+        )
+        .is_ok());
+    let stored = e
+        .find_documents("t", "c", Some(&doc! {"_id": 1}), None, None)
+        .unwrap();
+    assert_eq!(stored[0], doc! {"_id": 1, "arr": {"0": [1]}});
+
+    // A genuine array element update keeps addressing the element, and an
+    // index past the end still null-pads the existing array.
+    for (update, want) in [
+        (doc! {"$set": {"a.0": 5}}, doc! {"_id": 1, "a": [5, 2]}),
+        (
+            doc! {"$set": {"a.5": 9}},
+            doc! {"_id": 1, "a": [1, 2, Bson::Null, Bson::Null, Bson::Null, 9]},
+        ),
+    ] {
+        let e2 = seeded(vec![doc! {"_id": 1, "a": [1, 2]}]);
+        assert!(e2
+            .update_documents("t", "c", &doc! {"_id": 1}, &update, false, false)
+            .is_ok());
+        let stored = e2
+            .find_documents("t", "c", Some(&doc! {"_id": 1}), None, None)
+            .unwrap();
+        assert_eq!(stored[0], want, "update {update:?}");
+    }
 }

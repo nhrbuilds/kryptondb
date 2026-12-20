@@ -3971,29 +3971,31 @@ fn set_nested(doc: &mut Document, path: &str, val: Bson) {
     set_nested_rec(entry, &parts[1..], val);
 }
 
-/// Write `val` at `parts` below `target`. Numeric segments index into arrays
-/// (creating and null-padding like MongoDB's `$set: {"a.0": v}`); named
-/// segments create documents. A non-container the path must traverse is
-/// replaced by the required container shape.
+/// Write `val` at `parts` below `target`. A numeric segment indexes into an
+/// array that is ALREADY there (null-padding it like MongoDB's
+/// `$set: {"a.5": v}`); a container the write has to create is always a
+/// document, so a numeric segment is a field name there (probed 9.0.9:
+/// `$set {"nested.x.inner.0": 7}` on a document with no `inner` stores
+/// `inner: {"0": 7}`, not `inner: [7]`). A non-container the path must
+/// traverse is replaced by the required container shape.
 fn set_nested_rec(target: &mut Bson, parts: &[&str], val: Bson) {
     if parts.is_empty() || parts.len() > 32 {
         return;
     }
     let head = parts[0];
     if let Ok(idx) = head.parse::<usize>() {
-        if !matches!(target, Bson::Array(_)) {
-            *target = Bson::Array(Vec::new());
+        if matches!(target, Bson::Array(_)) {
+            let Bson::Array(items) = target else { return };
+            if idx >= items.len() {
+                items.resize(idx + 1, Bson::Null);
+            }
+            if parts.len() == 1 {
+                items[idx] = val;
+            } else {
+                set_nested_rec(&mut items[idx], &parts[1..], val);
+            }
+            return;
         }
-        let Bson::Array(items) = target else { return };
-        if idx >= items.len() {
-            items.resize(idx + 1, Bson::Null);
-        }
-        if parts.len() == 1 {
-            items[idx] = val;
-        } else {
-            set_nested_rec(&mut items[idx], &parts[1..], val);
-        }
-        return;
     }
     if !matches!(target, Bson::Document(_)) {
         *target = Bson::Document(Document::new());
