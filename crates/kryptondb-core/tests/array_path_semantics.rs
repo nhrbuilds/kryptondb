@@ -710,11 +710,11 @@ fn distinct_traverses_arrays() {
 /// an ELEMENT sends it to, and nothing else.
 ///
 /// Probed 9.0.9: `{"a.b": null}` matches a document whose element lacks `b`
-/// (`{a: [{b: 1}, {}]}`) and a document whose `a` is null, a scalar or absent
-/// - but not `{a: []}` or `{a: [null]}`, where the walk stops in an array
-/// with no document element at all. `$exists: false` is the other side of the
-/// same rule (an element carrying `b` means the field exists), and the
-/// negations are its complement.
+/// (`{a: [{b: 1}, {}]}`) and a document whose `a` is null, a scalar or absent,
+/// but not `{a: []}` or `{a: [null]}`, where the walk stops in an array with
+/// no document element at all. `$exists: false` is the other side of the same
+/// rule (an element carrying `b` means the field exists), and the negations
+/// are its complement.
 #[test]
 fn a_null_predicate_through_an_array_answers_its_elements() {
     let corpus = vec![
