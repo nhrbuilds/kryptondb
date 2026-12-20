@@ -428,7 +428,7 @@ impl CollectionState {
             "$_path",
             Bson::Array(vec![Bson::String(format!("[\"{path}\", \"{path}\"]"))]),
         );
-        if let Some(value_bounds) = self.explain_field_bounds(Some(filter), &path, false) {
+        if let Some(value_bounds) = self.explain_field_bounds(Some(filter), &path, false, None) {
             bounds.insert(path.clone(), Bson::Array(value_bounds));
         }
         let mut multikey_paths = Document::new();
@@ -510,7 +510,15 @@ impl CollectionState {
         sort: &Document,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<bool> {
-        if !self.id_keys_simple || collation.is_some() || sort.len() != 1 {
+        if !self.id_keys_simple || sort.len() != 1 {
+            return None;
+        }
+        // A collated query rides the `_id_` walk only when the index carries
+        // the same collation, which is the collection's own. Any other
+        // effective collation (a query collation over a simple collection, an
+        // explicit simple one over a collated collection) sorts in memory,
+        // the reference's plan for both.
+        if collation.is_some() && self.id_collation_for(collation).is_none() {
             return None;
         }
         // Distance and full-text predicates order results themselves, mongod
@@ -570,10 +578,10 @@ impl CollectionState {
             // An explicit `{_id: 1}` hint IS the choice; otherwise the walk
             // is weighed against the filter's own index the same way a
             // secondary sort index is.
-            let chosen =
-                matches!(hint, Some(IndexHint::Id)) || self.id_walk_wins(filter, skip, limit);
+            let chosen = matches!(hint, Some(IndexHint::Id))
+                || self.id_walk_wins(filter, skip, limit, collation);
             if chosen {
-                return Some(self.id_sort_plan(filter, ascending, skip, limit));
+                return Some(self.id_sort_plan(filter, ascending, skip, limit, collation));
             }
         }
         let spec = match hint {
@@ -655,22 +663,32 @@ impl CollectionState {
         ascending: bool,
         skip: Option<i64>,
         limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
     ) -> SortPlan {
         let backward = !ascending && !Self::id_walk_is_point(filter);
         let counts = self
-            .find_via_id_walk_arcs(filter, backward, limit, skip)
+            .find_via_id_walk_arcs(filter, backward, limit, skip, collation)
             .map(|(_, c)| c);
+        // The bounds are rendered in the key order the walk reads: the
+        // collated one only when the walk itself is the collated index.
+        let walk_collation = if self.id_index_collated.is_some() {
+            self.id_collation_for(collation)
+        } else {
+            None
+        };
         let mut key = Document::new();
         key.insert("_id", Bson::Int32(1));
         SortPlan {
             name: "_id_".to_string(),
             key,
             backward,
-            bounds: self.explain_field_bounds(filter, "_id", backward).map(|b| {
-                let mut out = Document::new();
-                out.insert("_id", Bson::Array(b));
-                out
-            }),
+            bounds: self
+                .explain_field_bounds(filter, "_id", backward, walk_collation)
+                .map(|b| {
+                    let mut out = Document::new();
+                    out.insert("_id", Bson::Array(b));
+                    out
+                }),
             shape: Some(id_index_shape()),
             keys_examined: counts.map(|c| c.keys_examined),
             docs_examined: counts.map(|c| c.docs_examined),
@@ -708,8 +726,9 @@ impl CollectionState {
         filter: Option<&Document>,
         skip: Option<i64>,
         limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
     ) -> bool {
-        self.sort_walk_wins_over(filter, None, skip, limit)
+        self.sort_walk_wins_over(filter, None, skip, limit, collation)
     }
 
     /// Whether a filtered, sorted, limited read rides the sort index's own
@@ -742,7 +761,13 @@ impl CollectionState {
         if sort_spec.collation.is_some() {
             return true;
         }
-        self.sort_walk_wins_over(filter, Some(&sort_spec.name), skip, limit)
+        self.sort_walk_wins_over(
+            filter,
+            Some(&sort_spec.name),
+            skip,
+            limit,
+            sort_spec.collation.as_ref(),
+        )
     }
 
     /// [`Self::sort_walk_wins`] for a walk of `sort_index`, named, or of the
@@ -756,6 +781,7 @@ impl CollectionState {
         sort_index: Option<&str>,
         skip: Option<i64>,
         limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
     ) -> bool {
         // Without a page nothing bounds the walk, and its order is what an
         // unlimited sorted find has always returned.
@@ -766,7 +792,7 @@ impl CollectionState {
             return true;
         };
         // No index narrows the filter: only the walk can serve the sort.
-        let Some((_, filter_spec)) = self.best_spec_depth(f, None) else {
+        let Some((_, filter_spec)) = self.best_spec_depth(f, collation) else {
             return true;
         };
         // The sort's index IS the filter's: the walk already applies the
@@ -884,7 +910,7 @@ impl CollectionState {
             return None;
         }
         let (field, _) = &spec.fields[0];
-        let bounds = self.explain_field_bounds(filter, field, backward)?;
+        let bounds = self.explain_field_bounds(filter, field, backward, None)?;
         let mut out = Document::new();
         out.insert(field.clone(), Bson::Array(bounds));
         Some(out)
@@ -899,7 +925,7 @@ impl CollectionState {
             return None;
         }
         let (field, _) = &spec.fields[0];
-        let bounds = self.explain_field_bounds(Some(filter), field, false)?;
+        let bounds = self.explain_field_bounds(Some(filter), field, false, None)?;
         let mut out = Document::new();
         out.insert(field.clone(), Bson::Array(bounds));
         Some(out)
@@ -912,6 +938,7 @@ impl CollectionState {
         filter: Option<&Document>,
         field: &str,
         backward: bool,
+        collation: Option<&Arc<MongodCollator>>,
     ) -> Option<Vec<Bson>> {
         let unbounded = || {
             let text = if backward {
@@ -934,7 +961,7 @@ impl CollectionState {
                 // walk of `{_id: {$ne: 5}}` is `["[MinKey, 5)", "(5,
                 // MaxKey]"]` and a backward one `["[MaxKey, 5)", "(5,
                 // MinKey]"]`).
-                if let Some(excluded) = excluded_points(ops) {
+                if let Some(excluded) = excluded_points(ops, collation) {
                     return Some(
                         if backward {
                             // From the top down: the highest point closes the
@@ -973,6 +1000,49 @@ impl CollectionState {
                         .collect(),
                     );
                 }
+                // A pure range — one bound or two — renders through the
+                // range parser: it knows the kind's own sentinels (a
+                // string's upper end is `{}`, not `inf`) and picks the
+                // tighter bound by the index's comparison.
+                if ops
+                    .keys()
+                    .all(|k| matches!(k.as_str(), "$gt" | "$gte" | "$lt" | "$lte"))
+                {
+                    let range = crate::id_range::parse_collated(ops, collation)?;
+                    if crate::id_range::is_empty(&range) {
+                        return Some(Vec::new());
+                    }
+                    let kind = range
+                        .lower
+                        .as_ref()
+                        .or(range.upper.as_ref())
+                        .and_then(|b| crate::id_range::kind_of(&b.value))?;
+                    let (min_text, max_text) = kind.sentinel_text();
+                    let (lo_text, lo_incl) = match &range.lower {
+                        Some(b) => (render_bound_value_checked(&b.value)?, b.inclusive),
+                        None => (min_text.to_string(), true),
+                    };
+                    let (hi_text, hi_incl) = match &range.upper {
+                        Some(b) => (render_bound_value_checked(&b.value)?, b.inclusive),
+                        None => (max_text.to_string(), kind.unbounded_end_inclusive()),
+                    };
+                    let bracket = |incl: bool| if incl { '[' } else { '(' };
+                    let closing = |incl: bool| if incl { ']' } else { ')' };
+                    let text = if backward {
+                        format!(
+                            "{}{hi_text}, {lo_text}{}",
+                            bracket(hi_incl),
+                            closing(lo_incl)
+                        )
+                    } else {
+                        format!(
+                            "{}{lo_text}, {hi_text}{}",
+                            bracket(lo_incl),
+                            closing(hi_incl)
+                        )
+                    };
+                    return one(text);
+                }
                 if ops.len() != 1 {
                     return None;
                 }
@@ -984,6 +1054,13 @@ impl CollectionState {
                     let Bson::Array(items) = value else {
                         return None;
                     };
+                    // The scan visits the points in the index's order, not
+                    // the list's (mongod answers an `$in` `$sort`-free walk
+                    // in key order).
+                    let mut items: Vec<&Bson> = items.iter().collect();
+                    if let Some(c) = collation {
+                        items.sort_by_key(|v| crate::idkey::IdKey::of_collated(v, Some(c)));
+                    }
                     let mut points: Vec<String> = items
                         .iter()
                         .map(|v| {
@@ -1036,7 +1113,7 @@ impl CollectionState {
 /// `_id` walk of `{_id: {$nin: [5, 9]}}` is `["[MinKey, 5)", "(5, 9)", "(9,
 /// MaxKey]"]`). `None` when the predicate is not an exclusion, or holds a
 /// value mongod's bound text cannot name.
-fn excluded_points(ops: &Document) -> Option<Vec<String>> {
+fn excluded_points(ops: &Document, collation: Option<&Arc<MongodCollator>>) -> Option<Vec<String>> {
     if ops.len() != 1 {
         return None;
     }
@@ -1045,8 +1122,17 @@ fn excluded_points(ops: &Document) -> Option<Vec<String>> {
         (op, Bson::Array(values)) if op == "$nin" => values.iter().collect(),
         _ => return None,
     };
-    values.sort_by_key(|v| crate::idkey::IdKey::of(v));
-    values.dedup_by(|a, b| crate::idkey::IdKey::of(a) == crate::idkey::IdKey::of(b));
+    values.sort_by_key(|v| match collation {
+        Some(c) => crate::idkey::IdKey::of_collated(v, Some(c)),
+        None => crate::idkey::IdKey::of(v),
+    });
+    values.dedup_by(|a, b| match collation {
+        Some(c) => {
+            crate::idkey::IdKey::of_collated(a, Some(c))
+                == crate::idkey::IdKey::of_collated(b, Some(c))
+        }
+        None => crate::idkey::IdKey::of(a) == crate::idkey::IdKey::of(b),
+    });
     values
         .iter()
         .map(|v| render_bound_value_checked(v))

@@ -1097,6 +1097,11 @@ impl Engine {
             let geo_specs: Vec<super::geowrite::GeoSpec> = Self::geo_specs(view);
             let mut batch = Vec::with_capacity(prepared.len());
             let mut batch_ids: std::collections::HashSet<IdKey> = std::collections::HashSet::new();
+            // The collated `_id_` index checks the same batch: two values the
+            // collection's collation folds together are one key even when
+            // their bytes differ.
+            let mut batch_collated_ids: std::collections::HashSet<IdKey> =
+                std::collections::HashSet::new();
             // Keys already claimed inside this batch, ONE SET PER UNIQUE
             // INDEX (the set's position is the spec's): a key is a path's
             // byte components and the set owns it, so a batch never builds
@@ -1107,13 +1112,34 @@ impl Engine {
                 .collect();
             for (key, doc, _generated, bytes) in prepared {
                 // Duplicate detection covers the collection and the batch
-                // itself, so a batch is all-or-nothing.
-                if !batch_ids.insert(key.clone()) || view.id_index.contains_key(&key) {
+                // itself, so a batch is all-or-nothing. A collated collection
+                // checks the collator's equality too: the stored document the
+                // key names is read for the error's payload either way.
+                let collated_key = view.default_collation.as_ref().and_then(|c| {
+                    if matches!(doc.get("_id"), Some(Bson::String(_)))
+                        || view.id_index_collated.is_some()
+                    {
+                        doc.get("_id")
+                            .map(|id| IdKey::of_collated(id, Some(c.as_ref())))
+                    } else {
+                        None
+                    }
+                });
+                let existing_rid = view.id_index.get(&key).copied().or_else(|| {
+                    collated_key.as_ref().and_then(|ck| {
+                        view.id_index_collated
+                            .as_ref()
+                            .and_then(|map| map.get(ck).copied())
+                    })
+                });
+                let batch_duplicate = !batch_ids.insert(key.clone())
+                    || collated_key
+                        .as_ref()
+                        .is_some_and(|ck| !batch_collated_ids.insert(ck.clone()));
+                if batch_duplicate || existing_rid.is_some() {
                     // The stored document's `_id` is what mongod prints.
-                    let stored_id = view
-                        .id_index
-                        .get(&key)
-                        .and_then(|rid| view.documents.get(rid))
+                    let stored_id = existing_rid
+                        .and_then(|rid| view.documents.get(&rid))
                         .and_then(|d| d.id_element())
                         .and_then(|e| e.to_bson())
                         .or_else(|| doc.get("_id").cloned())

@@ -3485,6 +3485,25 @@ pub struct CollectionState {
     /// so a `Vec<u8>` key paid a heap allocation per level; the inline key
     /// is a copy.
     pub id_index: OrdMap<IdKey, u64>,
+    /// The `_id` index in the collection's own collation, when one is
+    /// needed: the same value -> record id mapping keyed by
+    /// [`IdKey::of_collated`], so its order IS the collator's order and its
+    /// equality IS the collator's equality, exactly like the `_id_` index a
+    /// reference server builds in a collated collection.
+    ///
+    /// It is DERIVED state and exists only when the collection has a
+    /// non-simple default collation and at least one top-level string `_id`
+    /// has been written (a string is the only type whose collated key
+    /// differs). A collated collection keyed by ObjectIds therefore pays
+    /// nothing, because the plain map is already in the collator's order for
+    /// every value it holds.
+    ///
+    /// The plain [`Self::id_index`] stays the one the log, the checkpoint and
+    /// the transaction delta use: they name a document by its canonical
+    /// bytes, which do not depend on the collation, so a replay needs no
+    /// collator and this map is rebuilt from the restored records when the
+    /// catalog (which carries the collation) is applied.
+    pub id_index_collated: Option<OrdMap<IdKey, u64>>,
     /// Secondary indexes, by index name.
     pub indexes: OrdMap<String, IndexEntry>,
     /// Key specifications for the indexes above, by index name.
@@ -3546,6 +3565,7 @@ impl Default for CollectionState {
             uuid: new_collection_uuid(),
             documents: Default::default(),
             id_index: Default::default(),
+            id_index_collated: None,
             indexes: Default::default(),
             index_specs: Default::default(),
             incomplete_indexes: Default::default(),
@@ -3658,6 +3678,7 @@ pub(crate) enum BatchConflict {
     Unique { index: String, key: Document },
 }
 
+mod id_collated;
 mod index_scan;
 mod indexes;
 mod planning;

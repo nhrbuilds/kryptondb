@@ -56,6 +56,28 @@ impl IdKey {
         out.finish()
     }
 
+    /// The key under a collation: a string value encodes as its type tag
+    /// followed by the collator's sort key, so the byte order of two collated
+    /// keys is the collator's order; every other type keeps the plain key
+    /// (collation touches strings and nothing else).
+    ///
+    /// The bytes are exactly what
+    /// [`crate::collection::encoded_key_collated`] builds, so the walk's
+    /// bounds and the index entries cannot drift apart.
+    pub fn of_collated(v: &Bson, coll: Option<&crate::collation::MongodCollator>) -> IdKey {
+        match (v, coll) {
+            (Bson::String(s), Some(c)) => {
+                let mut out = KeyBuilder::new();
+                let sk = c.sort_key(s);
+                out.reserve(1 + sk.len());
+                out.push(&[crate::document::TAG_STRING]);
+                out.push(&sk);
+                out.finish()
+            }
+            _ => IdKey::of(v),
+        }
+    }
+
     /// The key for bytes that are already encoded, the log's and the
     /// checkpoint's own key bytes, replayed into the index.
     pub fn from_bytes(bytes: &[u8]) -> IdKey {

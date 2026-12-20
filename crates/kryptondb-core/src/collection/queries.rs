@@ -107,7 +107,7 @@ enum IdSpan {
 /// with the kind's own tag. Anything the range parser does not answer — a
 /// `$ne`, a `$not`, a filter that only mentions other fields — walks the
 /// whole store and lets the matcher decide.
-fn id_span(filter: Option<&Document>) -> (IdSpan, bool) {
+fn id_span(filter: Option<&Document>, coll: Option<&Arc<MongodCollator>>) -> (IdSpan, bool) {
     let Some(f) = filter.filter(|f| !f.is_empty()) else {
         return (IdSpan::All, true);
     };
@@ -120,7 +120,7 @@ fn id_span(filter: Option<&Document>) -> (IdSpan, bool) {
     let exact = f.len() == 1 && predicate_fully_answered(predicate);
     match predicate {
         Bson::Document(ops) => {
-            if let Some(range) = crate::id_range::parse(ops) {
+            if let Some(range) = crate::id_range::parse_collated(ops, coll) {
                 if crate::id_range::is_empty(&range) {
                     return (IdSpan::Points(Vec::new()), exact);
                 }
@@ -141,7 +141,7 @@ fn id_span(filter: Option<&Document>) -> (IdSpan, bool) {
             };
             let mut keys: Vec<Vec<u8>> = values
                 .iter()
-                .map(|v| crate::document::encoded_key(v))
+                .map(|v| crate::collection::encoded_key_collated(v, coll.map(|c| c.as_ref())))
                 .collect();
             keys.sort();
             keys.dedup();
@@ -149,7 +149,10 @@ fn id_span(filter: Option<&Document>) -> (IdSpan, bool) {
         }
         // A plain value is an equality: one exact key.
         value => (
-            IdSpan::Points(vec![crate::document::encoded_key(value)]),
+            IdSpan::Points(vec![crate::collection::encoded_key_collated(
+                value,
+                coll.map(|c| c.as_ref()),
+            )]),
             exact,
         ),
     }
@@ -282,7 +285,7 @@ impl CollectionState {
         // store's key map keeps, and no `IndexSpec` is ever asked about it.
         if let Some(ascending) = self.id_sort_walk(filter, sort, collation) {
             return self
-                .find_via_id_walk_arcs(filter, !ascending, None, skip)
+                .find_via_id_walk_arcs(filter, !ascending, None, skip, collation)
                 .map(|(arcs, _)| arcs.iter().map(|a| materialize_stored(a, None)).collect());
         }
         let spec = self.index_matching_sort(sort, collation)?;
@@ -528,6 +531,7 @@ impl CollectionState {
         backward: bool,
         limit: Option<i64>,
         skip: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
     ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
         if !self.id_keys_simple {
             return None;
@@ -538,10 +542,23 @@ impl CollectionState {
         if want == Some(0) {
             return Some((out, WalkCounts::default()));
         }
+        // The map whose order IS the walk's order. The collated map is only
+        // keyed by the collection's own collation, so it is the walk's map
+        // exactly when the effective collation is that one; a default-
+        // collated collection with no string `_id` yet has no collated map,
+        // and its plain map is already in the collator's order.
+        let collator = self.id_collation_for(collation);
+        let collated = collator.is_some() && self.id_index_collated.is_some();
+        let map = if collated {
+            self.id_index_collated.as_ref().expect("checked above")
+        } else {
+            &self.id_index
+        };
+        let key_coll = if collated { collator } else { None };
         // The span the filter's `_id` predicate names, and whether every key
         // in it is a match: then the skip's entries are read and never
         // fetched, mongod's SKIP below the FETCH.
-        let (span, exact) = id_span(filter);
+        let (span, exact) = id_span(filter, key_coll);
         let mut keys_examined = 0usize;
         let mut fetched = 0usize;
         match span {
@@ -549,11 +566,11 @@ impl CollectionState {
                 let found: Vec<u64> = if backward {
                     keys.iter()
                         .rev()
-                        .filter_map(|key| self.id_index.get(key.as_slice()).copied())
+                        .filter_map(|key| map.get(key.as_slice()).copied())
                         .collect()
                 } else {
                     keys.iter()
-                        .filter_map(|key| self.id_index.get(key.as_slice()).copied())
+                        .filter_map(|key| map.get(key.as_slice()).copied())
                         .collect()
                 };
                 self.id_walk_collect(
@@ -562,6 +579,7 @@ impl CollectionState {
                     exact,
                     skip_count,
                     want,
+                    collation,
                     &mut out,
                     &mut keys_examined,
                     &mut fetched,
@@ -583,9 +601,7 @@ impl CollectionState {
                     ),
                     _ => (Bound::Unbounded, Bound::Unbounded),
                 };
-                let range = self
-                    .id_index
-                    .range::<(Bound<&[u8]>, Bound<&[u8]>), [u8]>((start, end));
+                let range = map.range::<(Bound<&[u8]>, Bound<&[u8]>), [u8]>((start, end));
                 if backward {
                     self.id_walk_collect(
                         range.rev().map(|(_, rid)| *rid),
@@ -593,6 +609,7 @@ impl CollectionState {
                         exact,
                         skip_count,
                         want,
+                        collation,
                         &mut out,
                         &mut keys_examined,
                         &mut fetched,
@@ -604,6 +621,7 @@ impl CollectionState {
                         exact,
                         skip_count,
                         want,
+                        collation,
                         &mut out,
                         &mut keys_examined,
                         &mut fetched,
@@ -630,6 +648,7 @@ impl CollectionState {
         exact: bool,
         skip_count: usize,
         want: Option<usize>,
+        collation: Option<&Arc<MongodCollator>>,
         out: &mut Vec<Arc<crate::raw::StoredDoc>>,
         keys_examined: &mut usize,
         fetched: &mut usize,
@@ -652,7 +671,8 @@ impl CollectionState {
             *fetched += 1;
             if !exact {
                 if let Some(f) = filter {
-                    if !filter_matches_bytes(doc.as_bytes(), f, None, None) {
+                    if !filter_matches_bytes(doc.as_bytes(), f, collation.map(|c| c.as_ref()), None)
+                    {
                         continue;
                     }
                 }
@@ -1138,7 +1158,7 @@ impl CollectionState {
                     if let Some(sort_doc) = sort {
                         if let Some(ascending) = self.id_sort_walk(filter, sort_doc, None) {
                             if let Some(hit) =
-                                self.find_via_id_walk_arcs(filter, !ascending, limit, skip)
+                                self.find_via_id_walk_arcs(filter, !ascending, limit, skip, None)
                             {
                                 return Some(hit);
                             }
@@ -1146,7 +1166,7 @@ impl CollectionState {
                     }
                     if sort.is_none() {
                         if let Some(f) = filter {
-                            if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
+                            if let Some(arcs) = self.find_id_range_arcs(f, limit, skip, None) {
                                 let n = arcs.len();
                                 return Some((
                                     arcs,
@@ -1309,7 +1329,7 @@ impl CollectionState {
 
         if sort.is_none() {
             if let Some(f) = filter {
-                if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
+                if let Some(arcs) = self.find_id_range_arcs(f, limit, skip, None) {
                     // An `_id` range walks the primary index: every key it
                     // reads is one document, and the skip's keys are read
                     // and dropped before the fetch.
@@ -1333,7 +1353,7 @@ impl CollectionState {
         // handles, so a no-limit sort never materializes the whole result
         // set before paging.
         if let Some(sort_doc) = sort {
-            if let Some(hit) = self.find_sorted_arcs_planned(filter, sort_doc, skip, limit) {
+            if let Some(hit) = self.find_sorted_arcs_planned(filter, sort_doc, skip, limit, None) {
                 return Some(hit);
             }
             return self
@@ -1529,8 +1549,8 @@ impl CollectionState {
                 if let IndexHint::Id = h {
                     if let Some(sort_doc) = sort {
                         if let Some(ascending) = self.id_sort_walk(filter, sort_doc, collation) {
-                            if let Some((arcs, _)) =
-                                self.find_via_id_walk_arcs(filter, !ascending, limit, skip)
+                            if let Some((arcs, _)) = self
+                                .find_via_id_walk_arcs(filter, !ascending, limit, skip, collation)
                             {
                                 return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
                             }
@@ -1569,11 +1589,23 @@ impl CollectionState {
             }
         }
         if hint.is_none() {
-            if collation.is_none() && plain {
+            // The sort index's walk: the plain one for a simple effective
+            // collation, and the collated `_id_`/collated secondary index
+            // when the query carries the collection's own collation.
+            let sorted_walk_collation = if self.id_collation_for(collation).is_some() {
+                collation
+            } else {
+                None
+            };
+            if plain && (collation.is_none() || sorted_walk_collation.is_some()) {
                 if let Some(sort) = sort {
-                    if let Some((arcs, _)) =
-                        self.find_sorted_arcs_planned(filter, sort, skip, limit)
-                    {
+                    if let Some((arcs, _)) = self.find_sorted_arcs_planned(
+                        filter,
+                        sort,
+                        skip,
+                        limit,
+                        sorted_walk_collation,
+                    ) {
                         return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
                     }
                 }
@@ -1585,14 +1617,24 @@ impl CollectionState {
             // candidates lane below enumerates every candidate before the first
             // document materializes). Same re-verify contract: the matcher
             // answers every fetch, so the result set is the candidates lane's.
-            if plain && coll.is_none() && sort.is_none() && !near && natural.is_none() {
+            let range_collation = if self.id_collation_for(collation).is_some() {
+                collation
+            } else {
+                None
+            };
+            if plain
+                && (coll.is_none() || range_collation.is_some())
+                && sort.is_none()
+                && !near
+                && natural.is_none()
+            {
                 if let Some(f) = filter {
-                    if let Some(arcs) = self.find_id_range_arcs(f, limit, skip) {
+                    if let Some(arcs) = self.find_id_range_arcs(f, limit, skip, range_collation) {
                         return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
                     }
                     if let Some((_depth, spec)) = self.best_spec_depth(f, collation) {
-                        if let Some((arcs, _)) =
-                            self.find_via_ordered_index_arcs(filter, spec, None, limit, skip, None)
+                        if let Some((arcs, _)) = self
+                            .find_via_ordered_index_arcs(filter, spec, None, limit, skip, collation)
                         {
                             return arcs.iter().map(|a| materialize_stored(a, proj)).collect();
                         }
@@ -2328,26 +2370,39 @@ impl CollectionState {
         sort: &Document,
         skip: Option<i64>,
         limit: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
     ) -> Option<(Vec<Arc<crate::raw::StoredDoc>>, WalkCounts)> {
+        // A collated query takes the walk whenever its collation is the
+        // index's: the filter's own index lane is byte-keyed, so there is
+        // nothing to weigh the walk against, and the memory sort it replaces
+        // is the collator's.
+        let collated = collation.is_some();
         // The primary key's own walk, weighed against the filter's index the
         // same way a secondary sort index is: a selective filter still takes
         // its own index and a blocking sort.
-        if let Some(ascending) = self.id_sort_walk(filter, sort, None) {
-            if !self.id_walk_wins(filter, skip, limit) {
+        if let Some(ascending) = self.id_sort_walk(filter, sort, collation) {
+            if !self.id_walk_wins(filter, skip, limit, collation) {
+                if collated {
+                    // The filter's own index is the cheaper plan, and a
+                    // collated sort belongs to the caller's candidates lane:
+                    // hand the query back so it sorts the few matches with
+                    // the collator instead of walking the whole key space.
+                    return None;
+                }
                 if let Some(f) = filter.filter(|f| !f.is_empty()) {
                     if let Some(hit) = self.find_via_filter_index_sorted(f, sort, skip, limit) {
                         return Some(hit);
                     }
                 }
             }
-            return self.find_via_id_walk_arcs(filter, !ascending, limit, skip);
+            return self.find_via_id_walk_arcs(filter, !ascending, limit, skip, collation);
         }
         let walk = |spec: &IndexSpec| {
-            self.find_via_ordered_index_arcs(filter, spec, Some(sort), limit, skip, None)
+            self.find_via_ordered_index_arcs(filter, spec, Some(sort), limit, skip, collation)
         };
-        let sort_spec = self.index_matching_sort(sort, None);
+        let sort_spec = self.index_matching_sort(sort, collation);
         if let Some(spec) = sort_spec {
-            if !self.sort_walk_wins(filter, spec, skip, limit) {
+            if !collated && !self.sort_walk_wins(filter, spec, skip, limit) {
                 if let Some(f) = filter {
                     if let Some(hit) = self.find_via_filter_index_sorted(f, sort, skip, limit) {
                         return Some(hit);
@@ -2359,9 +2414,11 @@ impl CollectionState {
                 return Some(hit);
             }
         }
-        if let Some(f) = filter {
-            if let Some(hit) = self.find_via_filter_index_sorted(f, sort, skip, limit) {
-                return Some(hit);
+        if !collated {
+            if let Some(f) = filter {
+                if let Some(hit) = self.find_via_filter_index_sorted(f, sort, skip, limit) {
+                    return Some(hit);
+                }
             }
         }
         None

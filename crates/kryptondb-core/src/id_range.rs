@@ -18,9 +18,11 @@
 //! booleans (probed 9.0.9).
 
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 use bson::{Bson, Document};
 
+use crate::collation::MongodCollator;
 use crate::document::{encoded_key, TAG_BOOLEAN, TAG_DATE, TAG_NUMBER, TAG_OBJECT_ID, TAG_STRING};
 
 /// The kinds of value a bound may name. A comparison never leaves its kind,
@@ -102,7 +104,7 @@ impl Kind {
 
     /// The texts mongod renders for the kind's two ends, when the bound
     /// does not name a value (probed 9.0.9).
-    fn sentinel_text(self) -> (&'static str, &'static str) {
+    pub fn sentinel_text(self) -> (&'static str, &'static str) {
         match self {
             Kind::Number => ("-inf", "inf"),
             Kind::String => ("\"\"", "{}"),
@@ -123,7 +125,7 @@ impl Kind {
     /// Every kind's end is included except the strings': mongod renders the
     /// end of the strings as `{}`, which closes the interval (probed
     /// 9.0.9: `{_id: {$gte: "a"}}` is `["a", {})`).
-    fn unbounded_end_inclusive(self) -> bool {
+    pub fn unbounded_end_inclusive(self) -> bool {
         !matches!(self, Kind::String)
     }
 }
@@ -157,11 +159,26 @@ pub struct IdBound {
     pub inclusive: bool,
 }
 
-/// A range over the `_id` index: the lower and the upper bound.
+/// A range over the `_id` index: the lower and the upper bound, and the
+/// collator the index compares with when it has one.
 #[derive(Clone, Debug)]
 pub struct IdRange {
     pub lower: Option<IdBound>,
     pub upper: Option<IdBound>,
+    /// The `_id_` index's collation. `None` is the simple byte order. Every
+    /// comparison this module makes goes through it: which of two bounds is
+    /// tighter, whether the range is empty, and the key bytes the walk reads.
+    coll: Option<Arc<MongodCollator>>,
+}
+
+impl IdRange {
+    /// One value's key in this range's order.
+    fn key_of(&self, v: &Bson) -> Vec<u8> {
+        match &self.coll {
+            Some(c) => crate::collection::encoded_key_collated(v, Some(c)),
+            None => encoded_key(v),
+        }
+    }
 }
 
 /// The range a `_id` predicate names, or `None` when the predicate is not a
@@ -172,6 +189,11 @@ pub struct IdRange {
 /// values are equal (probed 9.0.9: `{_id: {$gt: 5, $gte: 3}}` is bounded
 /// by `(5, inf]`).
 pub fn parse(ops: &Document) -> Option<IdRange> {
+    parse_collated(ops, None)
+}
+
+/// The range a `_id` predicate names under an index collation, or `None`.
+pub fn parse_collated(ops: &Document, coll: Option<&Arc<MongodCollator>>) -> Option<IdRange> {
     let mut lower: Option<IdBound> = None;
     let mut upper: Option<IdBound> = None;
     for (op, value) in ops.iter() {
@@ -197,7 +219,7 @@ pub fn parse(ops: &Document) -> Option<IdRange> {
                 if kind_of(&old.value) != Some(kind) {
                     return None;
                 }
-                let order = compare_kind(&old.value, &bound.value);
+                let order = compare_kind(&old.value, &bound.value, coll);
                 let tighter = if is_lower {
                     order == Ordering::Less
                 } else {
@@ -215,14 +237,22 @@ pub fn parse(ops: &Document) -> Option<IdRange> {
     if lower.is_none() && upper.is_none() {
         return None;
     }
-    Some(IdRange { lower, upper })
+    Some(IdRange {
+        lower,
+        upper,
+        coll: coll.cloned(),
+    })
 }
 
 /// Two values of one kind, in the order the index sorts them: the encoded
 /// key bytes are the order (the encoding is order-preserving within a
 /// kind).
-fn compare_kind(a: &Bson, b: &Bson) -> Ordering {
-    encoded_key(a).cmp(&encoded_key(b))
+fn compare_kind(a: &Bson, b: &Bson, coll: Option<&Arc<MongodCollator>>) -> Ordering {
+    match coll {
+        Some(c) => crate::collection::encoded_key_collated(a, Some(c))
+            .cmp(&crate::collection::encoded_key_collated(b, Some(c))),
+        None => encoded_key(a).cmp(&encoded_key(b)),
+    }
 }
 
 /// Whether the range can hold no value at all.
@@ -245,15 +275,15 @@ pub fn is_empty(range: &IdRange) -> bool {
             if kind_of(&l.value) != kind_of(&u.value) {
                 return true;
             }
-            (Some(encoded_key(&l.value)), Some(encoded_key(&u.value)))
+            (Some(range.key_of(&l.value)), Some(range.key_of(&u.value)))
         }
         (Some(_), None) => (
-            Some(encoded_key(&range.lower.as_ref().expect("lower").value)),
+            Some(range.key_of(&range.lower.as_ref().expect("lower").value)),
             kind.max_bytes(),
         ),
         (None, Some(_)) => (
             kind.min_bytes(),
-            Some(encoded_key(&range.upper.as_ref().expect("upper").value)),
+            Some(range.key_of(&range.upper.as_ref().expect("upper").value)),
         ),
         (None, None) => (None, None),
     };
@@ -318,11 +348,11 @@ pub fn key_bounds(range: &IdRange) -> KeyRange {
     let lower = range
         .lower
         .as_ref()
-        .map(|bound| (encoded_key(&bound.value), bound.inclusive));
+        .map(|bound| (range.key_of(&bound.value), bound.inclusive));
     let upper = range
         .upper
         .as_ref()
-        .map(|bound| (encoded_key(&bound.value), bound.inclusive));
+        .map(|bound| (range.key_of(&bound.value), bound.inclusive));
     let tag = range
         .lower
         .as_ref()

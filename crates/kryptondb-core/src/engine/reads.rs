@@ -354,7 +354,7 @@ impl Engine {
                 return Ok(Some(arcs));
             }
         } else if let Some((arcs, _)) =
-            coll.find_sorted_arcs_planned(filter, sort, skip_i64, limit_i64)
+            coll.find_sorted_arcs_planned(filter, sort, skip_i64, limit_i64, None)
         {
             return Ok(Some(arcs));
         }

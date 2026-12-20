@@ -362,6 +362,11 @@ impl CollectionState {
             // layout (probed 9.0.9): a record written as
             // `{z, _id, a}` is stored as `{_id, z, a}`.
             stored.id_first();
+            // A collated collection's `_id_` index is the collator's: the
+            // map is promoted on the first string `_id`, and the key of this
+            // document is built once (only while the map is active).
+            self.ensure_collated_id_index(&id);
+            let collated_key = self.collated_id_key(&id);
             self.next_rid += 1;
             let rid = self.next_rid;
             // The unique index insert is the duplicate check (mongod). It
@@ -378,6 +383,25 @@ impl CollectionState {
                 }
                 continue;
             }
+            // The collated `_id_` index is the same uniqueness rule: two
+            // values the collator folds together are one key even when their
+            // bytes differ. The insert IS the check, as above.
+            if let Some(ck) = &collated_key {
+                let map = self
+                    .id_index_collated
+                    .as_mut()
+                    .expect("the collated key exists only while the map does");
+                if let Some(existing) = map.insert(ck.clone(), rid) {
+                    map.insert(ck.clone(), existing);
+                    // The plain entry this document claimed is free again.
+                    self.id_index.remove(&dk);
+                    conflicts.push((batch_index, BatchConflict::Id(existing)));
+                    if ordered {
+                        break;
+                    }
+                    continue;
+                }
+            }
             if !has_simple_tag(dk.as_bytes()) {
                 // Same fallback-key guard the incremental insert applies.
                 self.id_keys_simple = false;
@@ -392,6 +416,11 @@ impl CollectionState {
                 // released: mongod keeps the `_id` free for the documents
                 // that follow.
                 self.id_index.remove(&dk);
+                if let Some(ck) = &collated_key {
+                    if let Some(map) = self.id_index_collated.as_mut() {
+                        map.remove(ck);
+                    }
+                }
                 conflicts.push((batch_index, conflict));
                 if ordered {
                     // mongod stops at the first failure.
@@ -431,13 +460,21 @@ impl CollectionState {
             // COUNT_SCAN ranges over `_id` stand down from here on.
             self.id_keys_simple = false;
         }
+        // The collated map is promoted by the first string `_id`; this
+        // internal lane (fixtures, a transaction merge, a `$out` stage) keeps
+        // the first document a collated value belongs to and does not install
+        // a second one, which would leave two collation-equal keys in the
+        // map. The checked wire path reports the duplicate before this point.
+        self.ensure_collated_id_index(&_id);
         // mongod's record store: an existing `_id` re-uses its RecordId (an
         // update replaces in place); a new `_id` gets the next one. The
         // `_id_` index carries the encoded key; the record store only the
         // integer.
+        let mut created = false;
         let rid = match self.id_index.get(&dk) {
             Some(&r) => r,
             None => {
+                created = true;
                 self.next_rid += 1;
                 let r = self.next_rid;
                 self.index_bytes = self
@@ -447,6 +484,27 @@ impl CollectionState {
                 r
             }
         };
+        if let Some(ck) = self.collated_id_key(&_id) {
+            let map = self
+                .id_index_collated
+                .as_mut()
+                .expect("the collated key exists only while the map does");
+            match map.get(&ck).copied() {
+                Some(existing) if existing != rid => {
+                    if created {
+                        self.id_index.remove(&dk);
+                        self.index_bytes = self
+                            .index_bytes
+                            .saturating_sub((dk.as_bytes().len() + 8) as u64);
+                    }
+                    return;
+                }
+                Some(_) => {}
+                None => {
+                    map.insert(ck, rid);
+                }
+            }
+        }
         self.insert_at_rid(rid, dk.as_bytes(), stored, bytes, specs);
     }
 
@@ -872,6 +930,13 @@ impl CollectionState {
                     .index_bytes
                     .saturating_sub((dk.as_bytes().len() + 8) as u64);
             }
+            // The collated key the value also lives under, when the
+            // collection keeps one.
+            if let Some(ck) = self.collated_id_key(&id) {
+                if let Some(map) = self.id_index_collated.as_mut() {
+                    map.remove(&ck);
+                }
+            }
             self.note_txn_write(&dk);
             self.record_delete(rid, dk.as_bytes());
         } else {
@@ -941,8 +1006,12 @@ impl CollectionState {
 
     /// Set the collection's default collation (the `create` command's
     /// `collation` document, parsed by the caller). Queries inherit it when
-    /// they pass none of their own.
+    /// they pass none of their own. The collated `_id` map is derived from
+    /// the documents when they are already in the store (a catalog restore);
+    /// at create the collection is empty and the map stays absent until the
+    /// first string `_id` arrives.
     pub fn set_default_collation(&mut self, collation: Option<Arc<MongodCollator>>) {
         self.default_collation = collation;
+        self.rebuild_id_index_collated(false);
     }
 }

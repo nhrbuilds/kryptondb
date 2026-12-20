@@ -57,10 +57,14 @@ pub fn apply_collection_meta(
     }
     if let Ok(collation) = meta.get_document("defaultCollation") {
         match crate::collation::parse_collation(Some(collation)) {
-            Ok(Some(collator)) => state.default_collation = Some(collator),
-            Ok(None) => state.default_collation = None,
+            Ok(Some(collator)) => state.set_default_collation(Some(collator)),
+            Ok(None) => state.set_default_collation(None),
             Err(_) => return None,
         }
+    } else {
+        // The metadata names no collation: the collection is simple, and any
+        // collated map a reused state carried is derived state, not truth.
+        state.set_default_collation(None);
     }
     let indexes = meta
         .get_array("indexes")

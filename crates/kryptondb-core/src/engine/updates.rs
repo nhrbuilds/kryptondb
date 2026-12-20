@@ -222,60 +222,65 @@ impl Engine {
         // IDS: the store is rid-keyed, so matching borrows each record
         // instead of cloning every candidate document, mongod's update
         // executor plans RecordIds the same way.
-        let mut matching_rids: Vec<u64> = if let Some(id) = id_equality(filter) {
-            let dk = IdKey::of(id);
-            old_coll
-                .id_index
-                .get(&dk)
-                .copied()
-                .filter(|rid| {
-                    old_coll
-                        .documents
-                        .get(rid)
-                        .is_some_and(|doc| filter_matches_bytes(doc.as_bytes(), match_filter, coll))
-                })
-                .into_iter()
-                .collect()
-        } else if sort.is_none() {
-            match old_coll
-                .candidate_keys(match_filter, collation)
-                .filter(|k| multi || k.len() == 1)
-            {
-                Some(keys) => keys
-                    .into_iter()
-                    .filter(|rid| {
-                        old_coll.documents.get(rid).is_some_and(|doc| {
-                            filter_matches_bytes(doc.as_bytes(), match_filter, coll)
-                        })
-                    })
-                    .collect(),
-                None => old_coll
-                    .documents
-                    .iter()
-                    .filter(|(_, doc)| filter_matches_bytes(doc.as_bytes(), match_filter, coll))
-                    .map(|(rid, _)| *rid)
-                    .collect(),
-            }
-        } else {
-            // A sorted update orders by document (the rare path): sort the
-            // matching documents, then read each winner's record id, only
-            // the first for a single-document update.
-            let mut candidates: Vec<Document> = old_coll
+        // The `_id` equality shortcut rides the index only when the index
+        // answers the collation; otherwise (`None` below) the general lanes
+        // take over, and a `_id` string under another collation is found by
+        // the scan instead of being silently missed.
+        let id_hit: Option<Option<u64>> = match id_equality(filter) {
+            Some(id) => old_coll.id_lookup(id, collation),
+            None => None,
+        };
+        let mut matching_rids: Vec<u64> = match id_hit {
+            Some(Some(rid)) => old_coll
                 .documents
-                .values()
-                .map(|d| d.parse().clone())
-                .filter(|doc| filter_matches(doc, match_filter, coll))
-                .collect();
-            candidates = crate::collection::apply_sort_public(candidates, sort);
-            let rids: Vec<u64> = candidates
-                .iter()
-                .filter_map(|d| d.get("_id"))
-                .filter_map(|id| old_coll.id_index.get(&IdKey::of(id)).copied())
-                .collect();
-            if multi {
-                rids
-            } else {
-                rids.into_iter().take(1).collect()
+                .get(&rid)
+                .is_some_and(|doc| filter_matches_bytes(doc.as_bytes(), match_filter, coll))
+                .then_some(rid)
+                .into_iter()
+                .collect(),
+            Some(None) => Vec::new(),
+            None if sort.is_none() => {
+                match old_coll
+                    .candidate_keys(match_filter, collation)
+                    .filter(|k| multi || k.len() == 1)
+                {
+                    Some(keys) => keys
+                        .into_iter()
+                        .filter(|rid| {
+                            old_coll.documents.get(rid).is_some_and(|doc| {
+                                filter_matches_bytes(doc.as_bytes(), match_filter, coll)
+                            })
+                        })
+                        .collect(),
+                    None => old_coll
+                        .documents
+                        .iter()
+                        .filter(|(_, doc)| filter_matches_bytes(doc.as_bytes(), match_filter, coll))
+                        .map(|(rid, _)| *rid)
+                        .collect(),
+                }
+            }
+            None => {
+                // A sorted update orders by document (the rare path): sort the
+                // matching documents, then read each winner's record id, only
+                // the first for a single-document update.
+                let mut candidates: Vec<Document> = old_coll
+                    .documents
+                    .values()
+                    .map(|d| d.parse().clone())
+                    .filter(|doc| filter_matches(doc, match_filter, coll))
+                    .collect();
+                candidates = crate::collection::apply_sort_public(candidates, sort);
+                let rids: Vec<u64> = candidates
+                    .iter()
+                    .filter_map(|d| d.get("_id"))
+                    .filter_map(|id| old_coll.id_index.get(&IdKey::of(id)).copied())
+                    .collect();
+                if multi {
+                    rids
+                } else {
+                    rids.into_iter().take(1).collect()
+                }
             }
         };
         // A single-document update writes exactly one record, whichever lane
@@ -665,16 +670,25 @@ impl Engine {
         // `_id` equality rides the implicit primary key; otherwise index
         // candidates (see the update path). delete_one takes only a unique
         // candidate set; delete_many has no observable order.
-        if let Some(id) = id_equality(filter) {
-            let dk = IdKey::of(id);
-            if let Some(&rid) = old_coll.id_index.get(&dk) {
+        let id_hit: Option<Option<u64>> = match id_equality(filter) {
+            Some(id) => old_coll.id_lookup(id, collation),
+            None => None,
+        };
+        let mut general = false;
+        match id_hit {
+            Some(Some(rid)) => {
                 if let Some(doc) = old_coll.documents.get(&rid) {
                     if filter_matches_bytes(doc.as_bytes(), match_filter, coll) {
                         to_delete.push(rid);
                     }
                 }
             }
-        } else {
+            Some(None) => {}
+            // No `_id` equality, or one the index cannot answer under this
+            // collation: the general lanes find it.
+            None => general = true,
+        }
+        if general {
             let indexed = old_coll.candidate_keys(match_filter, collation);
             match indexed.filter(|k| lim != 1 || k.len() == 1) {
                 Some(keys) => {

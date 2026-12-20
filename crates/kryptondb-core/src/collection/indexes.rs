@@ -603,9 +603,36 @@ impl CollectionState {
         filter: &Document,
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<Vec<u64>> {
-        fn collation_safe(v: &Bson) -> bool {
-            !matches!(v, Bson::String(_))
-        }
+        // The map whose keys the index holds, and the collator they are keyed
+        // with. A collated map exists only for the collection's own
+        // collation; with it absent every stored key is collation-neutral, so
+        // the plain map stays the answer and a value whose collated key would
+        // differ is left to the scan.
+        let collator = self.id_collation_for(collation);
+        let collated_map = self.id_index_collated.as_ref().zip(collator);
+        let map = match collated_map {
+            Some((m, _)) => m,
+            None => &self.id_index,
+        };
+        // A value the map can key: a document `_id` is compared through its
+        // leaves and this encoding keeps its bytes, so it is never a key
+        // here; a string under a collation the index does not carry is not
+        // one either.
+        let key = |v: &Bson| -> Option<IdKey> {
+            match collated_map {
+                Some((_, c)) => match v {
+                    Bson::Document(_) => None,
+                    _ => Some(IdKey::of_collated(v, Some(c))),
+                },
+                None => {
+                    if collation.is_some() && super::id_collated::id_is_collation_sensitive(v) {
+                        None
+                    } else {
+                        Some(IdKey::of(v))
+                    }
+                }
+            }
+        };
         match filter.get("_id")? {
             v @ (Bson::String(_)
             | Bson::Int32(_)
@@ -615,31 +642,19 @@ impl CollectionState {
             | Bson::Boolean(_)
             | Bson::DateTime(_)
             | Bson::Null) => {
-                if collation.is_some() && !collation_safe(v) {
-                    return None;
-                }
-                let key = IdKey::of(v);
-                Some(
-                    self.id_index
-                        .get(&key)
-                        .map(|r| vec![*r])
-                        .unwrap_or_default(),
-                )
+                let key = key(v)?;
+                Some(map.get(&key).map(|r| vec![*r]).unwrap_or_default())
             }
             Bson::Document(d) if d.len() == 1 && d.contains_key("$in") => {
                 let Bson::Array(items) = d.get("$in")? else {
                     return None;
                 };
-                if collation.is_some() && items.iter().any(|v| !collation_safe(v)) {
-                    return None;
-                }
-                let mut keys = items.iter().map(IdKey::of).collect::<Vec<_>>();
+                let mut keys = items.iter().map(&key).collect::<Option<Vec<_>>>()?;
                 keys.sort();
                 keys.dedup();
                 // Walk in index order: MongoDB's `$in` IXSCAN returns keys
                 // in `_id` order regardless of the order of the input list.
-                let out = self
-                    .id_index
+                let out = map
                     .iter()
                     .filter(|(key, _)| keys.binary_search(key).is_ok())
                     .map(|(_, rid)| *rid)
@@ -650,43 +665,47 @@ impl CollectionState {
             // like the bare value (mongod's express plan, probed 9.0.9).
             Bson::Document(d) if d.len() == 1 && d.contains_key("$eq") => {
                 let v = d.get("$eq")?;
-                if collation.is_some() && !collation_safe(v) {
-                    return None;
-                }
-                let key = IdKey::of(v);
-                Some(
-                    self.id_index
-                        .get(&key)
-                        .map(|r| vec![*r])
-                        .unwrap_or_default(),
-                )
+                let key = key(v)?;
+                Some(map.get(&key).map(|r| vec![*r]).unwrap_or_default())
             }
             // A range over the `_id`: mongod rides the `_id_` index for it
             // (probed 9.0.9), and the walk's order is the `_id` order.
             Bson::Document(d) => {
-                if collation.is_some() {
-                    // A collated comparison is the collator's, not the
-                    // encoding's: the `_id_` index cannot answer it.
-                    return None;
-                }
                 if d.len() == 1 && (d.contains_key("$ne") || d.contains_key("$nin")) {
                     let excluded = match d.iter().next()? {
                         (op, value) if op == "$ne" => vec![value],
                         (op, Bson::Array(values)) if op == "$nin" => values.iter().collect(),
                         _ => return None,
                     };
-                    let mut keys = excluded.iter().map(|v| IdKey::of(v)).collect::<Vec<_>>();
+                    let mut keys = excluded
+                        .iter()
+                        .map(|v| key(v))
+                        .collect::<Option<Vec<_>>>()?;
                     keys.sort();
                     keys.dedup();
                     Some(
-                        self.id_index
-                            .iter()
+                        map.iter()
                             .filter(|(key, _)| keys.binary_search(key).is_err())
                             .map(|(_, rid)| *rid)
                             .collect(),
                     )
                 } else {
-                    self.id_range_candidates(d)
+                    // A string range under a collation the index does not
+                    // carry is a scan: the comparison is the collator's.
+                    let probe = crate::id_range::parse(d)?;
+                    let string_range = probe
+                        .lower
+                        .as_ref()
+                        .or(probe.upper.as_ref())
+                        .is_some_and(|b| matches!(b.value, Bson::String(_)));
+                    if string_range && collation.is_some() && collated_map.is_none() {
+                        return None;
+                    }
+                    let range = match collated_map {
+                        Some((_, c)) => crate::id_range::parse_collated(d, Some(c))?,
+                        None => probe,
+                    };
+                    self.id_range_candidates(&range, map)
                 }
             }
             _ => None,
@@ -700,13 +719,16 @@ impl CollectionState {
     /// nothing else, a range over a large collection costs a seek and the
     /// keys in the range, not a scan of the collection (probed 9.0.9: the
     /// plan is an IXSCAN over the range's bounds).
-    fn id_range_candidates(&self, ops: &Document) -> Option<Vec<u64>> {
-        let range = crate::id_range::parse(ops)?;
+    fn id_range_candidates(
+        &self,
+        range: &crate::id_range::IdRange,
+        map: &im::OrdMap<IdKey, u64>,
+    ) -> Option<Vec<u64>> {
         // A range that holds no value has no bounds and no keys.
-        if crate::id_range::is_empty(&range) {
+        if crate::id_range::is_empty(range) {
             return Some(Vec::new());
         }
-        let keys = crate::id_range::key_bounds(&range);
+        let keys = crate::id_range::key_bounds(range);
         let tag_lo = keys.tag.map(|t| [t]);
         let tag_hi = keys.tag.and_then(|t| t.checked_add(1).map(|n| [n]));
         let start: Bound<&[u8]> = match (&keys.lower, &tag_lo) {
@@ -722,10 +744,7 @@ impl CollectionState {
             (None, None) => Bound::Unbounded,
         };
         let mut out = Vec::new();
-        for (key, rid) in self
-            .id_index
-            .range::<(Bound<&[u8]>, Bound<&[u8]>), [u8]>((start, end))
-        {
+        for (key, rid) in map.range::<(Bound<&[u8]>, Bound<&[u8]>), [u8]>((start, end)) {
             // A comparison is bracketed by type: the range covers one
             // type's keys only.
             if let Some(tag) = keys.tag {
@@ -749,6 +768,7 @@ impl CollectionState {
         filter: &Document,
         limit: Option<i64>,
         skip: Option<i64>,
+        collation: Option<&Arc<MongodCollator>>,
     ) -> Option<Vec<Arc<crate::raw::StoredDoc>>> {
         if !self.id_keys_simple {
             return None;
@@ -756,7 +776,18 @@ impl CollectionState {
         let Bson::Document(ops) = filter.get("_id")? else {
             return None;
         };
-        let range = crate::id_range::parse(ops)?;
+        // The map and the key space the range covers: the collated map when
+        // the query carries the collection's own collation (and one exists),
+        // the plain map otherwise.
+        let collator = self.id_collation_for(collation);
+        let collated = collator.is_some() && self.id_index_collated.is_some();
+        let map = if collated {
+            self.id_index_collated.as_ref().expect("checked above")
+        } else {
+            &self.id_index
+        };
+        let key_coll = if collated { collator } else { None };
+        let range = crate::id_range::parse_collated(ops, key_coll)?;
         let mut out = Vec::new();
         if crate::id_range::is_empty(&range) {
             return Some(out);
@@ -779,7 +810,7 @@ impl CollectionState {
         let skip = skip_n(skip);
         let limit = want_count(limit);
         let mut matched = 0usize;
-        for (key, rid) in self.id_index.range::<_, [u8]>((start, end)) {
+        for (key, rid) in map.range::<_, [u8]>((start, end)) {
             if crate::deadline::exceeded() {
                 break;
             }
@@ -794,7 +825,7 @@ impl CollectionState {
             let Some(doc) = self.documents.get(rid) else {
                 continue;
             };
-            if !filter_matches_bytes(doc.as_bytes(), filter, None, None) {
+            if !filter_matches_bytes(doc.as_bytes(), filter, collation.map(|c| c.as_ref()), None) {
                 continue;
             }
             if matched >= skip {
