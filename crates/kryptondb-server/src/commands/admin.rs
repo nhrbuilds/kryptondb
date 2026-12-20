@@ -1206,6 +1206,23 @@ fn validate_index_spec(idoc: &Document) -> Result<TextWeights, (i32, &'static st
             ),
         ));
     }
+    // `hidden` is a boolean index option; a non-boolean is a type error,
+    // not a value to ignore.
+    if let Some(hidden) = idoc.get("hidden") {
+        if !matches!(hidden, Bson::Boolean(_)) {
+            return Err((
+                14,
+                "TypeMismatch",
+                fixed(
+                    idoc,
+                    format!(
+                        "The field 'hidden' must be a bool, but found {}",
+                        crate::commands::aggregation::bson_type_name(hidden)
+                    ),
+                ),
+            ));
+        }
+    }
     // Fields mongod's spec validation accepts (probed set, 12e/12f).
     let mut allowed: std::collections::HashSet<&str> = [
         "key",

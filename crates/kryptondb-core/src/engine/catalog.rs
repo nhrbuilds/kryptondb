@@ -233,7 +233,7 @@ impl Engine {
             // we: an unusable filter would silently index everything.
             crate::document::validate_filter(pf).map_err(EngineError::InvalidQuery)?;
         }
-        let Some(spec) = crate::collection::IndexSpec::new_full_with_text(
+        let Some(mut spec) = crate::collection::IndexSpec::new_full_with_text(
             key_doc,
             name,
             expire_after_seconds,
@@ -248,6 +248,12 @@ impl Engine {
                 "index key must name at least one field".into(),
             ));
         };
+        // `hidden` is carried on the client's raw spec; an internal caller
+        // (the time-series metaField index, a rebuild) has no raw spec and
+        // builds a visible index. The planner already honours the flag.
+        if let Some(raw) = raw_spec {
+            spec.hidden = matches!(raw.get("hidden"), Some(Bson::Boolean(true)));
+        }
         // A text index's language must be one mongod knows.
         if let Some(text) = &spec.text {
             if !crate::text::is_supported_language(&text.default_language) {
@@ -441,17 +447,31 @@ impl Engine {
                 }
             }
         }
-        // An index under an existing NAME: identical (modulo the name) is
-        // idempotent; anything else is mongod's IndexKeySpecsConflict (86).
+        // An index under an existing NAME. mongod separates the key and the
+        // selection options (unique/sparse/partial/collation) from the
+        // presentation options (TTL, hidden):
+        //   * same key and selection options, same TTL and hidden  -> no-op
+        //   * same key and selection options, other TTL or hidden   -> 85
+        //   * anything else                                         -> 86
         if let Some(existing) = state.index_specs.get(&spec.name) {
-            let same = existing.expire_after_seconds == spec.expire_after_seconds
-                && existing.collation == spec.collation
+            let selection_same = existing.collation == spec.collation
                 && existing.unique == spec.unique
                 && existing.sparse == spec.sparse
                 && existing.partial_filter == spec.partial_filter
                 && existing.key_document() == spec.key_document();
-            if same {
-                return Ok(false);
+            if selection_same {
+                if existing.expire_after_seconds == spec.expire_after_seconds
+                    && existing.hidden == spec.hidden
+                {
+                    return Ok(false);
+                }
+                return Err(EngineError::QueryPlan {
+                    code: 85,
+                    message: format!(
+                        "an index named {} already exists with different options",
+                        spec.name
+                    ),
+                });
             }
             let requested = raw_spec.cloned().unwrap_or_else(|| {
                 Self::echo_spec_from_parts(key_doc, spec, unique, sparse, expire_after_seconds)
@@ -470,20 +490,25 @@ impl Engine {
                 ),
             });
         }
-        // The same KEY under a different name: identical options is mongod's
-        // "Index already exists with a different name" (85). A differing new
-        // UNIQUE index may coexist (mongod allows the pair); any other
-        // option difference is the "equivalent index" conflict.
+        // The same KEY under a different name. `unique`, `sparse`,
+        // `partialFilterExpression` and `collation` select a different set of
+        // documents or a different comparison, so mongod lets both indexes
+        // coexist. TTL and `hidden` do not select anything: a difference in
+        // those, or no difference at all, is the 85 conflict.
         if let Some(existing) = state
             .index_specs
             .values()
             .find(|e| e.key_document() == spec.key_document())
         {
+            let distinguishes = existing.unique != spec.unique
+                || existing.sparse != spec.sparse
+                || existing.partial_filter != spec.partial_filter
+                || existing.collation != spec.collation;
+            if distinguishes {
+                return Ok(true);
+            }
             let same = existing.expire_after_seconds == spec.expire_after_seconds
-                && existing.collation == spec.collation
-                && existing.unique == spec.unique
-                && existing.sparse == spec.sparse
-                && existing.partial_filter == spec.partial_filter;
+                && existing.hidden == spec.hidden;
             if same {
                 return Err(EngineError::QueryPlan {
                     code: 85,
@@ -493,24 +518,22 @@ impl Engine {
                     ),
                 });
             }
-            if !spec.unique {
-                let requested = raw_spec.cloned().unwrap_or_else(|| {
-                    Self::echo_spec_from_parts(key_doc, spec, unique, sparse, expire_after_seconds)
-                });
-                let existing_echo = Self::echo_spec_from_parts(
-                    &existing.key_document(),
-                    existing,
-                    existing.unique,
-                    existing.sparse,
-                    existing.expire_after_seconds,
-                );
-                return Err(EngineError::QueryPlan {
-                    code: 85,
-                    message: format!(
-                        "An equivalent index already exists with a different name and options. Requested index: {requested} Existing index: {existing_echo}"
-                    ),
-                });
-            }
+            let requested = raw_spec.cloned().unwrap_or_else(|| {
+                Self::echo_spec_from_parts(key_doc, spec, unique, sparse, expire_after_seconds)
+            });
+            let existing_echo = Self::echo_spec_from_parts(
+                &existing.key_document(),
+                existing,
+                existing.unique,
+                existing.sparse,
+                existing.expire_after_seconds,
+            );
+            return Err(EngineError::QueryPlan {
+                code: 85,
+                message: format!(
+                    "An equivalent index already exists with a different name and options. Requested index: {requested} Existing index: {existing_echo}"
+                ),
+            });
         }
         Ok(true)
     }
