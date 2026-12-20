@@ -162,6 +162,12 @@ pub enum EngineError {
     WriteConflict,
     #[error("operation not supported in transaction: {0}")]
     UnsupportedInTransaction(String),
+    /// A `createIndexes` inside a transaction that would really build an
+    /// index: only a collection the transaction itself created, still empty,
+    /// may take one (probed 9.0.9). The message is ours; the code is
+    /// mongod's 263.
+    #[error("{0}")]
+    IndexBuildInTransaction(String),
     /// A `create`/`collMod` that mongod refuses because of the VALIDATION
     /// options it carries: mongod's own code (2 `BadValue`) and its own
     /// words (probed 9.0.9).
@@ -284,13 +290,18 @@ pub struct InsertOutcome {
     pub errors: Vec<(usize, EngineError)>,
 }
 
+/// The collections a transaction found when it opened, keyed by namespace:
+/// the transaction's private engine keeps it to tell a namespace it created
+/// from one that was already there.
+pub(crate) type TransactionBase = Arc<StdHashMap<(String, String), Arc<CollectionState>>>;
+
 /// A transaction's private engine plus the snapshot pins that commit uses to
 /// detect concurrent writes and database drops.
 pub(crate) type TransactionSnapshot = (
     Engine,
     Arc<parking_lot::Mutex<ReadSet>>,
     Arc<parking_lot::Mutex<crate::transaction::WriteSet>>,
-    StdHashMap<(String, String), Arc<CollectionState>>,
+    TransactionBase,
     StdHashMap<String, usize>,
 );
 
@@ -580,6 +591,12 @@ pub struct Engine {
     /// paired with `Storage::changed_since_checkpoint` to skip unchanged
     /// databases without taking a write lock or building a snapshot.
     pub(crate) checkpoint_gens: RwLock<StdHashMap<String, u64>>,
+    /// The collections that existed when this transaction opened. `Some` only
+    /// on a transaction's private engine; it answers the two questions a DDL
+    /// rule needs inside a transaction: whether a namespace is pre-existing,
+    /// and therefore whether a collection it holds was created by the
+    /// transaction itself.
+    pub(crate) txn_base: Option<TransactionBase>,
 }
 
 impl Engine {
@@ -672,6 +689,7 @@ impl Engine {
             log: None,
             storage: None,
             checkpoint_gens: RwLock::new(StdHashMap::new()),
+            txn_base: None,
         }
     }
 
@@ -911,8 +929,14 @@ impl Engine {
             databases.insert(name.clone(), Arc::new(RwLock::new(cloned)));
         }
         let reads = Arc::new(parking_lot::Mutex::new(ReadSet::default()));
+        let base = Arc::new(base);
         (
-            self.snapshot_engine(databases, Some(reads.clone()), Some(writes.clone())),
+            self.snapshot_engine(
+                databases,
+                Some(reads.clone()),
+                Some(writes.clone()),
+                Some(base.clone()),
+            ),
             reads,
             writes,
             base,
@@ -925,6 +949,7 @@ impl Engine {
         databases: HashMap<String, Arc<RwLock<DatabaseState>>>,
         read_log: Option<Arc<parking_lot::Mutex<ReadSet>>>,
         write_log: Option<Arc<parking_lot::Mutex<crate::transaction::WriteSet>>>,
+        txn_base: Option<TransactionBase>,
     ) -> Engine {
         Engine {
             databases: RwLock::new(databases),
@@ -982,6 +1007,7 @@ impl Engine {
             // checkpoint belongs to the live database.
             storage: None,
             checkpoint_gens: RwLock::new(StdHashMap::new()),
+            txn_base,
         }
     }
 

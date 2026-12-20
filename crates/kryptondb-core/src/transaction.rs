@@ -187,7 +187,7 @@ pub struct Transaction {
     session_id: String,
     number: i64,
     engine: Engine,
-    base: StdHashMap<(String, String), Arc<CollectionState>>,
+    base: Arc<StdHashMap<(String, String), Arc<CollectionState>>>,
     /// Database name -> snapshot handle identity. Detects a database that was
     /// dropped (or dropped and recreated) while the transaction was open.
     base_databases: StdHashMap<String, usize>,

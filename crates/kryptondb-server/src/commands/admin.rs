@@ -986,10 +986,16 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
     // mongod counts the _id index in both counters.
     let num_before = engine.list_indexes(&db, &coll).len() as i32;
     // mongod says in the reply whether the command created the collection
-    // itself (probed 9.0.9: `createdCollectionAutomatically`).
+    // itself (probed 9.0.9: `createdCollectionAutomatically`). Inside a
+    // transaction it also says `true` for a collection an EARLIER statement of
+    // the same transaction created, because the command's catalog write is
+    // what brings the namespace into being (probed 9.0.9).
     let existed = engine
         .list_collections(&db)
         .map(|names| names.iter().any(|n| n == &coll))
+        .unwrap_or(false);
+    let created_by_this_transaction = engine
+        .collection_created_in_transaction(&db, &coll)
         .unwrap_or(false);
     let mut num = 0;
     let mut created_specs: Vec<Document> = Vec::new();
@@ -1078,7 +1084,7 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         "ok": 1.0,
         "numIndexesBefore": num_before,
         "numIndexesAfter": num_before + num as i32,
-        "createdCollectionAutomatically": !existed,
+        "createdCollectionAutomatically": !existed || created_by_this_transaction,
     };
     if num == 0 {
         // mongod's idempotent re-create note.

@@ -300,6 +300,28 @@ impl Engine {
             }
         };
 
+        // A transaction may only build an index on a collection IT created,
+        // while that collection is still empty. A command that reaches this
+        // point would really build one (an identical index, or the same key
+        // under another name, answered above), so it is refused here, and the
+        // caller's failed reply aborts the transaction.
+        if let Some(base) = &self.txn_base {
+            let created_here = !base.contains_key(&(db_name.to_string(), coll_name.to_string()));
+            let non_empty = snapshot
+                .as_ref()
+                .is_some_and(|snap| !snap.documents.is_empty());
+            if non_empty {
+                return Err(EngineError::IndexBuildInTransaction(format!(
+                    "cannot create new indexes on non-empty collection {db_name}.{coll_name} in a transaction"
+                )));
+            }
+            if !created_here {
+                return Err(EngineError::IndexBuildInTransaction(format!(
+                    "cannot create new indexes on existing collection {db_name}.{coll_name} in a transaction"
+                )));
+            }
+        }
+
         // Phase 2 (completely OFF any database lock): build the index entries
         // from the CoW snapshot so concurrent reads and writes on this
         // database proceed without stalling behind the O(N log N) sort/build.
@@ -418,6 +440,19 @@ impl Engine {
         // has to survive a restart.
         self.record_catalog(db_name, coll_name, new_state)?;
         Ok(true)
+    }
+
+    /// Whether `db.coll` existed when this transaction opened, for a
+    /// transaction's private engine. `None` outside a transaction: the
+    /// question has no meaning for the live engine.
+    pub fn collection_created_in_transaction(
+        &self,
+        db_name: &str,
+        coll_name: &str,
+    ) -> Option<bool> {
+        self.txn_base
+            .as_ref()
+            .map(|base| !base.contains_key(&(db_name.to_string(), coll_name.to_string())))
     }
 
     /// Check index-catalog conflicts against `state`. Returns `Ok(false)` when

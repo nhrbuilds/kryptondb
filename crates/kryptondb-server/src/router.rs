@@ -1832,6 +1832,9 @@ pub fn map_engine_error(e: EngineError) -> Document {
         EngineError::UnsupportedInTransaction(command) => {
             doc! { "ok": 0.0, "errmsg": format!("OperationNotSupportedInTransaction: {}", command), "code": 263_i32, "codeName": "OperationNotSupportedInTransaction" }
         }
+        EngineError::IndexBuildInTransaction(message) => {
+            doc! { "ok": 0.0, "errmsg": message, "code": 263_i32, "codeName": "OperationNotSupportedInTransaction" }
+        }
     }
 }
 

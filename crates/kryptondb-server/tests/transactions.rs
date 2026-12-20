@@ -470,7 +470,8 @@ async fn statement_error_aborts_transaction() {
 
 /// DDL and administrative commands, and $out/$merge, cannot run inside a
 /// transaction: mongod answers 263 (OperationNotSupportedInTransaction) and
-/// aborts the transaction. Creating a collection or an index IS allowed.
+/// aborts the transaction. Creating a collection IS allowed; creating an index
+/// is allowed only where a transaction may build one (see the test below).
 #[test]
 fn ddl_and_admin_commands_are_refused_in_a_transaction() {
     let engine = Arc::new(Engine::new());
@@ -532,7 +533,9 @@ fn ddl_and_admin_commands_are_refused_in_a_transaction() {
         1
     );
 
-    // Creating a collection and an index inside a transaction is allowed.
+    // Creating a collection inside a transaction is allowed, and so is an
+    // index on the collection the transaction just created (it is still
+    // empty). See the index-build test below for the other half of the rule.
     let start = router.handle(op(doc! {
         "insert": "c", "documents": [{ "_id": 300 }],
         "lsid": lsid.clone(), "txnNumber": 99, "startTransaction": true,
@@ -545,7 +548,7 @@ fn ddl_and_admin_commands_are_refused_in_a_transaction() {
     }));
     assert_eq!(created.body.get_f64("ok"), Ok(1.0), "{:?}", created.body);
     let indexed = router.handle(op(doc! {
-        "createIndexes": "c", "indexes": [{ "key": { "a": 1 }, "name": "a_1" }],
+        "createIndexes": "newc", "indexes": [{ "key": { "a": 1 }, "name": "a_1" }],
         "lsid": lsid.clone(), "txnNumber": 99, "autocommit": false, "$db": "tx",
     }));
     assert_eq!(indexed.body.get_f64("ok"), Ok(1.0), "{:?}", indexed.body);
@@ -554,7 +557,7 @@ fn ddl_and_admin_commands_are_refused_in_a_transaction() {
         "autocommit": false, "$db": "tx",
     }));
     assert_eq!(commit.body.get_f64("ok"), Ok(1.0), "{:?}", commit.body);
-    let indexes = router.handle(op(doc! { "listIndexes": "c", "$db": "tx" }));
+    let indexes = router.handle(op(doc! { "listIndexes": "newc", "$db": "tx" }));
     assert!(
         indexes
             .body
@@ -567,4 +570,157 @@ fn ddl_and_admin_commands_are_refused_in_a_transaction() {
         "{:?}",
         indexes.body
     );
+}
+
+/// `createIndexes` inside a transaction is allowed only on a collection the
+/// transaction itself created, and only while that collection is empty
+/// (probed 9.0.9). An index build on a pre-existing collection answers 263 and
+/// aborts the transaction, so the commit applies nothing.
+#[test]
+fn create_index_in_transaction_needs_a_collection_the_transaction_created() {
+    let engine = Arc::new(Engine::new());
+    let router = Router::new(engine);
+    let lsid = doc! { "id": Bson::String("s1".into()) };
+
+    // A pre-existing collection with documents, and a pre-existing EMPTY one:
+    // both refuse, so the distinction is the collection's existence, not its
+    // contents.
+    let seed = router.handle(op(doc! {
+        "insert": "pre", "documents": [{ "_id": 1, "a": 1 }, { "_id": 2, "a": 2 }],
+        "$db": "tx",
+    }));
+    assert_eq!(seed.body.get_f64("ok"), Ok(1.0));
+    let seed = router.handle(op(doc! { "create": "preempty", "$db": "tx" }));
+    assert_eq!(seed.body.get_f64("ok"), Ok(1.0));
+
+    for (number, target) in [(1_i64, "pre"), (2_i64, "preempty")] {
+        let start = router.handle(op(doc! {
+            "createIndexes": target, "indexes": [{ "key": { "a": 1 }, "name": "txn_i" }],
+            "lsid": lsid.clone(), "txnNumber": number,
+            "startTransaction": true, "autocommit": false, "$db": "tx",
+        }));
+        assert_eq!(resp_code(&start), 263, "{:?}", start.body);
+        assert_eq!(
+            start.body.get_str("codeName"),
+            Ok("OperationNotSupportedInTransaction"),
+            "{:?}",
+            start.body
+        );
+        let commit = router.handle(op(doc! {
+            "commitTransaction": 1, "lsid": lsid.clone(), "txnNumber": number,
+            "autocommit": false, "$db": "tx",
+        }));
+        assert_eq!(commit.body.get_i32("code"), Ok(251), "{:?}", commit.body);
+    }
+    // The refused builds left no index behind on either collection.
+    let listed = router.handle(op(doc! { "listIndexes": "pre", "$db": "tx" }));
+    let names = index_names(&listed.body);
+    assert_eq!(names, vec!["_id_".to_string()], "{:?}", listed.body);
+    let listed = router.handle(op(doc! { "listIndexes": "preempty", "$db": "tx" }));
+    assert_eq!(index_names(&listed.body), vec!["_id_".to_string()]);
+
+    // A collection the transaction creates may take an index while it is
+    // empty; the commit publishes both.
+    let start = router.handle(op(doc! {
+        "create": "fresh", "lsid": lsid.clone(), "txnNumber": 3_i64,
+        "startTransaction": true, "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(start.body.get_f64("ok"), Ok(1.0), "{:?}", start.body);
+    let built = router.handle(op(doc! {
+        "createIndexes": "fresh", "indexes": [{ "key": { "a": 1 }, "name": "fresh_i" }],
+        "lsid": lsid.clone(), "txnNumber": 3_i64, "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(built.body.get_f64("ok"), Ok(1.0), "{:?}", built.body);
+    assert_eq!(
+        built.body.get_bool("createdCollectionAutomatically"),
+        Ok(true)
+    );
+    let commit = router.handle(op(doc! {
+        "commitTransaction": 1, "lsid": lsid.clone(), "txnNumber": 3_i64,
+        "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(commit.body.get_f64("ok"), Ok(1.0), "{:?}", commit.body);
+    let listed = router.handle(op(doc! { "listIndexes": "fresh", "$db": "tx" }));
+    assert_eq!(
+        index_names(&listed.body),
+        vec!["_id_".to_string(), "fresh_i".to_string()],
+        "{:?}",
+        listed.body
+    );
+
+    // A collection the transaction created and then filled refuses, and the
+    // document the transaction wrote does not survive the abort.
+    let start = router.handle(op(doc! {
+        "create": "filled", "lsid": lsid.clone(), "txnNumber": 4_i64,
+        "startTransaction": true, "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(start.body.get_f64("ok"), Ok(1.0));
+    let inserted = router.handle(op(doc! {
+        "insert": "filled", "documents": [{ "_id": 1 }],
+        "lsid": lsid.clone(), "txnNumber": 4_i64, "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(inserted.body.get_f64("ok"), Ok(1.0), "{:?}", inserted.body);
+    let refused = router.handle(op(doc! {
+        "createIndexes": "filled", "indexes": [{ "key": { "a": 1 }, "name": "filled_i" }],
+        "lsid": lsid.clone(), "txnNumber": 4_i64, "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(resp_code(&refused), 263, "{:?}", refused.body);
+    let commit = router.handle(op(doc! {
+        "commitTransaction": 1, "lsid": lsid.clone(), "txnNumber": 4_i64,
+        "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(commit.body.get_i32("code"), Ok(251), "{:?}", commit.body);
+    let listed = router.handle(op(doc! { "listCollections": 1, "$db": "tx" }));
+    assert!(
+        !collections_named(&listed.body).contains(&"filled".to_string()),
+        "an aborted transaction publishes no collection: {:?}",
+        listed.body
+    );
+
+    // The commands a real client retries stay no-ops: a createIndexes naming
+    // indexes that already exist creates nothing, so it is allowed.
+    let seed = router.handle(op(doc! {
+        "createIndexes": "pre", "indexes": [{ "key": { "b": 1 }, "name": "b_1" }],
+        "$db": "tx",
+    }));
+    assert_eq!(seed.body.get_f64("ok"), Ok(1.0), "{:?}", seed.body);
+    let noop = router.handle(op(doc! {
+        "createIndexes": "pre", "indexes": [{ "key": { "b": 1 }, "name": "b_1" }],
+        "lsid": lsid.clone(), "txnNumber": 5_i64,
+        "startTransaction": true, "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(noop.body.get_f64("ok"), Ok(1.0), "{:?}", noop.body);
+    assert_eq!(noop.body.get_str("note"), Ok("all indexes already exist"));
+}
+
+fn resp_code(resp: &kryptondb_protocol::op_msg::OpMsg) -> i32 {
+    resp.body.get_i32("code").unwrap_or_default()
+}
+
+fn index_names(body: &Document) -> Vec<String> {
+    body.get_document("cursor")
+        .and_then(|c| c.get_array("firstBatch"))
+        .map(|batch| {
+            batch
+                .iter()
+                .filter_map(|v| v.as_document())
+                .filter_map(|d| d.get_str("name").ok())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn collections_named(body: &Document) -> Vec<String> {
+    body.get_document("cursor")
+        .and_then(|c| c.get_array("firstBatch"))
+        .map(|batch| {
+            batch
+                .iter()
+                .filter_map(|v| v.as_document())
+                .filter_map(|d| d.get_str("name").ok())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
