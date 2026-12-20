@@ -154,16 +154,35 @@ pub enum EngineError {
     LogIo(String),
     #[error("invalid query: {0}")]
     InvalidQuery(String),
-    #[error("no such transaction")]
-    NoSuchTransaction,
+    /// A command named a `txnNumber` the session's record does not hold: the
+    /// number was never used, or it is above the record. 251 with the
+    /// `TransientTransactionError` label, so a driver retries the whole
+    /// transaction (probed 9.0.9).
+    #[error("no transaction at {number} on this session")]
+    TransactionNotFound { number: i64 },
     /// A statement failed inside this transaction, or the client aborted it:
     /// the transaction is over, and every later command that names it answers
     /// 251 with the `TransientTransactionError` label so a driver retries the
     /// whole transaction (probed 9.0.9).
     #[error("transaction {number} has been aborted")]
     TransactionAborted { number: i64 },
-    #[error("transaction already in progress")]
-    TransactionInProgress,
+    /// The number is below the session's record: a newer transaction or
+    /// retryable write already took that session past it. 225, no label.
+    #[error("transaction {number} is older than this session's record")]
+    TransactionTooOld { number: i64 },
+    /// The number's transaction committed: statements and aborts are refused
+    /// with 256, while a repeated commit stays idempotent (probed 9.0.9).
+    #[error("transaction {number} has already committed")]
+    TransactionCommitted { number: i64 },
+    /// The number is the session's record but a transaction is already open
+    /// there: starting a second one is 117, not a sharded register.
+    #[error("a transaction is already active at txnNumber {number}")]
+    TransactionInProgress { number: i64 },
+    /// A retryable write at a number that was a transaction: mongod's session
+    /// history cannot answer whether the write ran, and retrying it would
+    /// duplicate a write the transaction owns. 217, no label.
+    #[error("this txnNumber belongs to a transaction, not a retryable write")]
+    IncompleteTransactionHistory,
     #[error("write conflict")]
     WriteConflict,
     #[error("operation not supported in transaction: {0}")]

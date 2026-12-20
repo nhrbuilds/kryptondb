@@ -85,7 +85,7 @@ pub(crate) fn snapshot_for(
 /// transaction executes at most once, a driver retry after a network
 /// error replays the stored reply instead of re-executing the write.
 pub(crate) struct RetryCache {
-    entries: parking_lot::RwLock<HashMap<String, (i64, i64, Document)>>,
+    entries: parking_lot::RwLock<HashMap<String, (i64, i64, i64, Document)>>,
 }
 
 impl RetryCache {
@@ -95,23 +95,24 @@ impl RetryCache {
         }
     }
 
-    /// The cached reply for a retried statement, if any.
-    pub(crate) fn get(&self, lsid: &str, txn: i64, stmt: i64) -> Option<Document> {
+    /// The cached reply for a retried statement, with the number of
+    /// statements that reply covers (`retriedStmtIds` names them).
+    pub(crate) fn get(&self, lsid: &str, txn: i64, stmt: i64) -> Option<(Document, i64)> {
         let guard = self.entries.read();
         guard
             .get(lsid)
-            .filter(|(t, s, _)| *t == txn && *s == stmt)
-            .map(|(_, _, doc)| doc.clone())
+            .filter(|(t, s, _, _)| *t == txn && *s == stmt)
+            .map(|(_, _, count, doc)| (doc.clone(), *count))
     }
 
     /// Store a session's latest retryable write reply in O(1) time and O(1)
     /// space per session.
-    pub(crate) fn put(&self, lsid: &str, txn: i64, stmt: i64, reply: Document) {
+    pub(crate) fn put(&self, lsid: &str, txn: i64, stmt: i64, count: i64, reply: Document) {
         let mut guard = self.entries.write();
         if let Some(slot) = guard.get_mut(lsid) {
-            *slot = (txn, stmt, reply);
+            *slot = (txn, stmt, count, reply);
         } else {
-            guard.insert(lsid.to_string(), (txn, stmt, reply));
+            guard.insert(lsid.to_string(), (txn, stmt, count, reply));
         }
     }
 

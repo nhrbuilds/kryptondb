@@ -236,20 +236,40 @@ fn commit_is_idempotent_and_other_sessions_are_rejected() {
         .unwrap();
     engine.commit_transaction("s1", 1).unwrap();
     engine.commit_transaction("s1", 1).unwrap();
+    // An abort of a transaction that committed is 256, not 251 (probed
+    // 9.0.9): the record still holds what the number produced.
     assert!(matches!(
         engine.abort_transaction("s1", 1),
-        Err(EngineError::NoSuchTransaction)
+        Err(EngineError::TransactionCommitted { number: 1 })
     ));
     assert_eq!(engine.count_documents("app", "ledger"), Some(1));
 }
 
 #[test]
-fn second_transaction_on_same_session_is_rejected() {
+fn a_second_transaction_at_the_same_number_is_rejected_and_a_higher_one_takes_over() {
     let engine = seed();
-    engine.begin_transaction("s1", 1).unwrap();
+    let first = engine.begin_transaction("s1", 1).unwrap();
+    first
+        .engine()
+        .insert_documents("app", "ledger", vec![doc! { "_id": 7 }])
+        .unwrap();
+    // At the session's own number a second transaction is 117 (probed 9.0.9).
     assert!(matches!(
-        engine.begin_transaction("s1", 2),
-        Err(EngineError::TransactionInProgress)
+        engine.begin_transaction("s1", 1),
+        Err(EngineError::TransactionInProgress { number: 1 })
+    ));
+    // A higher number is accepted, and the open transaction is discarded
+    // along with its writes (probed: the abandoned insert never landed).
+    let second = engine.begin_transaction("s1", 2).unwrap();
+    second
+        .engine()
+        .insert_documents("app", "ledger", vec![doc! { "_id": 8 }])
+        .unwrap();
+    engine.commit_transaction("s1", 2).unwrap();
+    assert_eq!(engine.count_documents("app", "ledger"), Some(1));
+    assert!(matches!(
+        engine.commit_transaction("s1", 1),
+        Err(EngineError::TransactionTooOld { number: 1 })
     ));
 }
 
@@ -262,9 +282,10 @@ fn janitor_aborts_expired_transactions() {
         .unwrap();
 
     assert_eq!(engine.reap_expired_transactions(Duration::ZERO), 1);
+    // With the record gone the number names nothing: the labelled 251.
     assert!(matches!(
         engine.commit_transaction("s1", 1),
-        Err(EngineError::NoSuchTransaction)
+        Err(EngineError::TransactionNotFound { number: 1 })
     ));
     assert_eq!(engine.count_documents("app", "ledger"), None);
 }

@@ -435,15 +435,28 @@ impl Router {
     /// Retryable-write replay: a write command carrying `lsid` + `txnNumber` +
     /// `stmtId` (or batch `stmtIds`) whose (lsid, txn, stmt) already executed
     /// returns the stored reply, the write itself is never re-run.
-    fn replay_retry(&self, body: &Document) -> Option<Document> {
+    fn replay_retry(&self, body: &Document, command: &str) -> Option<Document> {
         let (lsid, txn) = (session_id(body)?, txn_number(body)?);
-        // Single-statement form (findAndModify, write commands with one stmt).
-        if let Some(stmt) = stmt_ids(body, write_statement_count(body, &[])).first() {
-            if let Some(reply) = self.retries.get(&lsid, txn, *stmt) {
-                return Some(reply);
-            }
+        let asked = stmt_ids(body, write_statement_count(body, &[]));
+        let (mut reply, stored) = self.retries.get(&lsid, txn, *asked.first()?)?;
+        // `retriedStmtIds` names the statements the stored reply covered: the
+        // retry's own ids, clipped to what the original command executed. Only
+        // a batch write command reports it, and only a reply that succeeded:
+        // mongod re-runs a statement that failed and answers it bare (probed
+        // 9.0.9 -- a replayed findAndModify and a replayed duplicate-key
+        // insert carry no `retriedStmtIds`).
+        if matches!(command, "insert" | "update" | "delete")
+            && reply_succeeded(&reply)
+            && reply.get("writeErrors").is_none()
+        {
+            let replayed: Vec<Bson> = asked
+                .iter()
+                .take(stored.max(0) as usize)
+                .map(|id| Bson::Int32(*id as i32))
+                .collect();
+            reply.insert("retriedStmtIds", Bson::Array(replayed));
         }
-        None
+        Some(reply)
     }
 
     fn record_retry(&self, body: &Document, response: Document) -> Document {
@@ -454,7 +467,13 @@ impl Router {
         if stmt_ids.is_empty() {
             return response;
         }
-        self.retries.put(&lsid, txn, stmt_ids[0], response.clone());
+        self.retries.put(
+            &lsid,
+            txn,
+            stmt_ids[0],
+            stmt_ids.len() as i64,
+            response.clone(),
+        );
         response
     }
 
@@ -473,7 +492,13 @@ impl Router {
         if stmt_ids.is_empty() {
             return response;
         }
-        self.retries.put(&lsid, txn, stmt_ids[0], response.clone());
+        self.retries.put(
+            &lsid,
+            txn,
+            stmt_ids[0],
+            stmt_ids.len() as i64,
+            response.clone(),
+        );
         response
     }
 
@@ -531,6 +556,13 @@ impl Router {
             return Ok(refusal);
         }
 
+        // The session envelope: `autocommit`, `txnNumber`, `lsid` and
+        // `startTransaction` have to agree before the command runs at all
+        // (probed 9.0.9).
+        if let Some(refusal) = session_envelope_error(&body, &first_key) {
+            return Ok(refusal);
+        }
+
         // Every command carrying an lsid refreshes its session's reaping
         // clock (the janitor reaps sessions idle past SESSION_TIMEOUT).
         if let Some(sid) = session_id(&body) {
@@ -546,11 +578,15 @@ impl Router {
         // `autocommit: false` too, so they are settled before transaction
         // routing (which would otherwise try to join a transaction).
         if first_key == "commitTransaction" || first_key == "abortTransaction" {
-            let Some(sid) = session_id(&body) else {
-                return Ok(missing_txn_field("transaction commands require lsid"));
-            };
-            let Some(number) = txn_number(&body) else {
-                return Ok(missing_txn_field("transaction commands require txnNumber"));
+            // Without a number the command is not a transaction command at
+            // all: 125, with no label (probed 9.0.9).
+            let (Some(sid), Some(number)) = (session_id(&body), txn_number(&body)) else {
+                return Ok(doc! {
+                    "ok": 0.0,
+                    "errmsg": format!("{first_key} needs a txnNumber"),
+                    "code": 125_i32,
+                    "codeName": "CommandFailed",
+                });
             };
             let result = if first_key == "commitTransaction" {
                 self.engine.commit_transaction(&sid, number)
@@ -566,10 +602,35 @@ impl Router {
             });
         }
 
+        // A write command with a session and a number but no `autocommit` is a
+        // retryable write. Its number advances the session's record before the
+        // write runs, so a retry at that number replays from the cache, the
+        // next transaction must start above it, and a number that was a
+        // transaction is refused (probed 9.0.9).
+        if is_retryable_write(&first_key)
+            && body.contains_key("txnNumber")
+            && !body.contains_key("autocommit")
+        {
+            if let (Some(sid), Some(number)) = (session_id(&body), txn_number(&body)) {
+                if let Err(e) = self.engine.begin_retryable_write(&sid, number) {
+                    return Ok(map_engine_error(e));
+                }
+            }
+        }
+
+        let starts_transaction = matches!(body.get("startTransaction"), Some(Bson::Boolean(true)));
         let transaction = match self.transaction_context(&mut body, &first_key) {
             Ok(transaction) => transaction,
             Err(error) => return Ok(error),
         };
+        // A new transaction at a higher number took the session from the one
+        // still open there: that transaction is gone with its writes, so the
+        // cursors it opened must not keep serving its snapshot.
+        if starts_transaction {
+            if let Some(sid) = session_id(&body) {
+                self.cursors.kill_owned_by_session(&sid);
+            }
+        }
 
         // Snapshot reads pin every existing DB for the session on first use.
         // Inside a transaction the private snapshot already provides isolation.
@@ -629,7 +690,7 @@ impl Router {
             "getParameter" => return Ok(meta::handle_get_parameter(&body, engine)),
             "setParameter" => return Ok(meta::handle_set_parameter(engine, &body)),
             "insert" => {
-                if let Some(cached) = self.replay_retry(&body) {
+                if let Some(cached) = self.replay_retry(&body, "insert") {
                     return Ok(cached);
                 }
                 // The body moves into the handler (documents are not cloned
@@ -713,21 +774,21 @@ impl Router {
                 return Ok(crud::handle_distinct(engine, &body));
             }
             "update" => {
-                if let Some(cached) = self.replay_retry(&body) {
+                if let Some(cached) = self.replay_retry(&body, "update") {
                     return Ok(cached);
                 }
                 let response = crud::handle_update(engine, &body, seqs);
                 return Ok(self.record_retry(&body, response));
             }
             "delete" => {
-                if let Some(cached) = self.replay_retry(&body) {
+                if let Some(cached) = self.replay_retry(&body, "delete") {
                     return Ok(cached);
                 }
                 let response = crud::handle_delete(engine, &body, seqs);
                 return Ok(self.record_retry(&body, response));
             }
             "findAndModify" | "findandmodify" => {
-                if let Some(cached) = self.replay_retry(&body) {
+                if let Some(cached) = self.replay_retry(&body, "findAndModify") {
                     return Ok(cached);
                 }
                 let response = crud::handle_find_and_modify(engine, &body);
@@ -1040,10 +1101,11 @@ impl Router {
         if matches!(command, "getMore" | "killCursors") {
             return Ok(None);
         }
-        let sid = session_id(body)
-            .ok_or_else(|| missing_txn_field("transaction commands require lsid"))?;
-        let number = txn_number(body)
-            .ok_or_else(|| missing_txn_field("transaction commands require txnNumber"))?;
+        // The session envelope already refused a transaction command without
+        // these; the lookups stay as the type-level guarantee.
+        let sid = session_id(body).ok_or_else(|| invalid_options("'txnNumber' needs an 'lsid'"))?;
+        let number =
+            txn_number(body).ok_or_else(|| invalid_options("'autocommit' needs a 'txnNumber'"))?;
         // DDL and administrative commands that cannot run inside a
         // transaction: mongod answers 263 (OperationNotSupportedInTransaction).
         // Creating a collection or an index IS allowed in a transaction, so
@@ -1123,23 +1185,91 @@ fn transaction_key(body: &Document) -> Option<(String, i64)> {
     Some((session_id(body)?, txn_number(body)?))
 }
 
-/// Whether a command reply reports a failure that aborts a transaction: a
-/// command error (`ok` other than 1) or any per-document write error.
-fn reply_failed(reply: &Document) -> bool {
-    let ok = match reply.get("ok") {
+/// Does a reply report success (`ok: 1`, as a double or an integer)?
+fn reply_succeeded(reply: &Document) -> bool {
+    match reply.get("ok") {
         Some(Bson::Double(v)) => *v == 1.0,
         Some(Bson::Int32(v)) => *v == 1,
         Some(Bson::Int64(v)) => *v == 1,
         _ => false,
-    };
-    !ok || reply
-        .get_array("writeErrors")
-        .map(|errors| !errors.is_empty())
-        .unwrap_or(false)
+    }
 }
 
-fn missing_txn_field(message: &str) -> Document {
-    doc! { "ok": 0.0, "errmsg": message, "code": 9_i32, "codeName": "FailedToParse" }
+/// Whether a command reply reports a failure that aborts a transaction: a
+/// command error (`ok` other than 1) or any per-document write error.
+fn reply_failed(reply: &Document) -> bool {
+    // A reply that refused the command's NUMBER (a transaction already open
+    // there, one below the session's record, an unknown one, one that already
+    // committed, a retryable write at a transaction's number, or an envelope
+    // check) is not a failure inside the transaction: mongod leaves the open
+    // transaction alone, so a second `startTransaction` at the active number
+    // answers 117 and the transaction still commits (probed 9.0.9).
+    let code = match reply.get("code") {
+        Some(Bson::Int32(c)) => *c,
+        Some(Bson::Int64(c)) => *c as i32,
+        Some(Bson::Double(c)) => *c as i32,
+        _ => 0,
+    };
+    if matches!(code, 72 | 117 | 125 | 217 | 225 | 251 | 256 | 50768) {
+        return false;
+    }
+    !reply_succeeded(reply)
+        || reply
+            .get_array("writeErrors")
+            .map(|errors| !errors.is_empty())
+            .unwrap_or(false)
+}
+
+fn invalid_options(message: &str) -> Document {
+    doc! { "ok": 0.0, "errmsg": message, "code": 72_i32, "codeName": "InvalidOptions" }
+}
+
+/// The session envelope every command shares. `autocommit`, `txnNumber`,
+/// `lsid` and `startTransaction` must agree, and mongod answers each mismatch
+/// with its own code before the command runs (probed 9.0.9):
+///
+/// | shape | answer |
+/// |---|---|
+/// | `autocommit: true` | 72 |
+/// | `autocommit` without `txnNumber` | 72 |
+/// | `txnNumber` without `lsid` | 72 |
+/// | `startTransaction` without `autocommit` | 72 |
+/// | `txnNumber` with no `autocommit` on a command that is not a retryable write | 50768 |
+fn session_envelope_error(body: &Document, command: &str) -> Option<Document> {
+    if matches!(body.get("autocommit"), Some(Bson::Boolean(true))) {
+        return Some(invalid_options("autocommit:true is not allowed"));
+    }
+    let number = txn_number(body);
+    if body.contains_key("autocommit") && number.is_none() {
+        return Some(invalid_options("'autocommit' needs a 'txnNumber'"));
+    }
+    if number.is_some() && session_id(body).is_none() {
+        return Some(invalid_options("'txnNumber' needs an 'lsid'"));
+    }
+    if body.contains_key("startTransaction") && !body.contains_key("autocommit") {
+        return Some(invalid_options("'startTransaction' needs an 'autocommit'"));
+    }
+    if number.is_some() && !body.contains_key("autocommit") && !is_retryable_write(command) {
+        return Some(doc! {
+            "ok": 0.0,
+            "errmsg": format!(
+                "'txnNumber' is only valid on a multi-document transaction or a retryable write, and {command} is neither"
+            ),
+            "code": 50768_i32,
+            "codeName": "NotARetryableWriteCommand",
+        });
+    }
+    None
+}
+
+/// The commands a retryable write may be: mongod treats a bare `txnNumber` as
+/// a retryable write only on a write command (probed 9.0.9 -- `find` and
+/// `count` are refused with 50768).
+fn is_retryable_write(command: &str) -> bool {
+    matches!(
+        command,
+        "insert" | "update" | "delete" | "findAndModify" | "findandmodify" | "bulkWrite"
+    )
 }
 
 /// Bind a cursor created by `find`/`aggregate` to the transaction that opened it.
@@ -1816,8 +1946,43 @@ pub fn map_engine_error(e: EngineError) -> Document {
                 crate::commands::common::filter_error_reply(msg)
             }
         }
-        EngineError::NoSuchTransaction => {
-            doc! { "ok": 0.0, "errmsg": "NoSuchTransaction: transaction is not open on this session", "code": 251_i32, "codeName": "NoSuchTransaction" }
+        EngineError::TransactionNotFound { number } => {
+            // mongod's answer to a number the session never used, or one
+            // above its record, with the label a driver retries the whole
+            // transaction on (probed 9.0.9).
+            doc! {
+                "ok": 0.0,
+                "errmsg": format!("txnNumber {number} names no open transaction on this session"),
+                "code": 251_i32,
+                "codeName": "NoSuchTransaction",
+                "errorLabels": ["TransientTransactionError"],
+            }
+        }
+        EngineError::TransactionTooOld { number } => {
+            // A newer transaction or retryable write already took the session
+            // past this number; 225 carries no label (probed 9.0.9).
+            doc! {
+                "ok": 0.0,
+                "errmsg": format!("txnNumber {number} is older than this session's latest"),
+                "code": 225_i32,
+                "codeName": "TransactionTooOld",
+            }
+        }
+        EngineError::TransactionCommitted { number } => {
+            doc! {
+                "ok": 0.0,
+                "errmsg": format!("transaction {number} has already committed on this session"),
+                "code": 256_i32,
+                "codeName": "TransactionCommitted",
+            }
+        }
+        EngineError::IncompleteTransactionHistory => {
+            doc! {
+                "ok": 0.0,
+                "errmsg": "this txnNumber belongs to a transaction, not a retryable write",
+                "code": 217_i32,
+                "codeName": "IncompleteTransactionHistory",
+            }
         }
         EngineError::TransactionAborted { number } => {
             // mongod's answer to every later command that names an aborted
@@ -1831,8 +1996,13 @@ pub fn map_engine_error(e: EngineError) -> Document {
                 "errorLabels": ["TransientTransactionError"],
             }
         }
-        EngineError::TransactionInProgress => {
-            doc! { "ok": 0.0, "errmsg": "Transaction already in progress on this session", "code": 251_i32, "codeName": "NoSuchTransaction" }
+        EngineError::TransactionInProgress { number } => {
+            doc! {
+                "ok": 0.0,
+                "errmsg": format!("a transaction is already active at txnNumber {number}"),
+                "code": 117_i32,
+                "codeName": "ConflictingOperationInProgress",
+            }
         }
         EngineError::WriteConflict => {
             doc! {

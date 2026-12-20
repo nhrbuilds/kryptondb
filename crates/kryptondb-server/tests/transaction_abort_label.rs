@@ -174,14 +174,22 @@ fn a_client_abort_ends_the_transaction_and_a_later_commit_still_carries_the_labe
 }
 
 #[test]
-fn an_unknown_transaction_number_carries_no_label() {
-    // A session and txnNumber the server never saw is NOT an aborted
-    // transaction, and the reference puts no label on it, so a driver does
-    // not retry it as a transient transaction error. (The reference's own
-    // code for this shape is 225 `TransactionTooOld`; ours is still 251,
-    // a separate recorded gap -- what this test guards is the label.)
+fn an_unknown_transaction_number_carries_the_label() {
+    // A session and txnNumber the server never ran names no transaction: the
+    // reference answers 251 with the retryable label, and the number is not
+    // recorded, so the session's record stays where it was (probed 9.0.9).
     let r = router();
     let reply = find(&r, &session("s4"), 1);
     assert_eq!(reply.get_f64("ok"), Ok(0.0), "{reply:?}");
-    assert!(reply.get("errorLabels").is_none(), "{reply:?}");
+    assert_eq!(reply.get_i32("code"), Ok(251), "{reply:?}");
+    assert_eq!(
+        reply.get_str("codeName"),
+        Ok("NoSuchTransaction"),
+        "{reply:?}"
+    );
+    assert_eq!(
+        reply.get_array("errorLabels"),
+        Ok(&vec![Bson::String("TransientTransactionError".into())]),
+        "{reply:?}"
+    );
 }

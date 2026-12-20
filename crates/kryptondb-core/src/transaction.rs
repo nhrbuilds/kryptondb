@@ -173,11 +173,69 @@ type DocDelta = StdHashMap<IdKey, Option<Arc<StoredDoc>>>;
 /// Namespace-keyed map of everything a transaction changed.
 type CollWrites = StdHashMap<(String, String), CollWrite>;
 
-/// Session-scoped transaction state.
+/// What a session's highest `txnNumber` produced: the outcome a command that
+/// names that number is answered from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Outcome {
+    Committed,
+    Aborted,
+    /// A retryable write: a write command carrying `lsid` + `txnNumber` and no
+    /// `autocommit` advances the same record a transaction does.
+    Retryable,
+}
+
+/// Session-scoped transaction state: the session's open transaction, or what
+/// its highest number produced. This is the session's whole record, so a
+/// command's number is compared with it and answered before anything runs.
 #[derive(Clone)]
 pub(crate) enum TxnRecord {
     Active(Arc<Transaction>),
-    Committed { number: i64, at: Instant },
+    Finished {
+        number: i64,
+        outcome: Outcome,
+        at: Instant,
+    },
+}
+
+impl TxnRecord {
+    /// The number this record is at.
+    fn number(&self) -> i64 {
+        match self {
+            TxnRecord::Active(txn) => txn.number,
+            TxnRecord::Finished { number, .. } => *number,
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        matches!(self, TxnRecord::Active(_))
+    }
+
+    fn age(&self, now: Instant) -> Duration {
+        match self {
+            TxnRecord::Active(txn) => now.saturating_duration_since(txn.started),
+            TxnRecord::Finished { at, .. } => now.saturating_duration_since(*at),
+        }
+    }
+}
+
+/// How a command's `txnNumber` sits against the session's record.
+enum Standing {
+    /// The session has no record: it never ran a transaction or a retryable
+    /// write.
+    Unrecorded,
+    Below,
+    At(TxnRecord),
+    Above,
+}
+
+/// What a command at the record's own number is answered, from the outcome
+/// that number produced.
+fn finished_error(number: i64, outcome: Outcome) -> EngineError {
+    match outcome {
+        Outcome::Committed => EngineError::TransactionCommitted { number },
+        Outcome::Aborted => EngineError::TransactionAborted { number },
+        Outcome::Retryable => EngineError::TransactionNotFound { number },
+    }
 }
 
 /// One open transaction: its private engine, the snapshot pins used to detect
@@ -236,8 +294,38 @@ impl Transaction {
 }
 
 impl Engine {
-    /// Open a transaction for `session_id`. Fails if that session already has
-    /// one open; the caller must commit or abort it first.
+    /// How a command's number sits against the session's record.
+    fn standing(&self, session_id: &str, number: i64) -> Standing {
+        let txns = self.txns.read();
+        match txns.get(session_id) {
+            None => Standing::Unrecorded,
+            Some(record) if number == record.number() => Standing::At(record.clone()),
+            Some(record) if number < record.number() => Standing::Below,
+            // A number above the record, open transaction or not: mongod
+            // lets a higher number take over the session, and the open
+            // transaction's writes are discarded (probed 9.0.9).
+            Some(_) => Standing::Above,
+        }
+    }
+
+    /// Record `number` as the session's highest, with what it produced.
+    fn finish(&self, session_id: &str, number: i64, outcome: Outcome) {
+        self.txns.write().insert(
+            session_id.to_string(),
+            TxnRecord::Finished {
+                number,
+                outcome,
+                at: Instant::now(),
+            },
+        );
+    }
+
+    /// Open a transaction for `session_id`.
+    ///
+    /// The number decides: at the session's record the transaction is already
+    /// there (117); below it the number is stale (225); above it the number
+    /// starts fresh, and a transaction still open at a lower number is
+    /// discarded along with its writes (probed 9.0.9).
     pub fn begin_transaction(
         &self,
         session_id: &str,
@@ -245,40 +333,34 @@ impl Engine {
     ) -> Result<Arc<Transaction>, EngineError> {
         let mut txns = self.txns.write();
         match txns.get(session_id) {
-            Some(TxnRecord::Active(txn)) if !txn.is_aborted() => {
-                return Err(EngineError::TransactionInProgress)
+            Some(record) if number == record.number() => {
+                return Err(EngineError::TransactionInProgress { number })
             }
-            // An aborted transaction is over. A driver retrying the whole
-            // transaction starts the next one under a new txnNumber without
-            // an explicit abort first, so the poisoned record makes way.
-            Some(TxnRecord::Active(_)) => {
-                txns.remove(session_id);
+            Some(record) if number < record.number() => {
+                return Err(EngineError::TransactionTooOld { number })
             }
             _ => {}
         }
-        let active = txns
-            .values()
-            .filter(|record| matches!(record, TxnRecord::Active(_)))
-            .count();
+        let active = txns.values().filter(|record| record.is_open()).count();
         if active >= MAX_TRANSACTIONS {
             return Err(EngineError::OutOfMemory(format!(
                 "too many transactions (max {})",
                 MAX_TRANSACTIONS
             )));
         }
-        // Committed tombstones make commit retries idempotent; bound them so a
-        // burst of one-shot sessions cannot grow the registry without limit.
+        // Finished records make a repeated command answer from the record
+        // instead of running twice; bound them so a burst of one-shot
+        // sessions cannot grow the registry without limit.
         let excess = txns.len().saturating_sub(MAX_TRANSACTIONS * 2);
         if excess > 0 {
-            let mut tombstones: Vec<(String, Instant)> = txns
+            let now = Instant::now();
+            let mut finished: Vec<(String, Duration)> = txns
                 .iter()
-                .filter_map(|(id, record)| match record {
-                    TxnRecord::Committed { at, .. } => Some((id.clone(), *at)),
-                    TxnRecord::Active(_) => None,
-                })
+                .filter(|(_, record)| !record.is_open())
+                .map(|(id, record)| (id.clone(), record.age(now)))
                 .collect();
-            tombstones.sort_by_key(|(_, at)| *at);
-            for (id, _) in tombstones.into_iter().take(excess) {
+            finished.sort_by_key(|(_, age)| *age);
+            for (id, _) in finished.into_iter().take(excess) {
                 txns.remove(&id);
             }
         }
@@ -300,57 +382,76 @@ impl Engine {
     }
 
     /// Resolve the transaction a command inside `session_id` belongs to.
-    /// A missing or mismatched transaction is `NoSuchTransaction`, exactly as
-    /// mongod reports a stale `txnNumber`; a transaction this session already
-    /// aborted (because a statement failed inside it, or because the client
-    /// aborted it) is `TransactionAborted`, which the command layer answers
-    /// with mongod's 251 and its retryable label.
+    ///
+    /// The answer is the record's: a number the session never used, or one
+    /// above its record, is [`EngineError::TransactionNotFound`] (251 with the
+    /// driver's retryable label); below the record it is
+    /// [`EngineError::TransactionTooOld`] (225); at it, the outcome decides --
+    /// committed is 256, aborted is the labelled 251, and a retryable write's
+    /// number names no transaction at all (probed 9.0.9).
     pub fn transaction_for(
         &self,
         session_id: &str,
         number: i64,
     ) -> Result<Arc<Transaction>, EngineError> {
-        match self.txns.read().get(session_id) {
-            Some(TxnRecord::Active(txn)) if txn.number == number && !txn.is_aborted() => {
-                Ok(txn.clone())
+        match self.standing(session_id, number) {
+            Standing::At(TxnRecord::Active(txn)) if !txn.is_aborted() => Ok(txn),
+            Standing::At(TxnRecord::Active(txn)) => {
+                Err(EngineError::TransactionAborted { number: txn.number })
             }
-            Some(TxnRecord::Active(txn)) if txn.number == number => {
-                Err(EngineError::TransactionAborted { number })
+            Standing::At(TxnRecord::Finished { outcome, .. }) => {
+                Err(finished_error(number, outcome))
             }
-            _ => Err(EngineError::NoSuchTransaction),
+            Standing::Below => Err(EngineError::TransactionTooOld { number }),
+            Standing::Unrecorded | Standing::Above => {
+                Err(EngineError::TransactionNotFound { number })
+            }
         }
     }
 
-    /// Poison the session's open transaction after a statement error. A
-    /// stale session/number pair is a no-op: there is nothing to abort.
+    /// End the session's transaction after a statement error or a client
+    /// abort: the record keeps the number, marked aborted, so every later
+    /// command that names it answers the labelled 251 and the transaction's
+    /// writes are never applied.
     pub fn mark_transaction_aborted(&self, session_id: &str, number: i64) {
-        if let Some(TxnRecord::Active(txn)) = self.txns.read().get(session_id) {
-            if txn.number == number {
+        let mut txns = self.txns.write();
+        // Only an OPEN transaction at this number is poisoned: a record that
+        // already finished keeps its outcome (a commit that landed while a
+        // statement was still running stays committed).
+        if let Some(TxnRecord::Active(txn)) = txns.get(session_id) {
+            if number == txn.number {
                 txn.mark_aborted();
+                txns.insert(
+                    session_id.to_string(),
+                    TxnRecord::Finished {
+                        number,
+                        outcome: Outcome::Aborted,
+                        at: Instant::now(),
+                    },
+                );
             }
         }
     }
 
     pub fn abort_transaction(&self, session_id: &str, number: i64) -> Result<(), EngineError> {
-        let txns = self.txns.write();
-        match txns.get(session_id) {
-            // Aborting a transaction the server already aborted is NOT a clean
-            // abort: mongod answers the same 251 with the label (probed
-            // 9.0.9), and the record has to stay so a later statement and
-            // commit keep answering that way until the janitor reaps it.
-            Some(TxnRecord::Active(txn)) if txn.number == number && txn.is_aborted() => {
-                Err(EngineError::TransactionAborted { number })
-            }
-            Some(TxnRecord::Active(txn)) if txn.number == number => {
-                // The record outlives a clean abort, marked aborted, for the
-                // same reason a server-side abort does: mongod answers a
-                // later commit or statement against an aborted transaction
-                // with the labelled 251, and the janitor/history bound keeps
-                // one record per session.
-                txn.mark_aborted();
+        match self.standing(session_id, number) {
+            Standing::At(TxnRecord::Active(txn)) => {
+                if txn.is_aborted() {
+                    return Err(EngineError::TransactionAborted { number });
+                }
+                self.mark_transaction_aborted(session_id, number);
                 Ok(())
             }
-            _ => Err(EngineError::NoSuchTransaction),
+            // An abort of a transaction the server already ended answers from
+            // the outcome: the labelled 251 when it was aborted, 256 when it
+            // committed (both probed 9.0.9).
+            Standing::At(TxnRecord::Finished { outcome, .. }) => {
+                Err(finished_error(number, outcome))
+            }
+            Standing::Below => Err(EngineError::TransactionTooOld { number }),
+            Standing::Unrecorded | Standing::Above => {
+                Err(EngineError::TransactionNotFound { number })
+            }
         }
     }
 
@@ -358,19 +459,21 @@ impl Engine {
     /// conflict or memory rejection aborts the transaction (the driver retries
     /// the whole transaction), so the session's next command starts fresh.
     pub fn commit_transaction(&self, session_id: &str, number: i64) -> Result<(), EngineError> {
-        let txn = {
-            let txns = self.txns.read();
-            match txns.get(session_id) {
-                Some(TxnRecord::Committed {
-                    number: committed, ..
-                }) if *committed == number => return Ok(()),
-                Some(TxnRecord::Active(txn)) if txn.number == number && !txn.is_aborted() => {
-                    txn.clone()
-                }
-                Some(TxnRecord::Active(txn)) if txn.number == number => {
-                    return Err(EngineError::TransactionAborted { number })
-                }
-                _ => return Err(EngineError::NoSuchTransaction),
+        let txn = match self.standing(session_id, number) {
+            Standing::At(TxnRecord::Active(txn)) if !txn.is_aborted() => txn,
+            Standing::At(TxnRecord::Active(txn)) => {
+                return Err(EngineError::TransactionAborted { number: txn.number })
+            }
+            Standing::At(TxnRecord::Finished {
+                outcome: Outcome::Committed,
+                ..
+            }) => return Ok(()),
+            Standing::At(TxnRecord::Finished { outcome, .. }) => {
+                return Err(finished_error(number, outcome))
+            }
+            Standing::Below => return Err(EngineError::TransactionTooOld { number }),
+            Standing::Unrecorded | Standing::Above => {
+                return Err(EngineError::TransactionNotFound { number })
             }
         };
         // Serialize retries for THIS transaction without holding the global
@@ -379,11 +482,13 @@ impl Engine {
         {
             let txns = self.txns.read();
             match txns.get(session_id) {
-                Some(TxnRecord::Committed {
-                    number: committed, ..
-                }) if *committed == number => return Ok(()),
+                Some(TxnRecord::Finished {
+                    number: recorded,
+                    outcome: Outcome::Committed,
+                    ..
+                }) if *recorded == number => return Ok(()),
                 Some(TxnRecord::Active(cur)) if Arc::ptr_eq(cur, &txn) && !cur.is_aborted() => {}
-                _ => return Err(EngineError::NoSuchTransaction),
+                _ => return Err(EngineError::TransactionNotFound { number }),
             }
         }
         let diff = txn.diff();
@@ -397,8 +502,9 @@ impl Engine {
             Ok(()) => {
                 txns.insert(
                     session_id.to_string(),
-                    TxnRecord::Committed {
+                    TxnRecord::Finished {
                         number,
+                        outcome: Outcome::Committed,
                         at: Instant::now(),
                     },
                 );
@@ -414,20 +520,41 @@ impl Engine {
         }
     }
 
-    /// Abort transactions that outlived `max_age` and forget committed records
-    /// (kept briefly so a driver's commit retry stays idempotent). Returns the
-    /// number of records removed.
+    /// A retryable write -- a write command carrying `lsid` + `txnNumber` and
+    /// no `autocommit` -- advances the session's record the way a transaction
+    /// does, so the next transaction must start at a higher number (117 at
+    /// the same number) and a lower one is 225.
+    ///
+    /// A number that was a transaction is refused with 217: mongod's session
+    /// history remembers that the write was converted into a transaction, and
+    /// a retry of it would apply a write the transaction already owns
+    /// (probed 9.0.9). A retry at the record's own retryable-write number is
+    /// the normal case and changes nothing.
+    pub fn begin_retryable_write(&self, session_id: &str, number: i64) -> Result<(), EngineError> {
+        match self.standing(session_id, number) {
+            Standing::At(TxnRecord::Finished {
+                outcome: Outcome::Retryable,
+                ..
+            }) => Ok(()),
+            Standing::At(_) => Err(EngineError::IncompleteTransactionHistory),
+            Standing::Below => Err(EngineError::TransactionTooOld { number }),
+            Standing::Unrecorded | Standing::Above => {
+                self.finish(session_id, number, Outcome::Retryable);
+                Ok(())
+            }
+        }
+    }
+
+    /// Abort transactions that outlived `max_age` and forget finished records
+    /// (kept briefly so a driver's retry stays answered from the record).
+    /// Returns the number of records removed.
     pub fn reap_expired_transactions(&self, max_age: Duration) -> usize {
         let now = Instant::now();
         let mut txns = self.txns.write();
         let before = txns.len();
-        txns.retain(|_, record| match record {
-            TxnRecord::Active(txn) => now.saturating_duration_since(txn.started) < max_age,
-            TxnRecord::Committed { at, .. } => now.saturating_duration_since(*at) < max_age,
-        });
+        txns.retain(|_, record| record.age(now) < max_age);
         before - txns.len()
     }
-
     /// What the transaction changed, per namespace, compared with its starting
     /// snapshot.
     ///

@@ -306,11 +306,14 @@ fn op(body: Document) -> OpMsg {
 }
 
 #[test]
-fn commit_without_session_is_failed_to_parse() {
+fn commit_without_a_transaction_is_command_failed() {
+    // No txnNumber means the command is not a transaction command at all:
+    // the reference answers 125, not a parse error (probed 9.0.9).
     let engine = Arc::new(Engine::new());
     let router = Router::new(engine);
     let response = router.handle(op(doc! { "commitTransaction": 1, "$db": "tx" }));
-    assert_eq!(response.body.get_i32("code"), Ok(9));
+    assert_eq!(response.body.get_i32("code"), Ok(125));
+    assert_eq!(response.body.get_str("codeName"), Ok("CommandFailed"));
 }
 
 #[test]
@@ -386,7 +389,7 @@ fn transaction_cursors_do_not_outlive_the_transaction() {
 }
 
 #[test]
-fn operation_after_commit_is_no_such_transaction() {
+fn operation_after_commit_is_transaction_committed() {
     let engine = Arc::new(Engine::new());
     let router = Router::new(engine);
     let lsid = doc! { "id": Bson::String("s1".into()) };
@@ -416,7 +419,11 @@ fn operation_after_commit_is_no_such_transaction() {
         "autocommit": false,
         "$db": "tx",
     }));
-    assert_eq!(late.body.get_i32("code"), Ok(251));
+    // The number committed, so a statement that names it is 256, not the
+    // aborted 251 (probed 9.0.9).
+    assert_eq!(late.body.get_i32("code"), Ok(256));
+    assert_eq!(late.body.get_str("codeName"), Ok("TransactionCommitted"));
+    assert!(late.body.get("errorLabels").is_none(), "{:?}", late.body);
 }
 /// A statement error aborts the transaction: later statements and the commit
 /// fail, and nothing the transaction wrote is applied.

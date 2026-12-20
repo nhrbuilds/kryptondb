@@ -408,11 +408,11 @@ fn session_wire_reconnect_flow() {
             .len(),
         2
     );
-    // commitTransaction without a session is malformed, not silently OK.
+    // commitTransaction without a txnNumber is malformed, not silently OK.
     let resp3 = r.handle(op(doc! {"commitTransaction": 1, "$db": "test"}));
     assert_eq!(
         resp3.body.get("codeName"),
-        Some(&Bson::String("FailedToParse".into()))
+        Some(&Bson::String("CommandFailed".into()))
     );
 }
 
