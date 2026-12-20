@@ -513,8 +513,13 @@ impl Log for FileLog {
             // already durable, so a walk that meets a writer is a slowdown,
             // not a failure.
             remove_db_dir(&dir);
-            // The directory entry that named the database is not durable
-            // until the root that held it is synced.
+            // The removal is made durable BEFORE the record can be cleared
+            // (`sweep_dropped` below clears it once the directory is gone).
+            // The other order has a hole: a power loss that kept the
+            // removal but lost the record's removal would be harmless, and
+            // one that lost the removal but kept the record's removal would
+            // bring back an unmarked, half-removed directory - the state
+            // this batch exists to make impossible.
             fsync_dir(&root)?;
         }
         self.inner.forget(db);
@@ -881,10 +886,10 @@ fn drop_marker(root: &Path, db: &str) -> std::io::Result<()> {
 }
 
 /// Forget a database's drop: it has a name again, or its files are gone.
+/// Best effort, and deliberately not synced: a record left behind for a
+/// directory that is gone is the same statement the next sweep makes again.
 fn clear_drop_marker(root: &Path, db: &str) {
-    if std::fs::remove_file(drop_marker_path(root, db)).is_ok() {
-        let _ = fsync_dir(&root.join(DROPPED_DIR));
-    }
+    let _ = std::fs::remove_file(drop_marker_path(root, db));
     let _ = std::fs::remove_file(db_dir(root, db).join("dropped"));
 }
 
