@@ -1818,6 +1818,18 @@ pub fn map_engine_error(e: EngineError) -> Document {
         EngineError::NoSuchTransaction => {
             doc! { "ok": 0.0, "errmsg": "NoSuchTransaction: transaction is not open on this session", "code": 251_i32, "codeName": "NoSuchTransaction" }
         }
+        EngineError::TransactionAborted { number } => {
+            // mongod's answer to every later command that names an aborted
+            // transaction, with the label a driver retries the whole
+            // transaction on (probed 9.0.9).
+            doc! {
+                "ok": 0.0,
+                "errmsg": format!("Transaction with {{ txnNumber: {number} }} has been aborted."),
+                "code": 251_i32,
+                "codeName": "NoSuchTransaction",
+                "errorLabels": ["TransientTransactionError"],
+            }
+        }
         EngineError::TransactionInProgress => {
             doc! { "ok": 0.0, "errmsg": "Transaction already in progress on this session", "code": 251_i32, "codeName": "NoSuchTransaction" }
         }

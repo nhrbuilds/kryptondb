@@ -301,7 +301,10 @@ impl Engine {
 
     /// Resolve the transaction a command inside `session_id` belongs to.
     /// A missing or mismatched transaction is `NoSuchTransaction`, exactly as
-    /// mongod reports a stale `txnNumber`.
+    /// mongod reports a stale `txnNumber`; a transaction this session already
+    /// aborted (because a statement failed inside it, or because the client
+    /// aborted it) is `TransactionAborted`, which the command layer answers
+    /// with mongod's 251 and its retryable label.
     pub fn transaction_for(
         &self,
         session_id: &str,
@@ -310,6 +313,9 @@ impl Engine {
         match self.txns.read().get(session_id) {
             Some(TxnRecord::Active(txn)) if txn.number == number && !txn.is_aborted() => {
                 Ok(txn.clone())
+            }
+            Some(TxnRecord::Active(txn)) if txn.number == number => {
+                Err(EngineError::TransactionAborted { number })
             }
             _ => Err(EngineError::NoSuchTransaction),
         }
@@ -326,12 +332,22 @@ impl Engine {
     }
 
     pub fn abort_transaction(&self, session_id: &str, number: i64) -> Result<(), EngineError> {
-        let mut txns = self.txns.write();
+        let txns = self.txns.write();
         match txns.get(session_id) {
-            // Aborting an already-poisoned transaction is still a clean
-            // abort: the driver's error path calls it.
+            // Aborting a transaction the server already aborted is NOT a clean
+            // abort: mongod answers the same 251 with the label (probed
+            // 9.0.9), and the record has to stay so a later statement and
+            // commit keep answering that way until the janitor reaps it.
+            Some(TxnRecord::Active(txn)) if txn.number == number && txn.is_aborted() => {
+                Err(EngineError::TransactionAborted { number })
+            }
             Some(TxnRecord::Active(txn)) if txn.number == number => {
-                txns.remove(session_id);
+                // The record outlives a clean abort, marked aborted, for the
+                // same reason a server-side abort does: mongod answers a
+                // later commit or statement against an aborted transaction
+                // with the labelled 251, and the janitor/history bound keeps
+                // one record per session.
+                txn.mark_aborted();
                 Ok(())
             }
             _ => Err(EngineError::NoSuchTransaction),
@@ -350,6 +366,9 @@ impl Engine {
                 }) if *committed == number => return Ok(()),
                 Some(TxnRecord::Active(txn)) if txn.number == number && !txn.is_aborted() => {
                     txn.clone()
+                }
+                Some(TxnRecord::Active(txn)) if txn.number == number => {
+                    return Err(EngineError::TransactionAborted { number })
                 }
                 _ => return Err(EngineError::NoSuchTransaction),
             }

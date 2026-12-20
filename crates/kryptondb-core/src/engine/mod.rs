@@ -156,6 +156,12 @@ pub enum EngineError {
     InvalidQuery(String),
     #[error("no such transaction")]
     NoSuchTransaction,
+    /// A statement failed inside this transaction, or the client aborted it:
+    /// the transaction is over, and every later command that names it answers
+    /// 251 with the `TransientTransactionError` label so a driver retries the
+    /// whole transaction (probed 9.0.9).
+    #[error("transaction {number} has been aborted")]
+    TransactionAborted { number: i64 },
     #[error("transaction already in progress")]
     TransactionInProgress,
     #[error("write conflict")]

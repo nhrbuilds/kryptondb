@@ -94,9 +94,12 @@ fn abort_discards_every_write() {
             .len(),
         1
     );
+    // A commit after an abort names a transaction the server ended, which is
+    // its own answer: 251 with the retryable label at the wire (probed
+    // 9.0.9), `TransactionAborted` in the engine.
     assert!(matches!(
         engine.commit_transaction("s1", 1),
-        Err(EngineError::NoSuchTransaction)
+        Err(EngineError::TransactionAborted { number: 1 })
     ));
 }
 
