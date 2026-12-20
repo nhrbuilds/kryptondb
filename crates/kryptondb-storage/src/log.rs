@@ -217,11 +217,15 @@ impl FileLog {
             if !entry.path().is_dir() {
                 continue;
             }
-            let name = match entry.file_name().to_str() {
-                Some(name) => decode_name(name),
+            let raw = match entry.file_name().to_str().map(str::to_string) {
+                Some(name) => name,
                 None => continue,
             };
-            out.push(name);
+            // The dropped databases' records are not a database.
+            if raw == DROPPED_DIR {
+                continue;
+            }
+            out.push(decode_name(&raw));
         }
         Ok(out)
     }
@@ -261,7 +265,7 @@ impl Inner {
         // A database that is written to again after it was dropped is a NEW
         // database with the same name: the drop marker has to go, or the
         // next restart would drop it a second time.
-        let _ = std::fs::remove_file(drop_marker_path(&db_dir(&self.root, db)));
+        clear_drop_marker(&self.root, db);
         // The file may already hold records from an earlier run. Two
         // things follow from that:
         //
@@ -480,22 +484,39 @@ impl Log for FileLog {
     fn drop_database(&self, db: &str) -> std::io::Result<()> {
         let root = self.inner.root.clone();
         let dir = db_dir(&root, db);
-        if crate::storage::pinned_by_forks(&root, db)?.is_empty() {
-            match std::fs::remove_dir_all(&dir) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-        } else {
-            // A live branch's base IS this database's checkpoint, so the
-            // files stay. The marker is what keeps the dropped database
-            // itself from being restored: a restart brings back the
-            // branch, not the database it was forked from.
-            drop_marker(&dir)?;
+        // The record of the drop is durable BEFORE a single file is
+        // removed. The removal is a recursive unlink, not a logged
+        // operation, so without the record a crash can land in the middle
+        // of it and leave a database that is neither dropped nor intact:
+        // its catalogs still there, its documents and checkpoints gone. The
+        // mark makes the two observable states the only two: a crash before
+        // it leaves the database, a crash after it is finished by the
+        // recovery.
+        if dir.is_dir() {
+            drop_marker(&root, db)?;
         }
-        // The handles go only once the files are gone: a write to the same
-        // name after the drop must start a fresh log, and a drop that
-        // failed must leave the log exactly as it was.
+        // A live branch's base IS this database's checkpoint, so the files
+        // stay while a fork names them, and the marker is what keeps the
+        // dropped database itself from being restored: a restart brings
+        // back the branch, not the database it was forked from.
+        //
+        // The pins are read AFTER the mark: a fork that recorded its base
+        // in the meantime must not lose the files it names.
+        if crate::storage::pinned_by_forks(&root, db)?.is_empty() {
+            // The handles go before the files: a write to the same name
+            // after the drop has to start a fresh log, and the flush thread
+            // must stop appending to a file that is about to be unlinked.
+            self.inner.forget(db);
+            // The removal walks a directory another thread writes into (a
+            // checkpoint renaming a file in, a deadline being rewritten),
+            // which it reports as "Directory not empty". The drop is
+            // already durable, so a walk that meets a writer is a slowdown,
+            // not a failure.
+            remove_db_dir(&dir);
+            // The directory entry that named the database is not durable
+            // until the root that held it is synced.
+            fsync_dir(&root)?;
+        }
         self.inner.forget(db);
         sweep_dropped(&root);
         Ok(())
@@ -736,9 +757,20 @@ pub fn decode_name(name: &str) -> String {
 // Lifecycle state: a dropped database, and a branch's deadline
 // ---------------------------------------------------------------------------
 
-/// The file that marks a database as dropped.
-fn drop_marker_path(dir: &Path) -> PathBuf {
-    dir.join("dropped")
+/// The directory that holds the record of every dropped database.
+///
+/// It is a SIBLING of the databases, never part of one: a drop removes the
+/// database's own directory, so a record inside it would be unlinked by the
+/// very walk it has to survive, and a removal that fails halfway would take
+/// its own record with it and leave a database nothing knows was dropped.
+///
+/// The name cannot collide with a database: `%` is escaped by
+/// [`encode_name`], so no database name encodes to this.
+pub const DROPPED_DIR: &str = "%dropped";
+
+/// The file that records one database's drop.
+fn drop_marker_path(root: &Path, db: &str) -> PathBuf {
+    root.join(DROPPED_DIR).join(encode_name(db))
 }
 
 /// Write whole bytes and rename them into place, so a crash leaves either
@@ -838,15 +870,64 @@ pub fn read_state(root: &Path, db: &str) -> std::io::Result<Option<bson::Documen
     Ok(Some(doc))
 }
 
-/// Mark a database's directory as dropped.
-fn drop_marker(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    write_whole(&drop_marker_path(dir), b"dropped")
+/// Record that a database was dropped, durably, before anything is removed.
+fn drop_marker(root: &Path, db: &str) -> std::io::Result<()> {
+    let dir = root.join(DROPPED_DIR);
+    if !dir.is_dir() {
+        std::fs::create_dir_all(&dir)?;
+        fsync_dir(root)?;
+    }
+    write_whole(&drop_marker_path(root, db), b"dropped")
+}
+
+/// Forget a database's drop: it has a name again, or its files are gone.
+fn clear_drop_marker(root: &Path, db: &str) {
+    if std::fs::remove_file(drop_marker_path(root, db)).is_ok() {
+        let _ = fsync_dir(&root.join(DROPPED_DIR));
+    }
+    let _ = std::fs::remove_file(db_dir(root, db).join("dropped"));
 }
 
 /// Whether a database was dropped.
+///
+/// The record used to live inside the database's own directory, which a
+/// drop's removal would unlink along with the files it was about; a store
+/// written by that build still carries one, and it is read as the same
+/// statement.
 pub fn is_dropped(root: &Path, db: &str) -> bool {
-    drop_marker_path(&db_dir(root, db)).exists()
+    drop_marker_path(root, db).exists() || db_dir(root, db).join("dropped").exists()
+}
+
+/// Remove a dropped database's directory, tolerating a writer still in it.
+///
+/// The removal walks the tree, and an entry that appears while it walks —
+/// the checkpoint writer renaming a file into the directory, a branch
+/// deadline being rewritten — makes the walk report "Directory not empty".
+/// The database is marked dropped before this runs, so that is no longer a
+/// failure of the drop, only the reclamation of its files: retry briefly
+/// against a writer that is finishing, and leave whatever is left to the
+/// sweep, which runs on every drop and at every start.
+///
+/// A removal that cannot complete is therefore not an error of the drop:
+/// the drop is what the marker says, and the next sweep collects the rest.
+fn remove_db_dir(dir: &Path) {
+    let mut last: Option<std::io::Error> = None;
+    for attempt in 0..4u32 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(1 << attempt));
+        }
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => last = Some(e),
+        }
+    }
+    if let Some(e) = last {
+        eprintln!(
+            "KryptonDB: the dropped database {} was removed later; {e}",
+            dir.display()
+        );
+    }
 }
 
 /// Remove the directories of dropped databases nothing needs any more: a
@@ -866,6 +947,9 @@ pub fn sweep_dropped(root: &Path) {
         }
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
+        if name == DROPPED_DIR {
+            continue;
+        }
         let db = decode_name(name);
         if !is_dropped(root, &db) {
             continue;
@@ -874,9 +958,90 @@ pub fn sweep_dropped(root: &Path) {
             Ok(pinned) if pinned.is_empty() => {}
             _ => continue,
         }
-        if let Err(e) = std::fs::remove_dir_all(entry.path()) {
+        remove_db_dir(&entry.path());
+        // The record goes only once the files are really gone: a removal
+        // that a writer keeps alive is still a drop, and the record is what
+        // the next sweep needs to finish it.
+        if !db_dir(root, &db).exists() {
+            clear_drop_marker(root, &db);
+        }
+    }
+    // A record whose directory is gone has nothing left to finish.
+    for entry in std::fs::read_dir(root.join(DROPPED_DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let Some(name) = entry.file_name().to_str().map(decode_name) else {
+            continue;
+        };
+        if !db_dir(root, &name).exists() {
+            clear_drop_marker(root, &name);
+        }
+    }
+}
+
+/// Whether a directory holds anything that makes it a database.
+///
+/// The files that do are the log, a catalog, a checkpoint, a fork's base,
+/// lifecycle state, and the drop marker. A directory with none of them
+/// cannot come back as anything a client ever wrote: every way a database
+/// comes to exist writes one of these first, so such a directory is the
+/// remains of an operation that was interrupted before it was
+/// acknowledged.
+fn holds_a_database(dir: &Path) -> std::io::Result<bool> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            return Ok(true);
+        };
+        if matches!(name, "wal.log" | "state" | "dropped" | "base")
+            || name.ends_with(".catalog")
+            || name.starts_with("checkpoint.")
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Remove the directories that cannot be a database: what an interrupted
+/// fork or drop leaves behind.
+///
+/// A fork creates its branch directory before it records the base, so a
+/// fork killed in between leaves an empty directory; a branch deadline
+/// written for a branch a drop had just removed leaves one holding a
+/// single `ttl`. Left in place they are the worst kind of leftover: an
+/// empty branch registered as a database makes a later connect to the same
+/// `template__token` name find a database and skip the fork, so the client
+/// is handed an empty database instead of a branch of the template.
+///
+/// Best effort, like the dropped sweep: a directory that cannot be removed
+/// now is removed by the next start.
+pub fn sweep_orphan_dirs(root: &Path) {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        if path.file_name().is_some_and(|name| name == DROPPED_DIR) {
+            continue;
+        }
+        match holds_a_database(&path) {
+            Ok(false) => {}
+            _ => continue,
+        }
+        if let Err(e) = std::fs::remove_dir_all(&path) {
             if e.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("KryptonDB: the dropped database {db} could not be removed: {e}");
+                eprintln!(
+                    "KryptonDB: the orphan directory {} could not be removed: {e}",
+                    path.display()
+                );
             }
         }
     }
@@ -889,13 +1054,28 @@ pub fn ttl_path(root: &Path, db: &str) -> PathBuf {
 
 /// Record a database's TTL deadline: milliseconds since the Unix epoch,
 /// and the TTL it counts down.
+///
+/// A deadline is written only into a database that is on the disk. Creating
+/// its directory for one that is not is how a branch a drop had just
+/// removed came back as a directory holding nothing but `ttl`: a deadline
+/// belongs to files that exist, and there is nothing for it to outlive once
+/// they are gone, so a database with no files has nothing to come back to
+/// either.
 pub fn write_ttl(root: &Path, db: &str, deadline_ms: i64, duration_ms: i64) -> std::io::Result<()> {
     let dir = db_dir(root, db);
-    std::fs::create_dir_all(&dir)?;
+    if !dir.is_dir() {
+        return Ok(());
+    }
     let doc = bson::doc! { "deadline": deadline_ms, "duration": duration_ms };
     let bytes = bson::to_vec(&doc)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-    write_whole(&ttl_path(root, db), &bytes)
+    match write_whole(&ttl_path(root, db), &bytes) {
+        Ok(()) => Ok(()),
+        // The database went away between the check and the write: the
+        // deadline has nothing left to apply to.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// A database's TTL deadline and duration, when it has one.

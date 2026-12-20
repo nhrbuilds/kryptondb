@@ -108,7 +108,9 @@ fn a_branch_keeps_what_it_inherited_from_a_dropped_template() {
         // The template goes away while the branch still inherits it: the
         // files are the branch's base, so they stay, marked as dropped.
         assert!(engine.drop_database("app").unwrap());
-        assert!(dir.join("app").join("dropped").exists());
+        // The record lives beside the databases, not inside the one it is
+        // about: the drop's own removal walks that directory.
+        assert!(kryptondb_storage::log::is_dropped(&dir, "app"));
     }
 
     let engine = Engine::new();
@@ -348,14 +350,14 @@ fn a_drop_the_log_cannot_record_does_not_happen() {
         .insert_documents("app", "users", vec![doc! { "_id": 1 }])
         .unwrap();
     log.sync().unwrap();
-    // Make the removal fail: the database's directory holds a file the
-    // sweep cannot delete is hard to arrange portably, so instead the
-    // database is replaced by a file of the same name after its own
-    // directory is gone, and dropping it then fails on the file.
+    // Make the RECORD of the drop impossible: the store keeps one per
+    // dropped database beside them, and a file where that directory belongs
+    // means the drop cannot be written down. A drop the disk did not take
+    // must not happen — the removal afterwards is only the reclamation of
+    // files a restart will not restore.
     let db_path = dir.join("app");
-    let wal = std::fs::read(db_path.join("wal.log")).unwrap();
-    std::fs::remove_dir_all(&db_path).unwrap();
-    std::fs::write(&db_path, &wal).unwrap();
+    let records = dir.join(kryptondb_storage::log::DROPPED_DIR);
+    std::fs::write(&records, b"not a directory").unwrap();
     let err = engine
         .drop_database("app")
         .expect_err("a drop that cannot reach the disk must fail");
@@ -364,7 +366,8 @@ fn a_drop_the_log_cannot_record_does_not_happen() {
         engine.count_documents("app", "users").is_some(),
         "the database is still there when its drop failed"
     );
-    std::fs::remove_file(&db_path).unwrap();
+    assert!(db_path.join("wal.log").exists(), "and so are its files");
+    std::fs::remove_file(&records).unwrap();
     assert!(engine.drop_database("app").unwrap());
     let _ = std::fs::remove_dir_all(&dir);
 }

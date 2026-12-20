@@ -63,6 +63,15 @@ fn invalid_data(e: kryptondb_core::EngineError) -> std::io::Error {
 /// was only half restored is worse than not starting at all.
 pub fn recover_into(root: &Path, engine: &Engine) -> std::io::Result<Recovery> {
     let mut report = Recovery::default();
+    // The remains of an interrupted fork or drop go BEFORE anything reads
+    // the store: an empty branch directory that reaches the replay is
+    // registered as a database, and a client connecting to that
+    // `template__token` name then finds a database and skips the fork.
+    crate::log::sweep_orphan_dirs(root);
+    // A drop that was interrupted after its record was durable is finished
+    // here, for the same reason: the database it removed is not restored,
+    // and a directory no fork needs must not survive the start either.
+    crate::log::sweep_dropped(root);
     // The catalogs are collected here and applied at the END: an index's
     // ENTRIES are built from the documents, so a catalog applied before
     // the documents would build empty indexes, and a query riding an

@@ -339,10 +339,14 @@ pub fn verify_store(data_dir: &Path) -> Result<FsckReport, StorageError> {
         })?;
         let path = entry.path();
         if path.is_dir() {
-            let Some(name) = entry.file_name().to_str().map(log::decode_name) else {
+            let Some(raw) = entry.file_name().to_str().map(str::to_string) else {
                 continue;
             };
-            dirs.push((name, path));
+            // The dropped databases' records are not a database.
+            if raw == log::DROPPED_DIR {
+                continue;
+            }
+            dirs.push((log::decode_name(&raw), path));
         } else {
             any_file = true;
             if path.extension().is_some_and(|ext| ext == "tmp") {
@@ -445,7 +449,7 @@ fn verify_database(
     };
     let mut report = DatabaseReport {
         name: name.to_string(),
-        dropped: dir.join("dropped").exists(),
+        dropped: log::is_dropped(root, name),
         base: None,
         checkpoints: Vec::new(),
         log: None,
