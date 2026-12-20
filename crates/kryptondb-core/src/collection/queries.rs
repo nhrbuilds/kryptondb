@@ -253,6 +253,26 @@ impl CollectionState {
         if self.incomplete_indexes.contains_key(&spec.name) {
             return None;
         }
+        // A sparse or partial index holds only a subset of the collection's
+        // documents, so a sorted walk may ride it only when the query asks
+        // about that same subset. Otherwise the walk answers from fewer
+        // documents than the query ranges over, which is how a sorted read
+        // lost rows the unsorted read returned.
+        let empty = Document::new();
+        let filter_doc = filter.unwrap_or(&empty);
+        if spec.sparse
+            && !spec
+                .fields
+                .iter()
+                .all(|(f, _)| super::requires_field(filter_doc, f))
+        {
+            return None;
+        }
+        if let Some(pf) = &spec.partial_filter {
+            if !super::query_implies(filter_doc, pf) {
+                return None;
+            }
+        }
         // A multikey index serves a SORTED walk only while the query does
         // not constrain the indexed field: mongod's planner then rides the
         // index (probed 9.0.9, `sort {a: 1}` over a multikey index plans

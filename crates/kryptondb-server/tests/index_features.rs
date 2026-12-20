@@ -620,3 +620,28 @@ fn multikey_range_agrees_with_scan() {
         "$elemMatch is same-element"
     );
 }
+
+/// A sorted read must not answer from a partial index the query does not
+/// imply: a document outside the filter is not in the index at all.
+#[test]
+fn partial_index_does_not_drop_rows_on_sorted_read() {
+    let engine = Arc::new(Engine::new());
+    let router = router_with(engine.clone());
+    insert(&router, "p", vec![doc! { "_id": 1_i32 }]);
+    let resp = router.handle(op(doc! {
+        "createIndexes": "p",
+        "indexes": [{
+            "key": { "a": 1_i32 }, "name": "a_1",
+            "partialFilterExpression": { "a": {} },
+        }],
+        "$db": "t",
+    }));
+    assert_eq!(resp.body.get("ok"), Some(&Bson::Double(1.0)));
+    let unsorted = find_all(&router, "p", doc! {}, doc! {});
+    assert_eq!(unsorted, vec![1]);
+    let sorted = find_all(&router, "p", doc! {}, doc! { "a": 1_i32 });
+    assert_eq!(
+        sorted, unsorted,
+        "the sorted read must not lose the document"
+    );
+}
