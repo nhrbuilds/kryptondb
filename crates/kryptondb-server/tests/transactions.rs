@@ -467,3 +467,104 @@ async fn statement_error_aborts_transaction() {
     session.commit_transaction().await.unwrap();
     assert_eq!(c.count_documents(doc! {}).await.unwrap(), 2);
 }
+
+/// DDL and administrative commands, and $out/$merge, cannot run inside a
+/// transaction: mongod answers 263 (OperationNotSupportedInTransaction) and
+/// aborts the transaction. Creating a collection or an index IS allowed.
+#[test]
+fn ddl_and_admin_commands_are_refused_in_a_transaction() {
+    let engine = Arc::new(Engine::new());
+    let router = Router::new(engine);
+    let lsid = doc! { "id": Bson::String("s1".into()) };
+    let seed = router.handle(op(doc! {
+        "insert": "c", "documents": [{ "_id": 1 }], "$db": "tx",
+    }));
+    assert_eq!(seed.body.get_f64("ok"), Ok(1.0));
+    let commands = [
+        doc! { "dropDatabase": 1, "$db": "tx" },
+        doc! { "drop": "c", "$db": "tx" },
+        doc! { "collMod": "c", "validator": {}, "$db": "tx" },
+        doc! { "aggregate": "c", "pipeline": [{ "$merge": { "into": "m" } }], "cursor": {}, "$db": "tx" },
+        doc! { "aggregate": "c", "pipeline": [{ "$out": "o" }], "cursor": {}, "$db": "tx" },
+    ];
+    for (i, command) in commands.into_iter().enumerate() {
+        let n = i as i64 + 1;
+        let start = router.handle(op(doc! {
+            "insert": "c", "documents": [{ "_id": 100 + i as i32 }],
+            "lsid": lsid.clone(), "txnNumber": n,
+            "startTransaction": true, "autocommit": false, "$db": "tx",
+        }));
+        assert_eq!(start.body.get_f64("ok"), Ok(1.0), "{:?}", start.body);
+        // A second statement so the transaction exists when the DDL runs.
+        let second = router.handle(op(doc! {
+            "insert": "c", "documents": [{ "_id": 200 + i as i32 }],
+            "lsid": lsid.clone(), "txnNumber": n, "autocommit": false, "$db": "tx",
+        }));
+        assert_eq!(second.body.get_f64("ok"), Ok(1.0), "{:?}", second.body);
+        let mut body = command;
+        body.insert("lsid", lsid.clone());
+        body.insert("txnNumber", n);
+        body.insert("autocommit", false);
+        let resp = router.handle(op(body));
+        assert_eq!(resp.body.get_i32("code"), Ok(263), "{:?}", resp.body);
+        assert_eq!(
+            resp.body.get_str("codeName"),
+            Ok("OperationNotSupportedInTransaction"),
+            "{:?}",
+            resp.body
+        );
+        // The error aborted the transaction: the commit cannot apply it.
+        let commit = router.handle(op(doc! {
+            "commitTransaction": 1, "lsid": lsid.clone(), "txnNumber": n,
+            "autocommit": false, "$db": "tx",
+        }));
+        assert_eq!(commit.body.get_i32("code"), Ok(251), "{:?}", commit.body);
+    }
+    // Nothing the refused commands targeted was created or dropped.
+    let left = router.handle(op(doc! { "find": "c", "$db": "tx", "filter": {} }));
+    assert_eq!(
+        left.body
+            .get_document("cursor")
+            .unwrap()
+            .get_array("firstBatch")
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Creating a collection and an index inside a transaction is allowed.
+    let start = router.handle(op(doc! {
+        "insert": "c", "documents": [{ "_id": 300 }],
+        "lsid": lsid.clone(), "txnNumber": 99, "startTransaction": true,
+        "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(start.body.get_f64("ok"), Ok(1.0));
+    let created = router.handle(op(doc! {
+        "create": "newc", "lsid": lsid.clone(), "txnNumber": 99,
+        "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(created.body.get_f64("ok"), Ok(1.0), "{:?}", created.body);
+    let indexed = router.handle(op(doc! {
+        "createIndexes": "c", "indexes": [{ "key": { "a": 1 }, "name": "a_1" }],
+        "lsid": lsid.clone(), "txnNumber": 99, "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(indexed.body.get_f64("ok"), Ok(1.0), "{:?}", indexed.body);
+    let commit = router.handle(op(doc! {
+        "commitTransaction": 1, "lsid": lsid, "txnNumber": 99,
+        "autocommit": false, "$db": "tx",
+    }));
+    assert_eq!(commit.body.get_f64("ok"), Ok(1.0), "{:?}", commit.body);
+    let indexes = router.handle(op(doc! { "listIndexes": "c", "$db": "tx" }));
+    assert!(
+        indexes
+            .body
+            .get_document("cursor")
+            .unwrap()
+            .get_array("firstBatch")
+            .unwrap()
+            .iter()
+            .any(|i| i.as_document().and_then(|d| d.get_str("name").ok()) == Some("a_1")),
+        "{:?}",
+        indexes.body
+    );
+}

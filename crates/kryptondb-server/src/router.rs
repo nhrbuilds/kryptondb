@@ -674,6 +674,23 @@ impl Router {
                 return Ok(response);
             }
             "aggregate" => {
+                // $out/$merge write outside the transaction's private
+                // snapshot, so mongod refuses them inside one (263).
+                if transaction.is_some() {
+                    if let Some(Bson::Array(pipeline)) = body.get("pipeline") {
+                        for stage in pipeline {
+                            if let Some((name, _)) =
+                                stage.as_document().and_then(|d| d.iter().next())
+                            {
+                                if name == "$out" || name == "$merge" {
+                                    return Ok(map_engine_error(
+                                        EngineError::UnsupportedInTransaction(name.clone()),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
                 if let Err(reply) =
                     crate::commands::common::validate_query_settings("aggregate", &body)
                 {
@@ -1022,9 +1039,40 @@ impl Router {
             .ok_or_else(|| missing_txn_field("transaction commands require lsid"))?;
         let number = txn_number(body)
             .ok_or_else(|| missing_txn_field("transaction commands require txnNumber"))?;
-        // Database-level lifecycle operations cannot be isolated by a
-        // collection-granular commit.
-        if matches!(command, "forkDatabase" | "dropDatabase") {
+        // DDL and administrative commands that cannot run inside a
+        // transaction: mongod answers 263 (OperationNotSupportedInTransaction).
+        // Creating a collection or an index IS allowed in a transaction, so
+        // `create`/`createIndexes` are deliberately absent.
+        if matches!(
+            command,
+            "drop"
+                | "dropIndexes"
+                | "collMod"
+                | "renameCollection"
+                | "convertToCapped"
+                | "emptycapped"
+                | "cloneCollectionAsCapped"
+                | "reIndex"
+                | "dropDatabase"
+                | "forkDatabase"
+                | "validate"
+                | "compact"
+                | "fsync"
+                | "fsyncUnlock"
+                | "setParameter"
+                | "shutdown"
+                | "createUser"
+                | "dropUser"
+                | "updateUser"
+                | "createRole"
+                | "dropRole"
+        ) {
+            // mongod aborts the transaction when this error fires.
+            if !starts {
+                if let (Some(sid), Some(number)) = (session_id(body), txn_number(body)) {
+                    self.engine.mark_transaction_aborted(&sid, number);
+                }
+            }
             return Err(map_engine_error(EngineError::UnsupportedInTransaction(
                 command.to_string(),
             )));
