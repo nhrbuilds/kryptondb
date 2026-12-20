@@ -880,6 +880,16 @@ fn push_modify_event(engine: &Engine, db: &str, coll: &str, body: &Document) {
     push_expanded_event(engine, "modify", db, coll, Some(desc), state, None);
 }
 
+/// mongod's IDL parse failure for a `createIndexes` without its array.
+fn missing_indexes() -> Document {
+    doc! {
+        "ok": 0.0,
+        "errmsg": "BSON field 'createIndexes.indexes' is missing but a required field",
+        "code": 40414_i32,
+        "codeName": "IDLFailedToParse",
+    }
+}
+
 pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
     // createIndexes: collName, indexes: [{key: {field: dir}, name: ...}]
     let db = get_db_name(body);
@@ -902,16 +912,33 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
             })
         })
         .unwrap_or_default();
-    let indexes = body
-        .get("indexes")
-        .and_then(|v| {
-            if let Bson::Array(a) = v {
-                Some(a.clone())
-            } else {
-                None
+    // mongod's IDL parse for the plural: `indexes` is a required array, so a
+    // missing or null value is 40414, a non-array is a type error, and an
+    // empty array is a BadValue refusal (measured on 9.0.9). All three come
+    // before the namespace is resolved.
+    let indexes = match body.get("indexes") {
+        Some(Bson::Array(a)) if a.is_empty() => {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": "Must specify at least one index to create",
+                "code": 2_i32,
+                "codeName": "BadValue",
             }
-        })
-        .unwrap_or_default();
+        }
+        Some(Bson::Array(a)) => a.clone(),
+        Some(Bson::Null) | None => return missing_indexes(),
+        Some(other) => {
+            return doc! {
+                "ok": 0.0,
+                "errmsg": format!(
+                    "BSON field 'createIndexes.indexes' is the wrong type '{}', expected type 'array'",
+                    crate::commands::aggregation::bson_type_name(other)
+                ),
+                "code": 14_i32,
+                "codeName": "TypeMismatch",
+            }
+        }
+    };
     // A compound key is ONE index. Splitting it into one index per field
     // would silently drop the joint ordering the client asked for, so the
     // whole key document goes to the engine as a single index.
@@ -936,19 +963,6 @@ pub fn handle_create_indexes(engine: &Engine, body: &Document) -> Document {
         };
         specs.push(IndexRequest::from_spec(&idoc, key.clone(), weights, ttl));
         raw_specs.push(idoc.clone());
-    }
-    // Single-index createIndex form: {createIndex: coll, key: {...}, name:...}
-    if specs.is_empty() {
-        if let Some(Bson::Document(key)) = body.get("key") {
-            let (weights, ttl) = match validate_index_spec(body) {
-                Ok(parsed) => parsed,
-                Err((code, code_name, msg)) => {
-                    return doc! { "ok": 0.0, "errmsg": msg, "code": code, "codeName": code_name };
-                }
-            };
-            specs.push(IndexRequest::from_spec(body, key.clone(), weights, ttl));
-            raw_specs.push(body.clone());
-        }
     }
     // mongod: createIndexes on a view is a command error (166).
     if engine.is_view(&db, &coll) {

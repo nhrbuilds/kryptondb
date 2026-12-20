@@ -433,7 +433,6 @@ pub fn handle_list_commands() -> Document {
         "convertToCapped",
         "count",
         "create",
-        "createIndex",
         "createIndexes",
         "currentOp",
         "dataSize",

@@ -993,9 +993,11 @@ impl Router {
             "listForks" => return Ok(admin::handle_list_forks(engine)),
             "listCollections" => return Ok(admin::handle_list_collections(engine, &body)),
             "listIndexes" => return Ok(admin::handle_list_indexes(engine, &body)),
-            "createIndexes" | "createIndex" => {
-                return Ok(admin::handle_create_indexes(engine, &body))
-            }
+            // Only the plural: `createIndex` is not a command at all, so it
+            // falls through to the CommandNotFound arm the way mongod's
+            // dispatcher does (probed 9.0.9, outside and inside a
+            // transaction).
+            "createIndexes" => return Ok(admin::handle_create_indexes(engine, &body)),
             "dropIndexes" => return Ok(admin::handle_drop_indexes(engine, &body)),
             "create" => return Ok(admin::handle_create_collection(engine, &body)),
             "collMod" => return Ok(admin::handle_coll_mod(engine, &body)),
@@ -1528,7 +1530,6 @@ fn is_write_command(command: &str, body: &Document) -> bool {
         | "drop"
         | "dropDatabase"
         | "createIndexes"
-        | "createIndex"
         | "dropIndexes"
         | "collMod"
         | "renameCollection"
