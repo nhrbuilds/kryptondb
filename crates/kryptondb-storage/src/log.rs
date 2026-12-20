@@ -786,7 +786,7 @@ fn drop_marker_path(root: &Path, db: &str) -> PathBuf {
 /// every file here (a branch's deadline, a drop marker, a database's state)
 /// exists precisely because the next start has to see it.
 fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
+    let tmp = temp_beside(path);
     {
         let mut file = std::fs::File::create(&tmp)?;
         file.write_all(bytes)?;
@@ -797,6 +797,23 @@ fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         fsync_dir(dir)?;
     }
     Ok(())
+}
+
+/// A temporary name beside `path`, unique to this write.
+///
+/// Two writes of the same file can be in flight at once — a database dropped
+/// by a client while the janitor drops the same expired branch writes its
+/// record twice — and a shared temporary name makes the second write's
+/// rename find nothing to rename. The file name a write is finally renamed
+/// onto is the same either way, so the uniqueness costs nothing.
+fn temp_beside(path: &Path) -> PathBuf {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    path.with_file_name(format!(".{name}.{}.{serial}.tmp", std::process::id()))
 }
 
 /// Make a directory's own entries durable.
@@ -971,15 +988,22 @@ pub fn sweep_dropped(root: &Path) {
             clear_drop_marker(root, &db);
         }
     }
-    // A record whose directory is gone has nothing left to finish.
+    // A record whose directory is gone has nothing left to finish. A write
+    // that is in flight is not a record and must not be swept: its temporary
+    // is named with a leading dot, which no database name encodes to, and
+    // removing it would make the writer's rename find nothing to rename.
     for entry in std::fs::read_dir(root.join(DROPPED_DIR))
         .into_iter()
         .flatten()
         .flatten()
     {
-        let Some(name) = entry.file_name().to_str().map(decode_name) else {
+        let Some(raw) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
+        if raw.starts_with('.') {
+            continue;
+        }
+        let name = decode_name(&raw);
         if !db_dir(root, &name).exists() {
             clear_drop_marker(root, &name);
         }

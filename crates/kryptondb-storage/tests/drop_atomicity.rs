@@ -305,3 +305,46 @@ fn a_deadline_never_creates_a_database_directory() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_record_directory_survives_the_orphan_sweep() {
+    let dir = temp_dir("record-dir");
+    let records = dir.join("%dropped");
+    std::fs::create_dir_all(&records).unwrap();
+    kryptondb_storage::log::sweep_orphan_dirs(&dir);
+    assert!(records.exists(), "the records directory is not a leftover");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A record write is not atomic with its own sweep: while this thread
+/// renames its temporary into place, another drop's sweep walks the same
+/// directory. A sweep that takes a temporary for a record removes the very
+/// file the writer is about to rename, and the drop then fails with "No such
+/// file or directory" — a drop the disk never recorded, refused because
+/// nothing was wrong with it.
+#[test]
+fn a_sweep_leaves_a_record_write_in_flight_alone() {
+    let dir = temp_dir("in-flight-record");
+    {
+        let (engine, _log) = durable(&dir);
+        seed(&engine, "app");
+        let _ = engine;
+    }
+    let records = dir.join("%dropped");
+    std::fs::create_dir_all(&records).unwrap();
+    let in_flight = records.join(".app.999.1.tmp");
+    std::fs::write(&in_flight, b"dropped").unwrap();
+    sweep_dropped(&dir);
+    assert!(
+        in_flight.exists(),
+        "a record write in flight is not a record"
+    );
+    // The record itself is still swept when its database is gone.
+    std::fs::write(records.join("gone"), b"dropped").unwrap();
+    sweep_dropped(&dir);
+    assert!(
+        !records.join("gone").exists(),
+        "a record with no database goes"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
