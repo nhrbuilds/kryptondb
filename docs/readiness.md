@@ -78,6 +78,19 @@ tests that they are:
 - **In-flight transactions.** A transaction that had not committed is not
   replayed.
 
+**One limit on commits, measured.** A process crash that lands inside a
+multi-document transaction's commit can leave that transaction **partly
+applied** when the store is reopened. The crash harness cut the commit in the
+middle of the log on the released binary and found the recovered store holding
+some of that transaction's documents and not the rest, **3 times out of 3**.
+What recovery cannot misplace is a write a client was told succeeded: the
+commit was never acknowledged in any of those runs, and no acknowledged write
+was lost. The reason is the store format — each document of a commit is its own
+log record with no commit record to bind them — and the replacement storage
+work planned for 2.0 writes a commit record that makes a transaction's records
+appear or disappear together, so the limit is fixed there by construction. This
+patch does not change the store format and does not lift it.
+
 **How hard a write is pushed before it is acknowledged.** The store's level is
 `buffered`: each write goes into a log buffer that is flushed to the operating
 system within 100 ms, the window mongod's journal uses, and there is no fsync

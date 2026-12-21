@@ -1655,7 +1655,7 @@ dependencies = [
 
 [[package]]
 name = "kryptondb-cli"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "base64",
  "bson",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "kryptondb-core"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "boa_engine",
  "bson",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "kryptondb-protocol"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "bson",
  "bytes",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "kryptondb-server"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "async-trait",
  "bson",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "kryptondb-storage"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "bson",
  "crc32fast",

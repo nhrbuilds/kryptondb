@@ -69,6 +69,8 @@ A restart, including one after the process was killed, restores what the server 
 
 Sessions, cursors and transactions that had not committed are process state. They do not survive a restart: reconnect, re-run the query, or start the transaction again.
 
+**One crash case has a shape of its own.** If the process dies in the middle of committing a multi-document transaction, recovery can bring that transaction back **partly applied** — some of its documents are there and the rest are not. It is the commit you were not told about that can come back this way; a commit the server acknowledged is intact, and no acknowledged write is lost. Until the 2.0 storage work adds a commit record that binds a transaction's records together, expect that after such a crash you may need to treat the last uncommitted transaction as possibly half-written rather than absent.
+
 **Remove the store.** `kryptondb reset --data-dir` deletes the store it names:
 
 ```bash
@@ -242,6 +244,14 @@ not happen, but it can miss some. The RSS limits remain the real guard.
 
 `residentBytes` walks every document, so it is slow on a large runtime. It is a reporting figure and
 is never used on a write path.
+
+## Changes in 1.2.2
+
+1.2.2 is a one-fix patch on 1.2.1: no new features, no API change and no change to the store format, so an existing store opens unchanged.
+
+- **A sort the index already provides no longer sorts in memory.** When your filter pins the leading fields of an index to a single value each, the fields after them are already in the order you asked for, so `find({g: G}).sort({s: 1}).limit(100)` over an index on `(g, s)` stops at the page instead of reading the whole group. On the reproducer's shape the page goes from 0.937 ms to 0.275 ms at 500 matched rows and from 4.856 ms to 0.457 ms at 5,000, and the documents and index keys examined drop from the group's size to the page's.
+- **Ties on an index key come back in the reference's order when the index has a descending component**, which is what a client that pages by a descending field expects.
+- **A crash during a multi-document transaction's commit** can still leave that transaction partly applied on reopen; the [readiness notes](readiness.md) describe the case and the fact that it is the 2.0 storage work that removes it, not this patch.
 
 ## Changes in 1.2.1
 

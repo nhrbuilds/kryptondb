@@ -2,6 +2,36 @@
 
 use super::*;
 
+/// How an index's own key order answers a sort: the sort's fields are the
+/// index's key components after the ones the filter pins to a single value
+/// ([`CollectionState::sort_ride`]), so one scan of the index yields the
+/// requested order and no blocking sort is needed.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SortRide {
+    /// The walk reads the index backwards (a fully inverted sort).
+    pub(crate) backward: bool,
+}
+
+impl SortRide {
+    /// The direction the walk reads every key component in: the index's own,
+    /// reversed for a backward walk.
+    pub(crate) fn dirs(&self, spec: &IndexSpec) -> Vec<bool> {
+        spec.fields
+            .iter()
+            .map(|(_, ascending)| *ascending != self.backward)
+            .collect()
+    }
+}
+
+/// The index a sorted find rides, and whether that index also narrows the
+/// filter: when it does, the walk applies the filter's bounds AND stops at
+/// the page, which the filter's-index-plus-blocking-sort plan cannot beat.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SortChoice<'a> {
+    pub(crate) spec: &'a IndexSpec,
+    pub(crate) bounds_filter: bool,
+}
+
 impl CollectionState {
     /// The plan `find` would follow for this filter, without executing it.
     ///
@@ -476,6 +506,185 @@ impl CollectionState {
             || dirs.iter().zip(want.iter()).all(|(a, b)| a != b)
     }
 
+    /// How an index's own order answers a sort, when it does.
+    ///
+    /// The rule is the one a btree walk follows: a key is `(prefix, rest)`,
+    /// and when the filter pins every component of `prefix` to a single
+    /// value, the walk's order inside those entries is the order of `rest`.
+    /// So the sort's fields must be `rest`'s leading components, in the
+    /// index's own order, and within one walk direction: every component
+    /// either runs the sort's way or every component runs against it (a
+    /// fully inverted sort is served by walking backwards).
+    ///
+    /// A sort field the filter pins to a single value is skipped: it holds
+    /// the same value in every row the walk yields, so it constrains
+    /// nothing (`{g: G}` beside `sort({s: 1, g: 1})` is served by `(g, s)`,
+    /// probed 9.0.9). A sort field before the pinned prefix is not: the
+    /// walk is not ordered by it. Nor is one that sits after an
+    /// unconstrained key (`(g, s, t)` does not answer `sort({t: 1})`
+    /// under `{g: G}`; probed 9.0.9 plans `SORT` there).
+    ///
+    /// The pinning is a POINT bound only: a range leaves the walk free to
+    /// move along that component, so a sort on the next key is not ordered.
+    pub(crate) fn sort_ride(
+        &self,
+        spec: &IndexSpec,
+        filter: Option<&Document>,
+        sort: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Option<SortRide> {
+        if spec.collation.as_ref() != collation {
+            return None;
+        }
+        // A multikey index's entries are per element, so its key order is
+        // not the document's value order once the query reaches into the
+        // indexed field: the walk keeps out, as it does for a sort on the
+        // whole key.
+        if spec.multikey
+            && filter.is_some_and(|f| spec.fields.iter().any(|(field, _)| f.contains_key(field)))
+        {
+            return None;
+        }
+        let pinned = self.pinned_prefix(spec, filter);
+        let mut next = pinned;
+        let mut matched = 0usize;
+        let mut inverted = 0usize;
+        for (field, direction) in sort.iter() {
+            if self.field_is_pinned(spec, filter, field) {
+                continue;
+            }
+            let (key_field, key_ascending) = spec.fields.get(next)?;
+            // A hashed component's key order is the hash space, not the
+            // value space: it can never serve a sort.
+            if key_field != field || spec.hashed_field.as_deref() == Some(key_field.as_str()) {
+                return None;
+            }
+            if *key_ascending == is_ascending(direction) {
+                matched += 1;
+            } else {
+                inverted += 1;
+            }
+            next += 1;
+        }
+        // One walk direction: a mixed sort needs components running
+        // different ways, which no single scan reproduces.
+        if matched > 0 && inverted > 0 {
+            return None;
+        }
+        Some(SortRide {
+            backward: inverted > 0,
+        })
+    }
+
+    /// The leading components of an index the filter pins to a single
+    /// value, the bound the walk's order survives behind.
+    fn pinned_prefix(&self, spec: &IndexSpec, filter: Option<&Document>) -> usize {
+        let Some(f) = filter.filter(|f| !f.is_empty()) else {
+            return 0;
+        };
+        let Some(constraints) = self.walk_constraints(spec, f) else {
+            return 0;
+        };
+        constraints
+            .iter()
+            .take_while(|c| constraint_is_point(c))
+            .count()
+    }
+
+    /// Whether the filter pins this field to one key on this index: the
+    /// constraint the walk would build for it covers a single value.
+    fn field_is_pinned(&self, spec: &IndexSpec, filter: Option<&Document>, field: &str) -> bool {
+        let Some(f) = filter.filter(|f| !f.is_empty()) else {
+            return false;
+        };
+        let Some(predicate) = f.get(field) else {
+            return false;
+        };
+        super::component_constraint(spec, field, predicate, spec.collation.as_deref())
+            .is_some_and(|c| constraint_is_point(&c))
+    }
+
+    /// The index that both narrows this filter and whose own order answers
+    /// this sort, the deepest such index (fewest keys to read ties, then
+    /// the planner's own order). `None` when no index does both.
+    fn bounding_sort_spec(
+        &self,
+        filter: Option<&Document>,
+        sort: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Option<(usize, &IndexSpec)> {
+        let f = filter.filter(|f| !f.is_empty())?;
+        let mut best: Option<(usize, &IndexSpec)> = None;
+        for spec in self.index_specs.values() {
+            if self.incomplete_indexes.contains_key(&spec.name) || spec.hidden {
+                continue;
+            }
+            let Some(depth) = self.plan_depth(spec, f) else {
+                continue;
+            };
+            if self.sort_ride(spec, Some(f), sort, collation).is_none() {
+                continue;
+            }
+            let better = match &best {
+                None => true,
+                Some((d, s)) => depth > *d || (depth == *d && spec.fields.len() < s.fields.len()),
+            };
+            if better {
+                best = Some((depth, spec));
+            }
+        }
+        best
+    }
+
+    /// The index a sorted find rides, and whether that index also narrows
+    /// the filter. When it does, the walk already applies the filter's
+    /// bounds and stops at the page, which no blocking sort can beat, so
+    /// the weighing is skipped.
+    pub(crate) fn sort_choice(
+        &self,
+        filter: Option<&Document>,
+        sort: &Document,
+        collation: Option<&Arc<MongodCollator>>,
+    ) -> Option<SortChoice<'_>> {
+        if let Some((_, spec)) = self.bounding_sort_spec(filter, sort, collation) {
+            return Some(SortChoice {
+                spec,
+                bounds_filter: true,
+            });
+        }
+        // No index both narrows the filter and orders the sort: ride the
+        // best index that only orders it — the key that IS the sort when
+        // there is one, else the shortest key the sort is a prefix of
+        // (probed 9.0.9: `sort({a: 1})` rides `(a, b)` as readily as it
+        // does `a_1`).
+        let mut best: Option<&IndexSpec> = None;
+        for spec in self.index_specs.values() {
+            if spec.hidden || self.incomplete_indexes.contains_key(&spec.name) {
+                continue;
+            }
+            if self.sort_ride(spec, filter, sort, collation).is_none() {
+                continue;
+            }
+            best = match best {
+                None => Some(spec),
+                Some(current) => {
+                    let exact = self.spec_serves_sort(spec, sort, collation);
+                    let current_exact = self.spec_serves_sort(current, sort, collation);
+                    let better = match (exact, current_exact) {
+                        (true, false) => true,
+                        (false, true) => false,
+                        _ => spec.fields.len() < current.fields.len(),
+                    };
+                    Some(if better { spec } else { current })
+                }
+            };
+        }
+        best.map(|spec| SortChoice {
+            spec,
+            bounds_filter: false,
+        })
+    }
+
     pub(crate) fn index_matching_sort(
         &self,
         sort: &Document,
@@ -593,9 +802,9 @@ impl CollectionState {
             Some(IndexHint::Natural { .. }) | Some(IndexHint::Id) => return None,
             Some(IndexHint::Named(name)) => {
                 let s = self.index_specs.get(name)?;
-                if !self.spec_serves_sort(s, sort, collation) {
-                    return None;
-                }
+                // The hint names the index, but the index must still answer
+                // this sort for this filter.
+                self.sort_ride(s, filter, sort, collation)?;
                 if self.incomplete_indexes.contains_key(&s.name) {
                     return None;
                 }
@@ -610,24 +819,24 @@ impl CollectionState {
                 s
             }
             None => {
-                let s = self.ordered_walk_spec(filter, sort, collation)?;
-                // A selective filter takes its own index and a blocking sort, so the
-                // plan is that sort over the filter's scan, not this walk.
-                if !self.sort_walk_wins(filter, s, skip, limit) {
+                let choice = self.ordered_walk_spec(filter, sort, collation)?;
+                // The index that narrows the filter also orders the sort:
+                // the walk applies the filter's bounds and stops at the
+                // page, so nothing better exists to weigh against. Any
+                // other index serving the sort is weighed against the
+                // filter's own index and a blocking sort.
+                if !choice.bounds_filter && !self.sort_walk_wins(filter, choice.spec, skip, limit) {
                     return None;
                 }
-                s
+                choice.spec
             }
         };
-        let dirs: Vec<bool> = sort.iter().map(|(_, v)| is_ascending(v)).collect();
-        let index_dirs: Vec<bool> = spec.fields.iter().map(|(_, a)| *a).collect();
-        // mongod walks the index backwards when the sort is the index's
-        // reverse. A point bound is scanned forwards (probed 9.0.9: an
-        // equality on the indexed field plans a forward scan even for a
-        // descending sort).
-        let inverted = index_dirs.iter().zip(dirs.iter()).all(|(a, b)| a != b);
-        let point = self.walk_is_point_bound(filter, spec);
-        let backward = inverted && !point;
+        // The walk reads the index backwards when every component of the
+        // sort is the index's reverse (mongod's plan says `backward` and
+        // renders the bounds from the top down). A component the filter
+        // pins to one value contributes no direction (`sort_ride` skips
+        // it), which is why an equality on the whole key scans forwards.
+        let backward = self.sort_ride(spec, filter, sort, collation)?.backward;
         // The walk's own counts, what mongod's executionStats report for
         // the plan. A walk that cannot fill the page (it falls back to
         // sorting in memory) has no counts to report.
@@ -834,7 +1043,7 @@ impl CollectionState {
         let constraints = self.walk_constraints(spec, filter)?;
         let dirs = vec![true; spec.fields.len()];
         let mut entries = Vec::new();
-        walk_index_ordered(entry, &constraints, &dirs, at_least, &mut entries);
+        walk_index_ordered(entry, &constraints, &dirs, false, at_least, &mut entries);
         Some(entries.len() >= at_least)
     }
 
@@ -847,40 +1056,18 @@ impl CollectionState {
         filter: Option<&Document>,
         sort: &Document,
         collation: Option<&Arc<MongodCollator>>,
-    ) -> Option<&IndexSpec> {
+    ) -> Option<SortChoice<'_>> {
         // Distance and full-text predicates order results themselves, mongod
         // serves those from geo/text plans, never a btree walk.
         if filter.is_some_and(orders_its_own_results) {
             return None;
         }
-        let spec = self.index_matching_sort(sort, collation)?;
+        let choice = self.sort_choice(filter, sort, collation)?;
+        let spec = choice.spec;
         if self.incomplete_indexes.contains_key(&spec.name) {
             return None;
         }
-        if spec.multikey {
-            let constrained = filter
-                .map(|f| spec.fields.iter().any(|(field, _)| f.contains_key(field)))
-                .unwrap_or(false);
-            if constrained {
-                return None;
-            }
-        }
-        Some(spec)
-    }
-
-    /// True when the filter pins the index's first component to one value:
-    /// the walk then covers a single key, and mongod scans it forwards.
-    fn walk_is_point_bound(&self, filter: Option<&Document>, spec: &IndexSpec) -> bool {
-        let Some(f) = filter else { return false };
-        let Some((field, _)) = spec.fields.first() else {
-            return false;
-        };
-        match f.get(field) {
-            Some(Bson::Document(ops)) => ops.contains_key("$eq"),
-            Some(Bson::Array(_)) => false,
-            Some(_) => true,
-            None => false,
-        }
+        Some(choice)
     }
 
     /// True when the filter pins `_id` to one value: mongod then scans the

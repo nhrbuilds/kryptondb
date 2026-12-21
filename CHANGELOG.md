@@ -3,6 +3,46 @@
 All notable changes to KryptonDB are documented here. This file starts at
 the first public release, 1.0.0.
 
+## [1.2.2] - 2026-12-22
+
+KryptonDB 1.2.2 is a one-fix patch on the 1.2.1 line. There are no new
+features, no API change and no change to the store format, so a store written
+by 1.2.1 opens unchanged.
+
+### Performance
+
+- **A sort the index already answers is no longer sorted in memory.** When a
+  filter pins the leading components of an index to a single value each, the
+  components after them are already in the order the sort asks for, so a query
+  like `find({g: G}).sort({s: 1}).limit(100)` over an index on `(g, s)` walks
+  to the end of the page instead of reading the whole group and sorting it.
+  On the reproducer's shape that takes the page from **0.937 ms to 0.275 ms at
+  500 matched rows** and from **4.856 ms to 0.457 ms at 5,000 matched rows**,
+  and the plan's `totalKeysExamined` and `totalDocsExamined` drop from the
+  group's size — **500 and 5,000** — to the size of the page, **100**, at both
+  points.
+- **Records that tie on an index key come back in the reference's order when
+  the index has a descending component.** Our walk used to reverse a key's
+  equal records whenever it traversed that component backwards; it now reverses
+  them only when the whole scan runs backwards, which is what the reference
+  does.
+- **Sorts the index cannot answer keep the plan they had.** A sort on a field
+  before the pinned run, on a field with no index, or across two fields
+  indexed separately still reads and sorts the way it did in 1.2.1.
+
+### Known limits
+
+This release changes no storage code, so one limit of the durable mode is
+unchanged and now written down. A **process crash inside a multi-document
+transaction's commit can leave that transaction partly applied** when the
+store is reopened: measured in **3 of 3** crash cycles, the recovered store
+held some of the transaction's documents and not the others. The commit was
+never acknowledged, and no acknowledged write was lost in any cycle. The cause
+is the store format — each document of a commit is its own log record and
+nothing binds them together — and the 2.0 storage work replaces it with a
+commit record that makes a transaction's records appear or disappear whole.
+The [readiness notes](docs/readiness.md) state it the same way.
+
 ## [1.2.1] - 2026-12-21
 
 KryptonDB 1.2.1 is a maintenance release: ten batches of corrections and

@@ -288,7 +288,7 @@ impl CollectionState {
                 .find_via_id_walk_arcs(filter, !ascending, None, skip, collation)
                 .map(|(arcs, _)| arcs.iter().map(|a| materialize_stored(a, None)).collect());
         }
-        let spec = self.index_matching_sort(sort, collation)?;
+        let spec = self.sort_choice(filter, sort, collation)?.spec;
         self.find_via_ordered_index(filter, spec, sort, None, skip, collation, None)
     }
 
@@ -382,13 +382,17 @@ impl CollectionState {
             return None;
         }
         let entry = self.indexes.get(&spec.name)?;
-        // Walk in the requested sort order; `index_matching_sort` already
-        // admitted the index only when its components all match or all
-        // invert. A filter-only range walks the index in its own stored
-        // order, the candidates lane's enumeration order.
-        let dirs: Vec<bool> = match sort {
-            Some(s) => s.iter().map(|(_, v)| is_ascending(v)).collect(),
-            None => vec![true; spec.fields.len()],
+        // Walk in the requested sort order: `sort_ride` admitted this index
+        // only when the sort is the key after the components the filter pins,
+        // so the whole key is read the index's way or wholly inverted. A
+        // filter-only range walks the index in its own stored order, the
+        // candidates lane's enumeration order.
+        let (dirs, ride_backward): (Vec<bool>, bool) = match sort {
+            Some(s) => {
+                let ride = self.sort_ride(spec, filter, s, collation)?;
+                (ride.dirs(spec), ride.backward)
+            }
+            None => (vec![true; spec.fields.len()], false),
         };
         let mut constraints: Vec<ComponentConstraint> = Vec::new();
         if let Some(f) = filter {
@@ -414,7 +418,13 @@ impl CollectionState {
         // filter on another field reads 9997 index entries to return 100
         // documents). The scan's first round reads skip+limit entries and
         // reads on with a bigger round while the page is not full.
-        let mut scan = IndexScan::new(entry, &constraints, &dirs, bounded.first_cap());
+        let mut scan = IndexScan::new(
+            entry,
+            &constraints,
+            &dirs,
+            ride_backward,
+            bounded.first_cap(),
+        );
         let reserve = limit
             .filter(|&l| l > 0)
             .map(|l| (l as usize).min(16_384))
@@ -792,8 +802,8 @@ impl CollectionState {
         collation: Option<&Arc<MongodCollator>>,
     ) -> Option<Document> {
         if let Some(sort) = sort {
-            if let Some(spec) = self.index_matching_sort(sort, collation) {
-                return Some(spec.key_document());
+            if let Some(spec) = self.sort_choice(filter, sort, collation) {
+                return Some(spec.spec.key_document());
             }
         }
         if collation.is_none() {
@@ -960,7 +970,7 @@ impl CollectionState {
         // "descending": the same bit, inverted.
         let dirs = [!backward];
         let mut bounded = Bounded::new(skip, limit);
-        let mut scan = IndexScan::new(entry, &constraints, &dirs, bounded.first_cap());
+        let mut scan = IndexScan::new(entry, &constraints, &dirs, backward, bounded.first_cap());
         let mut out: Vec<Vec<u8>> = Vec::new();
         // The key decodes once per key, not once per record id: an equal-key
         // leaf's ids all share it.
@@ -1238,7 +1248,7 @@ impl CollectionState {
                 IndexHint::Named(name) => {
                     let spec = self.index_specs.get(name)?;
                     if let Some(sort_doc) = sort {
-                        if self.spec_serves_sort(spec, sort_doc, None)
+                        if self.sort_ride(spec, filter, sort_doc, None).is_some()
                             && !self.incomplete_indexes.contains_key(&spec.name)
                         {
                             if let Some(hit) = self.find_via_ordered_index_arcs(
@@ -2400,9 +2410,13 @@ impl CollectionState {
         let walk = |spec: &IndexSpec| {
             self.find_via_ordered_index_arcs(filter, spec, Some(sort), limit, skip, collation)
         };
-        let sort_spec = self.index_matching_sort(sort, collation);
-        if let Some(spec) = sort_spec {
-            if !collated && !self.sort_walk_wins(filter, spec, skip, limit) {
+        if let Some(choice) = self.sort_choice(filter, sort, collation) {
+            let spec = choice.spec;
+            // An index that narrows the filter AND orders the sort needs no
+            // weighing: its walk applies the filter's bounds and stops at the
+            // page, so the filter's-index-plus-sort plan can only read more.
+            if !collated && !choice.bounds_filter && !self.sort_walk_wins(filter, spec, skip, limit)
+            {
                 if let Some(f) = filter {
                     if let Some(hit) = self.find_via_filter_index_sorted(f, sort, skip, limit) {
                         return Some(hit);

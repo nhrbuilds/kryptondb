@@ -25,6 +25,8 @@ pub(crate) struct IndexScan<'a> {
     entry: &'a IndexEntry,
     constraints: &'a [ComponentConstraint],
     dirs: &'a [bool],
+    /// A backward scan reads each key's equal records in reverse with it.
+    reverse_ids: bool,
     cap: usize,
     buf: Vec<ScanEntry<'a>>,
     pos: usize,
@@ -42,12 +44,14 @@ impl<'a> IndexScan<'a> {
         entry: &'a IndexEntry,
         constraints: &'a [ComponentConstraint],
         dirs: &'a [bool],
+        reverse_ids: bool,
         first_cap: usize,
     ) -> Self {
         Self {
             entry,
             constraints,
             dirs,
+            reverse_ids,
             cap: first_cap.max(1),
             buf: Vec::new(),
             pos: 0,
@@ -82,7 +86,14 @@ impl<'a> IndexScan<'a> {
     /// did before this cursor existed.
     fn refill(&mut self) {
         let mut buf: Vec<ScanEntry<'a>> = Vec::new();
-        let end = walk_index_ordered(self.entry, self.constraints, self.dirs, self.cap, &mut buf);
+        let end = walk_index_ordered(
+            self.entry,
+            self.constraints,
+            self.dirs,
+            self.reverse_ids,
+            self.cap,
+            &mut buf,
+        );
         let already = self.consumed.min(buf.len());
         self.buf = buf.split_off(already);
         self.pos = 0;

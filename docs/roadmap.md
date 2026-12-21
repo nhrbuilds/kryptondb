@@ -28,8 +28,10 @@ object, used for minutes, and discarded.
 
 ## Current state
 
-`1.2.1` is the current release: the 1.2.0 engine with ten batches of
-corrections and compatibility work and no new features, no API change and no
+`1.2.2` is the current release: the 1.2.0 engine with ten batches of
+corrections and compatibility work from 1.2.1, plus one planner fix — a sort
+whose order an index already provides is now answered by that index's walk
+instead of a blocking sort — and no new features, no API change and no
 store-format change. The workspace holds a MongoDB wire
 protocol server, a copy-on-write document engine, a CLI, document-only BSON
 and JSON seeding, branch commands, in-process idle TTL cleanup, the
