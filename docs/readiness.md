@@ -1,6 +1,6 @@
 # KryptonDB readiness
 
-This page states where KryptonDB 1.2.0 stands, which claims are measured, and
+This page states where KryptonDB 1.2.1 stands, which claims are measured, and
 what is still open. Every number here is a measurement; the record behind it
 is linked.
 
@@ -13,7 +13,7 @@ lists the limits.
 
 ## Current assessment
 
-**Stable for the supported local disposable workflow.** KryptonDB 1.2.0 is a
+**Stable for the supported local disposable workflow.** KryptonDB 1.2.1 is a
 single-process, loopback-bound document database with copy-on-write branches,
 an idle time limit on each branch, and a CLI that creates, lists and removes
 them. The default is in memory: a server started with no flags writes nothing
@@ -22,18 +22,27 @@ branches are disposable by design. Keeping the data is the supported opt-in
 mode: `--data-dir <path>` keeps a store and restores it on the next start, and
 `kryptondb reset --data-dir <path>` removes it.
 
-The version is `1.2.0`, the licence is Apache-2.0, and the reference server
+The version is `1.2.1`, the licence is Apache-2.0, and the reference server
 every compatibility measurement is taken against is **mongod 9.0.9**.
 
 The workspace builds and tests clean: `cargo fmt --all --check`,
 `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --locked`,
 `cargo clippy --workspace --all-targets --locked -- -D warnings` and
-`cargo test --workspace --locked` each exit 0 — the suite runs **1,513 tests
-across 189 test suites, with no failures**. The differential harness
+`cargo test --workspace --locked` each exit 0 — the suite runs **1,614 tests
+across 199 test suites, with no failures**. The differential harness
 compares **694 cases** between KryptonDB and a live mongod 9.0.9 and reports
 **no divergence**. The cases it does not match are recorded as known gaps or
 deliberate differences, each with its reason (below); the run committed
 beside the measurement campaign is this same 694-case set.
+
+Beyond that harness, the compatibility campaign compared the server with the
+same reference case by case over a much larger deterministic set, and that
+record is what the 1.2.1 corrections were written against. The 2,500-case
+deterministic corpus that can be replayed after a change stands at **1,546
+matches of 2,500** after 1.2.1, up from **1,387** before it, with no case
+moving the other way. A match is not a clean bill: the corpus's remaining
+differences are recorded in the campaign, and the known-limits section of the
+[changelog](../CHANGELOG.md) names the ones this release chose to leave open.
 
 ## What survives a restart, and what does not
 
@@ -44,8 +53,7 @@ of this section is the opt-in durable mode, `--data-dir <path>`.
 The store is the write-ahead log and its checkpoints under the directory
 `--data-dir` names; `.kryptondb/data` is the path the documentation suggests,
 kept out of version control. After a restart, including one after a process
-killed mid-write, the store holds everything the server acknowledged before it
-stopped:
+killed mid-write, the store restores the databases and their catalogue:
 
 - **Data.** Databases, collections, documents, indexes, views and time-series
   collections.
@@ -55,6 +63,12 @@ stopped:
 - **Branches.** Each branch's absolute expiry, restored in the past when it
   ran out while the server was down, so the branch goes on the first reap
   rather than getting a fresh limit.
+
+**What a restart does not guarantee is the last moment of acknowledged
+writes**, and the campaign measured it rather than assuming it: recovered
+stores were missing acknowledged writes in **22 of 50** and **206 of 500**
+buffered cycles, every one of them inside the 100 ms flush window. At
+`--durability fsync` the same runs lost no acknowledged write.
 
 Three things are process state and are gone after any restart, and the suite
 tests that they are:
@@ -67,10 +81,10 @@ tests that they are:
 **How hard a write is pushed before it is acknowledged.** The store's level is
 `buffered`: each write goes into a log buffer that is flushed to the operating
 system within 100 ms, the window mongod's journal uses, and there is no fsync
-on the write path. A crash can therefore lose the last moment of acknowledged
-writes — "durable" here means the data outlives the process, not that it
-survives a power cut. `--durability fsync` waits for the disk on every write
-and costs a disk barrier per write.
+on the write path. That window is the measured exposure above: "durable" here
+means the data outlives the process, not that it survives a power cut.
+`--durability fsync` waits for the disk on every write and costs a disk barrier
+per write.
 
 **What the durable mode is not.** It is a supported mode with real restart
 guarantees and it is not a system of record: one local directory, no

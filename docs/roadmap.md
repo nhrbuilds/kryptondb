@@ -1,6 +1,6 @@
 # KryptonDB roadmap
 
-Last reviewed 2026-12-16.
+Last reviewed 2026-12-21.
 
 ## Product goal
 
@@ -28,7 +28,9 @@ object, used for minutes, and discarded.
 
 ## Current state
 
-`1.2.0` is the current release. The workspace holds a MongoDB wire
+`1.2.1` is the current release: the 1.2.0 engine with ten batches of
+corrections and compatibility work and no new features, no API change and no
+store-format change. The workspace holds a MongoDB wire
 protocol server, a copy-on-write document engine, a CLI, document-only BSON
 and JSON seeding, branch commands, in-process idle TTL cleanup, the
 `kryptondb agent` surface, and a supported durable store: a server started
@@ -116,31 +118,56 @@ Completed on the `v1.2.0` line:
   cases clean in both in-memory and durable modes), and a clean-room
   IP/license/trademark audit.
 
+### 1.2.x: the corrective maintenance release
+
+Completed on the `v1.2.1` line (2026-12-21):
+
+- **Correctness:** a transaction now aborts on a failed statement, an indexed
+  range keeps every row, a partial or sparse index no longer drops rows from a
+  sorted read, `unique`/`sparse` given as truthy values are honoured, plain
+  writes to a missing namespace answer zero, an unknown aggregation stage is
+  refused under inline `explain`, a numeric update path names a field, a dotted
+  predicate through an array answers per element, a zero cap keeps documents,
+  and a collated `_id` is unique.
+- **Compatibility:** same-key indexes may differ in `unique`/`sparse`/
+  `partialFilterExpression`/`collation`, `hidden` and `collMod`'s index
+  options apply, transaction and session numbers answer the reference's codes
+  and labels, a TTL is stored as the reference's 32-bit integer, and the admin
+  commands a client library drives (`usersInfo`, `rolesInfo`, `logLevel`, the
+  FCV code, `createIndex`, a closed `collMod` field set) answer the
+  reference's way.
+- **Performance:** a find sorted on `_id` walks the primary key — **35.7 ms to
+  0.20 ms** at 200,000 documents against the reference's **0.24 ms** — and a
+  collated collection gets the same walk in collator order.
+- **Reliability:** `dropDatabase` is crash-atomic, a drop no longer fails when
+  a checkpoint lands in the same window, and recovery removes directories that
+  cannot be a database.
+- **Measured:** the 2,500-case deterministic corpus moves from **1,387 to
+  1,546** matches with no case moving backwards; the workspace suite from
+  **189 suites / 1,513 tests** to **199 suites / 1,614 tests**. What stays open
+  is named in the changelog's known limits and the campaign record.
+
 ### 1.3.0: cross-platform verification, deeper driver coverage, and observability
 
-Planned after `1.2.0`; nothing on this list is done yet. Each deliverable
-states the outcome a reader can check when it ships. The small parity edges
-the `v1.2.0` line named are part of this release: there is no `1.2.x` patch
-line between the two.
+Planned after `1.2.1`; nothing on this list is done yet. Each deliverable
+states the outcome a reader can check when it ships. The `1.2.1` line closed
+part of the parity set the `v1.2.0` verification named — `$where` inside an
+aggregation `$match` and an unknown stage under inline `explain` are fixed —
+and the edges below are what remains, carried here rather than into another
+patch release.
 
 **Carried in from the `v1.2.0` line**
 
-- **`$where` inside aggregation `$match` refused:** the server refuses it
-  the way mongod 9.0.9 does, with a differential case asserting that answer.
 - **`kryptondb ls` on foreign servers:** the human table falls back to
   plain `listDatabases` rows instead of printing headers with none, which
   `--json` already answers.
-- **Unknown stage name with inline `explain`:** an unrecognised aggregation
-  stage name in an `explain: true` command is refused at parse, as mongod
-  refuses it, instead of being planned.
 - **`$merge` on a duplicate `on` value:** two input documents landing on the
-  same `on` value raise the duplicate-key error (E11000) instead of
-  resolving last-writer-wins.
+  same `on` value are refused with the reference's duplicate-key code instead
+  of resolving last-writer-wins.
 - **`$out` onto a time-series target:** the write goes through the staged
   swap path rather than the old clear-and-insert path.
-- **`singleBatch` and `limit: -1` replies:** composed against the byte
-  budget, answering the too-large error (10334) rather than capped by
-  document count.
+- **`singleBatch` replies:** composed against the byte budget, answering the
+  too-large error (10334) rather than capped by document count.
 
 **Cross-platform release verification**
 

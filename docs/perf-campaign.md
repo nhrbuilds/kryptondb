@@ -245,3 +245,21 @@ mode (with durable crash recovery exercised separately):
   identical results across the verification suite, `ci_differential.py` passed
   **694/694** in both in-memory and durable modes, and forced `SIGKILL`
   restarts followed by `kryptondb fsck` verified store integrity cleanly.
+
+## v1.2.1 read-path note
+
+The maintenance release changed one measured read shape. A find sorted on
+`_id` used to sort the matched documents in memory; it now walks the primary
+key, in either direction, with `skip` and `limit` folded into the scan and its
+bounds taken from an `_id` predicate. At 200,000 documents,
+`find({}).sort({_id: 1}).limit(5)` measured **35.7 ms** before the change and
+**0.20 ms** after it, against **0.24 ms** for mongod 9.0.9 on the same machine
+and build (median of seven, the two engines measured back to back). A
+collection with a collation walks the same way in collator order, and the
+`_id` walk stands down in favour of the blocking sort when the filter is
+selective enough that sorting is cheaper — the break-even rule a secondary
+sort index already used.
+
+The per-operation and workflow figures above are the 1.2.0 record. The other
+changes in 1.2.1 are correctness and compatibility work, and this release did
+not re-measure them.

@@ -48,6 +48,8 @@ The server crate exposes `Server`, `ServerOptions`, `StartupError`, and convenie
 
 `Engine` owns the database catalog and coordinates collection access. `DatabaseState` groups the state for one database. `CollectionState` owns document records, indexes, and query planning. A fork creates a new database view that shares unchanged state with its source and copies data when writes diverge.
 
+The primary key is not an index definition. Records live in the collection's document map plus an ordered `_id` index, and a find sorted on `_id` walks that index forwards or backwards instead of sorting the collection; the walk is admitted and weighed in `collection::planning`, executed in `collection::queries`, and it stands down for a filter that orders its own results or a store whose keys are not simple. A collection with a non-simple collation also keeps a derived, lazily built collated `_id` map (`collection::id_collated`) that enforces collated uniqueness and supplies the collated walk; it is rebuilt from the live documents when the catalog is applied, so the log, the checkpoints and the transaction write set keep their shape.
+
 The default mode keeps the state in the heap: a restart starts empty. The opt-in store (`--data-dir`) is the other half: the storage crate records every acknowledged change to a log, writes checkpoints, and restores both on the next start. Sessions, cursors and uncommitted transactions stay process state in both modes. See [readiness](docs/readiness.md) before changing storage guarantees.
 
 ## Tests and examples

@@ -3,6 +3,152 @@
 All notable changes to KryptonDB are documented here. This file starts at
 the first public release, 1.0.0.
 
+## [1.2.1] - 2026-12-21
+
+KryptonDB 1.2.1 is a maintenance release: ten batches of corrections and
+compatibility work, with no new features, no API change and no change to the
+store format, so a store written by 1.2.0 opens unchanged. Most of it closes
+answers that were wrong in a way a passing test never notices: a transaction
+that kept going after a statement failed, an aggregation stage name that
+returned an empty success, a range over an indexed array that lost rows, a
+uniqueness constraint that was silently dropped, and an `_id` sort that sorted
+the whole collection. Against the same 2,500-case differential corpus that
+graded 1.2.0's defects, matches rise from **1,387 to 1,546** (159 more, and
+every movement is a mismatch becoming a match, never the reverse). The
+workspace suite grows from **189 suites / 1,513 tests to 199 suites / 1,614
+tests**, all passing, and every fix carries a regression test that failed
+before it.
+
+### Correctness
+
+- **A transaction aborts when a statement in it fails.** A duplicate key used
+  to leave the transaction usable, so later writes and the commit landed; now
+  the transaction is over, its writes are not applied, and a retry can open a
+  new one.
+- **A range query over an indexed array field keeps every row.** The indexed
+  answer used to apply same-element semantics to a plain range and lose the
+  documents a scan would return; index and scan now agree.
+- **A sorted read no longer drops rows through a partial or sparse index.**
+  The sort-driven walk ignored the index's own document subset, so an unsorted
+  read returned a document and the sorted one did not.
+- **`unique` and `sparse` are honoured when given as `1` or another truthy
+  value**, not only as a literal boolean. A uniqueness constraint a client
+  believed in was being built as a plain index.
+- **Writes to a collection that does not exist answer zero affected
+  documents**, as the reference does, instead of failing with a not-found
+  error. An upsert still creates the namespace.
+- **An unknown aggregation stage is refused even under inline `explain`.**
+  It used to answer success with an empty plan and no documents — the worst
+  kind of wrong answer, because a caller sees a clean reply.
+- **`$where` inside an aggregation `$match` is refused**, a negative `limit`
+  is refused, and a lookup value that carries `$`-prefixed keys (a DBRef) is
+  matched literally instead of being read as query operators.
+- **Commands that a multi-document transaction cannot run are refused and
+  abort it**: drop, `collMod`, rename, `dropDatabase`, `$out`, `$merge` and
+  the administrative commands, while `create` and `createIndexes` stay allowed
+  as the reference allows them.
+- **A numeric path component in an update names a field, not an array slot.**
+  `$set {"a.0": 7}` on a document without `a` used to store `[7]`; it stores
+  `{"0": 7}`, which is what a later `$size`, `$elemMatch` or read expects.
+- **A dotted predicate through an array answers per element**, so `null`,
+  `$exists` and `$ne` through a path that crosses an array return the
+  documents the reference returns, with and without an index on that path.
+- **A capped collection created with `max: 0` keeps its documents.** Zero
+  used to mean "keep none", so every insert was discarded.
+- **An empty replacement (`u: {}`) replaces**, and a replacement sent with
+  `multi: true` is refused instead of being applied to every match.
+- **A write concern one node cannot satisfy (`w: 2`) is refused before
+  anything is written**, instead of acknowledging a write as if a second copy
+  existed.
+- **A collated `_id` is unique.** Two documents whose `_id`s differ only in
+  case or accent are refused on a collection with a collation, on every insert
+  lane and on upsert; an `_id` equality that the update, delete and
+  findAndModify paths used to miss silently is now found.
+- **An explicit `{locale: "simple"}` overrides the collection's collation**
+  rather than being treated as "no collation given".
+
+### Compatibility
+
+- **Index options now behave as they do against the reference.** Two indexes
+  on the same key may differ in `unique`, `sparse`, `partialFilterExpression`
+  or `collation` and coexist; `hidden` is stored, echoed by `listIndexes`, and
+  it really hides the index — the planner stops using it and a hint that names
+  it is refused; `collMod` can hide an index, run the two-step unique
+  conversion with `prepareUnique`, and run its one supported dry run; a build
+  inside a transaction is allowed only on a collection that transaction
+  created.
+- **Transaction and session answers follow the reference's numbering**: an
+  aborted transaction's later statements and commits answer 251 with the
+  transient label a driver retries on, a number the server never saw and one
+  below the session's record are told apart, a committed number answers its
+  own code, a number that is still active answers the in-progress code, and a
+  malformed session envelope is refused before the command runs. A retryable
+  write replays and names the statements it replayed.
+- **TTL values carry the reference's 32-bit integer**, so a TTL that was given
+  as a 64-bit integer or a double reads back the way the reference reports
+  it; an out-of-range, negative or non-numeric TTL is refused instead of
+  stored, and a string TTL is no longer silently turned into an index with no
+  expiry. A time-series collection's own TTL is echoed beside its options,
+  where the reference puts it.
+- **Admin commands a client library drives are answered**: `usersInfo` and
+  `rolesInfo` return empty lists on a server with no authentication,
+  `setParameter logLevel` takes effect and `getParameter` reports it,
+  `featureCompatibilityVersion` answers the reference's code, `createIndex` is
+  refused as the non-command it is, `createIndexes` requires its array, and
+  `collMod`'s field set is closed: a field it does not know is refused with
+  the unknown-field code before anything is applied.
+- **`listIndexes` and `listCollections` echo a normalised collation**,
+  including the inherited one on `_id_`, so a tool that compares the echo sees
+  the same document it sent.
+
+### Performance
+
+- **A find sorted on `_id` walks the primary key** instead of sorting the
+  whole collection. At 200,000 documents `find({}).sort({_id: 1}).limit(5)`
+  falls from **35.7 ms to 0.20 ms**, against the reference's **0.24 ms** on
+  the same machine. The walk folds `skip` and `limit` into the scan, stops at
+  the limit, takes its bounds from an `_id` filter, and yields to the blocking
+  sort when the filter is selective enough that sorting is cheaper — the same
+  break-even rule a secondary index already used. A collection with a
+  collation gets the same walk in collator order.
+
+### Reliability
+
+- **`dropDatabase` is crash-atomic.** The drop writes a durable record of what
+  it is about to do before it removes anything, so a process killed in the
+  middle of a drop now recovers with the database either fully present or
+  fully absent, never half-emptied with its collections and index metadata
+  left behind.
+- **A drop no longer fails when a checkpoint lands at the same moment.** The
+  drop takes the database out of the catalog first, retries the removal a few
+  times, and if a residual directory is still there it is left to a sweep
+  instead of failing a drop the caller was told succeeded. Two drops of one
+  database in flight also no longer collide on a shared temporary file, a
+  defect the isolation run found in this change before it shipped.
+- **Recovery removes directories that cannot be a database** — an empty one,
+  or one holding only a branch deadline — so a fork that was not acknowledged
+  no longer leaves an empty branch behind, and the server no longer writes a
+  deadline into a directory a drop has already removed.
+
+### Known limits
+
+This is a smaller delta from the reference, not full compatibility, and this
+release does not claim a percentage. Two things are worth stating plainly.
+First, the error wording is deliberately ours: numeric codes, code names and
+the labels drivers read match the reference, but the sentences do not, and
+this project does not copy the reference's prose (or its typos), so a case
+whose only remaining difference is a sentence stays a difference. Second,
+these gaps are measured, recorded and left open rather than fixed: an index
+list is answered in alphabetical order rather than creation order; a collated
+secondary index is not chosen for a plain query, though the answer is correct;
+the explain envelope does not carry the reference's cluster-time and command
+fields; `distinct` through a view does not deduplicate; uniqueness of a
+document-valued `_id` under a collation is not enforced; explain renders
+bounds from our own collation keys; and a regular-expression or undefined
+`_id` is accepted where the reference refuses it. The campaign that measured
+all of this, and everything still open beyond it, is recorded in
+[`docs/readiness.md`](docs/readiness.md).
+
 ## [1.2.0] - 2026-12-16
 
 KryptonDB 1.2.0 delivers O(write-set) multi-document transaction commits,

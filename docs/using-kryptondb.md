@@ -243,6 +243,16 @@ not happen, but it can miss some. The RSS limits remain the real guard.
 `residentBytes` walks every document, so it is slow on a large runtime. It is a reporting figure and
 is never used on a write path.
 
+## Changes in 1.2.1
+
+1.2.1 is a corrections release: no new features, no API change and no change to the store format, so a store written by 1.2.0 opens unchanged. Most of it is invisible from a client — an indexed range that lost rows, a sorted read through a partial index, a transaction that kept going after a failure — but five changes are ones you can hit:
+
+- **Unknown `collMod` fields are refused.** `collMod` accepts a fixed set of fields; a field it does not know is refused with the unknown-field code (40415) before anything is applied, where it used to answer success and change nothing. A misspelled option in a schema-migration script is now an error instead of a silent no-op.
+- **`createIndex` is not a command.** A client that sends `createIndex` with a single index document gets the reference's refusal; send `createIndexes`, and send it with its `indexes` array — a `createIndexes` without one is refused too.
+- **A TTL value must be a number.** A string `expireAfterSeconds` used to create a plain index with no expiry; it is now refused, as is a negative or out-of-range value. The stored and echoed value is a 32-bit integer, which is what the reference reports, so a TTL given as a 64-bit integer or a double reads back in the narrower type.
+- **A malformed session envelope is refused before the command runs.** Sending `autocommit` without a transaction number, a transaction number without a session, or `startTransaction` without `autocommit` now answers an error instead of being accepted or ignored. Transaction numbers are answered the way the reference answers them: a transaction this session aborted answers the no-such-transaction code with the transient label a driver retries on, a number below the session's record answers the too-old code, a committed number answers the committed code, and a number that is still active answers the in-progress code.
+- **A collated `_id` is unique.** On a collection created with a collation, two documents whose `_id`s differ only in case or accent are refused as duplicates, and an `_id` equality that the update, delete and findAndModify paths used to miss is now found. This has a memory cost that applies only to those collections: a collection whose collation is not simple and whose `_id`s are strings keeps a derived collated key map at **129 bytes per document**. A collection with the default (simple) collation, or one keyed by ObjectIds, pays nothing.
+
 ## What is not included
 
 - KryptonDB implements a subset of MongoDB commands and behavior. It does not promise full MongoDB compatibility. Check the [readiness notes](readiness.md) and test the features your app uses. The [strictness matrix table](../scripts/perf-campaign/results/2026-12-13/strictness-matrix.json) records, command by command, which request fields each server refuses, and the next bullet names the cases the differential harness does not match.

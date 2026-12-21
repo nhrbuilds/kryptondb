@@ -12,7 +12,7 @@ KryptonDB runs on your computer and accepts MongoDB-compatible clients. Start wi
 
 [Install](#install) · [Try it](#try-it) · [How it compares](#how-it-compares-with-mongodb) · [User guide](docs/using-kryptondb.md) · [What to know](#what-to-know-before-you-use-it)
 
-<p><sub>Open source · v1.2.0 · For disposable development data</sub></p>
+<p><sub>Open source · v1.2.1 · For disposable development data</sub></p>
 
 </div>
 
@@ -144,11 +144,15 @@ another database. See the [agent surface guide](docs/agent-surface.md).
 
 ## What's next
 
-The next minor release, 1.3.0, is planned in the [roadmap](docs/roadmap.md). It targets:
+`1.2.1` is the current release: a maintenance release of corrections and
+compatibility work, with no new features and no API change. Its
+[changelog](CHANGELOG.md) says what changed and what stays open. The next
+minor release, 1.3.0, is planned in the [roadmap](docs/roadmap.md). It
+targets:
 
 - Release verification on every advertised platform: green durable-restart and packaged-archive driver checks on macOS and Windows, musl static Linux builds, and automated Homebrew and Scoop publishing that fills the packaging templates.
 - Deeper driver coverage: the multi-driver verification matrix extended across Python, Node.js, Go, and Java, and streaming aggregation execution for very large groups and sorts.
-- The parity fixes carried in from the 1.2.0 verification, owned by 1.3.0 rather than a patch release: refusing `$where` inside aggregation `$match`, a `kryptondb ls` fallback for foreign servers, `$merge` duplicate-key errors, `$out` onto time-series targets, and byte-budgeted `singleBatch` replies.
+- The parity edges the compatibility campaign measured and `1.2.1` did not close, owned by 1.3.0: a `kryptondb ls` fallback for foreign servers, `$merge` duplicate-key errors, `$out` onto time-series targets, byte-budgeted `singleBatch` replies, and the smaller open items `1.2.1` records rather than fixes.
 - A workflow benchmark repeated on a real team's test suite, plus optional Prometheus/OTLP metrics export.
 
 ## Documentation
